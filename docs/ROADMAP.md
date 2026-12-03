@@ -59,8 +59,8 @@ maintainer's go-ahead.
    node trait with a `process` per clock, plan swap at block boundaries; tests on a fake clock.
 2. **Crossings.** Bounded SPSC rings and double buffers per SPEC §2.2, with drop counters and
    property tests (no allocation on the consumer side, checked with a counting allocator in tests).
-3. **Audio I/O.** `weavecraft-rt-io` on cpal and a lock-free ring (the named `unsafe` boundary;
-   maintainer OK in that PR); device choice in settings; xrun counter in the status bar.
+3. **Audio I/O.** `weavecraft-rt-io` on cpal and a lock-free ring (the named `unsafe` boundary,
+   approved 2026-12-03); device choice in settings; xrun counter in the status bar.
 4. **First nodes.** Oscillator, gain, filter (craft-audio-dsp), LFO, envelope, MIDI in, OSC in and
    out, output.
 5. **Render clock.** `weavecraft-gpu` on craft-gpu/wgpu: a WGSL shader node, a texture output
@@ -81,8 +81,8 @@ maintainer's go-ahead.
 | GPU breadth | Splat training and learned trackers assume NVIDIA/CUDA | wgpu compute first; optional CUDA or ROCm providers through craft-gpu-providers |
 | Scope | Five products' worth of features | One engine, P0 gates per phase, parity counted by xtask |
 | Clean room | Many closed-source targets | Only manuals, feature lists, papers and observed behaviour; the parity file is the only place their names appear |
-| Name | Cornell's 2020 3D-weaving research tool is also called Weavecraft | Formal trademark search before any release (open question 1) |
-| Observation access | Several targets are Windows-only, and the team's machines include no Windows one today | Observe on macOS where possible; see the plan below |
+| Name | Cornell's 2020 3D-weaving research tool is also called Weavecraft | Kept by decision; formal trademark search before any release |
+| Observation access | Several targets are Windows-only, and the team's machines include no Windows one today | A Windows VM (decided); macOS meanwhile; see the plan below |
 | Build capacity | Builds on the team's shared machine run one at a time | At most two build caches; batch checks per request |
 
 ## Observation plan (which target apps can run where)
@@ -110,7 +110,7 @@ docs/target-app-parity.md §"Target and how it was measured").
 | 3DE | native (glibc 2.17+) | no | native | commercial; trial through sales |
 | SS | browser (WebGPU; to check on NVIDIA/Linux) | n/a (web) | browser | open source (MIT) |
 | PS | Wine: unknown (CUDA under Wine unreliable) | no | no (Windows + NVIDIA only) | free non-commercial tier |
-| SPT | not found | — | — | product not identified (open question 3) |
+| SPT | not found | — | — | product not identified (open question 2) |
 | GS | Wine: unknown | no | no (Windows only) | commercial; trial unknown |
 
 Best options, in order:
@@ -124,19 +124,23 @@ Best options, in order:
 PS, GS and VV need Windows. **Every download, install or sign-up waits for a maintainer's
 go-ahead.**
 
-## Open questions
+## Decisions and open questions
 
-1. **Name clash.** Keep "WeaveCraft" despite Cornell's Weavecraft research tool? A formal
-   trademark search is due before release either way.
-2. **Downloads for observation.** Which of the demos and trials above may be downloaded, and on
+Decided by the maintainer on 2026-12-03:
+
+- **Name:** keep "WeaveCraft". The Cornell research tool's name is noted, and a formal trademark
+  search still comes before release.
+- **Windows:** a Windows VM will host the Windows-only targets (PS, GS, VV).
+- **The `unsafe` boundary:** approved. `weavecraft-rt-io` may depend on cpal and a lock-free ring
+  buffer (AGENTS.md §0).
+- **Repository:** the GitHub repository is created later; until then everything stays local.
+
+Still open:
+
+1. **Downloads for observation.** Which of the demos and trials above may be downloaded, and on
    which machine?
-3. **Splattic 4.0.** The design doc names it as the 4D-splat target, but it was not found in a
+2. **Splattic 4.0.** The design doc names it as the 4D-splat target, but it was not found in a
    public search. Is there a URL, or should another 4D-splat editor replace it?
-4. **Windows.** Is a Windows machine, or a Windows VM with GPU passthrough, available for the
-   Windows-only targets (PS, GS, VV)?
-5. **The `unsafe` boundary.** Approve the named exception for `weavecraft-rt-io` (cpal and a
-   lock-free ring) before phase 2 starts?
-6. **Repository.** When and where to create the GitHub repository and push.
 
 ## Progress log
 

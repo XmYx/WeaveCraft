@@ -38,8 +38,8 @@ phase), **open** (a decision still to make).
     placed in Spectral.
 - **Name.** The user chose *WeaveCraft* from the design doc's candidates ("weaving audio, video, AI
   and geometry into one graph"). **Known clash:** Cornell's 2020 3D-weaving research tool is also
-  called Weavecraft. It is an academic tool in another field, but a formal trademark search is
-  still due before any release (AGENTS.md §3).
+  called Weavecraft. It is an academic tool in another field; the name is kept by decision, and a formal
+  trademark search is still due before any release (AGENTS.md §3).
 
 ## 2. Engine model: clocks and crossings
 
@@ -175,7 +175,7 @@ loses nothing.
 | L2 | `weavecraft-format` | `.weave` read/write, bounded and atomic | built |
 | L3 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
 | L3 | `weavecraft-sched` | per-clock plan compiler, clock threads, crossings | phase 2 |
-| L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0) | phase 2 |
+| L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
 | L3 | `weavecraft-nodes-*` | node families, one crate per workspace family | phases 2–7 |
 | L4 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server) | built (stub) |

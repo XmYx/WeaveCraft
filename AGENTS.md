@@ -81,11 +81,11 @@ work and never a stalled audio thread.
 1. Fail with `Result`; the UI reports errors in the status bar and carries on.
 2. No `unwrap`, `expect`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` outside tests. Every
    crate root carries the `#![deny(clippy::unwrap_used, …)]` line; `clippy.toml` allows them in tests.
-3. No `unsafe` (`unsafe_code = "forbid"` for the workspace). **Named exception (planned, not yet in
-   the tree):** real-time audio and MIDI device I/O and the lock-free queues between clocks may use
+3. No `unsafe` (`unsafe_code = "forbid"` for the workspace). **Named exception (approved by the
+   maintainer on 2026-12-03, not yet in the tree):** real-time audio and MIDI device I/O and the lock-free queues between clocks may use
    audited crates that contain `unsafe` internally (cpal, a lock-free ring buffer), behind one
    boundary crate, `weavecraft-rt-io`, which is the only crate allowed to depend on them. Our own
-   code stays `forbid(unsafe_code)`. Adding the crate needs a maintainer's OK in its PR.
+   code stays `forbid(unsafe_code)`.
 4. Every input-derived number is hostile: file JSON, command files, MCP arguments, OSC and MIDI
    messages, model output. Sanitize (`Document::sanitized`, `Transport::sanitized`, `clean_name`)
    and cap work and memory (`weavecraft_core::limits`).
@@ -117,7 +117,8 @@ names the reference products.
 User-visible feature names are our own (craft-contrib `standards/naming.md`); the list and check
 record goes in `docs/feature-names.md` as features land. AI features are labelled "AI …", never by
 vendor or model name. The app name has a known clash: Cornell's 2020 3D-weaving research tool is
-also called Weavecraft (docs/SPEC.md §1); a formal trademark search is due before any release.
+also called Weavecraft (docs/SPEC.md §1). The name is kept by decision; a formal trademark
+search is due before any release.
 
 ## 4. Engineering
 
