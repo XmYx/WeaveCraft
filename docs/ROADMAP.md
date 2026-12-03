@@ -110,7 +110,7 @@ docs/target-app-parity.md §"Target and how it was measured").
 | 3DE | native (glibc 2.17+) | no | native | commercial; trial through sales |
 | SS | browser (WebGPU; to check on NVIDIA/Linux) | n/a (web) | browser | open source (MIT) |
 | PS | Wine: unknown (CUDA under Wine unreliable) | no | no (Windows + NVIDIA only) | free non-commercial tier |
-| SPT | not found | — | — | product not identified (open question 2) |
+| SPT | not found | — | — | product not identified (open question 1) |
 | GS | Wine: unknown | no | no (Windows only) | commercial; trial unknown |
 
 Best options, in order:
@@ -121,8 +121,8 @@ Best options, in order:
 4. The M1 Mac for TD, MAX, RES, MEL, RX, SL and SA.
 5. TD under Wine on the workstation as a second route.
 
-PS, GS and VV need Windows. **Every download, install or sign-up waits for a maintainer's
-go-ahead.**
+PS, GS and VV need Windows. Downloads are approved (see Decisions); installing, running and any sign-up still wait for a
+maintainer's go-ahead.
 
 ## Decisions and open questions
 
@@ -134,12 +134,13 @@ Decided by the maintainer on 2026-12-03:
 - **The `unsafe` boundary:** approved. `weavecraft-rt-io` may depend on cpal and a lock-free ring
   buffer (AGENTS.md §0).
 - **Repository:** the GitHub repository is created later; until then everything stays local.
+- **Downloads for observation:** every Windows and Linux build of the targets may be downloaded to
+  the Linux workstation (official vendor sources only; kept outside the repository; no accounts are
+  created on the maintainer's behalf).
 
 Still open:
 
-1. **Downloads for observation.** Which of the demos and trials above may be downloaded, and on
-   which machine?
-2. **Splattic 4.0.** The design doc names it as the 4D-splat target, but it was not found in a
+1. **Splattic 4.0.** The design doc names it as the 4D-splat target, but it was not found in a
    public search. Is there a URL, or should another 4D-splat editor replace it?
 
 ## Progress log
