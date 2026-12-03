@@ -221,7 +221,7 @@ impl WeaveApp {
             let w = galley.size().x + 2.0 * pad;
             let r = egui::Rect::from_min_size(egui::pos2(x, track.top() + 2.0), vec2(w, track.height() - 4.0));
             x += w;
-            let resp = ui.interact(r, egui::Id::new("weavecraft-workspace-segment").with(ws.id()), Sense::click());
+            let resp = ui.interact(r, egui::Id::unique("weavecraft-workspace-segment").with(ws.id()), Sense::click());
             let on = self.workspace == ws;
             let fill = if on {
                 pal.raised

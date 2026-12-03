@@ -181,6 +181,7 @@ impl Docks {
 #[derive(Clone, Debug, Default, PartialEq, PlainData)]
 struct Specs {
     labels: Vec<String>,
+    #[plain_data(assume = "a fieldless Copy enum from weavecraft-core, which may not depend on craft-ui")]
     workspace: Workspace,
 }
 
