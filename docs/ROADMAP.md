@@ -95,13 +95,13 @@ docs/target-app-parity.md §"Target and how it was measured").
 
 | Code | Linux workstation | Installed there | M1 Mac | Licence or trial for observation |
 |---|---|---|---|---|
-| TD | Wine: works per community installers (not vendor-supported) | no | native | free non-commercial edition (resolution cap) |
-| MAX | Wine: partial (reports via Bottles; GPU objects unreliable) | no | native | demo/trial; RNBO in demo mode inside it |
-| RES | Wine: partial (mixed reports) | no | native | unlimited demo with watermark |
-| VV | Wine: partial (patched setups only) | no | no (Windows only; a Windows-on-Arm VM) | free for non-commercial use |
+| TD | Wine: **installed, starts** (2026-12-03; activation not tried) | no | native | free non-commercial edition (resolution cap) |
+| MAX | Wine: **installed, starts** (trial) | no | native | demo/trial; RNBO in demo mode inside it |
+| RES | Wine: **installed, starts** (demo) | no | native | unlimited demo with watermark |
+| VV | Wine: **installed, starts** | no | no (Windows only; a Windows-on-Arm VM) | free for non-commercial use |
 | CUI | native | **yes, running** | native (slower) | open source (GPL-3.0: observe only, never read its code) |
-| MEL | Wine: partial (mixed reports) | no | native | 30-day trial |
-| SL | Wine: unknown (activation risk) | no | native | commercial; trial not confirmed |
+| MEL | Wine: installer needs one interactive run (silent install fails) | no | native | 30-day trial |
+| SL | Wine: installed; stops at the vendor's activation manager (needs a vendor ID) | no | native | commercial; trial not confirmed |
 | RX | Wine: partial (activation known to fail) | no | native | 10-day trial |
 | SA | Wine: unknown | no | native | commercial; trial not confirmed |
 | MO | native build for RHEL-family Linux (Ubuntu untested) | no | native | 14-day trial, then a learning edition |
@@ -109,9 +109,9 @@ docs/target-app-parity.md §"Target and how it was measured").
 | PF | native build for Rocky/RHEL (Ubuntu untested) | no | likely native (unconfirmed) | demo mode without save or export |
 | 3DE | native (glibc 2.17+) | no | native | commercial; trial through sales |
 | SS | browser (WebGPU; to check on NVIDIA/Linux) | n/a (web) | browser | open source (MIT) |
-| PS | Wine: unknown (CUDA under Wine unreliable) | no | no (Windows + NVIDIA only) | free non-commercial tier |
+| PS | Wine: installed; refuses to start without CUDA (needs Windows or a VM with GPU passthrough) | no | no (Windows + NVIDIA only) | free non-commercial tier |
 | SPT | not found | — | — | product not identified (open question 1) |
-| GS | Wine: unknown | no | no (Windows only) | commercial; trial unknown |
+| GS | Wine: the public file is an update only; needs the licensed installer | no | no (Windows only) | commercial; trial unknown |
 
 Best options, in order:
 
