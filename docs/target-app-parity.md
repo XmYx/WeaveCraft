@@ -1,6 +1,6 @@
 # WeaveCraft vs its target apps: parity assessment
 
-> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-03 · **Change:** major (v0: first map) · **Target:** each area's leader as of December 2026 (below)
+> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-04 · **Change:** minor (v0.1: rows from UI captures) · **Target:** each area's leader as of December 2026 (below)
 
 This is the only file in the repository that names the reference products (AGENTS.md §2). Every row
 starts as **M** (missing): v0 is the map, not a claim. Rows come from the vendors' public feature
@@ -12,8 +12,8 @@ files or assets.
 <!-- parity:start -->
 | | Value | Kind |
 |---|---|---|
-| In-scope feature rows | 64 | counted |
-| Done / exceeds / partial / missing | 0 / 0 / 0 / 64 | counted |
+| In-scope feature rows | 93 | counted |
+| Done / exceeds / partial / missing | 0 / 0 / 0 / 93 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
 | **Row parity**, (D + X + ½·P) / rows | **0.0 %** | counted |
 | **Weighted parity**, area weights × size-weighted rows | **0.0 %** | counted |
@@ -21,10 +21,10 @@ files or assets.
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 18 | 0 | 0 | 0 | 18 | 0 | 0 % | 0 % |
+| Live | 30 (30 %) | 41 | 0 | 0 | 0 | 41 | 0 | 0 % | 0 % |
 | Spectral | 25 (25 %) | 14 | 0 | 0 | 0 | 14 | 0 | 0 % | 0 % |
 | Track | 20 (20 %) | 12 | 0 | 0 | 0 | 12 | 0 | 0 % | 0 % |
-| Splat | 15 (15 %) | 11 | 0 | 0 | 0 | 11 | 0 | 0 % | 0 % |
+| Splat | 15 (15 %) | 17 | 0 | 0 | 0 | 17 | 0 | 0 % | 0 % |
 | Foley | 10 (10 %) | 9 | 0 | 0 | 0 | 9 | 0 | 0 % | 0 % |
 <!-- parity:end -->
 
@@ -52,7 +52,7 @@ parity, **P2** beyond parity.
 | SE | SynthEyes 2025.5 | Track |
 | PF | PFTrack 25 | Track (high end) |
 | 3DE | 3DEqualizer4 R8 | Track (high end) |
-| SS | SuperSplat Editor 3.7 | Splat |
+| SS | SuperSplat Editor 2.32.5 (web, checked 2026-12-04) | Splat |
 | PS | Postshot 1.x | Splat |
 | SPT | "Splattic 4.0" (named in the design doc; not found in a public search on 2026-12-03, see the open questions in docs/ROADMAP.md) | Splat (4D) |
 | GS | GameSynth | Foley |
@@ -88,6 +88,29 @@ The engine's home: patch, perform and map outputs.
 | Cue lists and parameter timelines over a running graph | TD, RES | M | M | P1 (research row) |
 | Fullscreen performance outputs on several displays | TD, RES | M | M | P0 (research row) |
 | Reusable components: group nodes into a module with its own panel | TD, MAX, VV | M | M | P1 (research row) |
+| Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | M | M | P0 (UI capture, 2026-12-04) |
+| Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | M | M | P0 (UI capture, 2026-12-04) |
+| Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | M | S | P0 (UI capture, 2026-12-04) |
+| Signal probes, a value console and per-node error marks while patching | MAX, CUI | M | S | P0 (UI capture, 2026-12-04) |
+| Missing-model check per document, with a one-step consented download | CUI | M | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04) |
+| A/B crossfader and clip transitions with transition effects | RES | M | M | P1 (UI capture, 2026-12-04) |
+| Clip follow actions (autopilot), cue points and a beat looper | RES | M | M | P1 (UI capture, 2026-12-04) |
+| Dashboard: a few macro controls, each driving many parameters | RES | M | S | P1 (UI capture, 2026-12-04) |
+| Pixel mapping: LED grids and DMX fixtures fed from video slices | RES | M | L | P1 (UI capture, 2026-12-04) |
+| Colour management: .cube LUTs and OpenColorIO | RES, TD | M | M | P1 (UI capture, 2026-12-04) |
+| 3D scene import: glTF, FBX, USD and Alembic | TD | M | L | P1 (UI capture, 2026-12-04) |
+| Depth cameras, skeleton tracking and multitouch (TUIO) input | TD, VV | M | L | P1 (UI capture, 2026-12-04) |
+| Multichannel wires and voice polyphony | MAX | M | L | P1 (UI capture, 2026-12-04) |
+| Host VST3 and CLAP effects on audio nodes | TD, RES | M | L | P1 (out of process, phase 8) (UI capture, 2026-12-04) |
+| Remote control: OSCQuery parameter discovery and an HTTP API with a web remote | VV, RES | M | M | P1 (UI capture, 2026-12-04) |
+| Offline render of a graph to files, faster or slower than real time | MAX | M | M | P1 (UI capture, 2026-12-04) |
+| Run queue: batch count, re-run on change, cancel, free model memory | CUI | M | M | P1 (UI capture, 2026-12-04) |
+| App mode: publish a graph as a simple control app showing only its exposed inputs and outputs | CUI | M | M | P1 (UI capture, 2026-12-04) |
+| Network and hardware data: WebSocket, Redis, serial and microcontroller boards | VV | M | M | P2 (UI capture, 2026-12-04) |
+| DAW link: sync and control with a DAW, and run patches as DAW devices | TD, MAX | M | L | P2 (UI capture, 2026-12-04) |
+| VR headset and fulldome outputs | TD | M | L | P2 (UI capture, 2026-12-04) |
+| Package manager and a component palette for shared modules | MAX, TD | M | M | P2 (UI capture, 2026-12-04) |
+| Package a project with its media for another machine | TD | M | S | P2 (UI capture, 2026-12-04) |
 
 ## Spectral
 
@@ -152,6 +175,12 @@ Gaussian splat training, editing and rendering.
 | Agent tools to select, edit, transform and export | SS | M | S | P0 (MCP) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
 | Measure and annotate in a splat scene | SS | M | S | P2 (research row) |
+| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Splat data panel: per-property histograms that select splats by value | SS | M | M | P1 (UI capture, 2026-12-04) |
+| Hide and lock splats; split a selection into its own object or duplicate it | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
+| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
 
 ## Foley
 
@@ -176,3 +205,4 @@ Procedural and physically modelled sound.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
+| 2026-12-04 | minor | v0.1: 29 rows found by running CUI and SS and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |

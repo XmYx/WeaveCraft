@@ -2,7 +2,7 @@
 
 **Stage: phase 1 (skeleton)** · next: phase 2, engine core
 
-> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-03 · **Change:** major (first version) · **Target:** see docs/target-app-parity.md
+> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-04 · **Change:** major (first version) · **Target:** see docs/target-app-parity.md
 
 Build the engine and the Live workspace first, then add one workspace at a time, and ship nothing
 as "done" until its parity rows are counted. Phases run in order; each ends with a **gate**, a
@@ -13,7 +13,7 @@ counted score lives in [target-app-parity.md](target-app-parity.md).
 
 | | Value | Kind |
 |---|---|---|
-| Parity rows (v0 map) | 64 in five areas, all missing | counted (`cargo xtask parity`) |
+| Parity rows (v0.1 map) | 93 in five areas, all missing | counted (`cargo xtask parity`) |
 | Weighted parity | 0.0 % | counted |
 | Area weights | Live 30 · Spectral 25 · Track 20 · Splat 15 · Foley 10 | decided |
 | Crates in the tree | 5 engine crates, 2 apps, xtask | counted |
@@ -99,7 +99,7 @@ docs/target-app-parity.md §"Target and how it was measured").
 | MAX | Wine: **installed, starts** (trial) | no | native | demo/trial; RNBO in demo mode inside it |
 | RES | Wine: **installed, starts** (demo) | no | native | unlimited demo with watermark |
 | VV | Wine: **installed, starts** | no | no (Windows only; a Windows-on-Arm VM) | free for non-commercial use |
-| CUI | native | **yes, running** | native (slower) | open source (GPL-3.0: observe only, never read its code) |
+| CUI | native: **observed** 2026-12-04 | **yes, running** | native (slower) | open source (GPL-3.0: observe only, never read its code) |
 | MEL | Wine: installer needs one interactive run (silent install fails) | no | native | 30-day trial |
 | SL | Wine: installed; stops at the vendor's activation manager (needs a vendor ID) | no | native | commercial; trial not confirmed |
 | RX | Wine: partial (activation known to fail) | no | native | 10-day trial |
@@ -108,7 +108,7 @@ docs/target-app-parity.md §"Target and how it was measured").
 | SE | native build for RHEL-family Linux (Ubuntu untested; image sequences and ProRes, no MP4) | no | native | free demo mode, no licence needed |
 | PF | native build for Rocky/RHEL (Ubuntu untested) | no | likely native (unconfirmed) | demo mode without save or export |
 | 3DE | native (glibc 2.17+) | no | native | commercial; trial through sales |
-| SS | browser (WebGPU; to check on NVIDIA/Linux) | n/a (web) | browser | open source (MIT) |
+| SS | browser: **runs** (v2.32.5, checked 2026-12-04) | n/a (web) | browser | open source (MIT) |
 | PS | Wine: installed; refuses to start without CUDA (needs Windows or a VM with GPU passthrough) | no | no (Windows + NVIDIA only) | free non-commercial tier |
 | SPT | not found | — | — | product not identified (open question 1) |
 | GS | Wine: the public file is an update only; needs the licensed installer | no | no (Windows only) | commercial; trial unknown |
@@ -148,6 +148,7 @@ Still open:
 | Date | What landed |
 |---|---|
 | 2026-12-03 | Phase-1 skeleton; SPEC, ROADMAP and parity map v0 |
+| 2026-12-04 | Parity map v0.1: 29 rows found from UI captures and the targets' shipped manuals |
 
 ## Revision history
 
