@@ -1,0 +1,81 @@
+//! The CLI end to end: create a document, edit it with a command file, read it back, and talk to
+//! the MCP server over stdio.
+
+use std::io::Write as _;
+use std::process::{Command, Stdio};
+
+fn cli() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_weavecraft-cli"))
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("weavecraft-cli-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn creates_edits_and_reads_a_document() {
+    let d = scratch("doc");
+    let file = d.join("set.weave");
+    let out = cli().args(["new", file.to_str().unwrap(), "--title", "Set"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let cmds = d.join("cmds.jsonl");
+    std::fs::write(
+        &cmds,
+        concat!(
+            "# an LFO feeding a gain\n",
+            r#"{"cmd":"add_node","node":{"kind":"live.lfo","name":"LFO","clock":"control","outputs":[{"name":"out","kind":"control"}]}}"#,
+            "\n",
+            r#"{"cmd":"add_node","node":{"kind":"live.gain","name":"Gain","clock":"audio","inputs":[{"name":"amount","kind":"control"}]}}"#,
+            "\n",
+            r#"{"cmd":"connect","edge":{"from":{"node":0,"port":0},"to":{"node":1,"port":0}}}"#,
+            "\n",
+            r#"{"cmd":"set_workspace","workspace":"foley"}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    let out = cli().args(["run", file.to_str().unwrap(), cmds.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let out = cli().args(["info", file.to_str().unwrap()]).output().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["nodes"], 2);
+    assert_eq!(info["wires"], 1);
+    assert_eq!(info["workspace"], "foley");
+    assert_eq!(info["title"], "Set");
+
+    // a bad command names its line and leaves the file as it was
+    std::fs::write(&cmds, "{\"cmd\":\"remove_node\",\"id\":42}\n").unwrap();
+    let out = cli().args(["run", file.to_str().unwrap(), cmds.to_str().unwrap()]).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("line 1"));
+    let out = cli().args(["info", file.to_str().unwrap()]).output().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["nodes"], 2);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn serves_mcp_on_stdio() {
+    let mut child = cli().arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"t","version":"1"}}}}}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#).unwrap();
+        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}"#).unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("\"apply\""), "{text}");
+    assert!(text.contains("weavecraft"), "{text}");
+}
+
+#[test]
+fn bad_arguments_fail_with_usage() {
+    let out = cli().arg("bogus").output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("usage"));
+}

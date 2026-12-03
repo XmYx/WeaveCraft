@@ -1,0 +1,1 @@
+- 2026-12-03: Phase-1 skeleton: layered crates (core, graph, format, engine, mcp), the egui shell with the craft.artcraft theme, docking and the five workspaces, the CLI (new, info, run, mcp), xtask gates, SPEC, ROADMAP and parity map v0 (64 rows, all missing).

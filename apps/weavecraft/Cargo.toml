@@ -1,0 +1,36 @@
+[package]
+name = "weavecraft"
+description = "WeaveCraft desktop app: one real-time node engine, five workspaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+default-run = "weavecraft"
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-engine = { workspace = true }
+egui = { workspace = true }
+eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
+log = { workspace = true }
+serde = { workspace = true }
+craft-i18n = { workspace = true }
+craft-fonts-build = { workspace = true }
+craft-image-codecs = { workspace = true }
+craft-ui = { workspace = true }
+craft-theme = { workspace = true }
+craft-theme-store = { workspace = true }
+craft-behavior = { workspace = true }
+craft-host = { workspace = true }
+craft-window = { workspace = true }
+
+[build-dependencies]
+craft-fonts-build = { workspace = true }
+
+[dev-dependencies]
+egui_kittest = { workspace = true }

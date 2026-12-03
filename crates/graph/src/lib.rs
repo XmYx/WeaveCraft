@@ -1,0 +1,421 @@
+//! The WeaveCraft document model (layer 1): one [`Document`] holds one typed node [`Graph`]
+//! shared by every workspace, plus the transport settings. Plain data, no I/O and no UI.
+//!
+//! Every edit is a method that checks its input and returns an error instead of leaving the graph
+//! half changed; the engine's commands are built on them, so undo can always put back exactly
+//! what an edit removed.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use weavecraft_core::{Clock, DataKind, Workspace, clean_name, limits};
+
+/// A node's id, unique within its graph and never reused while the graph lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NodeId(pub u64);
+
+impl std::fmt::Display for NodeId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "n{}", self.0)
+    }
+}
+
+/// One input or output of a node.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Port {
+    pub name: String,
+    pub kind: DataKind,
+}
+
+impl Port {
+    pub fn new(name: &str, kind: DataKind) -> Self {
+        Port { name: clean_name(name), kind }
+    }
+}
+
+/// A node: its type (`live.osc`, `spectral.denoise`, …), the clock it runs on, its ports and its
+/// parameters. The node families that give types meaning arrive with the engine core.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: NodeId,
+    /// The node type id, `<family>.<name>`.
+    pub kind: String,
+    /// The name shown on the node.
+    pub name: String,
+    pub clock: Clock,
+    #[serde(default)]
+    pub inputs: Vec<Port>,
+    #[serde(default)]
+    pub outputs: Vec<Port>,
+    #[serde(default)]
+    pub params: BTreeMap<String, f64>,
+    /// Where the node sits in the node editor, in editor units.
+    #[serde(default)]
+    pub pos: [f32; 2],
+}
+
+/// One end of a wire: a node and the index of one of its ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Socket {
+    pub node: NodeId,
+    pub port: u16,
+}
+
+/// A wire from an output to an input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Edge {
+    pub from: Socket,
+    pub to: Socket,
+}
+
+/// Why an edit was refused.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum GraphError {
+    #[error("no node {0}")]
+    NoNode(NodeId),
+    #[error("node {0} has no port {1} on that side")]
+    NoPort(NodeId, u16),
+    #[error("a {0:?} output cannot feed a {1:?} input")]
+    KindMismatch(DataKind, DataKind),
+    #[error("that input already has a wire")]
+    InputTaken,
+    #[error("a node cannot feed itself")]
+    SelfLoop,
+    #[error("that wire is not in the graph")]
+    NoEdge,
+    #[error("the graph is full ({0})")]
+    Full(&'static str),
+    #[error("node {0} already exists")]
+    Duplicate(NodeId),
+    #[error("invalid {0}")]
+    Invalid(&'static str),
+}
+
+/// The node graph: nodes by id and the wires between them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Graph {
+    nodes: BTreeMap<NodeId, Node>,
+    edges: Vec<Edge>,
+    /// The next id handed out; above every id the graph has held.
+    next_id: u64,
+}
+
+/// What [`Graph::remove_node`] took out, for undo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Removed {
+    pub node: Node,
+    pub edges: Vec<Edge>,
+}
+
+/// A node to add: everything but the id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NodeSpec {
+    pub kind: String,
+    pub name: String,
+    pub clock: Clock,
+    #[serde(default)]
+    pub inputs: Vec<Port>,
+    #[serde(default)]
+    pub outputs: Vec<Port>,
+    #[serde(default)]
+    pub params: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub pos: [f32; 2],
+}
+
+impl Graph {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn nodes(&self) -> impl Iterator<Item = &Node> {
+        self.nodes.values()
+    }
+
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.get(&id)
+    }
+
+    pub fn edges(&self) -> &[Edge] {
+        &self.edges
+    }
+
+    /// Adds a node and returns its new id.
+    pub fn add_node(&mut self, spec: NodeSpec) -> Result<NodeId, GraphError> {
+        let id = NodeId(self.next_id);
+        let node =
+            Node { id, kind: spec.kind, name: spec.name, clock: spec.clock, inputs: spec.inputs, outputs: spec.outputs, params: spec.params, pos: spec.pos };
+        self.insert(node)?;
+        Ok(id)
+    }
+
+    /// Puts a node back with its own id (undo of a removal, or a file being read).
+    pub fn insert(&mut self, node: Node) -> Result<(), GraphError> {
+        if self.nodes.len() >= limits::MAX_NODES {
+            return Err(GraphError::Full("nodes"));
+        }
+        if self.nodes.contains_key(&node.id) {
+            return Err(GraphError::Duplicate(node.id));
+        }
+        let node = checked(node)?;
+        self.next_id = self.next_id.max(node.id.0.saturating_add(1));
+        self.nodes.insert(node.id, node);
+        Ok(())
+    }
+
+    /// Removes a node and every wire touching it.
+    pub fn remove_node(&mut self, id: NodeId) -> Result<Removed, GraphError> {
+        let node = self.nodes.remove(&id).ok_or(GraphError::NoNode(id))?;
+        let (edges, keep): (Vec<Edge>, Vec<Edge>) = self.edges.iter().partition(|e| e.from.node == id || e.to.node == id);
+        self.edges = keep;
+        Ok(Removed { node, edges })
+    }
+
+    /// Connects an output to an input. The kinds must match ([`DataKind::feeds`]); an input takes
+    /// one wire. Wires may cross clocks: the scheduler buffers them (docs/SPEC.md §2).
+    pub fn connect(&mut self, edge: Edge) -> Result<(), GraphError> {
+        if edge.from.node == edge.to.node {
+            return Err(GraphError::SelfLoop);
+        }
+        if self.edges.len() >= limits::MAX_EDGES {
+            return Err(GraphError::Full("wires"));
+        }
+        let out = self.port(edge.from, false)?.kind;
+        let inp = self.port(edge.to, true)?.kind;
+        if !out.feeds(inp) {
+            return Err(GraphError::KindMismatch(out, inp));
+        }
+        if self.edges.iter().any(|e| e.to == edge.to) {
+            return Err(GraphError::InputTaken);
+        }
+        self.edges.push(edge);
+        Ok(())
+    }
+
+    /// Removes one wire.
+    pub fn disconnect(&mut self, edge: Edge) -> Result<(), GraphError> {
+        let at = self.edges.iter().position(|e| *e == edge).ok_or(GraphError::NoEdge)?;
+        self.edges.remove(at);
+        Ok(())
+    }
+
+    /// Sets one parameter (`None` clears it) and returns its value before.
+    pub fn set_param(&mut self, id: NodeId, key: &str, value: Option<f64>) -> Result<Option<f64>, GraphError> {
+        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let key = clean_name(key);
+        if key.is_empty() {
+            return Err(GraphError::Invalid("parameter name"));
+        }
+        match value {
+            Some(v) if !v.is_finite() => Err(GraphError::Invalid("parameter value")),
+            Some(v) => {
+                if !node.params.contains_key(&key) && node.params.len() >= limits::MAX_PARAMS {
+                    return Err(GraphError::Full("parameters"));
+                }
+                Ok(node.params.insert(key, v))
+            }
+            None => Ok(node.params.remove(&key)),
+        }
+    }
+
+    /// Moves a node in the editor and returns where it was.
+    pub fn move_node(&mut self, id: NodeId, pos: [f32; 2]) -> Result<[f32; 2], GraphError> {
+        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        Ok(std::mem::replace(&mut node.pos, finite_pos(pos)))
+    }
+
+    fn port(&self, s: Socket, input: bool) -> Result<&Port, GraphError> {
+        let node = self.nodes.get(&s.node).ok_or(GraphError::NoNode(s.node))?;
+        let ports = if input { &node.inputs } else { &node.outputs };
+        ports.get(usize::from(s.port)).ok_or(GraphError::NoPort(s.node, s.port))
+    }
+
+    /// Rebuilds a graph read from a file: every node and wire goes through the same checks as an
+    /// edit, so a hostile file cannot hold what an edit could not make.
+    pub fn sanitized(self) -> Result<Graph, GraphError> {
+        if self.nodes.len() > limits::MAX_NODES {
+            return Err(GraphError::Full("nodes"));
+        }
+        if self.edges.len() > limits::MAX_EDGES {
+            return Err(GraphError::Full("wires"));
+        }
+        let mut g = Graph { next_id: self.next_id, ..Graph::default() };
+        for (id, node) in self.nodes {
+            if id != node.id {
+                return Err(GraphError::Invalid("node id"));
+            }
+            g.insert(node)?;
+        }
+        for e in self.edges {
+            g.connect(e)?;
+        }
+        Ok(g)
+    }
+}
+
+fn finite_pos(p: [f32; 2]) -> [f32; 2] {
+    let f = |v: f32| if v.is_finite() { v.clamp(-1.0e7, 1.0e7) } else { 0.0 };
+    [f(p[0]), f(p[1])]
+}
+
+fn checked(mut node: Node) -> Result<Node, GraphError> {
+    node.kind = clean_name(&node.kind);
+    node.name = clean_name(&node.name);
+    if node.kind.is_empty() {
+        return Err(GraphError::Invalid("node type"));
+    }
+    if node.inputs.len() > limits::MAX_PORTS || node.outputs.len() > limits::MAX_PORTS {
+        return Err(GraphError::Full("ports"));
+    }
+    if node.params.len() > limits::MAX_PARAMS {
+        return Err(GraphError::Full("parameters"));
+    }
+    if node.params.values().any(|v| !v.is_finite()) {
+        return Err(GraphError::Invalid("parameter value"));
+    }
+    for p in node.inputs.iter_mut().chain(node.outputs.iter_mut()) {
+        p.name = clean_name(&p.name);
+    }
+    node.pos = finite_pos(node.pos);
+    Ok(node)
+}
+
+/// The transport every clock shares.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transport {
+    pub sample_rate: u32,
+    pub frame_rate: f64,
+    pub bpm: f64,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Transport { sample_rate: 48_000, frame_rate: 60.0, bpm: 120.0 }
+    }
+}
+
+impl Transport {
+    /// A transport with every value inside its bounds.
+    pub fn sanitized(self) -> Transport {
+        let d = Transport::default();
+        let sample_rate = if limits::SAMPLE_RATES.contains(&self.sample_rate) { self.sample_rate } else { d.sample_rate };
+        let frame_rate = if limits::FRAME_RATES.contains(&self.frame_rate) { self.frame_rate } else { d.frame_rate };
+        let bpm = if self.bpm.is_finite() && (20.0..=999.0).contains(&self.bpm) { self.bpm } else { d.bpm };
+        Transport { sample_rate, frame_rate, bpm }
+    }
+}
+
+/// One WeaveCraft document: the graph every workspace edits, the transport, and the workspace it
+/// was last shown in.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Document {
+    pub title: String,
+    #[serde(default)]
+    pub transport: Transport,
+    #[serde(default)]
+    pub workspace: Workspace,
+    #[serde(default)]
+    pub graph: Graph,
+}
+
+impl Document {
+    /// An empty document.
+    pub fn new(title: &str) -> Self {
+        Document { title: clean_name(title), ..Document::default() }
+    }
+
+    /// The document with every part checked (see [`Graph::sanitized`]).
+    pub fn sanitized(self) -> Result<Document, GraphError> {
+        Ok(Document { title: clean_name(&self.title), transport: self.transport.sanitized(), workspace: self.workspace, graph: self.graph.sanitized()? })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn osc() -> NodeSpec {
+        NodeSpec {
+            kind: "live.osc".into(),
+            name: "Osc".into(),
+            clock: Clock::Audio,
+            inputs: vec![Port::new("freq", DataKind::Control)],
+            outputs: vec![Port::new("out", DataKind::Audio)],
+            params: BTreeMap::new(),
+            pos: [0.0, 0.0],
+        }
+    }
+
+    fn out() -> NodeSpec {
+        NodeSpec { kind: "live.out".into(), name: "Out".into(), inputs: vec![Port::new("in", DataKind::Audio)], outputs: vec![], ..osc() }
+    }
+
+    #[test]
+    fn connects_matching_kinds_once() {
+        let mut g = Graph::new();
+        let a = g.add_node(osc()).unwrap();
+        let b = g.add_node(out()).unwrap();
+        let e = Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } };
+        g.connect(e).unwrap();
+        assert_eq!(g.connect(e), Err(GraphError::InputTaken));
+        let selfloop = Edge { from: Socket { node: a, port: 0 }, to: Socket { node: a, port: 0 } };
+        assert_eq!(g.connect(selfloop), Err(GraphError::SelfLoop));
+        let c = g.add_node(osc()).unwrap();
+        let mismatch = Edge { from: Socket { node: c, port: 0 }, to: Socket { node: a, port: 0 } };
+        assert_eq!(g.connect(mismatch), Err(GraphError::KindMismatch(DataKind::Audio, DataKind::Control)));
+    }
+
+    #[test]
+    fn removal_takes_the_wires_and_insert_puts_them_back() {
+        let mut g = Graph::new();
+        let a = g.add_node(osc()).unwrap();
+        let b = g.add_node(out()).unwrap();
+        let e = Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } };
+        g.connect(e).unwrap();
+        let before = g.clone();
+        let removed = g.remove_node(a).unwrap();
+        assert_eq!(removed.edges, vec![e]);
+        assert!(g.edges().is_empty());
+        g.insert(removed.node).unwrap();
+        for e in removed.edges {
+            g.connect(e).unwrap();
+        }
+        assert_eq!(g, before);
+        // ids are never reused
+        let c = g.add_node(osc()).unwrap();
+        assert!(c.0 > b.0);
+    }
+
+    #[test]
+    fn hostile_values_are_refused_or_cleaned() {
+        let mut g = Graph::new();
+        let a = g.add_node(osc()).unwrap();
+        assert!(g.set_param(a, "gain", Some(f64::NAN)).is_err());
+        assert!(g.set_param(a, "", Some(1.0)).is_err());
+        assert_eq!(g.set_param(a, "gain", Some(0.5)), Ok(None));
+        assert_eq!(g.move_node(a, [f32::INFINITY, 3.0]), Ok([0.0, 0.0]));
+        assert_eq!(g.node(a).map(|n| n.pos), Some([0.0, 3.0]));
+        assert!(g.add_node(NodeSpec { kind: String::new(), ..osc() }).is_err());
+    }
+
+    #[test]
+    fn sanitize_refuses_what_an_edit_could_not_make() {
+        let mut g = Graph::new();
+        let a = g.add_node(osc()).unwrap();
+        g.edges.push(Edge { from: Socket { node: a, port: 0 }, to: Socket { node: NodeId(99), port: 0 } });
+        assert!(g.sanitized().is_err());
+        let t = Transport { sample_rate: 1, frame_rate: f64::NAN, bpm: -3.0 }.sanitized();
+        assert_eq!(t, Transport::default());
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "weavecraft-mcp"
+description = "WeaveCraft MCP tools over craft-mcp-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-engine = { workspace = true }
+serde_json = { workspace = true }
+craft-mcp-server = { workspace = true }
+
+[dev-dependencies]
+

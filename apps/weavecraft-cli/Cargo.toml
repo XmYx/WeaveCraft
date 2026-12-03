@@ -1,0 +1,20 @@
+[package]
+name = "weavecraft-cli"
+description = "WeaveCraft from the command line: create, inspect and edit documents, serve MCP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "weavecraft-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-engine = { workspace = true }
+weavecraft-mcp = { workspace = true }
+serde_json = { workspace = true }

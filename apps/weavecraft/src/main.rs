@@ -1,0 +1,99 @@
+//! WeaveCraft desktop app: one real-time node engine, five workspaces.
+//!
+//! Usage: `weavecraft [--screenshot <file.png>] [--light] [--theme ID] [--workspace ID] [file.weave]`;
+//! `--help` prints the options.
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
+#![forbid(unsafe_code)]
+
+#[macro_use]
+mod i18n;
+mod app;
+mod dock;
+mod framework;
+mod theme;
+#[cfg(test)]
+mod ui_tests;
+
+use std::path::PathBuf;
+
+/// Reverse-DNS app id: Linux `.desktop` file, hicolor icon name and Wayland app id.
+pub const APP_ID: &str = "ai.storyteller.weavecraft";
+
+const USAGE: &str = "usage: weavecraft [options] [file.weave]
+  --screenshot <PNG>   render the window once to PNG and quit
+  --light              light mode for this run
+  --theme ID           suite theme for this run (craft.artcraft, craft.graphite, ...)
+  --workspace ID       start in live, spectral, track, foley or splat
+  --help               this text
+";
+
+/// What the command line asked for.
+#[derive(Clone, Debug, Default)]
+pub struct Cli {
+    pub file: Option<PathBuf>,
+    pub screenshot: Option<PathBuf>,
+    pub light: bool,
+    pub theme: Option<String>,
+    pub workspace: Option<weavecraft_core::Workspace>,
+}
+
+fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
+    let mut cli = Cli::default();
+    let mut it = args;
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--help" | "-h" => return Ok(None),
+            "--screenshot" => cli.screenshot = Some(PathBuf::from(it.next().ok_or("--screenshot needs a file")?)),
+            "--light" => cli.light = true,
+            "--theme" => cli.theme = Some(it.next().ok_or("--theme needs a theme id")?.chars().take(64).collect()),
+            "--workspace" => {
+                let id = it.next().ok_or("--workspace needs an id")?;
+                cli.workspace = Some(weavecraft_core::Workspace::from_id(&id).ok_or_else(|| format!("no workspace {id:?}"))?);
+            }
+            s if s.starts_with("--") => return Err(format!("unknown option {s}")),
+            _ => cli.file = Some(PathBuf::from(a)),
+        }
+    }
+    Ok(Some(cli))
+}
+
+fn main() -> eframe::Result {
+    let cli = match parse(std::env::args().skip(1)) {
+        Ok(Some(cli)) => cli,
+        Ok(None) => {
+            print!("{USAGE}");
+            return Ok(());
+        }
+        Err(e) => {
+            eprintln!("weavecraft: {e}\n\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    let size = if cli.screenshot.is_some() { [1600.0, 1000.0] } else { [1500.0, 940.0] };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_title("WeaveCraft").with_app_id(APP_ID).with_inner_size(size).with_min_inner_size([900.0, 600.0]),
+        ..Default::default()
+    };
+    eframe::run_native("WeaveCraft", options, Box::new(move |cc| Ok(Box::new(app::WeaveApp::new(cc, cli)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(s: &[&str]) -> impl Iterator<Item = String> {
+        s.iter().map(|a| a.to_string()).collect::<Vec<_>>().into_iter()
+    }
+
+    #[test]
+    fn parses_the_options() {
+        let cli = parse(args(&["--light", "--workspace", "splat", "--screenshot", "a.png", "x.weave"])).unwrap().unwrap();
+        assert!(cli.light);
+        assert_eq!(cli.workspace, Some(weavecraft_core::Workspace::Splat));
+        assert_eq!(cli.file, Some(PathBuf::from("x.weave")));
+        assert!(parse(args(&["--workspace", "nope"])).is_err());
+        assert!(parse(args(&["--bogus"])).is_err());
+        assert!(parse(args(&["--help"])).unwrap().is_none());
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "weavecraft-format"
+description = "WeaveCraft .weave files: bounded reading, atomic saving"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+craft-atomic = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
