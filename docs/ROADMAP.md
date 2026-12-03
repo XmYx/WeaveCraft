@@ -13,7 +13,7 @@ counted score lives in [target-app-parity.md](target-app-parity.md).
 
 | | Value | Kind |
 |---|---|---|
-| Parity rows (v0.1 map) | 93 in five areas, all missing | counted (`cargo xtask parity`) |
+| Parity rows (v0.1 map) | 95 in five areas, all missing | counted (`cargo xtask parity`) |
 | Weighted parity | 0.0 % | counted |
 | Area weights | Live 30 · Spectral 25 · Track 20 · Splat 15 · Foley 10 | decided |
 | Crates in the tree | 5 engine crates, 2 apps, xtask | counted |
@@ -148,7 +148,7 @@ Still open:
 | Date | What landed |
 |---|---|
 | 2026-12-03 | Phase-1 skeleton; SPEC, ROADMAP and parity map v0 |
-| 2026-12-04 | Parity map v0.1: 29 rows found from UI captures and the targets' shipped manuals |
+| 2026-12-04 | Parity map v0.1: 31 rows found from UI captures and the targets' shipped manuals |
 
 ## Revision history
 

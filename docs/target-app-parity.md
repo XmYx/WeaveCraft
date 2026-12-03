@@ -12,8 +12,8 @@ files or assets.
 <!-- parity:start -->
 | | Value | Kind |
 |---|---|---|
-| In-scope feature rows | 93 | counted |
-| Done / exceeds / partial / missing | 0 / 0 / 0 / 93 | counted |
+| In-scope feature rows | 95 | counted |
+| Done / exceeds / partial / missing | 0 / 0 / 0 / 95 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
 | **Row parity**, (D + X + ½·P) / rows | **0.0 %** | counted |
 | **Weighted parity**, area weights × size-weighted rows | **0.0 %** | counted |
@@ -21,7 +21,7 @@ files or assets.
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 41 | 0 | 0 | 0 | 41 | 0 | 0 % | 0 % |
+| Live | 30 (30 %) | 43 | 0 | 0 | 0 | 43 | 0 | 0 % | 0 % |
 | Spectral | 25 (25 %) | 14 | 0 | 0 | 0 | 14 | 0 | 0 % | 0 % |
 | Track | 20 (20 %) | 12 | 0 | 0 | 0 | 12 | 0 | 0 % | 0 % |
 | Splat | 15 (15 %) | 17 | 0 | 0 | 0 | 17 | 0 | 0 % | 0 % |
@@ -111,6 +111,8 @@ The engine's home: patch, perform and map outputs.
 | VR headset and fulldome outputs | TD | M | L | P2 (UI capture, 2026-12-04) |
 | Package manager and a component palette for shared modules | MAX, TD | M | M | P2 (UI capture, 2026-12-04) |
 | Package a project with its media for another machine | TD | M | S | P2 (UI capture, 2026-12-04) |
+| Built-in learning: a help browser with tutorial videos, example patches, per-node help and start-up tips | VV, TD, MAX | M | M | P1 (UI capture, 2026-12-04) |
+| Define new data types by patching: records with properties and nested elements | VV | M | L | P2 (UI capture, 2026-12-04) |
 
 ## Spectral
 
@@ -205,4 +207,4 @@ Procedural and physically modelled sound.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
-| 2026-12-04 | minor | v0.1: 29 rows found by running CUI and SS and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
+| 2026-12-04 | minor | v0.1: 31 rows found by running CUI, SS and VV and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
