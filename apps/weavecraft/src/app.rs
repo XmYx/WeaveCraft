@@ -49,9 +49,9 @@ impl WeaveApp {
         let (session, status) = match &cli.file {
             Some(p) => match Session::open(p) {
                 Ok(s) => (s, tlf!("Opened {file}", file = p.display())),
-                Err(e) => (Session::new(&tl!("Untitled")), tlf!("Could not open {file}: {error}", file = p.display(), error = e)),
+                Err(e) => (Session::new(tl!("Untitled")), tlf!("Could not open {file}: {error}", file = p.display(), error = e)),
             },
-            None => (Session::new(&tl!("Untitled")), tl!("Ready").to_string()),
+            None => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
         };
         let workspace = cli.workspace.unwrap_or(session.document().workspace);
         WeaveApp {
@@ -75,7 +75,7 @@ impl WeaveApp {
     pub fn switch_workspace(&mut self, ws: Workspace) {
         if self.workspace != ws {
             self.workspace = ws;
-            self.status = tlf!("{workspace} workspace", workspace = tl!(ws.label()));
+            self.status = tlf!("Workspace: {workspace}", workspace = tl!(ws.label()));
         }
     }
 
@@ -167,7 +167,12 @@ impl WeaveApp {
         ui.label(egui::RichText::new("WeaveCraft").strong());
     }
 
+    /// The menus, in a menu bar so they draw flat like the rest of the suite.
     fn menus(&mut self, ui: &mut egui::Ui) {
+        egui::MenuBar::new().ui(ui, |ui| self.menu_items(ui));
+    }
+
+    fn menu_items(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(tl!("File"), |ui| {
             if ui.button(tl!("Save")).on_hover_text("Ctrl+S").clicked() {
                 self.save();

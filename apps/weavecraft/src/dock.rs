@@ -213,8 +213,12 @@ impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
         match pane {
             Pane::Graph => graph_body(self.app, ui),
-            Pane::History => history_body(self.app, ui),
-            other => empty_state(self.app, ui, *other),
+            other => {
+                egui::Frame::new().inner_margin(PANEL_MARGIN).show(ui, |ui| match other {
+                    Pane::History => history_body(self.app, ui),
+                    _ => empty_state(self.app, ui, *other),
+                });
+            }
         }
     }
 }
@@ -247,16 +251,12 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     app.docks.put(ws, shown);
 }
 
-fn heading(ui: &mut Ui, text: String) {
-    ui.label(egui::RichText::new(text).strong());
-}
+/// Inner margin of every panel body, so text never touches the panel edge.
+const PANEL_MARGIN: egui::Margin = egui::Margin { left: 10, right: 10, top: 8, bottom: 8 };
 
 fn empty_state(app: &WeaveApp, ui: &mut Ui, pane: Pane) {
     let pal = app.theme.palette(app.light);
-    ui.vertical(|ui| {
-        heading(ui, pane.label());
-        ui.label(egui::RichText::new(pane.hint()).color(pal.weak));
-    });
+    ui.label(egui::RichText::new(pane.hint()).color(pal.weak));
 }
 
 /// The node editor: an empty canvas with its dot grid, the graph's counts, and the clock legend
@@ -266,21 +266,22 @@ fn graph_body(app: &WeaveApp, ui: &mut Ui) {
     let rect = ui.available_rect_before_wrap();
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, pal.canvas);
+    let dot = pal.weak.gamma_multiply(0.35);
     let step = 24.0;
     let mut y = rect.top() + step;
     let mut dots = 0usize;
     while y < rect.bottom() && dots < 20_000 {
         let mut x = rect.left() + step;
         while x < rect.right() && dots < 20_000 {
-            painter.circle_filled(egui::pos2(x, y), 1.0, pal.line);
+            painter.circle_filled(egui::pos2(x, y), 1.0, dot);
             x += step;
             dots += 1;
         }
         y += step;
     }
     let g = &app.session.document().graph;
-    ui.vertical(|ui| {
-        heading(ui, tl!("Graph").to_string());
+    let inner = rect.shrink2(egui::vec2(f32::from(PANEL_MARGIN.left), f32::from(PANEL_MARGIN.top)));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
         let counts = tlf!("{nodes} nodes · {wires} wires", nodes = g.node_count(), wires = g.edges().len());
         ui.label(egui::RichText::new(if g.is_empty() { tl!("Empty graph").to_string() } else { counts }).color(pal.weak));
         ui.label(egui::RichText::new(Pane::Graph.hint()).color(pal.weak));

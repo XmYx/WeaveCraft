@@ -36,6 +36,7 @@ pub fn install(ctx: &egui::Context) -> Result<(), String> {
 }
 
 /// Installs the runtime on a context with no native window (tests).
+#[cfg(test)]
 pub fn install_headless(ctx: &egui::Context) {
     if let Err(error) = install_with(ctx, ShellInfo::default(), Arc::new(craft_window::system::NoWindows)) {
         log::debug!("{error}");
