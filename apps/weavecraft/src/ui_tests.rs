@@ -188,7 +188,9 @@ fn the_modules_panel_previews_a_module_on_the_selection_and_applies_it() {
     let mut h = spectral_playing(false);
     h.step();
     h.get_by_label("Modules").click();
-    h.step();
+    for _ in 0..3 {
+        h.step();
+    }
     for control in ["Search", "Bypass", "Listen to removed", "Loop", "Apply", "Undo Edit", "Preset", "Save Preset"] {
         assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
     }
