@@ -350,7 +350,9 @@ apps.
   - `info <file>` prints its summary as JSON;
   - `run <file> <commands.jsonl> [--out]` applies commands, stops at the first refused one with
     its line number, and saves nothing then;
-  - `mcp [file]` serves the MCP tools on stdio.
+  - `mcp --automation-read-root R --automation-write-root W [file]` serves the MCP tools on
+    stdio; it refuses to start without both folders, and every file tool (open, save, render,
+    variations, package) refuses paths outside them, after resolving `..` and links (house rule 18).
 - **MCP** (built, stub): the `document`, `apply`, `undo`, `redo`, `history` and `save` tools over
   craft-mcp-server; edits go through the same commands and history as the GUI. Phase 2 adds:
   - node-family discovery;
