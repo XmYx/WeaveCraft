@@ -215,12 +215,13 @@ CPU splat renderer stays as the reference the GPU one must match.
 | L3 | `weavecraft-vision` | tracking, planar and mesh warps, camera model on the shared lens, bundle adjustment, camera solve, COLMAP text, depth, stabilise, roto shapes, head and chain solves (nalgebra) | built (first pass) |
 | L3 | `weavecraft-nodes` | node registry, values on wires, processors, templates | built (first families) |
 | L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
+| L4 | `weavecraft-media` | renders that carry their graph (PNG `iTXt`, WAV `wvcf` chunk), sound-effect names and metadata (UCS-shaped names, `LIST`/`INFO`, BWF `bext`), batch variations, project packages (craft-zip), the model check and the headless runner | built |
 | L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
 | L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
-| L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): documents, node types, add, apply, templates, render | built |
+| L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): document, describe, node types, add, set, connect, move, remove, apply, commands, templates, render, probe, profile, variations, package, check_models, open_file | built |
 | L7 | `apps/weavecraft` | egui shell: theme, docking, workspaces; node editor, library, inspector, live preview | built (first editor) |
-| L7 | `apps/weavecraft-cli` | headless: `new [--template]`, `info`, `run`, `nodes`, `templates`, `render`, `mcp` | built |
+| L7 | `apps/weavecraft-cli` | headless: `new [--template]`, `info`, `run`, `nodes`, `templates`, `render`, `extract`, `variations`, `package`, `unpackage`, `check-models`, `headless`, `mcp` | built |
 | — | `xtask` | `ci`, `layers`, `parity`, `assets`, `progress`, `licenses` | built |
 
 ### 6.1 craft-libs crates used

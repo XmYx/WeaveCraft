@@ -145,3 +145,288 @@ fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
     h.step();
     assert!(!h.state().footage_overlay);
 }
+
+// --- slice 3: navigation, probes, monitor, dashboard, morph, Foley, files ---
+
+/// A harness that shows one panel body over an app, with the accessibility check on.
+fn panel(app: WeaveApp, body: impl FnMut(&mut WeaveApp, &mut egui::Ui) + 'static) -> Harness<'static, WeaveApp> {
+    let mut body = body;
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(900.0, 700.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(move |ui, app: &mut WeaveApp| body(app, ui), app);
+    h.run();
+    h
+}
+
+fn synth_app() -> WeaveApp {
+    WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("synth".into()), ..Cli::default() })
+}
+
+#[test]
+fn a_node_type_can_be_starred_and_found_by_its_category() {
+    let mut h = harness(Cli::default());
+    h.get_by_label("Favourite Oscillator").click();
+    h.run();
+    assert_eq!(h.state().session.document().extras.favourites, vec!["audio.osc".to_string()]);
+    assert!(h.query_all_by_label("Favourites  (1)").next().is_some(), "the favourites section shows");
+    h.query_all_by_label("Favourite Oscillator").next().unwrap().click();
+    h.run();
+    assert!(h.state().session.document().extras.favourites.is_empty());
+    h.state_mut().lib_filter = "foley".into();
+    h.run();
+    assert!(h.query_all_by_label("Impact").next().is_some(), "a family name finds its nodes");
+}
+
+#[test]
+fn fit_view_bookmarks_minimap_and_wires_are_in_the_graph_toolbar() {
+    let mut h = harness(Cli { template: Some("synth".into()), ..Cli::default() });
+    h.state_mut().graph.pan = vec2(5000.0, 5000.0);
+    h.run();
+    h.get_by_label("Fit View").click();
+    h.run();
+    h.run();
+    let g = &h.state().graph;
+    assert!(g.pan.x.abs() < 3000.0 && g.zoom <= 1.0, "{:?} {}", g.pan, g.zoom);
+    assert!(h.query_all_by_label("Minimap").next().is_some());
+    h.get_by_label("Hide Minimap").click();
+    h.run();
+    assert!(h.query_all_by_label("Minimap").next().is_none());
+    assert_eq!(h.state().graph.wires, crate::graph_view::Wires::All);
+    h.get_by_label("Wires: all").click();
+    h.run();
+    assert_eq!(h.state().graph.wires, crate::graph_view::Wires::Selected);
+    h.get_by_label("Bookmarks").click();
+    h.run();
+    h.get_by_label("Add Bookmark").click();
+    h.run();
+    assert_eq!(h.state().session.document().extras.bookmarks.len(), 1);
+    assert!(h.state().session.can_undo());
+}
+
+#[test]
+fn f_fits_the_view_by_key() {
+    let mut h = harness(Cli { template: Some("synth".into()), ..Cli::default() });
+    h.state_mut().graph.zoom = 2.0;
+    h.state_mut().graph.pan = vec2(-3000.0, 0.0);
+    h.run();
+    h.key_press(Key::F);
+    h.run();
+    h.run();
+    assert!(h.state().graph.zoom <= 1.0);
+}
+
+#[test]
+fn a_node_the_engine_cannot_run_wears_a_mark_that_says_why() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let mut spec = weavecraft_nodes::spec("control.value", [60.0, 60.0]).unwrap();
+    spec.kind = "future.thing".into();
+    spec.name = "Future".into();
+    app.apply(Command::AddNode { node: spec });
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    assert!(h.query_all_by_label_contains("Future has a problem").next().is_some(), "the mark is labelled with the problem");
+    assert!(h.state().runner.problems().values().all(|p| p.error));
+}
+
+#[test]
+fn the_console_lists_values_and_watches_an_output() {
+    let mut app = synth_app();
+    app.runner.run_for(0.2);
+    let mut h = panel(app, crate::live_panels::console);
+    let first = h.query_all_by_label_contains("Watch ").next().map(|n| n.accesskit_node().label().unwrap_or_default().to_string()).unwrap();
+    h.get_by_label(&first).click();
+    h.run();
+    let outs: Vec<_> = h.state().session.document().graph.nodes().map(|n| (n.id, n.outputs.len())).collect();
+    assert!(outs.iter().any(|(id, n)| (0..*n).any(|k| h.state().runner.is_watched(*id, k))), "the ticked output is watched");
+}
+
+#[test]
+fn the_monitor_shows_the_load_and_the_dearest_nodes() {
+    let mut app = synth_app();
+    app.runner.run_for(0.3);
+    let mut h = panel(app, crate::live_panels::monitor);
+    assert!(h.query_all_by_label_contains("Load").next().is_some());
+    assert!(h.query_all_by_label("Nodes by cost").next().is_some());
+    assert!(!h.state().runner.cook_table().is_empty());
+    h.get_by_label("Reset").click();
+    h.run();
+    assert!(h.state().runner.cook_table().is_empty());
+}
+
+#[test]
+fn a_macro_is_made_and_moved_from_the_dashboard() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node("audio.osc");
+    let mut h = panel(app, crate::live_panels::dashboard);
+    h.get_by_label("Add Macro").click();
+    h.run();
+    let m = h.state().session.document().extras.macros.clone();
+    assert_eq!(m.len(), 1);
+    let osc = h.state().selected;
+    let target = weavecraft_graph::MacroTarget { node: osc.unwrap(), key: "freq".into(), from: 100.0, to: 500.0 };
+    h.state_mut().apply(Command::SetMacro { name: m[0].name.clone(), targets: vec![target] });
+    h.run();
+    h.query_all_by_label(&m[0].name).find(|n| n.accesskit_node().role() == egui::accesskit::Role::Slider).unwrap().focus();
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    let doc = h.state().session.document();
+    assert!(doc.extras.macros[0].value > 0.0, "the macro moved");
+    assert!(doc.graph.node(osc.unwrap()).unwrap().params["freq"] > 100.0, "and the parameter with it");
+    h.state_mut().undo();
+    assert_eq!(h.state().session.document().extras.macros[0].value, 0.0);
+}
+
+#[test]
+fn the_morph_pad_blends_snapshots_by_keys() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node("audio.osc");
+    let osc = app.selected.unwrap();
+    app.apply(Command::SetParam { id: osc, key: "freq".into(), value: Some(100.0) });
+    app.apply(Command::SaveSnapshot { name: "low".into() });
+    app.apply(Command::SetParam { id: osc, key: "freq".into(), value: Some(900.0) });
+    app.apply(Command::SaveSnapshot { name: "high".into() });
+    app.apply(Command::SetMorphCorner { corner: 0, snapshot: Some("low".into()) });
+    app.apply(Command::SetMorphCorner { corner: 1, snapshot: Some("high".into()) });
+    let mut h = panel(app, crate::live_panels::morph);
+    h.get_by_label_contains("Morph pad").focus();
+    h.run();
+    for _ in 0..10 {
+        h.key_press(Key::ArrowRight);
+        h.run();
+    }
+    let x = h.state().session.document().extras.morph.x;
+    assert!((x - 0.5).abs() < 1.0e-6, "{x}");
+    let f = h.state().session.document().graph.node(osc).unwrap().params["freq"];
+    assert!((f - 500.0).abs() < 1.0e-6, "{f}");
+}
+
+#[test]
+fn variations_render_in_the_background_into_named_files() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-var-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("foley".into()), ..Cli::default() });
+    app.ui.variations.dir = dir.display().to_string();
+    app.ui.variations.plan.count = 2;
+    app.ui.variations.plan.seconds = 0.3;
+    app.ui.variations.plan.name = "steel hit".into();
+    let mut h = panel(app, |app, ui| {
+        crate::foley_panels::poll_batch(app, ui.ctx());
+        crate::foley_panels::variations_panel(app, ui)
+    });
+    h.get_by_label("Render Variations").click();
+    for _ in 0..200 {
+        h.run();
+        if h.state().ui.variations.job.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(h.state().ui.variations.job.is_none(), "the batch finished: {}", h.state().status);
+    assert_eq!(h.state().ui.variations.last.len(), 2);
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|n| n.contains("SteelHit")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_picture_follows_the_transport() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-pic-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for i in 0..3u8 {
+        let mut png = Vec::new();
+        craft_png::write_8bit(&mut png, 2, 2, craft_png::Layout::Rgba, &[i * 80; 16]).unwrap();
+        std::fs::write(dir.join(format!("f{i}.png")), png).unwrap();
+    }
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.apply(Command::SetTransport { transport: weavecraft_graph::Transport { frame_rate: 10.0, ..Default::default() } });
+    app.apply(Command::AddMedia {
+        media: weavecraft_graph::MediaRef { name: "shot".into(), path: dir.display().to_string(), kind: weavecraft_graph::MediaKind::Sequence },
+    });
+    app.runner.run_for(0.25);
+    let h = panel(app, crate::foley_panels::picture_panel);
+    assert!(h.query_all_by_label_contains("Frame 3 of 3").next().is_some(), "0.25 s at 10 fps is the third picture");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_document_that_needs_missing_models_says_so_and_downloads_nothing_unasked() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let mut spec = weavecraft_nodes::spec("control.value", [0.0, 0.0]).unwrap();
+    spec.kind = "ai.depth".into();
+    app.apply(Command::AddNode { node: spec });
+    app.ui.models_told = false;
+    app.check_models();
+    assert_eq!(app.ui.dialog, crate::state::Dialog::Models);
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    assert!(h.query_all_by_label_contains("AI depth").next().is_some());
+    assert!(h.query_all_by_label("Nothing is downloaded until you say so.").next().is_some());
+    h.get_by_label_contains("Download").click();
+    h.run();
+    assert!(h.state().status.contains("not downloaded"), "{}", h.state().status);
+    h.get_by_label("Not Now").click();
+    h.run();
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
+}
+
+#[test]
+fn dropping_a_render_on_the_window_restores_its_graph() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-drop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = weavecraft_nodes::demos::template("visuals").unwrap();
+    let png = dir.join("r.png");
+    weavecraft_media::render::render_files(&doc, 0.2, None, Some(&png), true).unwrap();
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    assert!(app.session.document().graph.is_empty());
+    app.open_bytes(&std::fs::read(&png).unwrap(), "r.png");
+    assert_eq!(app.session.document().graph, doc.graph);
+    assert!(app.status.contains("Restored"), "{}", app.status);
+    // by path too, and a file with no graph says so and changes nothing
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.open_path(&png);
+    assert_eq!(app.session.document().graph.node_count(), doc.graph.node_count());
+    let plain = dir.join("plain.png");
+    weavecraft_media::render::render_files(&doc, 0.2, None, Some(&plain), false).unwrap();
+    app.open_path(&plain);
+    assert!(app.status.contains("does not carry"), "{}", app.status);
+    assert_eq!(app.session.document().graph.node_count(), doc.graph.node_count());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_open_dialog_opens_a_render_by_path() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-open-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = weavecraft_nodes::demos::template("synth").unwrap();
+    let wav = dir.join("r.wav");
+    weavecraft_media::render::render_files(&doc, 0.2, Some(&wav), None, true).unwrap();
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.ui.dialog = crate::state::Dialog::Open;
+    app.ui.open_path = wav.display().to_string();
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    h.get_by_label("Open").click();
+    h.run();
+    assert_eq!(h.state().session.document().graph, doc.graph);
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

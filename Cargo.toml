@@ -19,6 +19,7 @@ weavecraft-vision = { path = "crates/vision" }
 weavecraft-spectral = { path = "crates/spectral" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
+weavecraft-media = { path = "crates/media" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
@@ -38,11 +39,13 @@ craft-window = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false }
+craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-gpu-device = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 
 # foundation
 thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"

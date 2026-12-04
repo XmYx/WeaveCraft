@@ -41,6 +41,8 @@ pub struct WeaveApp {
     pub lib_filter: String,
     /// Whether the Footage view draws the tracks.
     pub footage_overlay: bool,
+    /// What the console, monitor, dashboard, morph pad and Foley panels keep.
+    pub ui: crate::state::UiState,
     /// The Spectral workspace's clip, notes and stems.
     pub clip: crate::clip::ClipState,
     /// The Stems pane's spectrogram texture and what it shows.
@@ -86,7 +88,7 @@ impl WeaveApp {
             // a screenshot shows the graph already running
             runner.run_for(1.5);
         }
-        WeaveApp {
+        let mut app = WeaveApp {
             session,
             workspace,
             docks: Docks::default(),
@@ -99,6 +101,7 @@ impl WeaveApp {
             graph: crate::graph_view::GraphView::default(),
             lib_filter: String::new(),
             footage_overlay: true,
+            ui: crate::state::UiState::default(),
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
             clip_spec: None,
             preview: None,
@@ -106,7 +109,9 @@ impl WeaveApp {
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
             screenshot: cli.screenshot,
             shot_done: Arc::new(AtomicBool::new(false)),
-        }
+        };
+        app.check_models();
+        app
     }
 
     /// Unsaved work would hold the window open while a prompt asks (phase 2); screenshots close.
@@ -188,6 +193,8 @@ impl WeaveApp {
                 self.graph = crate::graph_view::GraphView::default();
                 self.selected = None;
                 self.status = tlf!("New from template: {name}", name = id);
+                self.ui.models_told = false;
+                self.check_models();
             }
             Err(e) => self.status = e.to_string(),
         }
@@ -275,11 +282,13 @@ impl WeaveApp {
         let ctx = ui.ctx().clone();
         self.shortcuts(&ctx);
         self.advance(&ctx);
+        self.ui.note_frame(ctx.input(|i| i.unstable_dt));
         let pal = self.theme.palette(self.light);
         let bar = egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("top-bar").exact_size(TOP_BAR_H).frame(bar).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status").frame(bar.inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| self.status_bar(ui));
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::dock::show(self, ui));
+        crate::dialogs::show(self, &ctx);
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -330,8 +339,24 @@ impl WeaveApp {
                     }
                 }
             });
+            if ui.button(tl!("Open File…")).on_hover_text(tl!("A .weave file, a render that carries its graph, or a package")).clicked() {
+                self.ui.dialog = crate::state::Dialog::Open;
+                ui.close();
+            }
             if ui.button(tl!("Save")).on_hover_text("Ctrl+S").clicked() {
                 self.save();
+                ui.close();
+            }
+            if ui.button(tl!("Render to Files…")).clicked() {
+                self.ui.dialog = crate::state::Dialog::Render;
+                ui.close();
+            }
+            if ui.button(tl!("Package Project…")).clicked() {
+                self.ui.dialog = crate::state::Dialog::Package;
+                ui.close();
+            }
+            if ui.button(tl!("Check Models…")).clicked() {
+                self.ui.dialog = crate::state::Dialog::Models;
                 ui.close();
             }
         });
@@ -447,7 +472,12 @@ impl WeaveApp {
                 } else {
                     tl!("Engine stopped").to_string()
                 };
-                let text = format!("{} · {} · {} Hz · {} fps · {} BPM · {}", self.theme.name, engine, t.sample_rate, t.frame_rate, t.bpm, dirty);
+                let load = if self.playing {
+                    format!(" · {}", tlf!("Load {percent}%", percent = format!("{:.0}", self.runner.monitor().load() * 100.0)))
+                } else {
+                    String::new()
+                };
+                let text = format!("{} · {}{} · {} Hz · {} fps · {} BPM · {}", self.theme.name, engine, load, t.sample_rate, t.frame_rate, t.bpm, dirty);
                 ui.label(egui::RichText::new(text).color(pal.weak));
             });
         });

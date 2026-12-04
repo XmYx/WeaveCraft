@@ -10,14 +10,18 @@
 mod i18n;
 mod app;
 mod clip;
+mod dialogs;
 mod dock;
+mod foley_panels;
 mod footage;
 mod framework;
 mod graph_view;
+mod live_panels;
 mod notes_view;
 mod panels;
 #[cfg(test)]
 mod spectral_ui_tests;
+mod state;
 mod stems_view;
 mod theme;
 #[cfg(test)]

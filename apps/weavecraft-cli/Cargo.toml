@@ -16,6 +16,8 @@ workspace = true
 
 [dependencies]
 weavecraft-engine = { workspace = true }
+weavecraft-format = { workspace = true }
+weavecraft-media = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-vision = { workspace = true }

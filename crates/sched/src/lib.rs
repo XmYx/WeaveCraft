@@ -51,6 +51,8 @@ pub struct Cook {
     pub max_us: f32,
     /// Ticks measured.
     pub calls: u64,
+    /// All the time measured, for each node's share of the total.
+    pub total_us: f64,
 }
 
 impl Cook {
@@ -58,6 +60,7 @@ impl Cook {
         self.last_us = us;
         self.avg_us = if self.calls == 0 { us } else { self.avg_us + (us - self.avg_us) * 0.05 };
         self.max_us = self.max_us.max(us);
+        self.total_us += f64::from(us);
         self.calls += 1;
     }
 }
@@ -166,6 +169,8 @@ pub struct Runner {
     dropped: u64,
     warnings: Vec<String>,
     problems: BTreeMap<NodeId, Problem>,
+    /// Mixed into every node's seed, so a batch can make takes that differ.
+    seed: u64,
     probes: BTreeMap<(NodeId, usize), std::collections::VecDeque<f32>>,
     monitor: Monitor,
 }
@@ -194,6 +199,12 @@ pub struct Rendered {
 impl Runner {
     /// A runner for `doc`, with blocks of `block` frames (held to 16..=4096).
     pub fn new(doc: &Document, block: usize) -> Runner {
+        Runner::with_seed(doc, block, 0)
+    }
+
+    /// A runner whose random nodes (noise, footsteps, rain) draw from `seed`: the same seed gives
+    /// the same sound, another gives a take that differs. Seed 0 is what [`Runner::new`] uses.
+    pub fn with_seed(doc: &Document, block: usize, seed: u64) -> Runner {
         let mut r = Runner {
             transport: doc.transport.sanitized(),
             block: block.clamp(16, 4096),
@@ -211,6 +222,7 @@ impl Runner {
             dropped: 0,
             warnings: Vec::new(),
             problems: BTreeMap::new(),
+            seed,
             probes: BTreeMap::new(),
             monitor: Monitor::default(),
         };
@@ -235,7 +247,11 @@ impl Runner {
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
             let (proc, outputs, ticks) = match (kept, def) {
                 (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks),
-                (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0),
+                (_, Some(d)) => (
+                    Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0.wrapping_add(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) })),
+                    vec![Value::None; d.outputs.len()],
+                    0,
+                ),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
                     self.problems.insert(node.id, Problem { error: true, text: format!("unknown node type `{}`; it does nothing", node.kind) });
@@ -650,7 +666,12 @@ fn topo(slots: &[Slot], members: &[usize]) -> (Vec<usize>, usize) {
 
 /// Renders `doc` offline for `seconds`.
 pub fn render(doc: &Document, seconds: f64) -> Rendered {
-    let mut r = Runner::new(doc, DEFAULT_BLOCK);
+    render_seeded(doc, seconds, 0)
+}
+
+/// Renders `doc` offline for `seconds` with its random nodes seeded by `seed`.
+pub fn render_seeded(doc: &Document, seconds: f64, seed: u64) -> Rendered {
+    let mut r = Runner::with_seed(doc, DEFAULT_BLOCK, seed);
     r.run_for(seconds);
     Rendered { sample_rate: r.sample_rate(), audio: r.take_audio(), frame: r.frame.clone(), frames: r.frames, warnings: r.warnings.clone(), dropped: r.dropped }
 }
@@ -897,5 +918,17 @@ mod tests {
         // 0 / 0 is guarded by the node, so nothing is marked and the output stays finite
         assert!(r.output(div, 0).and_then(Value::control).is_some_and(f64::is_finite));
         assert!(!r.problems().contains_key(&div));
+    }
+
+    #[test]
+    fn a_seed_makes_another_take_and_the_same_seed_the_same_take() {
+        let mut d = Document::new("t");
+        let rain = add(&mut d, "foley.rain", &[]);
+        let out = add(&mut d, "audio.out", &[]);
+        wire(&mut d, rain, 0, out, 0);
+        let a = render_seeded(&d, 0.3, 7);
+        assert_eq!(a.audio, render_seeded(&d, 0.3, 7).audio);
+        assert_ne!(a.audio, render_seeded(&d, 0.3, 8).audio);
+        assert_eq!(render(&d, 0.3).audio, render_seeded(&d, 0.3, 0).audio, "seed 0 is the plain render");
     }
 }
