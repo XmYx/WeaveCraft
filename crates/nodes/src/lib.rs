@@ -22,7 +22,7 @@ pub mod analysis;
 mod audio;
 mod control;
 pub mod demos;
-mod fft;
+pub mod fft;
 mod foley;
 mod fx;
 mod geometry;
