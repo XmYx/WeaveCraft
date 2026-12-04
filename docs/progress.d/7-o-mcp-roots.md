@@ -1,0 +1,1 @@
+- 2026-12-04: House rule 18: `weavecraft-cli mcp` refuses to start without `--automation-read-root` and `--automation-write-root`, and its file tools (open, save, render, variations, package and the media a package copies) refuse paths outside them, after resolving `..` and links.

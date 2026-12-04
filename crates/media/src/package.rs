@@ -106,7 +106,7 @@ pub fn package(doc: &Document, base: &Path, out: &Path) -> Result<Report, String
         "nodes": doc.graph.node_count(),
         "media": manifest_media,
         "missing_media": report.missing,
-        "models": models::needs(&doc).iter().map(|n| n.model.id).collect::<Vec<_>>(),
+        "models": models::needs(&doc, weavecraft_ai::runtime()).iter().map(|n| n.card.id).collect::<Vec<_>>(),
     });
     zip.add("manifest.json", manifest.to_string().as_bytes(), Compression::Deflated).map_err(|e| e.to_string())?;
     zip.add(PROJECT, &project, Compression::Deflated).map_err(|e| e.to_string())?;

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, limits};
 
 pub mod extras;
-pub use extras::{Bookmark, Extras, Macro, MacroTarget, MediaKind, MediaRef, Morph, ParamValue, Snapshot};
+pub use extras::{Bookmark, CameraSetting, DeviceSettings, Extras, Macro, MacroTarget, MediaKind, MediaRef, Morph, ParamValue, Snapshot};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
