@@ -234,3 +234,39 @@ fn the_model_check_lists_what_a_document_needs() {
     assert_eq!(r["missing"].as_array().map(Vec::len), Some(0));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_recording_finds_foley_patches_and_fits_one() {
+    let d = scratch("foley");
+    let doc = d.join("f.weave");
+    let wav = d.join("f.wav");
+    assert!(cli().args(["new", doc.to_str().unwrap(), "--template", "foley"]).output().unwrap().status.success());
+    let out = cli().args(["render", doc.to_str().unwrap(), "--seconds", "2", "--wav", wav.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = cli().args(["foley", "match", wav.to_str().unwrap(), "--top", "3"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(3));
+    let fitted = d.join("fitted.weave");
+    let out = cli().args(["foley", "fit", wav.to_str().unwrap(), "--out", fitted.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(fitted.exists());
+    let out = cli().args(["foley", "match", d.join("missing.wav").to_str().unwrap()]).output().unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn models_are_listed_with_their_licences() {
+    let d = scratch("models");
+    let out = cli().env("WEAVECRAFT_MODELS", &d).arg("models").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let first = &list[0];
+    assert_eq!(first["licence"], "Apache-2.0");
+    assert_eq!(first["status"], "needs agreement");
+    // Nothing downloads without --agree.
+    let out = cli().env("WEAVECRAFT_MODELS", &d).args(["models", "get", "depth-small"]).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--agree"));
+    assert!(!d.join("depth-small").exists());
+}

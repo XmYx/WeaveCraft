@@ -40,6 +40,9 @@
 //! weavecraft-cli models [file.weave]              list the AI models (or the ones a document needs) as JSON
 //! weavecraft-cli models get <id> --agree          agree to a model's licence and download it
 //! weavecraft-cli models remove <id>               delete a model's files and withdraw the agreement
+//! weavecraft-cli foley match <recording> [--top N] the Foley patches that sound most like a recording, as JSON
+//! weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
+//!                                                 find a Foley model's parameters from a recording
 //! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
@@ -95,6 +98,8 @@ const USAGE: &str = "usage:
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
+  weavecraft-cli foley match <recording> [--top N]
+  weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
   weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
   weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
@@ -307,6 +312,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         Some("live") => live::run(&path(1)?, args),
         Some("live-bench") => live::bench(args),
         Some("models") => models(&args[1..]).map(|()| 0),
+        Some("foley") => foley(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {
                 print!("{}", spectral::USAGE);
@@ -359,6 +365,60 @@ fn card_json(card: &weavecraft_ai::ModelCard, status: &weavecraft_ai::ModelStatu
         "credit": card.credit,
         "status": status_json(status),
     })
+}
+
+/// The largest recording `foley` reads.
+const MAX_RECORDING_BYTES: u64 = 512 << 20;
+
+/// A recording as mono samples (channels averaged).
+fn recording(path: &Path) -> Result<weavecraft_foley_match::Recording, String> {
+    let len = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if len > MAX_RECORDING_BYTES {
+        return Err(format!("{} is larger than {} MB", path.display(), MAX_RECORDING_BYTES >> 20));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ext = path.extension().and_then(|e| e.to_str());
+    let (_, buffer) = craft_audio::decode(&bytes, ext).map_err(|e| format!("{}: {e}", path.display()))?;
+    let channels = buffer.channels.len().max(1) as f32;
+    let frames = buffer.frames();
+    let mono: Vec<f32> = (0..frames).map(|i| buffer.channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() / channels).collect();
+    weavecraft_foley_match::Recording::new(f64::from(buffer.sample_rate), mono)
+}
+
+fn match_json(m: &weavecraft_foley_match::Match) -> serde_json::Value {
+    json!({ "name": m.patch.name, "kind": m.patch.kind, "distance": m.distance, "params": m.patch.params })
+}
+
+/// `foley match <recording> [--top N]`, `foley fit <recording> [--start NAME] [--out file]`.
+fn foley(args: &[String]) -> Result<(), String> {
+    let file = args.get(1).map(PathBuf::from).ok_or_else(|| USAGE.to_string())?;
+    let rec = recording(&file)?;
+    let library = weavecraft_foley_match::library();
+    match args.first().map(String::as_str) {
+        Some("match") => {
+            let top = flag(args, "--top").and_then(|v| v.parse::<usize>().ok()).unwrap_or(5).clamp(1, 100);
+            let ranked = weavecraft_foley_match::rank(&rec, &library);
+            let list: Vec<_> = ranked.iter().take(top).map(match_json).collect();
+            println!("{}", json!(list));
+            Ok(())
+        }
+        Some("fit") => {
+            let start = match flag(args, "--start") {
+                Some(name) => library.iter().find(|p| p.name == name).cloned().ok_or_else(|| format!("no patch `{name}`; see `weavecraft-cli foley match`"))?,
+                None => weavecraft_foley_match::rank(&rec, &library).into_iter().next().map(|m| m.patch).ok_or("the library is empty")?,
+            };
+            let fitted = weavecraft_foley_match::fit(&rec, &start, 24);
+            if let Some(out) = flag(args, "--out").map(PathBuf::from) {
+                let title = format!("{} (fitted)", fitted.patch.name);
+                let doc = weavecraft_foley_match::document(&fitted.patch, &title).ok_or("the patch could not be made into a document")?;
+                let mut s = Session::from_document(doc).map_err(|e| e.to_string())?;
+                s.save(Some(&out)).map_err(|e| e.to_string())?;
+            }
+            println!("{}", match_json(&fitted));
+            Ok(())
+        }
+        _ => Err(USAGE.to_string()),
+    }
 }
 
 /// `models [file]`, `models get <id> --agree`, `models remove <id>`.

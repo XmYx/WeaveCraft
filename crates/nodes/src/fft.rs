@@ -1,4 +1,4 @@
-//! A small in-place radix-2 complex FFT for the spectral nodes.
+//! A small in-place radix-2 complex FFT for the spectral nodes (and Foley matching).
 //!
 //! craft-audio-dsp has an equivalent planned FFT, but it is crate-private (`pub(crate) mod fft`);
 //! making it public there is recorded as an API gap in docs/ROADMAP.md, and this copy goes when
@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 
 /// A planned transform of one power-of-two size.
 #[derive(Clone, Debug)]
-pub(crate) struct Fft {
+pub struct Fft {
     n: usize,
     cos: Vec<f32>,
     sin: Vec<f32>,
@@ -17,7 +17,7 @@ pub(crate) struct Fft {
 
 impl Fft {
     /// A transform of `n` points, rounded up to a power of two between 4 and 65536.
-    pub(crate) fn new(n: usize) -> Fft {
+    pub fn new(n: usize) -> Fft {
         let n = n.clamp(4, 1 << 16).next_power_of_two();
         let bits = n.trailing_zeros();
         let rev = (0..n).map(|i| i.reverse_bits() >> (usize::BITS - bits)).collect();
@@ -25,12 +25,17 @@ impl Fft {
         Fft { n, cos, sin, rev }
     }
 
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.n
     }
 
+    /// Never true: a transform has at least four points.
+    pub fn is_empty(&self) -> bool {
+        self.n == 0
+    }
+
     /// Transforms `re` and `im` in place (both `len()` long); `inverse` also scales by 1/n.
-    pub(crate) fn run(&self, re: &mut [f32], im: &mut [f32], inverse: bool) {
+    pub fn run(&self, re: &mut [f32], im: &mut [f32], inverse: bool) {
         if re.len() != self.n || im.len() != self.n {
             return;
         }
@@ -72,7 +77,7 @@ impl Fft {
 }
 
 /// A periodic Hann window of `n` points.
-pub(crate) fn hann(n: usize) -> Vec<f32> {
+pub fn hann(n: usize) -> Vec<f32> {
     (0..n).map(|k| 0.5 - 0.5 * (TAU * k as f32 / n as f32).cos()).collect()
 }
 
