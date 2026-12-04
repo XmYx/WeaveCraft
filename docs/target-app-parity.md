@@ -78,7 +78,7 @@ The engine's home: patch, perform and map outputs.
 | Video I/O: network video, shared GPU textures, capture cards, SMPTE timecode | RES, TD | M | L | P1 |
 | MIDI and OSC learn, DMX, Art-Net, sACN, lasers | TD, RES | M | L | P1 |
 | Perform mode: custom control panels over a running graph | TD, MAX | M | M | P0 |
-| Diffusion, segmentation and depth nodes on local models | CUI, RES | M | L | P1 |
+| Diffusion, segmentation and depth nodes on local models | CUI, RES | P | L | P1; P: AI Depth, AI Select (clicks or tracked points to a soft mask and cut-out) and AI Image (diffusion from noise or repainting a texture) run on local models through the Burn engine, after a consented, hash-checked download; text-prompted diffusion through a local image server is next (2026-12-04) |
 | Export a graph to a plugin, a web page or a small device | MAX | M | XL | P2 |
 | Scripting inside the graph | TD, MAX | M | M | P1 (Rhai, as ToonCraft) |
 | Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: typed tools to set, connect, move and remove, describe, probe, profile, variations, package, open_file and a command catalogue, over one undo history; control of an open window is next (2026-12-04) |
