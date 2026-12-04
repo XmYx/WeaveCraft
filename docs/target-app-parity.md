@@ -224,13 +224,13 @@ Gaussian splat training, editing and rendering.
 | PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
 | Agent tools to select, edit, transform and export | SS | P | S | P0 (MCP); P: splat_open, splat_info, splat_select, splat_transform, splat_apply (hide, lock, split, duplicate, delete), undo, export to PLY, compressed PLY or SPZ, and render to PNG, on the same commands as the viewer (2026-12-04) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
-| Measure and annotate in a splat scene | SS | M | S | P2 (research row) |
-| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Measure and annotate in a splat scene | SS | D | S | P2 (research row); D: Measure tool (distance, path, angle) and Note tool; notes and cameras are saved beside the exported file (2026-12-04) |
+| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu in the Splat View: band 0 to 3, tone mapping (linear, soft, filmic), exposure and field of view (2026-12-04) |
 | Splat data panel: per-property histograms that select splats by value | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Hide and lock splats; split a selection into its own object or duplicate it | SS | M | S | P1 (UI capture, 2026-12-04) |
-| Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Hide and lock splats; split a selection into its own object or duplicate it | SS | D | S | P1 (UI capture, 2026-12-04); D: Selection panel and keys H, L: hide, lock, show all, unlock all, split and duplicate the selection, each one undo step (2026-12-04) |
+| Camera-pose and bounding-box overlays, grid plane choice | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu: grid on the floor, wall or side plane, bounding box, camera poses; Add Camera at View keeps a pose (2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
+| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | P | S | P2 (UI capture, 2026-12-04); P: one HTML page with orbit, turntable, camera tour, notes and three levels of detail that load in turn; the page is checked in code, not yet in a browser; no zip form (2026-12-04) |
 | 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | P | M | P1 (online research, 2026-12-04); P: `.4dgs` and frame-sequence clips, loop/once/ping-pong and speed, several clips sampled in sync on one timeline, rendered on the GPU (`splat4d render`); not yet on the app's timeline (2026-12-04) |
 | Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | P | L | P2 (online research, 2026-12-04); P: `build_clip` (nearest-neighbour correspondence with colour, births and deaths with fades, temporal smoothing); reading PLY frame folders follows with the splat format crate (2026-12-04) |
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | P | M | P2 (online research, 2026-12-04); P: sections simplified and stitched with ids kept, A/B/difference images and SSIM over time (`splat4d simplify` reports it); no compare view in the app yet (2026-12-04) |
@@ -242,9 +242,9 @@ Gaussian splat training, editing and rendering.
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
 | Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
 | Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | M | M | P2 (online research, 2026-12-04) |
-| Geospatial or marker-based real-world scale and alignment | PS | M | S | P2 (online research, 2026-12-04) |
+| Geospatial or marker-based real-world scale and alignment | PS | D | S | P2 (online research, 2026-12-04); D: set the scale from a measured known length, level the ground from three points, set the origin, and anchor the origin to latitude, longitude and height (2026-12-04) |
 | Headset view over OpenXR for checking a splat scene | PS, SPT | M | L | P2 (online research, 2026-12-04) |
-| Collision-voxel export for walkable published scenes | SS | M | S | P2 (online research, 2026-12-04) |
+| Collision-voxel export for walkable published scenes | SS | D | S | P2 (online research, 2026-12-04); D: Export Collision Voxels: solid cells and walkable columns with head room, in .wcvx (2026-12-04) |
 
 ## Foley
 
