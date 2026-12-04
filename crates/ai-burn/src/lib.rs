@@ -16,6 +16,7 @@ pub mod device;
 pub mod image;
 pub mod nn;
 pub mod segment;
+pub mod stems;
 mod weights;
 
 #[cfg(test)]
