@@ -11,11 +11,13 @@ rust-version = "1.95"
 repository = "https://github.com/XmYx/WeaveCraft"
 
 [workspace.dependencies]
-# internal (layer order: core → graph → format → spectral → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
+# internal (layer order: core → graph → format → ai → spectral → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
 weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
 weavecraft-vision = { path = "crates/vision" }
+weavecraft-ai = { path = "crates/ai" }
+weavecraft-ai-burn = { path = "crates/ai-burn" }
 weavecraft-spectral = { path = "crates/spectral" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
@@ -24,6 +26,7 @@ weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
 weavecraft-splat4d = { path = "crates/splat4d" }
+weavecraft-rt-io = { path = "crates/rt-io" }
 
 # shared Craft libraries (storytold/craft-libs), pinned by commit at ToonCraft's pin
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -41,6 +44,8 @@ craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a
 craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false }
 craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-ai-core = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-ai = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-gpu-device = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 
 # foundation
@@ -51,8 +56,17 @@ serde_json = "1"
 log = "0.4"
 # linear algebra for the tracker and camera solver (Apache-2.0)
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+
+# model execution (weavecraft-ai-burn): the same Burn pin as the suite's AI engines
+burn = { version = "=0.22.1", default-features = false, features = ["std", "ndarray", "wgpu", "rayon", "simd"] }
+burn-store = "=0.22.1"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+
+# real time: only weavecraft-rt-io may depend on these (AGENTS.md §0)
+cpal = { version = "0.18", default-features = false }
+rtrb = "0.4"
+allocation-counter = "0.8"
 
 # ui
 egui = "0.37"

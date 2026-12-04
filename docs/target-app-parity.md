@@ -13,17 +13,17 @@ files or assets.
 | | Value | Kind |
 |---|---|---|
 | In-scope feature rows | 177 | counted |
-| Done / exceeds / partial / missing | 10 / 0 / 47 / 120 | counted |
+| Done / exceeds / partial / missing | 10 / 0 / 36 / 131 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **18.9 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **22.7 %** | counted |
-| Size-weighted parity over all rows, no area weights | 20.2 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **15.8 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **16.2 %** | counted |
+| Size-weighted parity over all rows, no area weights | 15.1 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
 | Live | 30 (30 %) | 72 | 7 | 0 | 6 | 59 | 0 | 14 % | 8 % |
 | Spectral | 25 (25 %) | 30 | 0 | 0 | 14 | 16 | 0 | 23 % | 28 % |
-| Track | 20 (20 %) | 27 | 0 | 0 | 12 | 15 | 0 | 22 % | 35 % |
+| Track | 20 (20 %) | 27 | 0 | 0 | 1 | 26 | 0 | 2 % | 2 % |
 | Splat | 15 (15 %) | 31 | 0 | 0 | 11 | 20 | 0 | 18 % | 27 % |
 | Foley | 10 (10 %) | 17 | 3 | 0 | 4 | 10 | 0 | 29 % | 23 % |
 <!-- parity:end -->
@@ -131,8 +131,8 @@ The engine's home: patch, perform and map outputs.
 | Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
 | Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
 | Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
-| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | M | M | P0 (user request, 2026-12-04) |
-| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | M | L | P0 (user request, 2026-12-04) |
+| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | P | M | P0 (user request, 2026-12-04); P: the Devices pane picks devices, input channels and buffer size and shows latency, dropouts and meters; a Live Audio In node takes a channel, a pair or a mix, with gain and monitoring; also `weavecraft-cli live`; not yet checked across interfaces (2026-12-04) |
+| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | P | L | P0 (user request, 2026-12-04); P: every audio node runs on live input on the audio clock thread, a ring of two blocks ahead of the device; `weavecraft-cli live-bench` measures each node against its block time (docs/performance.md) (2026-12-04) |
 | Live video input from webcams and USB (UVC) cameras: device, format, resolution and frame-rate choice | TD, RES, VV | M | M | P0 (user request, 2026-12-04) |
 | Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
 | Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |

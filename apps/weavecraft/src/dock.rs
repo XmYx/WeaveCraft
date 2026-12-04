@@ -48,10 +48,11 @@ pub enum Pane {
     Dashboard,
     Morph,
     Picture,
+    Devices,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 21] = [
+    pub const ALL: [Pane; 22] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -73,6 +74,7 @@ impl Pane {
         Pane::Dashboard,
         Pane::Morph,
         Pane::Picture,
+        Pane::Devices,
     ];
 
     pub fn label(self) -> String {
@@ -98,6 +100,7 @@ impl Pane {
             Pane::Dashboard => tl!("Dashboard"),
             Pane::Morph => tl!("Morph Pad"),
             Pane::Picture => tl!("Picture"),
+            Pane::Devices => tl!("Devices"),
         }
         .to_string()
     }
@@ -126,6 +129,7 @@ impl Pane {
             Pane::Dashboard => tl!("Macro controls that move many parameters."),
             Pane::Morph => tl!("Blend four parameter snapshots on a square."),
             Pane::Picture => tl!("A picture that plays in time with the transport."),
+            Pane::Devices => tl!("Audio devices: output, live input, latency and dropouts."),
         }
         .to_string()
     }
@@ -169,7 +173,7 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor])
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
@@ -256,6 +260,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Footage => crate::footage::footage(self.app, ui),
                     Pane::Console => crate::live_panels::console(self.app, ui),
                     Pane::Monitor => crate::live_panels::monitor(self.app, ui),
+                    Pane::Devices => crate::audio_io::devices_pane(self.app, ui),
                     Pane::Dashboard => crate::live_panels::dashboard(self.app, ui),
                     Pane::Morph => crate::live_panels::morph(self.app, ui),
                     Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
