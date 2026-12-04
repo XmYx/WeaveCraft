@@ -8,7 +8,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
-repository = "https://github.com/storytold/weavecraft"
+repository = "https://github.com/XmYx/WeaveCraft"
 
 [workspace.dependencies]
 # internal (layer order: core → graph → format → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
