@@ -30,6 +30,7 @@ pub mod live;
 mod physics;
 mod separation;
 mod spectral;
+pub mod spectral_models;
 mod splat;
 mod texture;
 mod track;

@@ -69,9 +69,9 @@ impl Preset {
     /// The model id that does this preset when installed.
     pub fn model(self) -> Option<&'static str> {
         match self {
-            Preset::Song => Some("sep.song4"),
-            Preset::Drums => Some("sep.drums7"),
-            Preset::Dialogue => Some("sep.dme3"),
+            Preset::Song => Some("sep-song4"),
+            Preset::Drums => Some("sep-drums7"),
+            Preset::Dialogue => Some("sep-dme3"),
             Preset::HarmonicPercussive => None,
         }
     }

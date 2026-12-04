@@ -10177,6 +10177,7 @@ dependencies = [
  "log",
  "nalgebra",
  "serde",
+ "serde_json",
  "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-graph",
