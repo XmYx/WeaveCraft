@@ -4,7 +4,7 @@
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 use weavecraft_vision::klt::{KltParams, PointTracker, State, TrackerParams};
 
-use crate::vis::{deadline, tracks, work_gray};
+use crate::vis::{Fresh, deadline, tracks, work_gray};
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, count, input, pv, set};
 
 const fn place() -> Place {
@@ -34,17 +34,22 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 }
 
 struct Auto {
+    held: Fresh,
     tracker: PointTracker,
     size: (usize, usize),
 }
 
 fn auto(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Auto { tracker: PointTracker::new(TrackerParams::default()), size: (0, 0) })
+    Box::new(Auto { held: Fresh::default(), tracker: PointTracker::new(TrackerParams::default()), size: (0, 0) })
 }
 
 impl Processor for Auto {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let Some(img) = input(i, 0).texture() else { return };
+        // a live source holds its last frame between new ones: track each frame once
+        if !self.held.fresh(img) {
+            return;
+        }
         let g = work_gray(img, pv(p, 8));
         let levels = count(pv(p, 3), 6).max(1);
         let params = TrackerParams {
@@ -126,5 +131,14 @@ mod tests {
         // the swarm moves right, so its mean motion is positive across and near zero down
         let (mx, my) = (o[4].control().unwrap(), o[5].control().unwrap());
         assert!(mx > 0.0 && my.abs() < mx, "{mx} {my}");
+        // a live source holding its last frame hands over the same image again: nothing moves,
+        // and the motion does not fall to zero as it would if the frame were tracked twice
+        let held = frame(7.5);
+        n.process(&Cx::at(0.0, 0.03, 0), &params, &[&held], &mut o);
+        let once = o[4].control().unwrap();
+        for _ in 0..3 {
+            n.process(&Cx::at(0.0, 0.03, 0), &params, &[&held], &mut o);
+        }
+        assert_eq!(o[4].control().unwrap(), once);
     }
 }
