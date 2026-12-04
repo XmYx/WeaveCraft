@@ -49,6 +49,10 @@ enum Msg {
     Update(Box<Document>),
     /// A parameter moved live (a fader, a knob): no recompile.
     Param(NodeId, String, f64),
+    /// A new output ring, for a reopened output device.
+    Output(rtrb::Producer<f32>),
+    /// A new input ring, for a reopened input device.
+    Input(rtrb::Consumer<f32>),
 }
 
 /// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
@@ -152,6 +156,26 @@ impl AudioClock {
         self.config.block * self.config.latency_blocks
     }
 
+    /// A fresh output side for a reopened output device (the old device's side is dropped
+    /// with its stream). The graph keeps running and keeps its state: the show goes on where it
+    /// was. `None` when the clock has stopped.
+    pub fn reattach_output(&self) -> Option<OutputSide> {
+        let len = self.config.block * self.config.channels * self.config.latency_blocks;
+        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        self.send(Msg::Output(p)).then(|| OutputSide { ring: c, stats: self.stats.clone() })
+    }
+
+    /// A fresh input side for a reopened input device; `None` when the clock has stopped or was
+    /// started without input.
+    pub fn reattach_input(&self) -> Option<InputSide> {
+        if self.config.input_channels == 0 {
+            return None;
+        }
+        let len = self.config.block * self.config.input_channels * (self.config.latency_blocks + 2);
+        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        self.send(Msg::Input(c)).then(|| InputSide { ring: p, stats: self.stats.clone() })
+    }
+
     /// The window's copy of the live input; given once (`None` after, or without input).
     pub fn take_input_tap(&mut self) -> Option<InputTap> {
         self.tap.take()
@@ -191,9 +215,6 @@ impl Worker {
         // Wake at least four times a block, so the ring is refilled well before the device needs it.
         let nap = (block_time / 4).max(Duration::from_micros(100));
         while !stop.load(Ordering::Relaxed) {
-            if self.out.is_abandoned() {
-                break;
-            }
             // Edits land here, between two blocks: a plan swap at a block boundary.
             loop {
                 match self.rx.try_recv() {
@@ -218,6 +239,8 @@ impl Worker {
         match msg {
             Msg::Update(doc) => self.runner.update(&doc),
             Msg::Param(id, key, value) => self.runner.set_param_live(id, &key, value),
+            Msg::Output(ring) => self.out = ring,
+            Msg::Input(ring) => self.input = Some(ring),
         }
     }
 

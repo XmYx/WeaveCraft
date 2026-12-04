@@ -52,6 +52,8 @@ pub struct WeaveApp {
     pub clip_spec: Option<((usize, usize, bool), egui::TextureHandle)>,
     /// The audio devices and, while audio is on, the real-time host.
     pub audio: crate::audio_io::AudioIo,
+    /// The cameras feeding the live video sources.
+    pub video: crate::audio_io::VideoIo,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -120,6 +122,7 @@ impl WeaveApp {
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
             clip_spec: None,
             audio: crate::audio_io::AudioIo::default(),
+            video: crate::audio_io::VideoIo::default(),
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
@@ -244,6 +247,7 @@ impl WeaveApp {
     /// stall never makes it race to catch up).
     fn advance(&mut self, ctx: &egui::Context) {
         self.check_audio();
+        self.feed_cameras();
         if !self.playing {
             return;
         }

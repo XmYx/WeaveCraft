@@ -29,6 +29,7 @@
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 //!                                                 track and solve a shot; write a COLMAP text model
 //! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
 //!                           [--buffer N] [--latency-blocks N]
 //!                                                 play on the audio devices with live input; JSON
@@ -85,6 +86,7 @@ const USAGE: &str = "usage:
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
   weavecraft-cli devices
+  weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
@@ -290,6 +292,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("devices") => {
             println!("{}", live::devices());
+            Ok(0)
+        }
+        Some("cameras") => {
+            println!("{}", live::cameras(args));
             Ok(0)
         }
         Some("live") => live::run(&path(1)?, args),

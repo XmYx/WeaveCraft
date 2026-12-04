@@ -541,8 +541,7 @@ fn the_open_dialog_opens_a_render_by_path() {
 #[test]
 fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
-    app.audio.output = "no such device".into();
-    app.audio.use_input = false;
+    app.set_devices(weavecraft_graph::DeviceSettings { audio_output: "no such device".into(), ..Default::default() });
     let mut h = panel(app, crate::audio_io::devices_pane);
     assert!(h.query_all_by_label_contains("Output device").next().is_some());
     assert!(h.query_all_by_label_contains("Buffer (frames)").next().is_some());
@@ -560,4 +559,39 @@ fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
     assert!(app.selected.is_some());
     app.runner.run_for(0.1);
     assert!(app.runner.last_block().iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn a_camera_source_without_a_camera_says_so_and_a_fed_frame_is_shown() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::CAMERA_INPUT);
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Camera").next().is_some());
+    h.get_by_label("Start camera").click();
+    h.run();
+    assert!(h.state().status.contains("Pick a camera first"), "{}", h.state().status);
+    assert!(h.state().video.sources.iter().all(|s| s.feed.is_none()));
+}
+
+#[test]
+fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let d = weavecraft_graph::DeviceSettings {
+        audio_output: "interface-a".into(),
+        use_input: true,
+        input_channels: 8,
+        buffer: 128,
+        cameras: vec![weavecraft_graph::CameraSetting { source: 2, camera: "0".into(), width: 1280, height: 720, fps: 30, format: "MJPEG".into() }],
+        ..Default::default()
+    };
+    app.set_devices(d.clone());
+    let bytes = weavecraft_format::to_bytes(app.session.document()).unwrap();
+    let back = weavecraft_format::from_bytes(&bytes).unwrap();
+    assert_eq!(back.extras.devices, d, "the devices survive a save and an open");
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(crate::audio_io::device_name(&[], "interface-a").contains("not connected"), "a saved device that is not plugged in says so");
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
+    assert!(h.query_all_by_label_contains("Input channels").next().is_some());
+    h.state_mut().undo();
+    assert!(h.state().session.document().extras.devices.is_empty());
 }

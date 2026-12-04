@@ -139,7 +139,7 @@ impl Pane {
             Pane::Dashboard => tl!("Macro controls that move many parameters."),
             Pane::Morph => tl!("Blend four parameter snapshots on a square."),
             Pane::Picture => tl!("A picture that plays in time with the transport."),
-            Pane::Devices => tl!("Audio devices: output, live input, latency and dropouts."),
+            Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
         }
         .to_string()
     }
