@@ -9,13 +9,24 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_io;
 mod bridge;
+mod clip;
+mod dialogs;
 mod dock;
+mod foley_panels;
+mod footage;
 mod framework;
 mod graph_view;
+mod live_panels;
+mod notes_view;
 mod panels;
 mod spectral;
 mod spectral_ui;
+#[cfg(test)]
+mod spectral_ui_tests;
+mod state;
+mod stems_view;
 mod store;
 mod theme;
 #[cfg(test)]
@@ -33,6 +44,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
   --at <SECONDS>       where to open it (with --edit)
   --notify <ADDR>      tell a host on this loopback address (127.0.0.1:PORT) when the file is up and when the result is sent back
@@ -52,6 +64,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// An audio file for the Spectral workspace.
+    pub clip: Option<PathBuf>,
     /// Open this audio file for a host (`--edit`).
     pub edit: Option<bridge::Request>,
 }
@@ -71,6 +85,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             "--edit" => cli.edit = Some(bridge::Request { file: PathBuf::from(it.next().ok_or("--edit needs a file")?), ..Default::default() }),
             "--at" => {
                 let at: f64 = it.next().ok_or("--at needs seconds")?.parse().map_err(|_| "--at needs a number of seconds")?;
@@ -102,6 +117,14 @@ fn main() -> eframe::Result {
             std::process::exit(2);
         }
     };
+    // Model engines and the model folder; AI nodes say what is missing when either is absent.
+    let rt = weavecraft_ai::runtime();
+    if let Err(e) = weavecraft_ai_burn::install(rt) {
+        log::warn!("AI engines: {e}");
+    }
+    if let Some(dir) = weavecraft_ai::ModelStore::default_dir() {
+        rt.set_store(weavecraft_ai::ModelStore::new(dir));
+    }
     let size = if cli.screenshot.is_some() { [1600.0, 1000.0] } else { [1500.0, 940.0] };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("WeaveCraft").with_app_id(APP_ID).with_inner_size(size).with_min_inner_size([900.0, 600.0]),

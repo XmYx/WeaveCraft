@@ -1,0 +1,29 @@
+[package]
+name = "weavecraft-media"
+description = "WeaveCraft files out and in: renders that carry their graph, sound-effect names and metadata, batch variations, project packages, the model check and the headless runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-ai = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-format = { workspace = true }
+weavecraft-nodes = { workspace = true }
+weavecraft-sched = { workspace = true }
+craft-audio = { workspace = true }
+craft-png = { workspace = true }
+craft-atomic = { workspace = true }
+craft-zip = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]

@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 use weavecraft_core::{Clock, DataKind};
 use weavecraft_graph::{Document, NodeId, Transport};
@@ -31,6 +32,74 @@ pub const DEFAULT_BLOCK: usize = 128;
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
 const QUEUE_CAP: usize = MAX_EVENTS;
+
+/// How many probe samples one watched output keeps.
+pub const PROBE_LEN: usize = 512;
+/// The most outputs watched at once.
+pub const MAX_PROBES: usize = 64;
+/// How many block times the monitor keeps.
+pub const MONITOR_LEN: usize = 240;
+
+/// What one node's processing costs, in microseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cook {
+    /// The last tick.
+    pub last_us: f32,
+    /// A running average (an exponential one, so it follows a changing load).
+    pub avg_us: f32,
+    /// The slowest tick since the last [`Runner::reset_cook`].
+    pub max_us: f32,
+    /// Ticks measured.
+    pub calls: u64,
+    /// All the time measured, for each node's share of the total.
+    pub total_us: f64,
+}
+
+impl Cook {
+    fn add(&mut self, us: f32) {
+        self.last_us = us;
+        self.avg_us = if self.calls == 0 { us } else { self.avg_us + (us - self.avg_us) * 0.05 };
+        self.max_us = self.max_us.max(us);
+        self.total_us += f64::from(us);
+        self.calls += 1;
+    }
+}
+
+/// How the whole graph keeps up: the time each audio block took against the time it plays for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Monitor {
+    /// The last [`MONITOR_LEN`] block times, in microseconds, oldest first.
+    pub history: std::collections::VecDeque<f32>,
+    /// The time a block lasts: what the engine may spend on it before sound drops out.
+    pub budget_us: f32,
+    /// Blocks that took longer than the budget.
+    pub overruns: u64,
+}
+
+impl Monitor {
+    /// The mean of the kept block times.
+    pub fn avg_us(&self) -> f32 {
+        if self.history.is_empty() { 0.0 } else { self.history.iter().sum::<f32>() / self.history.len() as f32 }
+    }
+
+    /// The slowest of the kept block times.
+    pub fn peak_us(&self) -> f32 {
+        self.history.iter().fold(0.0, |m, v| m.max(*v))
+    }
+
+    /// The share of the budget the average block uses (1 is the limit).
+    pub fn load(&self) -> f32 {
+        if self.budget_us > 0.0 { self.avg_us() / self.budget_us } else { 0.0 }
+    }
+}
+
+/// Something wrong with one node while the graph runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// An error stops the node doing its work; otherwise it is a warning.
+    pub error: bool,
+    pub text: String,
+}
 
 /// Where an input reads from.
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +136,14 @@ impl Queue {
     }
 }
 
+/// Which live input a slot reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Live {
+    No,
+    Audio,
+    Video,
+}
+
 struct Slot {
     id: NodeId,
     kind: String,
@@ -77,6 +154,13 @@ struct Slot {
     outputs: Vec<Value>,
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
+    cook: Cook,
+    /// A live input node: the scheduler hands it the live audio channels or video sources as
+    /// its inputs.
+    live: Live,
+    /// Whether this node's processor said what stops it (a missing model, a failed job); its
+    /// problem mark goes when the processor stops saying so.
+    proc_problem: bool,
 }
 
 /// One compiled graph running in time.
@@ -102,6 +186,15 @@ pub struct Runner {
     frames: u64,
     dropped: u64,
     warnings: Vec<String>,
+    problems: BTreeMap<NodeId, Problem>,
+    /// Mixed into every node's seed, so a batch can make takes that differ.
+    seed: u64,
+    probes: BTreeMap<(NodeId, usize), std::collections::VecDeque<f32>>,
+    monitor: Monitor,
+    /// The current block of live input, one audio value per device channel.
+    live: Vec<Value>,
+    /// The newest frame of each live video source (a texture, or none yet).
+    video: Vec<Value>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -128,6 +221,12 @@ pub struct Rendered {
 impl Runner {
     /// A runner for `doc`, with blocks of `block` frames (held to 16..=4096).
     pub fn new(doc: &Document, block: usize) -> Runner {
+        Runner::with_seed(doc, block, 0)
+    }
+
+    /// A runner whose random nodes (noise, footsteps, rain) draw from `seed`: the same seed gives
+    /// the same sound, another gives a take that differs. Seed 0 is what [`Runner::new`] uses.
+    pub fn with_seed(doc: &Document, block: usize, seed: u64) -> Runner {
         let mut r = Runner {
             transport: doc.transport.sanitized(),
             block: block.clamp(16, 4096),
@@ -146,6 +245,12 @@ impl Runner {
             frames: 0,
             dropped: 0,
             warnings: Vec::new(),
+            problems: BTreeMap::new(),
+            seed,
+            probes: BTreeMap::new(),
+            monitor: Monitor::default(),
+            live: Vec::new(),
+            video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
         };
         r.update(doc);
         r
@@ -156,19 +261,26 @@ impl Runner {
     /// edited without a jump.
     pub fn update(&mut self, doc: &Document) {
         self.transport = doc.transport.sanitized();
+        let old_cook: BTreeMap<NodeId, Cook> = self.slots.iter().map(|s| (s.id, s.cook)).collect();
         let mut old: BTreeMap<NodeId, Slot> = self.slots.drain(..).map(|s| (s.id, s)).collect();
         self.index.clear();
         self.queues.clear();
         self.warnings.clear();
+        self.problems.clear();
         let (sr, fr) = (f64::from(self.transport.sample_rate), self.transport.frame_rate);
         for node in doc.graph.nodes() {
             let def = weavecraft_nodes::def(&node.kind);
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
             let (proc, outputs, ticks) = match (kept, def) {
                 (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks),
-                (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0),
+                (_, Some(d)) => (
+                    Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0.wrapping_add(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) })),
+                    vec![Value::None; d.outputs.len()],
+                    0,
+                ),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
+                    self.problems.insert(node.id, Problem { error: true, text: format!("unknown node type `{}`; it does nothing", node.kind) });
                     (None, vec![Value::None; node.outputs.len()], 0)
                 }
             };
@@ -177,10 +289,29 @@ impl Runner {
             // the definition's clock wins over what a file says
             let clock = def.map_or(node.clock, |d| d.clock);
             self.index.insert(node.id, self.slots.len());
-            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks });
+            let cook = old_cook.get(&node.id).copied().unwrap_or_default();
+            self.slots.push(Slot {
+                id: node.id,
+                kind: node.kind.clone(),
+                clock,
+                proc,
+                params,
+                inputs: vec![Src::None; n_in],
+                outputs,
+                ticks,
+                cook,
+                live: match node.kind.as_str() {
+                    weavecraft_nodes::live::AUDIO_INPUT => Live::Audio,
+                    weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
+                    _ => Live::No,
+                },
+                proc_problem: false,
+            });
         }
         self.wire(doc);
         self.plan();
+        let alive: BTreeSet<NodeId> = self.slots.iter().map(|s| s.id).collect();
+        self.probes.retain(|(id, _), _| alive.contains(id));
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
@@ -217,12 +348,14 @@ impl Runner {
             if members.is_empty() {
                 continue;
             }
-            if clock == Clock::Ai {
-                self.warnings.push("AI nodes wait for the model runtime (roadmap phase 3)".into());
-                continue;
-            }
             let (order, stuck) = topo(&self.slots, &members);
             if stuck > 0 {
+                for k in members.iter().filter(|k| !order.contains(*k)) {
+                    if let Some(s) = self.slots.get(*k) {
+                        self.problems
+                            .insert(s.id, Problem { error: true, text: "is in a loop and was skipped; break the loop with a node on another clock".into() });
+                    }
+                }
                 self.warnings.push(format!("{stuck} {} nodes are in a loop and were skipped; break the loop with a node on another clock", clock.label()));
             }
             self.plans.insert(clock, order);
@@ -256,6 +389,63 @@ impl Runner {
     /// Why parts of the graph do not run (unknown types, loops).
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// What is wrong with each node, by id: unknown types, loops, models not running, and nodes
+    /// that produced a NaN or infinity (until the next edit).
+    pub fn problems(&self) -> &BTreeMap<NodeId, Problem> {
+        &self.problems
+    }
+
+    /// What one node's processing costs.
+    pub fn cook(&self, id: NodeId) -> Option<Cook> {
+        self.index.get(&id).and_then(|k| self.slots.get(*k)).map(|s| s.cook)
+    }
+
+    /// Every node's cost, the most expensive (by average) first.
+    pub fn cook_table(&self) -> Vec<(NodeId, Cook)> {
+        let mut v: Vec<(NodeId, Cook)> = self.slots.iter().filter(|s| s.cook.calls > 0).map(|s| (s.id, s.cook)).collect();
+        v.sort_by(|a, b| b.1.avg_us.total_cmp(&a.1.avg_us).then(a.0.cmp(&b.0)));
+        v
+    }
+
+    /// Forgets the measured costs and the monitor's history.
+    pub fn reset_cook(&mut self) {
+        for s in &mut self.slots {
+            s.cook = Cook::default();
+        }
+        self.monitor = Monitor { budget_us: self.monitor.budget_us, ..Monitor::default() };
+    }
+
+    /// How the engine keeps up with the sound it makes.
+    pub fn monitor(&self) -> &Monitor {
+        &self.monitor
+    }
+
+    /// Starts keeping the last [`PROBE_LEN`] values of one node output (at most [`MAX_PROBES`]
+    /// at once). Returns whether it is watched.
+    pub fn watch(&mut self, id: NodeId, port: usize) -> bool {
+        if !self.index.contains_key(&id) {
+            return false;
+        }
+        if self.probes.len() >= MAX_PROBES && !self.probes.contains_key(&(id, port)) {
+            return false;
+        }
+        self.probes.entry((id, port)).or_default();
+        true
+    }
+
+    pub fn unwatch(&mut self, id: NodeId, port: usize) {
+        self.probes.remove(&(id, port));
+    }
+
+    pub fn is_watched(&self, id: NodeId, port: usize) -> bool {
+        self.probes.contains_key(&(id, port))
+    }
+
+    /// The kept values of a watched output, oldest first (see `Value::scalar`).
+    pub fn probe(&self, id: NodeId, port: usize) -> Vec<f32> {
+        self.probes.get(&(id, port)).map(|q| q.iter().copied().collect()).unwrap_or_default()
     }
 
     /// The last frame a texture output showed.
@@ -317,8 +507,77 @@ impl Runner {
         std::mem::take(&mut self.capture)
     }
 
+    /// Hands the next block of live input to the live input nodes: `interleaved` frames of
+    /// `channels` channels (held to the node limit). Fewer frames than a block are padded with
+    /// silence, more are cut; non-finite samples become silence. The block stays until replaced,
+    /// so a caller with no new input passes silence (or calls [`Runner::clear_live_input`]).
+    pub fn set_live_input(&mut self, interleaved: &[f32], channels: usize) {
+        let channels = channels.min(weavecraft_nodes::live::MAX_LIVE_CHANNELS);
+        if channels == 0 {
+            self.live.clear();
+            return;
+        }
+        self.live.resize(channels, Value::None);
+        for (c, v) in self.live.iter_mut().enumerate() {
+            if !matches!(v, Value::Audio(_)) {
+                *v = Value::Audio(Vec::new());
+            }
+            let Value::Audio(buf) = v else { continue };
+            buf.clear();
+            buf.resize(self.block, 0.0);
+            for (d, s) in buf.iter_mut().zip(interleaved.iter().skip(c).step_by(channels)) {
+                *d = if s.is_finite() { s.clamp(-64.0, 64.0) } else { 0.0 };
+            }
+        }
+    }
+
+    /// Hands a new frame of live video source `source` (0-based, below
+    /// [`weavecraft_nodes::live::MAX_LIVE_VIDEO`]) to the camera nodes reading it; `None` clears
+    /// the source. Cheap: the frame is shared, not copied.
+    pub fn set_live_video(&mut self, source: usize, frame: Option<Arc<Image>>) {
+        if let Some(v) = self.video.get_mut(source) {
+            *v = frame.map_or(Value::None, Value::Texture);
+        }
+    }
+
+    /// Removes the live input: live input nodes go silent.
+    pub fn clear_live_input(&mut self) {
+        self.live.clear();
+    }
+
     /// Runs one audio block and every control, physics and render tick inside it.
     pub fn step(&mut self) {
+        let started = Instant::now();
+        self.step_inner();
+        let us = started.elapsed().as_secs_f32() * 1.0e6;
+        self.monitor.budget_us = self.block as f32 / self.transport.sample_rate.max(1) as f32 * 1.0e6;
+        if us > self.monitor.budget_us {
+            self.monitor.overruns += 1;
+        }
+        self.monitor.history.push_back(us);
+        while self.monitor.history.len() > MONITOR_LEN {
+            self.monitor.history.pop_front();
+        }
+        self.sample_probes();
+    }
+
+    fn sample_probes(&mut self) {
+        if self.probes.is_empty() {
+            return;
+        }
+        let keys: Vec<(NodeId, usize)> = self.probes.keys().copied().collect();
+        for (id, port) in keys {
+            let v = self.output(id, port).and_then(Value::scalar).unwrap_or(0.0) as f32;
+            if let Some(q) = self.probes.get_mut(&(id, port)) {
+                q.push_back(v);
+                while q.len() > PROBE_LEN {
+                    q.pop_front();
+                }
+            }
+        }
+    }
+
+    fn step_inner(&mut self) {
         let sr = f64::from(self.transport.sample_rate);
         let start = self.pos as f64;
         let end = start + self.block as f64;
@@ -341,6 +600,9 @@ impl Runner {
         let mut at = self.next.get(&Clock::Render).copied().unwrap_or(start);
         let mut guard = 0;
         while at < end && guard < 1000 {
+            // AI nodes never block: they submit jobs and pick up finished frames, once per
+            // displayed frame and before the render clock so a result shows the frame it lands.
+            self.run_clock(Clock::Ai, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.run_clock(Clock::Render, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.collect_frame();
             self.frames += 1;
@@ -373,6 +635,7 @@ impl Runner {
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
+        let mut cost = 0.0f32;
         let queued: Vec<usize> = slot.inputs.iter().filter_map(|i| if let Src::Queue(q) = i { Some(*q) } else { None }).collect();
         for q in &queued {
             if let Some(queue) = self.queues.get_mut(*q) {
@@ -381,7 +644,12 @@ impl Runner {
         }
         if let Some(slot) = self.slots.get(k) {
             let (slots, queues) = (&self.slots, &self.queues);
-            let inputs: Vec<&Value> = slot
+            let live: &[Value] = match slot.live {
+                Live::Audio => &self.live,
+                Live::Video => &self.video,
+                Live::No => &[],
+            };
+            let mut inputs: Vec<&Value> = slot
                 .inputs
                 .iter()
                 .map(|src| match *src {
@@ -390,8 +658,12 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
+            inputs.extend(live.iter());
+            let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
+            cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
+        let said = proc.problem();
         // hand this node's events to the queues it feeds
         for q in self.queues.iter_mut().filter(|q| q.from.0 == k) {
             let Some(v) = outputs.get(q.from.1) else { continue };
@@ -407,10 +679,27 @@ impl Runner {
                 queue.inbox = Value::None;
             }
         }
+        let bad = outputs.iter().any(Value::is_non_finite);
         if let Some(slot) = self.slots.get_mut(k) {
             slot.proc = Some(proc);
             slot.outputs = outputs;
             slot.ticks += 1;
+            slot.cook.add(cost);
+            if bad {
+                let id = slot.id;
+                self.problems.entry(id).or_insert_with(|| Problem { error: true, text: "produced a value that is not a number".into() });
+            }
+            match said {
+                Some(text) => {
+                    self.problems.insert(slot.id, Problem { error: true, text });
+                    slot.proc_problem = true;
+                }
+                None if slot.proc_problem => {
+                    self.problems.remove(&slot.id);
+                    slot.proc_problem = false;
+                }
+                None => {}
+            }
         }
     }
 
@@ -496,7 +785,12 @@ fn topo(slots: &[Slot], members: &[usize]) -> (Vec<usize>, usize) {
 
 /// Renders `doc` offline for `seconds`.
 pub fn render(doc: &Document, seconds: f64) -> Rendered {
-    let mut r = Runner::new(doc, DEFAULT_BLOCK);
+    render_seeded(doc, seconds, 0)
+}
+
+/// Renders `doc` offline for `seconds` with its random nodes seeded by `seed`.
+pub fn render_seeded(doc: &Document, seconds: f64, seed: u64) -> Rendered {
+    let mut r = Runner::with_seed(doc, DEFAULT_BLOCK, seed);
     r.run_for(seconds);
     Rendered { sample_rate: r.sample_rate(), audio: r.take_audio(), frame: r.frame.clone(), frames: r.frames, warnings: r.warnings.clone(), dropped: r.dropped }
 }
@@ -557,6 +851,24 @@ mod tests {
     }
 
     #[test]
+    fn ai_nodes_tick_per_frame_and_report_what_is_missing() {
+        // No engine for the depth model is registered in this test process: the node runs on
+        // the AI clock, says why it has no result, and outputs nothing rather than a fallback.
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("width", 32.0), ("height", 16.0)]);
+        let depth = add(&mut d, "ai.depth", &[]);
+        wire(&mut d, solid, 0, depth, 0);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.warnings().is_empty(), "{:?}", r.warnings());
+        r.run_for(1.0);
+        assert_eq!(r.ticks(depth), 60);
+        let problems = r.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let p = problems.get(&depth).expect("the depth node is marked");
+        assert!(p.error && p.text.contains("AI Depth"), "{}", p.text);
+    }
+
+    #[test]
     fn clocks_tick_at_their_rates() {
         let mut d = Document::new("t");
         let lfo = add(&mut d, "control.lfo", &[]);
@@ -592,6 +904,45 @@ mod tests {
         }
         assert_eq!(onsets, 8, "every trigger sounds once");
         assert_eq!(r.dropped, 0);
+    }
+
+    #[test]
+    fn live_input_flows_through_a_chain_and_stops_when_cleared() {
+        let mut d = Document::new("t");
+        let live = add(&mut d, weavecraft_nodes::live::AUDIO_INPUT, &[("channel", 2.0)]);
+        let gain = add(&mut d, "audio.gain", &[]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, live, 0, gain, 0);
+        wire(&mut d, gain, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0), "no device: silence");
+        // channel 1 silent, channel 2 at 0.25
+        let block: Vec<f32> = (0..256).map(|i| if i % 2 == 1 { 0.25 } else { 0.0 }).collect();
+        r.set_live_input(&block, 2);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s > 0.0), "the second channel reaches the output");
+        r.set_live_input(&[f32::NAN; 7], 1);
+        r.step();
+        assert!(r.last_block().iter().all(|s| s.is_finite()));
+        r.clear_live_input();
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn a_live_camera_frame_reaches_the_render_output() {
+        let mut d = Document::new("t");
+        let cam = add(&mut d, weavecraft_nodes::live::CAMERA_INPUT, &[("source", 3.0)]);
+        let out = add(&mut d, "texture.out", &[]);
+        wire(&mut d, cam, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.05);
+        assert!(r.frame().is_none(), "no camera: nothing shown");
+        r.set_live_video(2, Some(Arc::new(Image::filled(8, 4, [0.5, 0.25, 0.1, 1.0]))));
+        r.set_live_video(99, None);
+        r.run_for(0.05);
+        assert_eq!(r.frame().map(|f| (f.width, f.height)), Some((8, 4)), "source 3 is shown");
     }
 
     #[test]
@@ -640,6 +991,28 @@ mod tests {
     }
 
     #[test]
+    fn the_solve_template_solves_its_camera_while_it_plays() {
+        let d = template("solve").unwrap();
+        let solve = d.graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id).unwrap();
+        let mut r = Runner::new(&d, 512);
+        r.run_for(1.7);
+        // the solve runs in the background; the graph keeps playing meanwhile
+        let mut err = -1.0;
+        for _ in 0..1500 {
+            r.step();
+            err = r.output(solve, 11).and_then(Value::control).unwrap_or(-1.0);
+            if err >= 0.0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!((0.0..1.5).contains(&err), "error {err}: {:?}", r.output(solve, 12));
+        let fov = r.output(solve, 9).and_then(Value::control).unwrap_or(0.0);
+        // the render's 50° vertical field of view is 79.3° across a 16:9 frame
+        assert!((fov - 79.3).abs() < 4.0, "fov {fov}");
+    }
+
+    #[test]
     fn every_template_runs_end_to_end() {
         for t in TEMPLATES {
             let d = template(t.id).unwrap();
@@ -651,5 +1024,109 @@ mod tests {
             assert!(frame.px.iter().any(|p| p[0] + p[1] + p[2] > 0.3), "{} shows black", t.id);
             assert_eq!(r.frames, 120, "{}", t.id);
         }
+    }
+    #[test]
+    fn every_node_has_a_cook_time_and_the_monitor_follows_the_blocks() {
+        let d = template("synth").unwrap();
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let table = r.cook_table();
+        assert!(!table.is_empty());
+        assert!(table.windows(2).all(|w| w[0].1.avg_us >= w[1].1.avg_us), "the dearest node is first");
+        assert!(table.iter().all(|(_, c)| c.calls > 0 && c.max_us >= c.last_us.min(c.max_us)));
+        let m = r.monitor();
+        assert_eq!(m.history.len(), (0.5f64 * 48_000.0 / 128.0).ceil() as usize);
+        assert!((m.budget_us - 128.0 / 48_000.0 * 1.0e6).abs() < 0.01);
+        assert!(m.load() >= 0.0);
+        r.reset_cook();
+        assert!(r.cook_table().is_empty() && r.monitor().history.is_empty());
+        assert!(r.monitor().budget_us > 0.0, "the budget survives a reset");
+    }
+
+    #[test]
+    fn cook_times_survive_an_edit() {
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        let calls = r.cook(osc).unwrap().calls;
+        add(&mut d, "audio.noise", &[]);
+        r.update(&d);
+        assert_eq!(r.cook(osc).unwrap().calls, calls);
+    }
+
+    #[test]
+    fn a_watched_output_keeps_its_recent_values() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.25)]);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.watch(v, 0));
+        assert!(!r.watch(NodeId(99), 0), "a node that is not there cannot be watched");
+        r.run_for(0.05);
+        let p = r.probe(v, 0);
+        assert_eq!(p.len(), (0.05f64 * 48_000.0 / 128.0).ceil() as usize);
+        assert!(p.iter().all(|x| (*x - 0.25).abs() < 1.0e-6));
+        r.run_for(10.0);
+        assert_eq!(r.probe(v, 0).len(), PROBE_LEN, "bounded");
+        r.unwatch(v, 0);
+        assert!(r.probe(v, 0).is_empty());
+        for k in 0..(MAX_PROBES + 10) {
+            r.watch(v, k);
+        }
+        assert!(r.probes.len() <= MAX_PROBES);
+    }
+
+    #[test]
+    fn a_probe_is_dropped_with_its_node() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[]);
+        let mut r = Runner::new(&d, 128);
+        r.watch(v, 0);
+        d.graph.remove_node(v).unwrap();
+        r.update(&d);
+        assert!(!r.is_watched(v, 0));
+    }
+
+    #[test]
+    fn problems_name_unknown_types_and_loops() {
+        let mut d = Document::new("t");
+        let mut spec = weavecraft_nodes::spec("control.value", [0.0, 0.0]).unwrap();
+        spec.kind = "future.thing".into();
+        let ghost = d.graph.add_node(spec).unwrap();
+        let a = add(&mut d, "control.math", &[]);
+        let b = add(&mut d, "control.math", &[]);
+        wire(&mut d, a, 0, b, 0);
+        wire(&mut d, b, 0, a, 0);
+        let fine = add(&mut d, "control.value", &[]);
+        let r = Runner::new(&d, 128);
+        assert!(r.problems().get(&ghost).is_some_and(|p| p.error));
+        assert!(r.problems().get(&a).is_some_and(|p| p.error && p.text.contains("loop")));
+        assert!(r.problems().contains_key(&b));
+        assert!(!r.problems().contains_key(&fine));
+    }
+
+    #[test]
+    fn a_guarded_division_is_not_marked() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[]);
+        let div = add(&mut d, "control.math", &[("op", 3.0), ("a", 0.0), ("b", 0.0)]);
+        wire(&mut d, v, 0, div, 0);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.01);
+        // 0 / 0 is guarded by the node, so nothing is marked and the output stays finite
+        assert!(r.output(div, 0).and_then(Value::control).is_some_and(f64::is_finite));
+        assert!(!r.problems().contains_key(&div));
+    }
+
+    #[test]
+    fn a_seed_makes_another_take_and_the_same_seed_the_same_take() {
+        let mut d = Document::new("t");
+        let rain = add(&mut d, "foley.rain", &[]);
+        let out = add(&mut d, "audio.out", &[]);
+        wire(&mut d, rain, 0, out, 0);
+        let a = render_seeded(&d, 0.3, 7);
+        assert_eq!(a.audio, render_seeded(&d, 0.3, 7).audio);
+        assert_ne!(a.audio, render_seeded(&d, 0.3, 8).audio);
+        assert_eq!(render(&d, 0.3).audio, render_seeded(&d, 0.3, 0).audio, "seed 0 is the plain render");
     }
 }

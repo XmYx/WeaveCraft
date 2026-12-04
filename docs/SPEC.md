@@ -54,7 +54,7 @@ each clock on its own thread and moves values between clocks through buffered, t
 | Control | 1 kHz | control thread | LFOs, envelopes, MIDI and OSC handling, parameter smoothing |
 | Physics | fixed 120 Hz | simulation thread | rigid bodies, contacts, particles feeding Foley |
 | Render | display rate (default 60 fps) | render thread (wgpu) | shaders, compositing, splat rendering, outputs |
-| AI | its own: results arrive when ready | job pool (craft-host background jobs) | diffusion, segmentation, depth, separation |
+| AI | its own: results arrive when ready; AI nodes tick once per displayed frame and never wait | one worker thread per model (`weavecraft-ai`) | diffusion, segmentation, depth, separation |
 | Event | none: runs when an input changes | caller's thread | file loaders, parameters, triggers |
 
 ### 2.2 Crossings (phase 2)
@@ -103,6 +103,11 @@ match or one side is `any`. An input takes one wire; an output feeds many.
   last shown) and `graph` (`nodes` by id, `edges`, `next_id`). A node holds `id`, `kind`
   (`<family>.<name>`), `name`, `clock`, `inputs`, `outputs`, `params` (finite numbers by name) and
   `pos`.
+- Beside the graph a document keeps **extras** (`weavecraft_graph::Extras`, omitted from the file when
+  empty): dashboard macros (one 0..1 control driving many parameters), editor bookmarks, parameter
+  snapshots with the 2D morph pad's four corners and point, favourite node types and media
+  references (files, or folders of numbered pictures). Every part is bounded and sanitized like
+  the graph.
 - **Reading is hostile-input safe.** At most 256 MiB is read. Every node, wire and value goes
   through the same checks as an edit (`Document::sanitized`), and the bounds live in
   `weavecraft_core::limits`. Property tests feed random and mutated bytes.
@@ -130,6 +135,11 @@ match or one side is `any`. An input takes one wire; an output feeds many.
   forward again and compare whole documents. Node ids are never reused, so a redone `add_node` gets
   its old id and later steps that name it still apply.
 - **History** holds 1,000 steps. The dirty flag follows the saved point through undo and redo.
+- **Extras commands** (built): `set_macro`, `set_macro_value`, `remove_macro`, `add_bookmark`,
+  `remove_bookmark`, `save_snapshot`, `recall_snapshot`, `remove_snapshot`, `set_morph_corner`,
+  `set_morph_point`, `toggle_favourite`, `add_media` and `remove_media`. Moving a macro, recalling
+  a snapshot or moving the morph point sets many parameters as one undo step; a macro or snapshot
+  skips a node that has since been deleted.
 - **Phase 2:**
   - grouped commands (one undo step for a gesture or a script);
   - parameter drags merged into one step;
@@ -170,7 +180,7 @@ from a newer build loses nothing.
 | Geometry | render | grid, sphere, 3D transform, noise displace, point renderer |
 | Splat | render | splat cloud, points to splats, transform (turns each Gaussian), crop box, floater removal, EWA renderer with depth sort |
 | Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect, delta (what a process removed) |
-| Track | render | Harris features, template point tracker, track overlay |
+| Track | render | Harris features, template point tracker, track overlay; Auto Track (pyramidal KLT through occlusion), Plane Tracker (layered), Mesh Warp Tracker, Corner Pin, Camera Solve (background solve, overlay, dense depth, COLMAP model), Matte to Shapes, Prompted Cut-out, Stabilise, Clean Plate, Head Tracker, Face Tracker; every tracker runs within a frame budget at a working resolution and exposes control values, for live input |
 | Physics | physics | bouncing ball with contact events, particle emitter |
 | Foley | audio | modal impact (four materials), footsteps (four surfaces), wind, rain |
 | Data | control | value to text |
@@ -202,14 +212,18 @@ CPU splat renderer stays as the reference the GPU one must match.
 | L0 | `weavecraft-core` | clocks, data kinds, workspaces, limits, name cleaning | built |
 | L1 | `weavecraft-graph` | `Document`, `Graph`, `Node`, `Port`, `Edge`, `Transport`, checked edits | built |
 | L2 | `weavecraft-format` | `.weave` read/write, bounded and atomic | built |
+| L3 | `weavecraft-vision` | tracking, planar and mesh warps, camera model on the shared lens, bundle adjustment, camera solve, COLMAP text, depth, stabilise, roto shapes, head and chain solves (nalgebra) | built (first pass) |
+| L2 | `weavecraft-ai` | model cards and licence checks, consent and downloads, lanes, timestamped frames, missing-model check ([models.md](models.md)) | built (first pass) |
+| L2 | `weavecraft-ai-burn` | model architectures on Burn (wgpu, processor fallback); registered by the apps only | built (AI Depth) |
 | L3 | `weavecraft-nodes` | node registry, values on wires, processors, templates | built (first families) |
 | L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
+| L4 | `weavecraft-media` | renders that carry their graph (PNG `iTXt`, WAV `wvcf` chunk), sound-effect names and metadata (UCS-shaped names, `LIST`/`INFO`, BWF `bext`), batch variations, project packages (craft-zip), the model check and the headless runner | built |
 | L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
-| L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
+| L4 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved): device listing, output and input streams, the audio clock thread with plan swaps at block boundaries, paced clock threads, xrun counters; `cargo xtask layers` keeps cpal and rtrb inside it | built (audio; MIDI later) |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
-| L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): documents, node types, add, apply, templates, render | built |
+| L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): document, describe, node types, add, set, connect, move, remove, apply, commands, templates, render, probe, profile, variations, package, check_models, open_file | built |
 | L7 | `apps/weavecraft` | egui shell: theme, docking, workspaces; node editor, library, inspector, live preview | built (first editor) |
-| L7 | `apps/weavecraft-cli` | headless: `new [--template]`, `info`, `run`, `nodes`, `templates`, `render`, `mcp` | built |
+| L7 | `apps/weavecraft-cli` | headless: `new [--template]`, `info`, `run`, `nodes`, `templates`, `render`, `extract`, `variations`, `package`, `unpackage`, `check-models`, `headless`, `mcp` | built |
 | — | `xtask` | `ci`, `layers`, `parity`, `assets`, `progress`, `licenses` | built |
 
 ### 6.1 craft-libs crates used
@@ -257,19 +271,25 @@ proposed back to craft-libs under house rule 16.
 
 GPU work below the UI layer goes through craft-gpu (wgpu), never egui-wgpu. The node families
 depend on core and graph only; the scheduler on the node families; neither knows the engine's
-`Session` or the apps. The layer order is core → graph → format → nodes → sched → engine → mcp →
-apps.
+`Session` or the apps. The layer order is core → graph → format → vision → nodes → sched → engine →
+mcp → apps.
 
 ## 8. AI and model policy
 
 - **No weights in the repo or the installers.** A model is downloaded on demand, after the user's
-  consent through craft-ai-core's consent ledger, from a source pinned by URL and hash.
+  consent through craft-ai-core's consent ledger (one agreement per model), from a source pinned by
+  URL and SHA-256, with craft-ai's resumable fetch.
 - **Licences are checked per model** against the house-rules allowlist plus the model's own terms
   (for example research-only or non-commercial). A model whose terms do not allow the user's use
-  is not offered. The model list lives in `docs/models.md` (phase 3), one row per model with its
-  licence and source.
-- **Execution.**
-  - Local first: ONNX models through a Rust runtime on wgpu compute where the operators allow.
+  is not offered. The model list lives in [models.md](models.md), one row per model with its
+  licence, source and hash; a test keeps it in step with the compiled catalog.
+- **Execution** (built: `weavecraft-ai`, `weavecraft-ai-burn`; the choice and its reasons are in
+  [models.md](models.md)).
+  - Local first: architectures written from their papers on Burn, on any graphics card through wgpu
+    and on the processor when none answers, reading the publishers' `.safetensors` files by key.
+  - Jobs run on one worker thread per model; a node submits and returns, a newer request replaces
+    one still waiting, and each result is a frame stamped with its input's transport time. Offline
+    renders wait for each result, so they are complete.
   - Optional CUDA or ROCm providers through craft-gpu-providers for training-heavy jobs (splats,
     separation).
   - A local ComfyUI server can serve diffusion nodes through craft-ai's ComfyUI provider when the
@@ -339,7 +359,11 @@ apps.
   - `info <file>` prints its summary as JSON;
   - `run <file> <commands.jsonl> [--out]` applies commands, stops at the first refused one with
     its line number, and saves nothing then;
-  - `mcp [file]` serves the MCP tools on stdio.
+  - `mcp --automation-read-root R --automation-write-root W [file]` serves the MCP tools on
+    stdio; it refuses to start without both folders, and every file tool (open, save, render,
+    variations, package) refuses paths outside them, after resolving `..` and links (house rule 18).
+  - `track <frames-dir> --out <dir>` tracks and solves a folder of frames and writes the
+    cameras as a COLMAP text model (exit code 0 when the camera solved).
 - **MCP** (built, stub): the `document`, `apply`, `undo`, `redo`, `history` and `save` tools over
   craft-mcp-server; edits go through the same commands and history as the GUI. Phase 2 adds:
   - node-family discovery;

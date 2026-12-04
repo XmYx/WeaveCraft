@@ -2,17 +2,25 @@
 //! (`weavecraft-cli mcp [file]`). The tools drive the same [`Session`] and commands as the GUI,
 //! so an agent's edits land in the same undo history: discover node types, add and wire nodes,
 //! start from a template, and render the graph offline to hear and see what it does.
+//!
+//! Every tool that reads or writes a file checks its path against the [`Roots`] the server was
+//! started with (house rule 18) and refuses paths outside them.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub mod roots;
+pub use roots::Roots;
 
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};
-use weavecraft_graph::Document;
+use weavecraft_graph::{Document, Edge, NodeId, Socket};
+use weavecraft_media::{carry, models, package, variations};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 use weavecraft_nodes::{Family, registry};
+use weavecraft_sched::Runner;
 
 /// The longest JSON-RPC line the server reads.
 pub const MAX_LINE: usize = 16 << 20;
@@ -22,6 +30,8 @@ pub const MAX_AGENT_RENDER: f64 = 60.0;
 /// The tool set over one session.
 pub struct WeaveTools {
     pub session: Session,
+    /// The folders file tools may read and write.
+    pub roots: Roots,
 }
 
 fn ok(v: Value) -> Value {
@@ -60,35 +70,158 @@ fn family_id(f: Family) -> String {
 }
 
 /// Renders `doc` offline for `seconds` and writes the sound to `wav` (32-bit float) and the last
-/// frame to `png` when asked; returns a summary of what came out.
+/// frame to `png` when asked; both carry the graph that made them. Returns a summary of what came
+/// out.
 pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&Path>) -> Result<Value, String> {
-    let r = weavecraft_sched::render(doc, seconds);
-    let peak = r.audio.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-    let rms = (r.audio.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / r.audio.len().max(1) as f64).sqrt();
-    if let Some(p) = wav {
-        let bytes = craft_audio::pcm_export::write_wav(&r.audio, 1, r.sample_rate, craft_audio::pcm_export::SampleFormat::Float32)?;
-        craft_atomic::atomic_write(p, &bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+    weavecraft_media::render::render_files(doc, seconds, wav, png, true)
+}
+
+/// The engine commands, each with an example, for `commands` and for anyone writing a command
+/// file for `weavecraft-cli run`.
+pub fn command_catalogue() -> Value {
+    json!([
+        {"cmd": "add_node", "about": "Add a node (prefer the add_node tool).", "example": {"cmd": "add_node", "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "remove_node", "about": "Delete a node and its wires.", "example": {"cmd": "remove_node", "id": 0}},
+        {"cmd": "connect", "about": "Wire an output to an input.", "example": {"cmd": "connect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
+        {"cmd": "disconnect", "about": "Remove a wire.", "example": {"cmd": "disconnect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
+        {"cmd": "set_param", "about": "Set a parameter (value null clears it).", "example": {"cmd": "set_param", "id": 0, "key": "freq", "value": 440.0}},
+        {"cmd": "move_node", "about": "Move a node in the editor.", "example": {"cmd": "move_node", "id": 0, "pos": [120.0, 40.0]}},
+        {"cmd": "rename", "about": "Rename the document.", "example": {"cmd": "rename", "title": "Set"}},
+        {"cmd": "set_transport", "about": "Sample rate, frame rate and tempo.", "example": {"cmd": "set_transport", "transport": {"sample_rate": 48000, "frame_rate": 60.0, "bpm": 120.0}}},
+        {"cmd": "set_workspace", "about": "Which workspace the document shows.", "example": {"cmd": "set_workspace", "workspace": "foley"}},
+        {"cmd": "set_macro", "about": "A dashboard macro: one 0..1 control driving many parameters.", "example": {"cmd": "set_macro", "name": "Energy", "targets": [{"node": 0, "key": "freq", "from": 110.0, "to": 880.0}]}},
+        {"cmd": "set_macro_value", "about": "Move a macro and every parameter it drives.", "example": {"cmd": "set_macro_value", "name": "Energy", "value": 0.5}},
+        {"cmd": "remove_macro", "about": "Delete a macro.", "example": {"cmd": "remove_macro", "name": "Energy"}},
+        {"cmd": "save_snapshot", "about": "Copy every parameter into a named snapshot.", "example": {"cmd": "save_snapshot", "name": "Soft"}},
+        {"cmd": "recall_snapshot", "about": "Put a snapshot's parameters back.", "example": {"cmd": "recall_snapshot", "name": "Soft"}},
+        {"cmd": "remove_snapshot", "about": "Delete a snapshot.", "example": {"cmd": "remove_snapshot", "name": "Soft"}},
+        {"cmd": "set_morph_corner", "about": "Snapshot at a morph pad corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right.", "example": {"cmd": "set_morph_corner", "corner": 0, "snapshot": "Soft"}},
+        {"cmd": "set_morph_point", "about": "Move the morph pad's point (0..1 each) and blend the corners' parameters.", "example": {"cmd": "set_morph_point", "x": 0.5, "y": 0.5}},
+        {"cmd": "add_bookmark", "about": "Save a place in the node editor.", "example": {"cmd": "add_bookmark", "bookmark": {"name": "Drums", "pan": [0.0, 0.0]}}},
+        {"cmd": "remove_bookmark", "about": "Delete a bookmark.", "example": {"cmd": "remove_bookmark", "name": "Drums"}},
+        {"cmd": "toggle_favourite", "about": "Star or unstar a node type in the library.", "example": {"cmd": "toggle_favourite", "kind": "audio.osc"}},
+        {"cmd": "add_media", "about": "Register a file or a folder of numbered pictures the project uses.", "example": {"cmd": "add_media", "media": {"name": "shot", "path": "shot/", "kind": "sequence"}}},
+        {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}}
+    ])
+}
+
+/// The graph as text an agent can read at a glance: each node with its id, type, parameters and
+/// where each input comes from.
+pub fn describe(doc: &Document) -> Value {
+    let nodes: Vec<Value> = doc
+        .graph
+        .nodes()
+        .map(|n| {
+            let inputs: Vec<Value> = n
+                .inputs
+                .iter()
+                .enumerate()
+                .map(|(k, p)| {
+                    let from = doc.graph.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
+                    json!({"name": p.name, "kind": p.kind, "from": from})
+                })
+                .collect();
+            json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()})
+        })
+        .collect();
+    json!({"title": doc.title, "nodes": nodes, "wires": doc.graph.edges().len(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+}
+
+fn node_label(doc: &Document, id: NodeId) -> String {
+    doc.graph.node(id).map_or_else(|| id.to_string(), |n| n.name.clone())
+}
+
+/// Runs the graph for `seconds` and reports what every node's outputs hold, which nodes are in
+/// trouble and how long each node took.
+pub fn probe(doc: &Document, seconds: f64) -> Value {
+    let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
+    r.set_capture(false);
+    for n in doc.graph.nodes() {
+        for k in 0..n.outputs.len() {
+            r.watch(n.id, k);
+        }
     }
-    let frame = r.frame.as_ref().map(|f| json!({"width": f.width, "height": f.height, "mean_rgb": &f.mean()[..3]}));
-    if let Some(p) = png {
-        let f = r.frame.as_ref().ok_or("the graph has no texture output to save")?;
-        let mut bytes = Vec::new();
-        craft_png::write_8bit(&mut bytes, f.width, f.height, craft_png::Layout::Rgba, &f.to_rgba8()).map_err(|e| e.to_string())?;
-        craft_atomic::atomic_write(p, &bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-    }
-    Ok(json!({
+    r.run_for(seconds);
+    let outputs: Vec<Value> = doc
+        .graph
+        .nodes()
+        .flat_map(|n| {
+            let r = &r;
+            n.outputs.iter().enumerate().map(move |(k, p)| {
+                let v = r.output(n.id, k);
+                let hist = r.probe(n.id, k);
+                let (lo, hi) = hist.iter().fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+                json!({
+                    "node": n.id.0, "name": n.name, "port": k, "output": p.name,
+                    "value": v.map_or_else(|| "none".to_string(), |v| v.describe()),
+                    "scalar": v.and_then(|v| v.scalar()),
+                    "min": if hist.is_empty() { Value::Null } else { json!(lo) },
+                    "max": if hist.is_empty() { Value::Null } else { json!(hi) },
+                })
+            })
+        })
+        .collect();
+    json!({"seconds": seconds, "outputs": outputs, "problems": problems_json(doc, &r)})
+}
+
+fn problems_json(doc: &Document, r: &Runner) -> Vec<Value> {
+    r.problems().iter().map(|(id, p)| json!({"node": id.0, "name": node_label(doc, *id), "error": p.error, "text": p.text})).collect()
+}
+
+/// Runs the graph for `seconds` and reports what each node cost (microseconds per tick, the
+/// dearest first) and how much of its time budget the engine used.
+pub fn profile(doc: &Document, seconds: f64) -> Value {
+    let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
+    r.set_capture(false);
+    r.run_for(seconds);
+    let m = r.monitor();
+    json!({
         "seconds": seconds,
-        "sample_rate": r.sample_rate,
-        "samples": r.audio.len(),
-        "peak": peak,
-        "rms": rms,
-        "frames": r.frames,
-        "frame": frame,
-        "dropped_events": r.dropped,
-        "warnings": r.warnings,
-        "wav": wav.map(|p| p.display().to_string()),
-        "png": png.map(|p| p.display().to_string()),
-    }))
+        "block_budget_us": m.budget_us,
+        "block_avg_us": m.avg_us(),
+        "block_peak_us": m.peak_us(),
+        "load": m.load(),
+        "overruns": m.overruns,
+        "nodes": r.cook_table().iter().map(|(id, c)| json!({
+            "node": id.0, "name": node_label(doc, *id),
+            "kind": doc.graph.node(*id).map(|n| n.kind.clone()),
+            "avg_us": c.avg_us, "max_us": c.max_us, "last_us": c.last_us, "ticks": c.calls,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The largest file `open_file` reads.
+fn max_open_bytes() -> u64 {
+    256 << 20
+}
+
+fn seconds_arg(args: &Value, default: f64) -> Result<f64, String> {
+    let s = args.get("seconds").and_then(Value::as_f64).unwrap_or(default);
+    if s.is_finite() && s > 0.0 && s <= MAX_AGENT_RENDER { Ok(s) } else { Err(format!("seconds must be between 0 and {MAX_AGENT_RENDER}")) }
+}
+
+fn id_arg(args: &Value, key: &str) -> Result<NodeId, String> {
+    args.get(key).and_then(Value::as_u64).map(NodeId).ok_or_else(|| format!("`{key}` must be a node id"))
+}
+
+fn port_arg(args: &Value, key: &str) -> Result<u16, String> {
+    args.get(key).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).ok_or_else(|| format!("`{key}` must be a port number"))
+}
+
+fn edge_args(args: &Value) -> Result<Edge, String> {
+    Ok(Edge {
+        from: Socket { node: id_arg(args, "from")?, port: port_arg(args, "from_port")? },
+        to: Socket { node: id_arg(args, "to")?, port: port_arg(args, "to_port")? },
+    })
+}
+
+fn edge_schema() -> Value {
+    json!({
+        "from": {"type": "integer", "description": "Id of the node whose output feeds the wire"},
+        "from_port": {"type": "integer", "description": "Output port number"},
+        "to": {"type": "integer", "description": "Id of the node whose input takes the wire"},
+        "to_port": {"type": "integer", "description": "Input port number"}
+    })
 }
 
 impl Tools for WeaveTools {
@@ -152,11 +285,104 @@ impl Tools for WeaveTools {
                     json!({
                         "seconds": {"type": "number", "description": "How long to run, up to 60 s (default 2)"},
                         "wav": string("Where to write the sound (.wav)"),
-                        "png": string("Where to write the last frame (.png)")
+                        "png": string("Where to write the last frame (.png)"),
+                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"}
                     }),
                     &[],
                 ),
                 Effect::Files,
+            ),
+            tool(
+                "describe",
+                "Describe",
+                "The graph at a glance: each node with its id, type, parameters and where each input comes from, plus the macros, snapshots and bookmarks.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool("commands", "Commands", "Every engine command with an example, for `apply` and command files.", object(json!({}), &[]), Effect::ReadOnly),
+            tool(
+                "set_param",
+                "Set parameter",
+                "Set one parameter of a node (one undo step).",
+                object(json!({"id": {"type": "integer"}, "key": string("Parameter key"), "value": {"type": "number"}}), &["id", "key", "value"]),
+                Effect::Edits,
+            ),
+            tool(
+                "connect",
+                "Connect",
+                "Wire an output to an input (kinds must match).",
+                object(edge_schema(), &["from", "from_port", "to", "to_port"]),
+                Effect::Edits,
+            ),
+            tool("disconnect", "Disconnect", "Remove a wire.", object(edge_schema(), &["from", "from_port", "to", "to_port"]), Effect::Edits),
+            tool("remove_node", "Remove node", "Delete a node and its wires.", object(json!({"id": {"type": "integer"}}), &["id"]), Effect::Edits),
+            tool(
+                "move_node",
+                "Move node",
+                "Move a node in the editor.",
+                object(json!({"id": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}}), &["id", "x", "y"]),
+                Effect::Edits,
+            ),
+            tool(
+                "probe",
+                "Probe",
+                "Run the graph for a few seconds and read what every node output holds (a value line, one number, and the lowest and highest it reached), with the nodes in trouble.",
+                object(json!({"seconds": {"type": "number", "description": "How long to run, up to 60 s (default 1)"}}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "profile",
+                "Profile",
+                "Run the graph for a few seconds and report what each node cost per tick (dearest first) and how much of its time budget the engine used.",
+                object(json!({"seconds": {"type": "number", "description": "How long to run, up to 60 s (default 1)"}}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "variations",
+                "Variations",
+                "Render the patch many times into a folder, each take a little different, as named and tagged WAV files (sound-library names and metadata unless `ucs` is false).",
+                object(
+                    json!({
+                        "dir": string("The folder to write into"),
+                        "count": {"type": "integer", "description": "How many takes, 1 to 256 (default 4)"},
+                        "seconds": {"type": "number", "description": "Length of each, up to 60 s (default 2)"},
+                        "seed": {"type": "integer", "description": "Batch seed; the same seed makes the same files (default 1)"},
+                        "spread": {"type": "number", "description": "How far Foley parameters move between takes, 0 to 1 (default 0.25)"},
+                        "name": string("The effect's name (default: the document's title)"),
+                        "ucs": {"type": "boolean", "description": "Name files CatID_FXName01_Creator_Source.wav and write metadata (default true)"},
+                        "category": string("Category, e.g. Impact (default: from the patch)"),
+                        "subcategory": string("Subcategory, e.g. Metal"),
+                        "creator": string("Creator in the file name (default WeaveCraft)"),
+                        "source": string("Source in the file name (default Patch)"),
+                        "peak_limit": {"type": "number", "description": "Scale takes louder than this peak (0 to 1) down to it; 0 leaves levels alone"}
+                    }),
+                    &["dir"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "package",
+                "Package",
+                "Write a zip with the document, its media files and a manifest, for another machine.",
+                object(
+                    json!({"out": string("Where to write the .zip"), "base": string("The folder relative media paths are relative to (default: the document's folder)")}),
+                    &["out"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "check_models",
+                "Check models",
+                "Which models the document's nodes need, which are installed and what a download would cost.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "open_file",
+                "Open file",
+                "Replace the open document with a .weave file, or with the graph a rendered PNG or WAV carries.",
+                object(json!({"path": string("The file")}), &["path"]),
+                Effect::Replaces,
             ),
             tool("undo", "Undo", "Take back the last step.", object(json!({}), &[]), Effect::Edits),
             tool("redo", "Redo", "Apply the last undone step again.", object(json!({}), &[]), Effect::Edits),
@@ -205,16 +431,76 @@ impl Tools for WeaveTools {
                 if !(seconds.is_finite() && seconds > 0.0 && seconds <= MAX_AGENT_RENDER) {
                     return err(format!("seconds must be between 0 and {MAX_AGENT_RENDER}"));
                 }
-                let wav = args.get("wav").and_then(Value::as_str).map(Path::new);
-                let png = args.get("png").and_then(Value::as_str).map(Path::new);
-                render_to(self.session.document(), seconds, wav, png).map_or_else(err, ok)
+                let (wav, png) = match (self.out_path(args, "wav"), self.out_path(args, "png")) {
+                    (Ok(w), Ok(p)) => (w, p),
+                    (Err(e), _) | (_, Err(e)) => return err(e),
+                };
+                let embed = args.get("embed_graph").and_then(Value::as_bool).unwrap_or(true);
+                weavecraft_media::render::render_files(self.session.document(), seconds, wav.as_deref(), png.as_deref(), embed).map_or_else(err, ok)
             }
+            "describe" => ok(describe(self.session.document())),
+            "commands" => ok(command_catalogue()),
+            "set_param" => {
+                let (id, key) = match (id_arg(args, "id"), args.get("key").and_then(Value::as_str)) {
+                    (Ok(id), Some(k)) => (id, k.to_string()),
+                    (Err(e), _) => return err(e),
+                    _ => return err("`key` must be a parameter name"),
+                };
+                let Some(value) = args.get("value").and_then(Value::as_f64) else { return err("`value` must be a number") };
+                self.apply(Command::SetParam { id, key, value: Some(value) })
+            }
+            "connect" => edge_args(args).map_or_else(err, |edge| self.apply(Command::Connect { edge })),
+            "disconnect" => edge_args(args).map_or_else(err, |edge| self.apply(Command::Disconnect { edge })),
+            "remove_node" => id_arg(args, "id").map_or_else(err, |id| self.apply(Command::RemoveNode { id })),
+            "move_node" => {
+                let id = match id_arg(args, "id") {
+                    Ok(id) => id,
+                    Err(e) => return err(e),
+                };
+                let f = |k: &str| args.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                self.apply(Command::MoveNode { id, pos: [f("x"), f("y")] })
+            }
+            "variations" => self.variations(args),
+            "package" => {
+                let Some(out) = args.get("out").and_then(Value::as_str) else { return err("`out` must be a file path") };
+                let out = match self.roots.writable(Path::new(out)) {
+                    Ok(p) => p,
+                    Err(e) => return err(e),
+                };
+                let base = args
+                    .get("base")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .or_else(|| self.session.path().and_then(Path::parent).map(Path::to_path_buf))
+                    .unwrap_or_else(|| self.roots.read_root().to_path_buf());
+                if let Err(e) = self.media_readable(&base) {
+                    return err(e);
+                }
+                match package::package(self.session.document(), &base, &out) {
+                    Ok(r) => ok(json!({"files": r.files, "bytes": r.bytes, "missing_media": r.missing, "package": out.display().to_string()})),
+                    Err(e) => err(e),
+                }
+            }
+            "check_models" => ok(models::report(self.session.document())),
+            "open_file" => self.open_file(args),
+            "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
+            "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
             "undo" => self.session.undo().map_or_else(err, |l| ok(json!({"undone": l}))),
             "redo" => self.session.redo().map_or_else(err, |l| ok(json!({"redone": l}))),
             "history" => ok(json!(self.session.history())),
             "save" => {
-                let path = args.get("path").and_then(Value::as_str).map(Path::new);
-                match self.session.save(path) {
+                let target = match args.get("path").and_then(Value::as_str) {
+                    Some(p) => self.roots.writable(Path::new(p)).map(Some),
+                    None => match self.session.path() {
+                        Some(p) => self.roots.writable(p).map(|_| None),
+                        None => Err("the document has no file yet: give a `path` inside the automation write root".to_string()),
+                    },
+                };
+                let path = match target {
+                    Ok(p) => p,
+                    Err(e) => return err(e),
+                };
+                match self.session.save(path.as_deref()) {
                     Ok(p) => ok(json!({"saved": p.display().to_string()})),
                     Err(e) => err(e),
                 }
@@ -225,6 +511,85 @@ impl Tools for WeaveTools {
 }
 
 impl WeaveTools {
+    fn variations(&mut self, args: &Value) -> Value {
+        let Some(dir) = args.get("dir").and_then(Value::as_str) else { return err("`dir` must be a folder") };
+        let dir = match self.roots.writable(Path::new(dir)) {
+            Ok(d) => d,
+            Err(e) => return err(e),
+        };
+        let mut plan = variations::Plan::default();
+        let num = |k: &str| args.get(k).and_then(Value::as_f64);
+        if let Some(v) = num("count") {
+            plan.count = if v >= 1.0 && v.is_finite() { v as usize } else { 0 };
+        }
+        if let Some(v) = num("seconds") {
+            plan.seconds = v;
+        }
+        if let Some(v) = args.get("seed").and_then(Value::as_u64) {
+            plan.seed = v;
+        }
+        if let Some(v) = num("spread") {
+            plan.spread = v;
+        }
+        if let Some(v) = num("peak_limit") {
+            plan.peak_limit = v as f32;
+        }
+        plan.name = args.get("name").and_then(Value::as_str).map_or_else(|| self.session.document().title.clone(), str::to_string);
+        plan.ucs = args.get("ucs").and_then(Value::as_bool).unwrap_or(true);
+        if let Some(v) = args.get("creator").and_then(Value::as_str) {
+            plan.creator = v.to_string();
+        }
+        if let Some(v) = args.get("source").and_then(Value::as_str) {
+            plan.source = v.to_string();
+        }
+        if let Some(c) = args.get("category").and_then(Value::as_str) {
+            plan.category = Some(weavecraft_media::sfx::Category::new(c, args.get("subcategory").and_then(Value::as_str).unwrap_or_default()));
+        }
+        variations::render_batch(self.session.document(), &plan, &dir).map_or_else(err, |t| ok(variations::takes_json(&t)))
+    }
+
+    fn open_file(&mut self, args: &Value) -> Value {
+        let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` must be a file") };
+        let p = match self.roots.readable(Path::new(path)) {
+            Ok(p) => p,
+            Err(e) => return err(e),
+        };
+        let p = p.as_path();
+        let session = if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("weave")) {
+            Session::open(p).map_err(|e| e.to_string())
+        } else {
+            std::fs::metadata(p)
+                .map_err(|e| format!("{path}: {e}"))
+                .and_then(|m| {
+                    if m.len() > max_open_bytes() { Err("the file is too large".to_string()) } else { std::fs::read(p).map_err(|e| format!("{path}: {e}")) }
+                })
+                .and_then(|b| carry::extract_document(&b).map_err(|e| e.to_string()))
+                .and_then(|d| Session::from_document(d).map_err(|e| e.to_string()))
+        };
+        match session {
+            Ok(s) => {
+                self.session = s;
+                ok(json!({"nodes": self.session.document().graph.node_count(), "title": self.session.document().title}))
+            }
+            Err(e) => err(e),
+        }
+    }
+
+    /// The optional output file `key` names, checked against the write root.
+    fn out_path(&self, args: &Value, key: &str) -> Result<Option<PathBuf>, String> {
+        args.get(key).and_then(Value::as_str).map(|p| self.roots.writable(Path::new(p))).transpose()
+    }
+
+    /// Every media file the document names must be readable from `base` (packaging copies them).
+    fn media_readable(&self, base: &Path) -> Result<(), String> {
+        for m in &self.session.document().extras.media {
+            let p = Path::new(&m.path);
+            let full = if p.is_absolute() { p.to_path_buf() } else { base.join(p) };
+            self.roots.readable(&full)?;
+        }
+        Ok(())
+    }
+
     fn apply(&mut self, cmd: Command) -> Value {
         match self.session.apply(cmd) {
             Ok(Applied::Node(id)) => ok(json!({"node": id.0})),
@@ -249,9 +614,9 @@ impl WeaveTools {
     }
 }
 
-/// A server over `session`.
-pub fn server(session: Session) -> Server<WeaveTools> {
-    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session })
+/// A server over `session` whose file tools stay inside `roots`.
+pub fn server(session: Session, roots: Roots) -> Server<WeaveTools> {
+    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session, roots })
 }
 
 #[cfg(test)]
@@ -265,7 +630,8 @@ mod tests {
     }
 
     fn started() -> Server<WeaveTools> {
-        let mut s = server(Session::new("Set"));
+        let tmp = std::env::temp_dir();
+        let mut s = server(Session::new("Set"), Roots::new(&tmp, &tmp).unwrap());
         let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": craft_mcp_server::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
         assert!(s.handle_line(&init.to_string()).is_some());
         let _ = s.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
@@ -316,5 +682,112 @@ mod tests {
         assert!(!is_error(&r), "{r}");
         let report = text(&call(&mut s, 2, "render", json!({"seconds": 0.2})));
         assert!(report["frame"]["width"].as_u64().is_some_and(|w| w > 0), "{report}");
+    }
+
+    #[test]
+    fn an_agent_edits_with_typed_tools_probes_and_profiles() {
+        let mut s = started();
+        let v = text(&call(&mut s, 1, "add_node", json!({"kind": "control.value", "params": {"value": 0.25}})))["node"].as_u64().unwrap();
+        let m = text(&call(&mut s, 2, "add_node", json!({"kind": "control.math"})))["node"].as_u64().unwrap();
+        assert!(!is_error(&call(&mut s, 3, "connect", json!({"from": v, "from_port": 0, "to": m, "to_port": 0}))));
+        assert!(is_error(&call(&mut s, 4, "connect", json!({"from": v, "from_port": 0, "to": m, "to_port": 0}))), "the input is taken");
+        let r = call(&mut s, 5, "connect", json!({"from": v}));
+        assert!(is_error(&r) || r.get("error").is_some(), "missing arguments are refused: {r}");
+        assert!(!is_error(&call(&mut s, 6, "set_param", json!({"id": v, "key": "value", "value": 0.75}))));
+        assert!(!is_error(&call(&mut s, 7, "move_node", json!({"id": m, "x": 10.0, "y": 20.0}))));
+        let d = text(&call(&mut s, 8, "describe", json!({})));
+        assert_eq!(d["nodes"].as_array().map(Vec::len), Some(2));
+        assert_eq!(d["wires"], 1);
+        let p = text(&call(&mut s, 9, "probe", json!({"seconds": 0.1})));
+        let out = p["outputs"].as_array().unwrap().iter().find(|o| o["node"] == v).unwrap();
+        assert_eq!(out["scalar"].as_f64(), Some(0.75));
+        assert!(p["problems"].as_array().unwrap().is_empty());
+        let f = text(&call(&mut s, 10, "profile", json!({"seconds": 0.1})));
+        assert!(f["nodes"].as_array().is_some_and(|a| a.len() == 2));
+        assert!(f["block_budget_us"].as_f64().unwrap() > 0.0);
+        assert!(is_error(&call(&mut s, 11, "probe", json!({"seconds": 1.0e9}))));
+        assert!(!is_error(&call(&mut s, 12, "remove_node", json!({"id": m}))));
+        assert!(is_error(&call(&mut s, 13, "remove_node", json!({"id": m}))));
+        assert_eq!(text(&call(&mut s, 14, "history", json!({}))).as_array().map(Vec::len), Some(6));
+    }
+
+    #[test]
+    fn every_catalogue_example_is_a_command() {
+        for c in command_catalogue().as_array().unwrap() {
+            let parsed: Result<Command, _> = serde_json::from_value(c["example"].clone());
+            assert!(parsed.is_ok(), "{}: {:?}", c["cmd"], parsed.err());
+        }
+    }
+
+    #[test]
+    fn an_agent_builds_a_dashboard_and_a_morph_pad() {
+        let mut s = started();
+        let v = text(&call(&mut s, 1, "add_node", json!({"kind": "audio.osc"})))["node"].as_u64().unwrap();
+        let c = |s: &mut Server<WeaveTools>, id: u64, cmd: Value| call(s, id, "apply", json!({"command": cmd}));
+        assert!(!is_error(&c(&mut s, 2, json!({"cmd": "set_macro", "name": "Energy", "targets": [{"node": v, "key": "freq", "from": 100.0, "to": 900.0}]}))));
+        assert!(!is_error(&c(&mut s, 3, json!({"cmd": "set_macro_value", "name": "Energy", "value": 0.5}))));
+        let d = text(&call(&mut s, 4, "describe", json!({})));
+        assert_eq!(d["nodes"][0]["params"]["freq"].as_f64(), Some(500.0));
+        assert_eq!(d["macros"][0], "Energy");
+        assert!(!is_error(&c(&mut s, 5, json!({"cmd": "save_snapshot", "name": "A"}))));
+        assert!(!is_error(&c(&mut s, 6, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "A"}))));
+        assert!(is_error(&c(&mut s, 7, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "missing"}))));
+    }
+
+    #[test]
+    fn an_agent_renders_variations_packages_and_reopens_a_render() {
+        let d = std::env::temp_dir().join(format!("weavecraft-mcp-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut s = started();
+        call(&mut s, 1, "new_from_template", json!({"id": "foley"}));
+        let r = call(&mut s, 2, "variations", json!({"dir": d.join("v").to_str().unwrap(), "count": 2, "seconds": 0.3, "name": "steel hit"}));
+        assert!(!is_error(&r), "{r}");
+        let takes = text(&r);
+        assert_eq!(takes.as_array().map(Vec::len), Some(2));
+        assert!(takes[0]["file"].as_str().unwrap().contains("SteelHit01"));
+        assert!(is_error(&call(&mut s, 3, "variations", json!({"dir": d.to_str().unwrap(), "count": 0}))));
+        let r = call(&mut s, 4, "variations", json!({}));
+        assert!(is_error(&r) || r.get("error").is_some(), "dir is required: {r}");
+        let zip = d.join("p.zip");
+        assert!(!is_error(&call(&mut s, 5, "package", json!({"out": zip.to_str().unwrap(), "base": d.to_str().unwrap()}))));
+        assert!(zip.is_file());
+        let wav = d.join("r.wav");
+        assert!(!is_error(&call(&mut s, 6, "render", json!({"seconds": 0.2, "wav": wav.to_str().unwrap()}))));
+        let before = s.tools().session.document().graph.node_count();
+        call(&mut s, 7, "new_from_template", json!({"id": "synth"}));
+        assert_ne!(s.tools().session.document().graph.node_count(), before);
+        let r = call(&mut s, 8, "open_file", json!({"path": wav.to_str().unwrap()}));
+        assert!(!is_error(&r), "{r}");
+        assert_eq!(s.tools().session.document().graph.node_count(), before, "the render's graph came back");
+        assert!(is_error(&call(&mut s, 9, "open_file", json!({"path": d.join("none.png").to_str().unwrap()}))));
+        let m = text(&call(&mut s, 10, "check_models", json!({})));
+        assert!(m["missing"].as_array().is_some_and(Vec::is_empty));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn file_tools_refuse_paths_outside_the_roots() {
+        let base = std::env::temp_dir().join(format!("weavecraft-mcp-roots-{}", std::process::id()));
+        let (read, write, other) = (base.join("in"), base.join("out"), base.join("elsewhere"));
+        for d in [&read, &write, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let mut s = server(Session::new("Set"), Roots::new(&read, &write).unwrap());
+        let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": craft_mcp_server::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
+        s.handle_line(&init.to_string());
+        let p = |d: &Path, f: &str| d.join(f).to_str().unwrap().to_string();
+        assert!(is_error(&call(&mut s, 1, "save", json!({}))), "no file yet and no path: refused, not saved somewhere");
+        assert!(is_error(&call(&mut s, 2, "save", json!({"path": p(&other, "x.weave")}))));
+        assert!(!other.join("x.weave").exists());
+        assert!(!is_error(&call(&mut s, 3, "save", json!({"path": p(&write, "x.weave")}))));
+        assert!(is_error(&call(&mut s, 4, "render", json!({"seconds": 0.1, "wav": p(&other, "r.wav")}))));
+        assert!(is_error(&call(&mut s, 5, "render", json!({"seconds": 0.1, "png": p(&write, "../elsewhere/r.png")}))));
+        assert!(!other.join("r.wav").exists() && !other.join("r.png").exists());
+        assert!(is_error(&call(&mut s, 6, "variations", json!({"dir": p(&other, "v"), "count": 1, "seconds": 0.1}))));
+        assert!(is_error(&call(&mut s, 7, "package", json!({"out": p(&other, "p.zip")}))));
+        std::fs::copy(write.join("x.weave"), other.join("y.weave")).unwrap();
+        assert!(is_error(&call(&mut s, 8, "open_file", json!({"path": p(&other, "y.weave")}))));
+        assert!(!is_error(&call(&mut s, 9, "open_file", json!({"path": p(&write, "x.weave")}))), "what was saved can be opened again");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

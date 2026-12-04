@@ -1,0 +1,40 @@
+[package]
+name = "weavecraft-rt-io"
+description = "WeaveCraft real-time host: audio devices, the audio clock thread, paced clock threads and the lock-free rings between them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# The one crate allowed to depend on cpal and rtrb, which contain `unsafe` internally
+# (AGENTS.md §0, approved by the maintainer on 2026-12-03). Our own code stays forbid(unsafe_code).
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-nodes = { workspace = true }
+weavecraft-sched = { workspace = true }
+cpal = { workspace = true }
+rtrb = { workspace = true }
+nokhwa = { workspace = true }
+craft-image-codecs = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+# Each platform's own camera API (nokhwa's MJPEG decoder stays off: frames decode through
+# craft-image-codecs).
+[target.'cfg(target_os = "linux")'.dependencies]
+nokhwa = { workspace = true, features = ["input-v4l"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nokhwa = { workspace = true, features = ["input-msmf"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa = { workspace = true, features = ["input-avfoundation"] }
+
+[dev-dependencies]
+# Counts allocations per thread through its own global allocator, so our tests need no `unsafe`.
+allocation-counter = { workspace = true }
