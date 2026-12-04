@@ -82,7 +82,7 @@ work and never a stalled audio thread.
 2. No `unwrap`, `expect`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` outside tests. Every
    crate root carries the `#![deny(clippy::unwrap_used, …)]` line; `clippy.toml` allows them in tests.
 3. No `unsafe` (`unsafe_code = "forbid"` for the workspace). **Named exception (approved by the
-   maintainer on 2026-12-03, not yet in the tree):** real-time audio and MIDI device I/O and the lock-free queues between clocks may use
+   maintainer on 2026-12-03, in the tree as `crates/rt-io`):** real-time audio and MIDI device I/O and the lock-free queues between clocks may use
    audited crates that contain `unsafe` internally (cpal, a lock-free ring buffer), behind one
    boundary crate, `weavecraft-rt-io`, which is the only crate allowed to depend on them. Our own
    code stays `forbid(unsafe_code)`.
