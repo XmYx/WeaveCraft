@@ -112,7 +112,7 @@ mod tests {
         assert!(s.handle_line(&init.to_string()).is_some());
         let _ = s.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
         let r = call(&mut s, 1, "apply", json!({"command": {"cmd": "add_node", "node": {"kind": "live.lfo", "name": "LFO", "clock": "control"}}}));
-        assert_eq!(r["result"]["isError"], json!(false), "{r}");
+        assert!(!r["result"]["isError"].as_bool().unwrap_or(false), "{r}"); // the server omits isError on success
         assert_eq!(s.tools().session.document().graph.node_count(), 1);
         let r = call(&mut s, 2, "apply", json!({"command": {"cmd": "nonsense"}}));
         assert_eq!(r["result"]["isError"], json!(true), "{r}");
