@@ -3,7 +3,7 @@ use crate::pack::{f16_bits, f16_value, quantized};
 
 /// One GPU device at a time in this test binary: several devices opened or dropped at once have
 /// crashed vendor drivers on a busy machine.
-fn turn() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn turn() -> std::sync::MutexGuard<'static, ()> {
     static TURN: Mutex<()> = Mutex::new(());
     TURN.lock().unwrap_or_else(|p| p.into_inner())
 }
