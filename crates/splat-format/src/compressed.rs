@@ -79,7 +79,7 @@ fn pack_rot(q: [f32; 4]) -> u32 {
     let largest = (0..4).fold(0, |m, i| if q[i].abs() > q[m].abs() { i } else { m });
     let sign = if q[largest] < 0.0 { -1.0 } else { 1.0 };
     let mut out = (largest as u32) << 30;
-    let mut shift = 20;
+    let mut shift: u32 = 20;
     for (i, v) in q.iter().enumerate() {
         if i != largest {
             let u = (((v * sign / SQRT2) + 0.5).clamp(0.0, 1.0) * 1023.0).round() as u32;
