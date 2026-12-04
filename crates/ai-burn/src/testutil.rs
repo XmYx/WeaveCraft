@@ -16,11 +16,16 @@ pub fn keys(text: &str) -> Vec<(String, Vec<usize>)> {
 /// Writes a safetensors file holding zeros under `keys`. The data part is a sparse hole, so even
 /// a large checkpoint costs no disk space.
 pub fn write_zeros(path: &Path, keys: &[(String, Vec<usize>)]) {
+    write_zeros_as(path, keys, "F32", 4);
+}
+
+/// [`write_zeros`] with another element type (`"F16"`, 2 bytes).
+pub fn write_zeros_as(path: &Path, keys: &[(String, Vec<usize>)], dtype: &str, size: usize) {
     let mut header = serde_json::Map::new();
     let mut offset = 0usize;
     for (k, shape) in keys {
-        let bytes = shape.iter().product::<usize>() * 4;
-        header.insert(k.clone(), serde_json::json!({"dtype": "F32", "shape": shape, "data_offsets": [offset, offset + bytes]}));
+        let bytes = shape.iter().product::<usize>() * size;
+        header.insert(k.clone(), serde_json::json!({"dtype": dtype, "shape": shape, "data_offsets": [offset, offset + bytes]}));
         offset += bytes;
     }
     let mut text = serde_json::to_string(&header).unwrap();

@@ -1,9 +1,12 @@
 //! Filling a network from a publisher's `.safetensors` file, by key, with no adapter: a load is
-//! complete (every weight set, nothing in the file left over) or refused.
+//! complete (every weight set, nothing in the file left over) or refused. Floating-point weights
+//! are read as 32-bit whatever the file stores (16-bit checkpoints are common), because the
+//! processor backend cannot hold 16-bit tensors.
 
 use std::path::Path;
 
-use burn_store::{KeyRemapper, ModuleSnapshot, SafetensorsStore};
+use burn::tensor::DType;
+use burn_store::{FloatCastAdapter, KeyRemapper, ModuleSnapshot, SafetensorsStore};
 
 use crate::device::guarded;
 
@@ -19,7 +22,7 @@ pub(crate) fn fill_remapped<M: ModuleSnapshot>(mut net: M, path: &Path, remap: &
     for (from, to) in remap {
         names = names.add_pattern(*from, *to).map_err(|e| format!("a key pattern is invalid ({e})"))?;
     }
-    let mut store = SafetensorsStore::from_file(path).remap(names);
+    let mut store = SafetensorsStore::from_file(path).remap(names).with_from_adapter(FloatCastAdapter::to(DType::F32));
     match guarded(|| net.load_from(&mut store)) {
         Some(Ok(applied)) if applied.is_success() && applied.missing.is_empty() && applied.unused.is_empty() => Ok(net),
         Some(Ok(applied)) => Err(format!(

@@ -14,8 +14,7 @@ pub mod net;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use burn::module::{Module, ModuleMapper, Param};
-use burn::tensor::{Device, FloatDType, Tensor, TensorData};
+use burn::tensor::{Device, Tensor, TensorData};
 use weavecraft_ai::card::SONG_STEMS;
 use weavecraft_ai::{AiError, Input, Loaded, ModelCard, Output, Request, RunCx, Runner, Sound};
 
@@ -33,15 +32,6 @@ const OVERLAP: f64 = 0.25;
 /// The engine's runner for the stem card.
 pub struct StemsRunner;
 
-/// Turns every floating-point parameter into 32-bit floats (the checkpoint stores 16-bit ones).
-struct ToF32;
-
-impl ModuleMapper for ToF32 {
-    fn map_float<const D: usize>(&mut self, param: Param<Tensor<D>>) -> Param<Tensor<D>> {
-        param.map(|t| t.cast(FloatDType::F32))
-    }
-}
-
 impl Runner for StemsRunner {
     fn card(&self) -> &'static ModelCard {
         &SONG_STEMS
@@ -52,8 +42,7 @@ impl Runner for StemsRunner {
         let path = files.first().ok_or_else(|| AiError::Load { label: label.clone(), why: "no weights file".into() })?;
         let (device, place) = pick();
         let net = guarded(|| StemNet::new(&device)).ok_or_else(|| AiError::Load { label: label.clone(), why: "the graphics layer stopped".into() })?;
-        let net = fill_remapped(net, path, &REMAP).map_err(|why| AiError::Load { label: label.clone(), why })?;
-        let net = guarded(|| net.map(&mut ToF32)).ok_or_else(|| AiError::Load { label, why: "the weights could not be converted".into() })?;
+        let net = fill_remapped(net, path, &REMAP).map_err(|why| AiError::Load { label, why })?;
         log::info!("AI Stem Separation loaded on the {place}");
         Ok(Box::new(Separator { net, device, place, segment: SEGMENT }))
     }

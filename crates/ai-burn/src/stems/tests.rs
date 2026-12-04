@@ -40,6 +40,20 @@ fn the_network_names_every_weight_as_the_checkpoint_does() {
 }
 
 #[test]
+fn a_half_precision_checkpoint_loads_and_runs_on_the_processor() {
+    // The published file stores 16-bit floats, which the processor backend cannot hold; they
+    // must be widened as they are read, or the load aborts the process.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("half.safetensors");
+    crate::testutil::write_zeros_as(&path, &keys(KEYS), "F16", 2);
+    let dev = processor();
+    let net = fill_remapped(StemNet::new(&dev), &path, &REMAP).unwrap();
+    let model = Separator { net, device: dev, place: "processor", segment: 4096 };
+    let x = tone(220.0, 44_100.0, 5000);
+    assert_eq!(model.run_channels(&[&x], 44_100.0, &RunCx::detached()).unwrap().len(), 4);
+}
+
+#[test]
 fn the_spectrogram_inverts_back_to_the_signal() {
     // The network's spectrogram keeps only the frames that cover the signal, so the first and
     // last 1.5 hops come back faded (the waveform branch carries them); everything between is
