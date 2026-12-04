@@ -30,6 +30,7 @@ const CORE: &[&str] = &[
     "weavecraft-format",
     "weavecraft-vision",
     "weavecraft-sfm",
+    "weavecraft-splat-gpu",
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-engine",
@@ -44,12 +45,26 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-vision", &["weavecraft-core"]),
     // structure from motion for photos: features and matching over the vision solve
     ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"]),
+    // leaf crates below the nodes, with no internal dependency of their own
+    ("weavecraft-splat-gpu", &[]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-splat-gpu"]),
+    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-splat-gpu", "weavecraft-nodes"]),
+    (
+        "weavecraft-engine",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
+    ),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-vision",
+            "weavecraft-splat-gpu",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+            "weavecraft-engine",
+        ],
     ),
 ];
 
