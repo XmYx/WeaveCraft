@@ -101,7 +101,7 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
         let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta, i.modifiers.command));
         let (dx, dy) = (scroll.x, scroll.y);
         if zoom && dy != 0.0 {
-            app.spectral.window = (app.spectral.window * (1.0 - dy * 0.002).clamp(0.5, 2.0)).clamp(1.0, 60.0);
+            app.spectral.window = (app.spectral.window * f64::from((1.0 - dy * 0.002).clamp(0.5, 2.0))).clamp(1.0, 60.0);
         } else if dx != 0.0 || dy != 0.0 {
             pan(app, -(dx + dy) as f64 / f64::from(img.width().max(1.0)));
         }

@@ -119,7 +119,7 @@ pub struct Verdict {
 
 /// Compares `r` with `t`.
 pub fn verdict(r: &Reading, t: &Target) -> Verdict {
-    let offset = r.integrated.is_finite().then(|| r.integrated - t.lufs);
+    let offset = r.integrated.is_finite().then_some(r.integrated - t.lufs);
     Verdict { loudness_ok: offset.is_some_and(|o| o.abs() <= t.tolerance), peak_ok: r.true_peak.is_finite() && r.true_peak <= t.max_true_peak, offset }
 }
 
