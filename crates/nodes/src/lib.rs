@@ -29,7 +29,14 @@ mod spectral;
 mod splat;
 mod texture;
 mod track;
+mod track_head;
+mod track_klt;
+mod track_plane;
+mod track_plate;
+mod track_roto;
+pub mod track_solve;
 pub mod value;
+mod vis;
 
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
 
@@ -291,6 +298,12 @@ pub fn registry() -> &'static [NodeDef] {
         splat::defs(&mut v);
         spectral::defs(&mut v);
         track::defs(&mut v);
+        track_klt::defs(&mut v);
+        track_plane::defs(&mut v);
+        track_solve::defs(&mut v);
+        track_roto::defs(&mut v);
+        track_plate::defs(&mut v);
+        track_head::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
         fx::defs(&mut v);

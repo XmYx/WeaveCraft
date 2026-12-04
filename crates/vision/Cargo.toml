@@ -1,0 +1,18 @@
+[package]
+name = "weavecraft-vision"
+description = "WeaveCraft computer vision: point, planar and mesh tracking, camera solving, lens-aware export, depth, stabilising and roto shapes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+nalgebra = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

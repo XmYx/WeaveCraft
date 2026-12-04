@@ -10,6 +10,7 @@
 mod i18n;
 mod app;
 mod dock;
+mod footage;
 mod framework;
 mod graph_view;
 mod panels;

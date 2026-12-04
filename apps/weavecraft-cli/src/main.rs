@@ -11,6 +11,8 @@
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
+//! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
+//!                                                 track and solve a shot; write a COLMAP text model
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
@@ -23,6 +25,8 @@ use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
+mod track;
+
 /// The longest offline render, in seconds.
 const MAX_RENDER_SECONDS: f64 = 600.0;
 
@@ -34,6 +38,7 @@ const USAGE: &str = "usage:
   weavecraft-cli info <file.weave>
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
+  weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 ";
 
 /// The longest command line `run` reads.
@@ -124,6 +129,20 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             let mut server = weavecraft_mcp::server(session);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
+        }
+        Some("track") => {
+            let num = |name: &str| flag(args, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
+            let o = track::Options {
+                frames: path(1)?,
+                out: flag(args, "--out").map(PathBuf::from).ok_or_else(|| USAGE.to_string())?,
+                fov: num("--fov"),
+                features: num("--features").map_or(300, |v| v.clamp(8.0, 5000.0) as usize),
+                distortion: args.iter().any(|a| a == "--distortion"),
+                max_error: num("--max-error").map_or(3.0, |v| v.clamp(0.3, 50.0)),
+            };
+            let summary = track::run(&o)?;
+            println!("{summary}");
+            Ok(())
         }
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");

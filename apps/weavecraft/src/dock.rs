@@ -96,7 +96,7 @@ impl Pane {
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
             Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
             Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
-            Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
+            Pane::Footage => tl!("The shot with every track, shape and the solved 3D points drawn over it."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
@@ -223,7 +223,8 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::Footage => crate::footage::footage(self.app, ui),
+                    Pane::Spectrogram | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);
