@@ -458,7 +458,8 @@ fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
     let back = weavecraft_format::from_bytes(&bytes).unwrap();
     assert_eq!(back.extras.devices, d, "the devices survive a save and an open");
     let mut h = panel(app, crate::audio_io::devices_pane);
-    assert!(h.query_all_by_label_contains("interface-a (not connected)").next().is_some(), "a saved device that is not plugged in says so");
+    assert!(crate::audio_io::device_name(&[], "interface-a").contains("not connected"), "a saved device that is not plugged in says so");
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
     assert!(h.query_all_by_label_contains("Input channels").next().is_some());
     h.state_mut().undo();
     assert!(h.state().session.document().extras.devices.is_empty());

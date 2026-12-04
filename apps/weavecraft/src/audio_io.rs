@@ -345,7 +345,7 @@ fn open_input(clock: &AudioClock, d: &DeviceSettings, side: weavecraft_rt_io::In
     weavecraft_rt_io::open_input(id, clock.sample_rate(), clock.config().input_channels as u16, Some(buffer), side)
 }
 
-fn device_name(list: &[DeviceInfo], id: &str) -> String {
+pub(crate) fn device_name(list: &[DeviceInfo], id: &str) -> String {
     if id.is_empty() {
         return tl!("System default").to_string();
     }
