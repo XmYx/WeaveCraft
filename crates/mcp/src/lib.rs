@@ -12,9 +12,10 @@ pub mod batch;
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};
-use weavecraft_graph::Document;
+use weavecraft_graph::{Document, Edge, NodeId, Socket};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 use weavecraft_nodes::{Family, registry};
+use weavecraft_sched::Runner;
 
 /// The longest JSON-RPC line the server reads.
 pub const MAX_LINE: usize = 16 << 20;
@@ -93,6 +94,149 @@ pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&
     }))
 }
 
+/// The engine commands, each with an example, for `commands` and for anyone writing a command
+/// file for `weavecraft-cli run`.
+pub fn command_catalogue() -> Value {
+    json!([
+        {"cmd": "add_node", "about": "Add a node (prefer the add_node tool).", "example": {"cmd": "add_node", "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "remove_node", "about": "Delete a node and its wires.", "example": {"cmd": "remove_node", "id": 0}},
+        {"cmd": "connect", "about": "Wire an output to an input.", "example": {"cmd": "connect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
+        {"cmd": "disconnect", "about": "Remove a wire.", "example": {"cmd": "disconnect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
+        {"cmd": "set_param", "about": "Set a parameter (value null clears it).", "example": {"cmd": "set_param", "id": 0, "key": "freq", "value": 440.0}},
+        {"cmd": "move_node", "about": "Move a node in the editor.", "example": {"cmd": "move_node", "id": 0, "pos": [120.0, 40.0]}},
+        {"cmd": "rename", "about": "Rename the document.", "example": {"cmd": "rename", "title": "Set"}},
+        {"cmd": "set_transport", "about": "Sample rate, frame rate and tempo.", "example": {"cmd": "set_transport", "transport": {"sample_rate": 48000, "frame_rate": 60.0, "bpm": 120.0}}},
+        {"cmd": "set_workspace", "about": "Which workspace the document shows.", "example": {"cmd": "set_workspace", "workspace": "foley"}},
+        {"cmd": "set_macro", "about": "A dashboard macro: one 0..1 control driving many parameters.", "example": {"cmd": "set_macro", "name": "Energy", "targets": [{"node": 0, "key": "freq", "from": 110.0, "to": 880.0}]}},
+        {"cmd": "set_macro_value", "about": "Move a macro and every parameter it drives.", "example": {"cmd": "set_macro_value", "name": "Energy", "value": 0.5}},
+        {"cmd": "remove_macro", "about": "Delete a macro.", "example": {"cmd": "remove_macro", "name": "Energy"}},
+        {"cmd": "save_snapshot", "about": "Copy every parameter into a named snapshot.", "example": {"cmd": "save_snapshot", "name": "Soft"}},
+        {"cmd": "recall_snapshot", "about": "Put a snapshot's parameters back.", "example": {"cmd": "recall_snapshot", "name": "Soft"}},
+        {"cmd": "remove_snapshot", "about": "Delete a snapshot.", "example": {"cmd": "remove_snapshot", "name": "Soft"}},
+        {"cmd": "set_morph_corner", "about": "Snapshot at a morph pad corner: 0 top left, 1 top right, 2 bottom left, 3 bottom right.", "example": {"cmd": "set_morph_corner", "corner": 0, "snapshot": "Soft"}},
+        {"cmd": "set_morph_point", "about": "Move the morph pad's point (0..1 each) and blend the corners' parameters.", "example": {"cmd": "set_morph_point", "x": 0.5, "y": 0.5}},
+        {"cmd": "add_bookmark", "about": "Save a place in the node editor.", "example": {"cmd": "add_bookmark", "bookmark": {"name": "Drums", "pan": [0.0, 0.0]}}},
+        {"cmd": "remove_bookmark", "about": "Delete a bookmark.", "example": {"cmd": "remove_bookmark", "name": "Drums"}},
+        {"cmd": "toggle_favourite", "about": "Star or unstar a node type in the library.", "example": {"cmd": "toggle_favourite", "kind": "audio.osc"}},
+        {"cmd": "add_media", "about": "Register a file or a folder of numbered pictures the project uses.", "example": {"cmd": "add_media", "media": {"name": "shot", "path": "shot/", "kind": "sequence"}}},
+        {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}}
+    ])
+}
+
+/// The graph as text an agent can read at a glance: each node with its id, type, parameters and
+/// where each input comes from.
+pub fn describe(doc: &Document) -> Value {
+    let nodes: Vec<Value> = doc
+        .graph
+        .nodes()
+        .map(|n| {
+            let inputs: Vec<Value> = n
+                .inputs
+                .iter()
+                .enumerate()
+                .map(|(k, p)| {
+                    let from = doc.graph.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
+                    json!({"name": p.name, "kind": p.kind, "from": from})
+                })
+                .collect();
+            json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()})
+        })
+        .collect();
+    json!({"title": doc.title, "nodes": nodes, "wires": doc.graph.edges().len(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+}
+
+fn node_label(doc: &Document, id: NodeId) -> String {
+    doc.graph.node(id).map_or_else(|| id.to_string(), |n| n.name.clone())
+}
+
+/// Runs the graph for `seconds` and reports what every node's outputs hold, which nodes are in
+/// trouble and how long each node took.
+pub fn probe(doc: &Document, seconds: f64) -> Value {
+    let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
+    r.set_capture(false);
+    for n in doc.graph.nodes() {
+        for k in 0..n.outputs.len() {
+            r.watch(n.id, k);
+        }
+    }
+    r.run_for(seconds);
+    let outputs: Vec<Value> = doc
+        .graph
+        .nodes()
+        .flat_map(|n| {
+            let r = &r;
+            n.outputs.iter().enumerate().map(move |(k, p)| {
+                let v = r.output(n.id, k);
+                let hist = r.probe(n.id, k);
+                let (lo, hi) = hist.iter().fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+                json!({
+                    "node": n.id.0, "name": n.name, "port": k, "output": p.name,
+                    "value": v.map_or_else(|| "none".to_string(), |v| v.describe()),
+                    "scalar": v.and_then(|v| v.scalar()),
+                    "min": if hist.is_empty() { Value::Null } else { json!(lo) },
+                    "max": if hist.is_empty() { Value::Null } else { json!(hi) },
+                })
+            })
+        })
+        .collect();
+    json!({"seconds": seconds, "outputs": outputs, "problems": problems_json(doc, &r)})
+}
+
+fn problems_json(doc: &Document, r: &Runner) -> Vec<Value> {
+    r.problems().iter().map(|(id, p)| json!({"node": id.0, "name": node_label(doc, *id), "error": p.error, "text": p.text})).collect()
+}
+
+/// Runs the graph for `seconds` and reports what each node cost (microseconds per tick, the
+/// dearest first) and how much of its time budget the engine used.
+pub fn profile(doc: &Document, seconds: f64) -> Value {
+    let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
+    r.set_capture(false);
+    r.run_for(seconds);
+    let m = r.monitor();
+    json!({
+        "seconds": seconds,
+        "block_budget_us": m.budget_us,
+        "block_avg_us": m.avg_us(),
+        "block_peak_us": m.peak_us(),
+        "load": m.load(),
+        "overruns": m.overruns,
+        "nodes": r.cook_table().iter().map(|(id, c)| json!({
+            "node": id.0, "name": node_label(doc, *id),
+            "kind": doc.graph.node(*id).map(|n| n.kind.clone()),
+            "avg_us": c.avg_us, "max_us": c.max_us, "last_us": c.last_us, "ticks": c.calls,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn seconds_arg(args: &Value, default: f64) -> Result<f64, String> {
+    let s = args.get("seconds").and_then(Value::as_f64).unwrap_or(default);
+    if s.is_finite() && s > 0.0 && s <= MAX_AGENT_RENDER { Ok(s) } else { Err(format!("seconds must be between 0 and {MAX_AGENT_RENDER}")) }
+}
+
+fn id_arg(args: &Value, key: &str) -> Result<NodeId, String> {
+    args.get(key).and_then(Value::as_u64).map(NodeId).ok_or_else(|| format!("`{key}` must be a node id"))
+}
+
+fn port_arg(args: &Value, key: &str) -> Result<u16, String> {
+    args.get(key).and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).ok_or_else(|| format!("`{key}` must be a port number"))
+}
+
+fn edge_args(args: &Value) -> Result<Edge, String> {
+    Ok(Edge {
+        from: Socket { node: id_arg(args, "from")?, port: port_arg(args, "from_port")? },
+        to: Socket { node: id_arg(args, "to")?, port: port_arg(args, "to_port")? },
+    })
+}
+
+fn edge_schema() -> Value {
+    json!({
+        "from": {"type": "integer", "description": "Id of the node whose output feeds the wire"},
+        "from_port": {"type": "integer", "description": "Output port number"},
+        "to": {"type": "integer", "description": "Id of the node whose input takes the wire"},
+        "to_port": {"type": "integer", "description": "Input port number"}
+    })
+}
+
 impl Tools for WeaveTools {
     fn instructions(&self) -> String {
         "WeaveCraft: a real-time node graph shared by five workspaces (live, spectral, track, foley, splat). \
@@ -160,6 +304,51 @@ impl Tools for WeaveTools {
                 ),
                 Effect::Files,
             ),
+            tool(
+                "describe",
+                "Describe",
+                "The graph at a glance: each node with its id, type, parameters and where each input comes from, plus the macros, snapshots and bookmarks.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool("commands", "Commands", "Every engine command with an example, for `apply` and command files.", object(json!({}), &[]), Effect::ReadOnly),
+            tool(
+                "set_param",
+                "Set parameter",
+                "Set one parameter of a node (one undo step).",
+                object(json!({"id": {"type": "integer"}, "key": string("Parameter key"), "value": {"type": "number"}}), &["id", "key", "value"]),
+                Effect::Edits,
+            ),
+            tool(
+                "connect",
+                "Connect",
+                "Wire an output to an input (kinds must match).",
+                object(edge_schema(), &["from", "from_port", "to", "to_port"]),
+                Effect::Edits,
+            ),
+            tool("disconnect", "Disconnect", "Remove a wire.", object(edge_schema(), &["from", "from_port", "to", "to_port"]), Effect::Edits),
+            tool("remove_node", "Remove node", "Delete a node and its wires.", object(json!({"id": {"type": "integer"}}), &["id"]), Effect::Edits),
+            tool(
+                "move_node",
+                "Move node",
+                "Move a node in the editor.",
+                object(json!({"id": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}}), &["id", "x", "y"]),
+                Effect::Edits,
+            ),
+            tool(
+                "probe",
+                "Probe",
+                "Run the graph for a few seconds and read what every node output holds (a value line, one number, and the lowest and highest it reached), with the nodes in trouble.",
+                object(json!({"seconds": {"type": "number", "description": "How long to run, up to 60 s (default 1)"}}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "profile",
+                "Profile",
+                "Run the graph for a few seconds and report what each node cost per tick (dearest first) and how much of its time budget the engine used.",
+                object(json!({"seconds": {"type": "number", "description": "How long to run, up to 60 s (default 1)"}}), &[]),
+                Effect::ReadOnly,
+            ),
             tool("undo", "Undo", "Take back the last step.", object(json!({}), &[]), Effect::Edits),
             tool("redo", "Redo", "Apply the last undone step again.", object(json!({}), &[]), Effect::Edits),
             tool("history", "History", "The undo history, oldest first.", object(json!({}), &[]), Effect::ReadOnly),
@@ -211,6 +400,30 @@ impl Tools for WeaveTools {
                 let png = args.get("png").and_then(Value::as_str).map(Path::new);
                 render_to(self.session.document(), seconds, wav, png).map_or_else(err, ok)
             }
+            "describe" => ok(describe(self.session.document())),
+            "commands" => ok(command_catalogue()),
+            "set_param" => {
+                let (id, key) = match (id_arg(args, "id"), args.get("key").and_then(Value::as_str)) {
+                    (Ok(id), Some(k)) => (id, k.to_string()),
+                    (Err(e), _) => return err(e),
+                    _ => return err("`key` must be a parameter name"),
+                };
+                let Some(value) = args.get("value").and_then(Value::as_f64) else { return err("`value` must be a number") };
+                self.apply(Command::SetParam { id, key, value: Some(value) })
+            }
+            "connect" => edge_args(args).map_or_else(err, |edge| self.apply(Command::Connect { edge })),
+            "disconnect" => edge_args(args).map_or_else(err, |edge| self.apply(Command::Disconnect { edge })),
+            "remove_node" => id_arg(args, "id").map_or_else(err, |id| self.apply(Command::RemoveNode { id })),
+            "move_node" => {
+                let id = match id_arg(args, "id") {
+                    Ok(id) => id,
+                    Err(e) => return err(e),
+                };
+                let f = |k: &str| args.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                self.apply(Command::MoveNode { id, pos: [f("x"), f("y")] })
+            }
+            "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
+            "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
             "undo" => self.session.undo().map_or_else(err, |l| ok(json!({"undone": l}))),
             "redo" => self.session.redo().map_or_else(err, |l| ok(json!({"redone": l}))),
             "history" => ok(json!(self.session.history())),
@@ -318,5 +531,55 @@ mod tests {
         assert!(!is_error(&r), "{r}");
         let report = text(&call(&mut s, 2, "render", json!({"seconds": 0.2})));
         assert!(report["frame"]["width"].as_u64().is_some_and(|w| w > 0), "{report}");
+    }
+
+    #[test]
+    fn an_agent_edits_with_typed_tools_probes_and_profiles() {
+        let mut s = started();
+        let v = text(&call(&mut s, 1, "add_node", json!({"kind": "control.value", "params": {"value": 0.25}})))["node"].as_u64().unwrap();
+        let m = text(&call(&mut s, 2, "add_node", json!({"kind": "control.math"})))["node"].as_u64().unwrap();
+        assert!(!is_error(&call(&mut s, 3, "connect", json!({"from": v, "from_port": 0, "to": m, "to_port": 0}))));
+        assert!(is_error(&call(&mut s, 4, "connect", json!({"from": v, "from_port": 0, "to": m, "to_port": 0}))), "the input is taken");
+        let r = call(&mut s, 5, "connect", json!({"from": v}));
+        assert!(is_error(&r) || r.get("error").is_some(), "missing arguments are refused: {r}");
+        assert!(!is_error(&call(&mut s, 6, "set_param", json!({"id": v, "key": "value", "value": 0.75}))));
+        assert!(!is_error(&call(&mut s, 7, "move_node", json!({"id": m, "x": 10.0, "y": 20.0}))));
+        let d = text(&call(&mut s, 8, "describe", json!({})));
+        assert_eq!(d["nodes"].as_array().map(Vec::len), Some(2));
+        assert_eq!(d["wires"], 1);
+        let p = text(&call(&mut s, 9, "probe", json!({"seconds": 0.1})));
+        let out = p["outputs"].as_array().unwrap().iter().find(|o| o["node"] == v).unwrap();
+        assert_eq!(out["scalar"].as_f64(), Some(0.75));
+        assert!(p["problems"].as_array().unwrap().is_empty());
+        let f = text(&call(&mut s, 10, "profile", json!({"seconds": 0.1})));
+        assert!(f["nodes"].as_array().is_some_and(|a| a.len() == 2));
+        assert!(f["block_budget_us"].as_f64().unwrap() > 0.0);
+        assert!(is_error(&call(&mut s, 11, "probe", json!({"seconds": 1.0e9}))));
+        assert!(!is_error(&call(&mut s, 12, "remove_node", json!({"id": m}))));
+        assert!(is_error(&call(&mut s, 13, "remove_node", json!({"id": m}))));
+        assert_eq!(text(&call(&mut s, 14, "history", json!({}))).as_array().map(Vec::len), Some(6));
+    }
+
+    #[test]
+    fn every_catalogue_example_is_a_command() {
+        for c in command_catalogue().as_array().unwrap() {
+            let parsed: Result<Command, _> = serde_json::from_value(c["example"].clone());
+            assert!(parsed.is_ok(), "{}: {:?}", c["cmd"], parsed.err());
+        }
+    }
+
+    #[test]
+    fn an_agent_builds_a_dashboard_and_a_morph_pad() {
+        let mut s = started();
+        let v = text(&call(&mut s, 1, "add_node", json!({"kind": "audio.osc"})))["node"].as_u64().unwrap();
+        let c = |s: &mut Server<WeaveTools>, id: u64, cmd: Value| call(s, id, "apply", json!({"command": cmd}));
+        assert!(!is_error(&c(&mut s, 2, json!({"cmd": "set_macro", "name": "Energy", "targets": [{"node": v, "key": "freq", "from": 100.0, "to": 900.0}]}))));
+        assert!(!is_error(&c(&mut s, 3, json!({"cmd": "set_macro_value", "name": "Energy", "value": 0.5}))));
+        let d = text(&call(&mut s, 4, "describe", json!({})));
+        assert_eq!(d["nodes"][0]["params"]["freq"].as_f64(), Some(500.0));
+        assert_eq!(d["macros"][0], "Energy");
+        assert!(!is_error(&c(&mut s, 5, json!({"cmd": "save_snapshot", "name": "A"}))));
+        assert!(!is_error(&c(&mut s, 6, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "A"}))));
+        assert!(is_error(&c(&mut s, 7, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "missing"}))));
     }
 }
