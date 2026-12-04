@@ -349,8 +349,8 @@ mod tests {
             let v = OrbitView { orbit, tilt: 0.0, ..OrbitView::default() };
             render(&scene, &s, &v, 32, 32, [0.0; 3]).get(16, 16)[0]
         };
-        assert!((from(0.0, 0) - from(1.5708, 0)).abs() < 0.01);
-        assert!((from(0.0, 1) - from(1.5708, 1)).abs() > 0.05);
+        assert!((from(0.0, 0) - from(std::f32::consts::FRAC_PI_2, 0)).abs() < 0.01);
+        assert!((from(0.0, 1) - from(std::f32::consts::FRAC_PI_2, 1)).abs() > 0.05);
     }
 
     #[test]
