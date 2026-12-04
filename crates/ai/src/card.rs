@@ -335,8 +335,11 @@ pub const SONG_STEMS: ModelCard = ModelCard {
     id: "sep-song4",
     label: "AI Stem Separation",
     capability: "audio.separate",
+    family: Family::AudioAndMusic,
     licence: "LicenseRef-Unclear-Weights",
+    licence_url: "https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#license",
     terms: Terms::ResearchOnly,
+    restrictions: "research use only; the weights' licence is unclear (their training data included research-only sets)",
     source: "https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003",
     paper: "S. Rouard, F. Massa and A. Défossez, Hybrid Transformers for Music Source Separation, ICASSP 2023 (arXiv:2211.08553); A. Défossez, Hybrid Spectrogram and Waveform Source Separation, MDX Workshop 2021 (arXiv:2111.03600)",
     credit: "Hybrid Transformer source separation, by Simon Rouard, Francisco Massa and Alexandre Défossez (Meta AI); code MIT, weights' licence unclear (research use only)",
@@ -353,7 +356,7 @@ pub const SONG_STEMS: ModelCard = ModelCard {
 
 /// Every card, offered or not; [`offered`] filters.
 pub fn catalog() -> &'static [ModelCard] {
-    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS];
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS];
     CARDS
 }
 

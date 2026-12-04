@@ -32,5 +32,6 @@ pub fn install(rt: &Runtime) -> Result<(), AiError> {
     rt.register(Arc::new(segment::SelectRunner::fast()))?;
     rt.register(Arc::new(segment::SelectRunner::base()))?;
     rt.register(Arc::new(image::ImageRunner))?;
+    rt.register(Arc::new(stems::StemsRunner))?;
     Ok(())
 }
