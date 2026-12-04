@@ -116,7 +116,7 @@ fn a_text_typed_in_the_inspector_is_one_undo_step() {
     h.state_mut().selected = Some(id);
     h.run();
     // The node is also titled "Text": the inspector's field is the text input of that name.
-    fn text_input(h: &Harness<'static, WeaveApp>) -> egui_kittest::Node<'_> {
+    fn text_input<'a>(h: &'a Harness<'static, WeaveApp>) -> egui_kittest::Node<'a> {
         use egui::accesskit::Role;
         let found = h.query_all_by_label("Text").find(|n| matches!(n.accesskit_node().role(), Role::MultilineTextInput | Role::TextInput));
         found.unwrap()
