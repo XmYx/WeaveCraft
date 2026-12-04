@@ -151,3 +151,27 @@ fn a_missing_device_is_an_error_not_a_crash() {
     let r = weavecraft_rt_io::open_output(Some("no such device \u{1F50A}"), 48_000, 2, Some(128), side);
     assert!(matches!(r, Err(RtError::NoDevice(_)) | Err(RtError::Device(_))));
 }
+
+#[test]
+fn live_input_is_heard_through_a_chain_and_reaches_the_window_tap() {
+    let mut d = Document::new("t");
+    let live = add(&mut d, weavecraft_nodes::live::AUDIO_INPUT, &[]);
+    let echo = add(&mut d, "audio.delay", &[("mix", 0.0)]);
+    let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+    d.graph.connect(Edge { from: Socket { node: live, port: 0 }, to: Socket { node: echo, port: 0 } }).unwrap();
+    d.graph.connect(Edge { from: Socket { node: echo, port: 0 }, to: Socket { node: out, port: 0 } }).unwrap();
+    let config = ClockConfig { input_channels: 1, ..ClockConfig::default() };
+    let (mut clock, mut side, input) = AudioClock::spawn(&d, config).unwrap();
+    let mut input = input.unwrap();
+    let mut tap = clock.take_input_tap().unwrap();
+    assert!(clock.take_input_tap().is_none(), "the tap is handed out once");
+    let mic = vec![0.3f32; 128];
+    let heard = play_until(&mut side, 5.0, |b| {
+        input.push(&mic);
+        b.iter().any(|s| *s > 0.1)
+    });
+    assert!(heard, "the microphone is heard through the effect");
+    assert!(clock.stats().snapshot().peak_in > 0.1);
+    let mut seen = Vec::new();
+    assert!(tap.read(&mut seen, 4096) > 0 && seen.iter().any(|s| *s > 0.1), "the window sees the input too");
+}

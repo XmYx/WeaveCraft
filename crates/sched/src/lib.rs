@@ -147,6 +147,8 @@ struct Slot {
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
     cook: Cook,
+    /// A live input node: the scheduler hands it the live input channels as its inputs.
+    live: bool,
 }
 
 /// One compiled graph running in time.
@@ -173,6 +175,8 @@ pub struct Runner {
     seed: u64,
     probes: BTreeMap<(NodeId, usize), std::collections::VecDeque<f32>>,
     monitor: Monitor,
+    /// The current block of live input, one audio value per device channel.
+    live: Vec<Value>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -225,6 +229,7 @@ impl Runner {
             seed,
             probes: BTreeMap::new(),
             monitor: Monitor::default(),
+            live: Vec::new(),
         };
         r.update(doc);
         r
@@ -264,7 +269,18 @@ impl Runner {
             let clock = def.map_or(node.clock, |d| d.clock);
             self.index.insert(node.id, self.slots.len());
             let cook = old_cook.get(&node.id).copied().unwrap_or_default();
-            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks, cook });
+            self.slots.push(Slot {
+                id: node.id,
+                kind: node.kind.clone(),
+                clock,
+                proc,
+                params,
+                inputs: vec![Src::None; n_in],
+                outputs,
+                ticks,
+                cook,
+                live: node.kind == weavecraft_nodes::live::AUDIO_INPUT,
+            });
         }
         self.wire(doc);
         self.plan();
@@ -459,6 +475,35 @@ impl Runner {
         std::mem::take(&mut self.capture)
     }
 
+    /// Hands the next block of live input to the live input nodes: `interleaved` frames of
+    /// `channels` channels (held to the node limit). Fewer frames than a block are padded with
+    /// silence, more are cut; non-finite samples become silence. The block stays until replaced,
+    /// so a caller with no new input passes silence (or calls [`Runner::clear_live_input`]).
+    pub fn set_live_input(&mut self, interleaved: &[f32], channels: usize) {
+        let channels = channels.min(weavecraft_nodes::live::MAX_LIVE_CHANNELS);
+        if channels == 0 {
+            self.live.clear();
+            return;
+        }
+        self.live.resize(channels, Value::None);
+        for (c, v) in self.live.iter_mut().enumerate() {
+            if !matches!(v, Value::Audio(_)) {
+                *v = Value::Audio(Vec::new());
+            }
+            let Value::Audio(buf) = v else { continue };
+            buf.clear();
+            buf.resize(self.block, 0.0);
+            for (d, s) in buf.iter_mut().zip(interleaved.iter().skip(c).step_by(channels)) {
+                *d = if s.is_finite() { s.clamp(-64.0, 64.0) } else { 0.0 };
+            }
+        }
+    }
+
+    /// Removes the live input: live input nodes go silent.
+    pub fn clear_live_input(&mut self) {
+        self.live.clear();
+    }
+
     /// Runs one audio block and every control, physics and render tick inside it.
     pub fn step(&mut self) {
         let started = Instant::now();
@@ -554,8 +599,8 @@ impl Runner {
             }
         }
         if let Some(slot) = self.slots.get(k) {
-            let (slots, queues) = (&self.slots, &self.queues);
-            let inputs: Vec<&Value> = slot
+            let (slots, queues, live) = (&self.slots, &self.queues, &self.live);
+            let mut inputs: Vec<&Value> = slot
                 .inputs
                 .iter()
                 .map(|src| match *src {
@@ -564,6 +609,9 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
+            if slot.live {
+                inputs.extend(live.iter());
+            }
             let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
             cost = t.elapsed().as_secs_f32() * 1.0e6;
@@ -745,6 +793,30 @@ mod tests {
         }
         assert_eq!(onsets, 8, "every trigger sounds once");
         assert_eq!(r.dropped, 0);
+    }
+
+    #[test]
+    fn live_input_flows_through_a_chain_and_stops_when_cleared() {
+        let mut d = Document::new("t");
+        let live = add(&mut d, weavecraft_nodes::live::AUDIO_INPUT, &[("channel", 2.0)]);
+        let gain = add(&mut d, "audio.gain", &[]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, live, 0, gain, 0);
+        wire(&mut d, gain, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0), "no device: silence");
+        // channel 1 silent, channel 2 at 0.25
+        let block: Vec<f32> = (0..256).map(|i| if i % 2 == 1 { 0.25 } else { 0.0 }).collect();
+        r.set_live_input(&block, 2);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s > 0.0), "the second channel reaches the output");
+        r.set_live_input(&[f32::NAN; 7], 1);
+        r.step();
+        assert!(r.last_block().iter().all(|s| s.is_finite()));
+        r.clear_live_input();
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0));
     }
 
     #[test]

@@ -60,6 +60,7 @@ pub struct AudioClock {
     thread: Option<JoinHandle<()>>,
     config: ClockConfig,
     sample_rate: u32,
+    tap: Option<InputTap>,
 }
 
 impl std::fmt::Debug for AudioClock {
@@ -78,21 +79,35 @@ impl AudioClock {
         let stats = Arc::new(Stats::default());
         let out_len = config.block * config.channels * config.latency_blocks;
         let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_len);
-        let (input_side, input_ring) = if config.input_channels > 0 {
+        let (input_side, input_ring, tap) = if config.input_channels > 0 {
             // Room for the latency plus two blocks, so a device callback larger than a block fits.
             let in_len = config.block * config.input_channels * (config.latency_blocks + 2);
             let (p, c) = rtrb::RingBuffer::<f32>::new(in_len);
-            (Some(InputSide { ring: p, stats: stats.clone() }), Some(c))
+            // Half a second (at 48 kHz) for the window, which reads once a frame.
+            let (tp, tc) = rtrb::RingBuffer::<f32>::new(24_000 * config.input_channels);
+            (Some(InputSide { ring: p, stats: stats.clone() }), Some(c), Some((tp, tc)))
         } else {
-            (None, None)
+            (None, None, None)
+        };
+        let (tap_tx, tap_rx) = match tap {
+            Some((p, c)) => (Some(p), Some(InputTap { ring: c, channels: config.input_channels })),
+            None => (None, None),
         };
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let mut runner = Runner::new(doc, config.block);
         runner.set_capture(false);
         let sample_rate = runner.sample_rate();
-        let mut worker =
-            Worker { runner, out: out_tx, input: input_ring, rx, stats: stats.clone(), config, scratch_in: vec![0.0; config.block * config.input_channels] };
+        let mut worker = Worker {
+            runner,
+            out: out_tx,
+            input: input_ring,
+            rx,
+            stats: stats.clone(),
+            config,
+            scratch_in: vec![0.0; config.block * config.input_channels],
+            tap: tap_tx,
+        };
         // Prefill on this thread, so the device's first callback finds sound waiting.
         while worker.out.slots() >= config.block * config.channels {
             worker.step();
@@ -100,7 +115,7 @@ impl AudioClock {
         let flag = stop.clone();
         let thread =
             std::thread::Builder::new().name("weavecraft-audio-clock".into()).spawn(move || worker.run(&flag)).map_err(|e| RtError::Thread(e.to_string()))?;
-        let clock = AudioClock { tx: Some(tx), stop, stats: stats.clone(), thread: Some(thread), config, sample_rate };
+        let clock = AudioClock { tx: Some(tx), stop, stats: stats.clone(), thread: Some(thread), config, sample_rate, tap: tap_rx };
         Ok((clock, OutputSide { ring: out_rx, stats }, input_side))
     }
 
@@ -137,6 +152,11 @@ impl AudioClock {
         self.config.block * self.config.latency_blocks
     }
 
+    /// The window's copy of the live input; given once (`None` after, or without input).
+    pub fn take_input_tap(&mut self) -> Option<InputTap> {
+        self.tap.take()
+    }
+
     /// Whether the clock thread is still running.
     pub fn running(&self) -> bool {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
@@ -161,6 +181,7 @@ struct Worker {
     stats: Arc<Stats>,
     config: ClockConfig,
     scratch_in: Vec<f32>,
+    tap: Option<rtrb::Producer<f32>>,
 }
 
 impl Worker {
@@ -224,23 +245,75 @@ impl Worker {
         self.stats.block_done(load, peak);
     }
 
-    /// Takes one block of input, if the device delivered one, and records its peak.
+    /// Takes one block of input (silence when the device has not delivered one), hands it to
+    /// the live input nodes and copies it to the window's tap when there is room.
     fn read_input(&mut self) {
         let Some(ring) = self.input.as_mut() else { return };
         let want = self.scratch_in.len();
-        if want == 0 || ring.slots() < want {
+        if want == 0 {
             return;
         }
         let mut peak = 0.0f32;
-        if let Ok(chunk) = ring.read_chunk(want) {
+        let mut got = false;
+        if ring.slots() >= want
+            && let Ok(chunk) = ring.read_chunk(want)
+        {
             let (a, b) = chunk.as_slices();
             for (d, s) in self.scratch_in.iter_mut().zip(a.iter().chain(b.iter())) {
                 *d = if s.is_finite() { *s } else { 0.0 };
                 peak = peak.max(d.abs());
             }
             chunk.commit_all();
+            got = true;
+        }
+        if !got {
+            self.scratch_in.fill(0.0);
         }
         self.stats.input_peak(peak);
+        self.runner.set_live_input(&self.scratch_in, self.config.input_channels);
+        if let Some(tap) = self.tap.as_mut()
+            && tap.slots() >= want
+            && let Ok(mut chunk) = tap.write_chunk(want)
+        {
+            let (a, b) = chunk.as_mut_slices();
+            for (d, s) in a.iter_mut().chain(b.iter_mut()).zip(self.scratch_in.iter()) {
+                *d = *s;
+            }
+            chunk.commit_all();
+        }
+    }
+}
+
+/// A copy of the live input for the window, which runs its own scheduler for the viewers. The
+/// audio clock writes each input block when there is room and never waits for the window.
+pub struct InputTap {
+    ring: rtrb::Consumer<f32>,
+    channels: usize,
+}
+
+impl std::fmt::Debug for InputTap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InputTap").field("channels", &self.channels).finish_non_exhaustive()
+    }
+}
+
+impl InputTap {
+    /// Interleaved channels in what [`InputTap::read`] returns.
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    /// Appends up to `frames` frames of input that arrived since the last read to `out`.
+    pub fn read(&mut self, out: &mut Vec<f32>, frames: usize) -> usize {
+        let n = (frames * self.channels).min(self.ring.slots());
+        let n = n - n % self.channels.max(1);
+        if let Ok(chunk) = self.ring.read_chunk(n) {
+            let (a, b) = chunk.as_slices();
+            out.extend_from_slice(a);
+            out.extend_from_slice(b);
+            chunk.commit_all();
+        }
+        n / self.channels.max(1)
     }
 }
 

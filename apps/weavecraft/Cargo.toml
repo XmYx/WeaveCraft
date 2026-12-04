@@ -19,6 +19,7 @@ weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-sched = { workspace = true }
+weavecraft-rt-io = { workspace = true }
 weavecraft-spectral = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }

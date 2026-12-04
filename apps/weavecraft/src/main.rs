@@ -9,6 +9,7 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_io;
 mod clip;
 mod dialogs;
 mod dock;

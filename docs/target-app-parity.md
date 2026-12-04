@@ -131,8 +131,8 @@ The engine's home: patch, perform and map outputs.
 | Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
 | Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
 | Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
-| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | M | M | P0 (user request, 2026-12-04) |
-| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | M | L | P0 (user request, 2026-12-04) |
+| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | P | M | P0 (user request, 2026-12-04); P: the Devices pane picks devices, input channels and buffer size and shows latency, dropouts and meters; a Live Audio In node takes a channel, a pair or a mix, with gain and monitoring; also `weavecraft-cli live`; not yet checked across interfaces (2026-12-04) |
+| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | P | L | P0 (user request, 2026-12-04); P: every audio node runs on live input on the audio clock thread, a ring of two blocks ahead of the device; `weavecraft-cli live-bench` measures each node against its block time (docs/performance.md) (2026-12-04) |
 | Live video input from webcams and USB (UVC) cameras: device, format, resolution and frame-rate choice | TD, RES, VV | M | M | P0 (user request, 2026-12-04) |
 | Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
 | Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |
