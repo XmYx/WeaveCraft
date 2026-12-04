@@ -14,6 +14,7 @@
 //! weavecraft-cli models [file.weave]              list the AI models (or the ones a document needs) as JSON
 //! weavecraft-cli models get <id> --agree          agree to a model's licence and download it
 //! weavecraft-cli models remove <id>               delete a model's files and withdraw the agreement
+//! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
 //!                                                 simplify with similarity checks, mix spatial audio
@@ -34,6 +35,8 @@ use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
+mod spectral;
+
 /// The longest offline render, in seconds.
 const MAX_RENDER_SECONDS: f64 = 600.0;
 
@@ -48,6 +51,7 @@ const USAGE: &str = "usage:
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
+  weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
@@ -144,6 +148,13 @@ fn run(args: &[String]) -> Result<(), String> {
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
         }
         Some("models") => models(&args[1..]),
+        Some("spectral") => match args.get(1).map(String::as_str) {
+            None | Some("help" | "--help") => {
+                print!("{}", spectral::USAGE);
+                Ok(())
+            }
+            _ => spectral::run(args.get(1..).unwrap_or_default()),
+        },
         Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");

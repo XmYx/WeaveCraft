@@ -13,18 +13,18 @@ files or assets.
 | | Value | Kind |
 |---|---|---|
 | In-scope feature rows | 165 | counted |
-| Done / exceeds / partial / missing | 0 / 0 / 14 / 151 | counted |
+| Done / exceeds / partial / missing | 0 / 0 / 24 / 141 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **4.2 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **4.7 %** | counted |
-| Size-weighted parity over all rows, no area weights | 4.9 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **7.3 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **8.4 %** | counted |
+| Size-weighted parity over all rows, no area weights | 9.1 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
 | Live | 30 (30 %) | 61 | 0 | 0 | 8 | 53 | 0 | 7 % | 6 % |
 | Spectral | 25 (25 %) | 30 | 0 | 0 | 1 | 29 | 0 | 2 % | 2 % |
 | Track | 20 (20 %) | 26 | 0 | 0 | 1 | 25 | 0 | 2 % | 3 % |
-| Splat | 15 (15 %) | 31 | 0 | 0 | 1 | 30 | 0 | 2 % | 2 % |
+| Splat | 15 (15 %) | 31 | 0 | 0 | 11 | 20 | 0 | 18 % | 27 % |
 | Foley | 10 (10 %) | 17 | 0 | 0 | 3 | 14 | 0 | 9 % | 15 % |
 <!-- parity:end -->
 
@@ -140,32 +140,32 @@ Spectrogram layers, note objects, separation and repair.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Note objects: pitch, drift, vibrato, formant, amplitude, timing and sibilants per note | MEL | M | XL | P0 (monophonic), P1 (polyphonic) |
-| Polyphonic note access inside chords | MEL | M | XL | P1 |
-| Scales, tunings, chord track and audio-to-MIDI | MEL | M | L | P1 |
+| Note objects: pitch, drift, vibrato, formant, amplitude, timing and sibilants per note | MEL | P | XL | P0 (monophonic), P1 (polyphonic); P: pYIN detection, notes with pitch centre, drift, vibrato, formant, level, timing and sibilants, phase-locked vocoder render, Notes pane; no playback until the real-time host (2026-12-04) |
+| Polyphonic note access inside chords | MEL | P | XL | P1; P: iterative multi-pitch notes inside chords, per-note pitch and level edits by comb-mask layers, overtone assignment; library and CLI only, no editor pane yet (2026-12-04) |
+| Scales, tunings, chord track and audio-to-MIDI | MEL | P | L | P1; P: scales, equal and just tunings, Scala files, key and chord detection, correct-pitch, quantise and level macros, Standard MIDI File export (2026-12-04) |
 | Spectral layers with brush, lasso, harmonic and transient selection, cut and copy to a layer | SL | M | L | P0 |
-| Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | M | L | P0 |
+| Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | P | L | P0; P: DSP separation (median-filter HPSS, harmonic comb, NMF drum templates) into song, seven drum, dialogue/music/effects and harmonic/percussive stems that sum to the source; learned models wait for the shared model runtime (2026-12-04) |
 | Repair modules: de-click, de-hum, de-clip, denoise, de-reverb, spectral repair | RX | P | L | P0 (the first six); P: de-click, de-hum, denoise and de-reverb as shared effect nodes, plus a spectral gate; no de-clip or spectral repair (2026-12-04) |
 | Further repair modules toward the reference's 50+ | RX | M | XL | P1 |
-| Repair assistant that detects problems and proposes a chain | RX | M | M | P1 |
-| Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | M | L | P1 |
-| Automatic vocal alignment and doubling | SA | M | L | P1 |
+| Repair assistant that detects problems and proposes a chain | RX | P | M | P1; P: finds DC offset, clipping, clicks, hum, noise, sibilance and low level, proposes an ordered node chain, plus a de-clipper; CLI and library, no pane yet (2026-12-04) |
+| Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | P | L | P1; P: EQ match, ambience (room tone) match, loudness optimise to a target with a true-peak limiter for layouts up to 7.1.2; CLI and library (2026-12-04) |
+| Automatic vocal alignment and doubling | SA | P | L | P1; P: DTW alignment with sync points, protected regions and tightness, played through the phase vocoder; automatic doubling; CLI and library (2026-12-04) |
 | Runs as a plugin inside DAWs over ARA | MEL, RX, SL | M | XL | P2 |
 | Batch processing of a repair chain over many files | RX | M | M | P1 (research row) |
 | Loudness metering to broadcast and streaming standards | RX | M | S | P1 (research row) |
-| Dialogue isolation from background noise | RX | M | M | P0 (research row) |
-| Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | M | M | P0 (online research, 2026-12-04) |
+| Dialogue isolation from background noise | RX | P | M | P0 (research row); P: minimum-statistics noise floor, decision-directed Wiener gain and voice-comb emphasis, dialogue and background summing to the clip, in the Layers pane and the CLI; the learned model waits for the model runtime (2026-12-04) |
+| Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | P | M | P0 (online research, 2026-12-04); P: stems as lanes under the source spectrogram with mute, solo, the resulting mix and a sum-to-source readout in the Layers pane; not heard until the real-time host (2026-12-04) |
 | Delta listen: hear exactly what a process removes | RX | M | S | P0 (online research, 2026-12-04) |
 | Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | M | S | P0 (online research, 2026-12-04) |
 | Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | M | S | P0 (online research, 2026-12-04) |
-| Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | M | M | P0 (online research, 2026-12-04) |
+| Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | P | M | P0 (online research, 2026-12-04); P: split, join, reject and restore, add and remove notes, octave (partial) assignment by click, key and button with exact undo; overtone assignment inside chords in the polyphonic model (2026-12-04) |
 | Wide audio I/O: up to 384 kHz and 8+ channels, common compressed formats, markers and metadata | SL | M | M | P0 (online research, 2026-12-04) |
-| Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | M | L | P1 (online research, 2026-12-04) |
-| Real-time versions of separation, dialogue isolation and denoise for live input | RX | M | L | P1 (online research, 2026-12-04) |
+| Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | P | L | P1 (online research, 2026-12-04); P: example-based fill from the best-matching passage and linear-prediction bridging; the learned model plugs in through the model seam once the runtime lands (2026-12-04) |
+| Real-time versions of separation, dialogue isolation and denoise for live input | RX | P | L | P1 (online research, 2026-12-04); P: Live Denoise, Live Dialogue and Live Split nodes, allocation-free on the audio clock; learned real-time separation later (2026-12-04) |
 | Speech transcript on the timeline; search and select audio by its words | RX, SL | M | M | P1 (online research, 2026-12-04) |
 | Tempo detection and an editable tempo map for free-time recordings | MEL | M | M | P1 (online research, 2026-12-04) |
 | Multitrack note view: edit notes across several tracks together, and quantise timing to a reference track | MEL, SA | M | L | P1 (online research, 2026-12-04) |
-| Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | M | M | P1 (online research, 2026-12-04) |
+| Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | P | M | P1 (online research, 2026-12-04); P: unisons and octaves follow the guide's pitch and vibrato, harmonies keep their pitch, protected regions; sync points in vocal alignment (2026-12-04) |
 | External-editor round trip: open a file at a position from a host, send the result back, and notify the host over a socket | SL | M | S | P1 (online research, 2026-12-04) |
 | Selection extras: adjustable selection fades, save and load selections, select similar events | SL, RX | M | S | P1 (online research, 2026-12-04) |
 | Silence and breath shortening with threshold and crossfade | RX | M | S | P1 (online research, 2026-12-04) |

@@ -1,0 +1,1 @@
+- 2026-12-04: S-live slice 1: document extras (macros, bookmarks, snapshots with the morph pad, favourites, media) as undoable commands; per-node cook times, a block-time monitor, output probes and per-node problem marks in the scheduler; typed MCP tools to set, connect, move and remove, plus describe, probe, profile and a command catalogue.

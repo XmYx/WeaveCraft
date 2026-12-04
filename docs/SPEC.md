@@ -103,6 +103,11 @@ match or one side is `any`. An input takes one wire; an output feeds many.
   last shown) and `graph` (`nodes` by id, `edges`, `next_id`). A node holds `id`, `kind`
   (`<family>.<name>`), `name`, `clock`, `inputs`, `outputs`, `params` (finite numbers by name) and
   `pos`.
+- Beside the graph a document keeps **extras** (`weavecraft_graph::Extras`, omitted from the file when
+  empty): dashboard macros (one 0..1 control driving many parameters), editor bookmarks, parameter
+  snapshots with the 2D morph pad's four corners and point, favourite node types and media
+  references (files, or folders of numbered pictures). Every part is bounded and sanitized like
+  the graph.
 - **Reading is hostile-input safe.** At most 256 MiB is read. Every node, wire and value goes
   through the same checks as an edit (`Document::sanitized`), and the bounds live in
   `weavecraft_core::limits`. Property tests feed random and mutated bytes.
@@ -130,6 +135,11 @@ match or one side is `any`. An input takes one wire; an output feeds many.
   forward again and compare whole documents. Node ids are never reused, so a redone `add_node` gets
   its old id and later steps that name it still apply.
 - **History** holds 1,000 steps. The dirty flag follows the saved point through undo and redo.
+- **Extras commands** (built): `set_macro`, `set_macro_value`, `remove_macro`, `add_bookmark`,
+  `remove_bookmark`, `save_snapshot`, `recall_snapshot`, `remove_snapshot`, `set_morph_corner`,
+  `set_morph_point`, `toggle_favourite`, `add_media` and `remove_media`. Moving a macro, recalling
+  a snapshot or moving the morph point sets many parameters as one undo step; a macro or snapshot
+  skips a node that has since been deleted.
 - **Phase 2:**
   - grouped commands (one undo step for a gesture or a script);
   - parameter drags merged into one step;
