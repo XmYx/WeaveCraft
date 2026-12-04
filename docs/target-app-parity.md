@@ -12,20 +12,20 @@ files or assets.
 <!-- parity:start -->
 | | Value | Kind |
 |---|---|---|
-| In-scope feature rows | 165 | counted |
-| Done / exceeds / partial / missing | 0 / 0 / 24 / 141 | counted |
+| In-scope feature rows | 177 | counted |
+| Done / exceeds / partial / missing | 10 / 0 / 36 / 131 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **7.3 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **8.4 %** | counted |
-| Size-weighted parity over all rows, no area weights | 9.1 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **15.8 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **16.2 %** | counted |
+| Size-weighted parity over all rows, no area weights | 15.1 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 61 | 0 | 0 | 8 | 53 | 0 | 7 % | 6 % |
-| Spectral | 25 (25 %) | 30 | 0 | 0 | 1 | 29 | 0 | 2 % | 2 % |
-| Track | 20 (20 %) | 26 | 0 | 0 | 1 | 25 | 0 | 2 % | 3 % |
+| Live | 30 (30 %) | 72 | 7 | 0 | 6 | 59 | 0 | 14 % | 8 % |
+| Spectral | 25 (25 %) | 30 | 0 | 0 | 14 | 16 | 0 | 23 % | 28 % |
+| Track | 20 (20 %) | 27 | 0 | 0 | 1 | 26 | 0 | 2 % | 2 % |
 | Splat | 15 (15 %) | 31 | 0 | 0 | 11 | 20 | 0 | 18 % | 27 % |
-| Foley | 10 (10 %) | 17 | 0 | 0 | 3 | 14 | 0 | 9 % | 15 % |
+| Foley | 10 (10 %) | 17 | 3 | 0 | 4 | 10 | 0 | 29 % | 23 % |
 <!-- parity:end -->
 
 Scored by `cargo xtask parity` (`--write` refreshes the block above). Status: `D` done, `X`
@@ -81,7 +81,7 @@ The engine's home: patch, perform and map outputs.
 | Diffusion, segmentation and depth nodes on local models | CUI, RES | P | L | P1; P: AI Depth, AI Select (clicks or tracked points to a soft mask and cut-out) and AI Image (diffusion from noise or repainting a texture) run on local models through the Burn engine, after a consented, hash-checked download; text-prompted diffusion through a local image server is next (2026-12-04) |
 | Export a graph to a plugin, a web page or a small device | MAX | M | XL | P2 |
 | Scripting inside the graph | TD, MAX | M | M | P1 (Rhai, as ToonCraft) |
-| Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: agents discover node types, build, edit, undo and render documents; control of a running window is next (2026-12-04) |
+| Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: typed tools to set, connect, move and remove, describe, probe, profile, variations, package, open_file and a command catalogue, over one undo history; control of an open window is next (2026-12-04) |
 | Edit the graph while it runs, with no stop or recompile pause | VV, MAX | P | L | P0 (research row); P: edits recompile the plan and keep running nodes' state; the real-time thread comes with the audio host (2026-12-04) |
 | Shader node with live-compiled WGSL and exposed uniforms | TD, VV | M | M | P1 (research row) |
 | Audio analysis nodes: spectrum bands, onsets, envelope follower, beat | RES, TD | P | M | P0 (research row); P: level follower, spectrum and centroid; no onsets or beat yet (2026-12-04) |
@@ -90,12 +90,12 @@ The engine's home: patch, perform and map outputs.
 | Reusable components: group nodes into a module with its own panel | TD, MAX, VV | M | M | P1 (research row) |
 | Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | M | M | P0 (UI capture, 2026-12-04) |
 | Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | M | M | P0 (UI capture, 2026-12-04) |
-| Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | P | S | P0 (UI capture, 2026-12-04); P: node library with search by family; no favourites, minimap, bookmarks or fit view (2026-12-04) |
-| Signal probes, a value console and per-node error marks while patching | MAX, CUI | P | S | P0 (UI capture, 2026-12-04); P: the inspector shows every output's live value and the transport lists engine warnings; no marks on the canvas (2026-12-04) |
-| Missing-model check per document, with a one-step consented download | CUI | M | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04) |
+| Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | D | S | P0 (UI capture, 2026-12-04); D: the library searches by name, family and description and keeps starred favourites; the editor zooms, fits (F), shows a minimap, keeps named bookmarks and hides wires (2026-12-04) |
+| Signal probes, a value console and per-node error marks while patching | MAX, CUI | D | S | P0 (UI capture, 2026-12-04); D: right-click an output to probe it; the Console lists every output's value with sparklines; nodes the engine cannot run wear a mark that names the problem (2026-12-04) |
+| Missing-model check per document, with a one-step consented download | CUI | P | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04); P: opening a document that needs models shows what is missing and its size and downloads only after the button; the download itself waits for the model runtime (2026-12-04) |
 | A/B crossfader and clip transitions with transition effects | RES | M | M | P1 (UI capture, 2026-12-04) |
 | Clip follow actions (autopilot), cue points and a beat looper | RES | M | M | P1 (UI capture, 2026-12-04) |
-| Dashboard: a few macro controls, each driving many parameters | RES | M | S | P1 (UI capture, 2026-12-04) |
+| Dashboard: a few macro controls, each driving many parameters | RES | D | S | P1 (UI capture, 2026-12-04); D: the Dashboard panel makes macros, adds parameters from the selected node, and moves them live with one undo step per gesture (2026-12-04) |
 | Pixel mapping: LED grids and DMX fixtures fed from video slices | RES | M | L | P1 (UI capture, 2026-12-04) |
 | Colour management: .cube LUTs and OpenColorIO | RES, TD | M | M | P1 (UI capture, 2026-12-04) |
 | 3D scene import: glTF, FBX, USD and Alembic | TD | M | L | P1 (UI capture, 2026-12-04) |
@@ -110,17 +110,17 @@ The engine's home: patch, perform and map outputs.
 | DAW link: sync and control with a DAW, and run patches as DAW devices | TD, MAX | M | L | P2 (UI capture, 2026-12-04) |
 | VR headset and fulldome outputs | TD | M | L | P2 (UI capture, 2026-12-04) |
 | Package manager and a component palette for shared modules | MAX, TD | M | M | P2 (UI capture, 2026-12-04) |
-| Package a project with its media for another machine | TD | M | S | P2 (UI capture, 2026-12-04) |
+| Package a project with its media for another machine | TD | D | S | P2 (UI capture, 2026-12-04); D: File ▸ Package Project writes the zip; File ▸ Open File unpacks one (2026-12-04) |
 | Built-in learning: a help browser with tutorial videos, example patches, per-node help and start-up tips | VV, TD, MAX | M | M | P1 (UI capture, 2026-12-04) |
 | Define new data types by patching: records with properties and nested elements | VV | M | L | P2 (UI capture, 2026-12-04) |
-| Per-node cook time and a frame-time monitor showing which nodes cost the most | TD | M | S | P0 (online research, 2026-12-04) |
+| Per-node cook time and a frame-time monitor showing which nodes cost the most | TD | D | S | P0 (online research, 2026-12-04); D: the Monitor panel shows block load against the time budget, its history, the window's frame time and every node's cost and share; the inspector shows the node's own cost (2026-12-04) |
 | Lazy pull evaluation: only nodes feeding a visible viewer or an output compute; unchanged results are cached and only changed branches re-run | TD, CUI | M | L | P0 (online research, 2026-12-04) |
 | Parameter modes: a value can be a constant, an expression, an export from another node or a two-way bind | TD, MAX | M | M | P0 (online research, 2026-12-04) |
 | Dataflow debugging: animate events along wires, step through them, set watchpoints on a wire | MAX, VV | M | M | P1 (online research, 2026-12-04) |
 | Global named parameter channels with presets and timed transitions, bindable to UI, OSC and MIDI | VV | M | M | P1 (online research, 2026-12-04) |
-| Outputs carry the graph that made them: dropping a rendered file back on the canvas restores that graph | CUI | M | S | P1 (online research, 2026-12-04) |
+| Outputs carry the graph that made them: dropping a rendered file back on the canvas restores that graph | CUI | D | S | P1 (online research, 2026-12-04); D: a rendered PNG or WAV dropped on the window, or opened from File, restores its graph as a new document (2026-12-04) |
 | Text-based, merge-friendly document format with a merge helper for version control | VV | M | M | P1 (online research, 2026-12-04) |
-| Run a document headless (no window) from the command line or as a service, for installs and CI | VV, CUI, GS | P | S | P1 (online research, 2026-12-04); P: offline only (`weavecraft-cli render`); a live headless run comes with the audio host (2026-12-04) |
+| Run a document headless (no window) from the command line or as a service, for installs and CI | VV, CUI, GS | D | S | P1 (online research, 2026-12-04); D: `weavecraft-cli headless` runs a document with JSON status lines, a time limit or stop file, live reload, strict exit codes and files out; sound goes to files until the audio device lands (2026-12-04) |
 | Remote graph building over HTTP or WebSocket: create, connect and delete nodes and stream progress, beside MCP | RES, CUI | M | M | P1 (online research, 2026-12-04) |
 | GPU-decoded intra-frame video codec with alpha for many simultaneous layers, plus a batch transcoder | RES | M | L | P0 (online research, 2026-12-04) |
 | Instancing: draw many copies of a geometry or 2D path driven by point attributes | TD, RES | M | M | P1 (online research, 2026-12-04) |
@@ -131,6 +131,17 @@ The engine's home: patch, perform and map outputs.
 | Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
 | Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
 | Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
+| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | M | M | P0 (user request, 2026-12-04) |
+| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | M | L | P0 (user request, 2026-12-04) |
+| Live video input from webcams and USB (UVC) cameras: device, format, resolution and frame-rate choice | TD, RES, VV | M | M | P0 (user request, 2026-12-04) |
+| Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
+| Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |
+| Device manager: hot-plug, reconnect without stopping the show, per-device settings saved with the set | RES, TD | M | M | P0 (user request, 2026-12-04) |
+| Multi-display output: many outputs on one or several GPUs, spanned or per display, with frame lock and swap-group sync | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| GPU-to-GPU texture sharing over NVLink and peer-to-peer copies, so one graph renders across several GPUs | TD | M | L | P2 (user request: later stage, 2026-12-04) |
+| DMX output: Art-Net 4, sACN (E1.31) and USB DMX interfaces, with a fixture patch, GDTF fixture library and RDM discovery | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Show-control and lighting protocols: MIDI Show Control, MIDI timecode and LTC, PosiStageNet tracking data, KiNET, and MVR scene import | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Projector and display control (PJLink) and video-over-IP outputs (SMPTE ST 2110 and an open network-video standard) | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
 
 ## Spectral
 
@@ -205,6 +216,7 @@ Planar and point tracking, segmentation and camera solving.
 | Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | M | L | P2 (online research, 2026-12-04) |
 | Face and head detection into tracked layers, and a deforming head mesh | MO, SE | M | L | P2 (online research, 2026-12-04) |
 | Articulated-object solving (kinematic chains) with live preview while editing | SE | M | L | P2 (online research, 2026-12-04) |
+| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | M | L | P1 (user request, 2026-12-04) |
 
 ## Splat
 
@@ -261,12 +273,12 @@ Procedural and physically modelled sound.
 | Import animation curves to sync sound to motion | GS | M | M | P1 |
 | Export to game audio middleware | GS | M | M | P2 |
 | Find a model from a recording (analysis to parameters) | GS | P | L | P2 (beyond: fit physical parameters); P: `weavecraft-cli foley fit` picks the closest Foley model and fits its numeric parameters and level to a recording by analysis by synthesis, driven at the recording's own onsets, and saves a playable document; not yet in the app (2026-12-04) |
-| Batch render variations to named files | GS | M | S | P0 (research row) |
+| Batch render variations to named files | GS | D | S | P0 (research row); D: the Variations panel renders the takes in the background with a progress bar into a chosen folder, named and tagged (2026-12-04) |
 | Physics events from Simulation nodes drive sounds | — | P | M | P0 (WeaveCraft's own: no target has it); P: a bouncing body's contacts strike an impact model in the running graph; heard in offline renders until the audio device lands (2026-12-04) |
-| Standard sound-effect category names and metadata written on export | GS | M | S | P0 (online research, 2026-12-04) |
+| Standard sound-effect category names and metadata written on export | GS | D | S | P0 (online research, 2026-12-04); D: the Variations panel writes UCS-shaped names and WAV metadata, with the category from the patch or typed in (2026-12-04) |
 | Patch library with search, tags, filters and a map that clusters similar-sounding patches | GS | M | M | P1 (online research, 2026-12-04) |
-| Video playback to perform or draw sound in sync with picture | GS | M | S | P1 (online research, 2026-12-04) |
-| 2D morph pad between parameter snapshots | GS | M | S | P1 (online research, 2026-12-04) |
+| Video playback to perform or draw sound in sync with picture | GS | P | S | P1 (online research, 2026-12-04); P: the Picture panel plays a folder of numbered pictures in time with the transport; video files wait for the codec work (2026-12-04) |
+| 2D morph pad between parameter snapshots | GS | D | S | P1 (online research, 2026-12-04); D: the Morph Pad blends four snapshots with a draggable point, mouse or arrow keys (2026-12-04) |
 | Remote-control API with host scripts for engines, DAWs and editors (render to clip length or to timeline markers) | GS | M | M | P1 (online research, 2026-12-04) |
 | Search the patch library with an example recording | GS | P | M | P2 (online research, 2026-12-04); P: `weavecraft-cli foley match` ranks every Foley model and named choice by how close it sounds to a recording (mel spectral shape, brightness, noisiness, envelope, onset rate; level-independent); the app's patch library panel will call the same ranking (2026-12-04) |
 | Voice and creature effect racks | GS | M | M | P2 (online research, 2026-12-04) |
@@ -279,4 +291,5 @@ Procedural and physically modelled sound.
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
 | 2026-12-04 | minor | v0.1: 31 rows found by running CUI, SS and VV and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
 | 2026-12-04 | minor | v0.2: 70 rows from the targets' public feature pages, manuals and release notes (online research); versions brought up to date; SPT identified |
+| 2026-12-04 | minor | v0.4: 7 rows for live audio and video input, devices and live tracking, and 5 later-stage rows for multi-display and multi-GPU output, DMX and show-control protocols (user requests) |
 | 2026-12-04 | minor | v0.3: engine core, first pass: 14 rows partial, each checked in the running app or its tests |
