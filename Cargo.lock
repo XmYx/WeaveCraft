@@ -5528,6 +5528,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "weavecraft-splat-format"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "proptest",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "weavecraft-splat-gpu"
 version = "0.1.0"
 dependencies = [
