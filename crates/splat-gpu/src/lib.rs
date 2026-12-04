@@ -24,6 +24,7 @@ pub mod pack;
 mod render;
 pub mod sort;
 pub mod stream;
+pub mod train;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
