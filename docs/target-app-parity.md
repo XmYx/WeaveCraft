@@ -220,7 +220,7 @@ Gaussian splat training, editing and rendering.
 | GPU sort and render of tens of millions of splats | SS | P | L | P0; P: wgpu projection, stable GPU radix sort and instanced drawing that match the CPU reference, up to four binding-sized chunks (tens of millions on desktop GPUs); one node wire still carries at most 1M splats (2026-12-04) |
 | Colour adjustment on a selection; centres and rings views | SS | M | M | P1 |
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
-| Time-aware editing of 4D (dynamic) splats | SPT | M | XL | P2 |
+| Time-aware editing of 4D (dynamic) splats | SPT | P | XL | P2; P: trim, retime, reverse, selections that follow splats through time, range deletes, hide, transform and bake to `.4dgs` (`weavecraft-splat4d`, `weavecraft-cli splat4d edit`); not yet in the app (2026-12-04) |
 | PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
 | Agent tools to select, edit, transform and export | SS | M | S | P0 (MCP) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
@@ -231,10 +231,10 @@ Gaussian splat training, editing and rendering.
 | Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
 | Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
-| 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | M | M | P1 (online research, 2026-12-04) |
-| Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | M | L | P2 (online research, 2026-12-04) |
-| 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | M | M | P2 (online research, 2026-12-04) |
-| Spatial audio stored with a 4D clip and played on the shared timeline | SPT | M | M | P2 (online research, 2026-12-04) |
+| 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | P | M | P1 (online research, 2026-12-04); P: `.4dgs` and frame-sequence clips, loop/once/ping-pong and speed, several clips sampled in sync on one timeline, rendered on the GPU (`splat4d render`); not yet on the app's timeline (2026-12-04) |
+| Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | P | L | P2 (online research, 2026-12-04); P: `build_clip` (nearest-neighbour correspondence with colour, births and deaths with fades, temporal smoothing); reading PLY frame folders follows with the splat format crate (2026-12-04) |
+| 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | P | M | P2 (online research, 2026-12-04); P: sections simplified and stitched with ids kept, A/B/difference images and SSIM over time (`splat4d simplify` reports it); no compare view in the app yet (2026-12-04) |
+| Spatial audio stored with a 4D clip and played on the shared timeline | SPT | P | M | P2 (online research, 2026-12-04); P: audio sources saved in the `.4dgs` file with fixed or keyed positions, mixed for a listener with distance and equal-power panning (`splat4d mix`); not yet on the app's audio clock (2026-12-04) |
 | Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
 | Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | M | L | P1 (online research, 2026-12-04) |
 | Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | P | M | P1 (online research, 2026-12-04); P: stochastic mode averaged over samples, automatic switch on scene size and view motion, opacity-compensated anti-aliasing, all on `splat.render`; not yet checked in the running app (2026-12-04) |
