@@ -155,8 +155,8 @@ Spectrogram layers, note objects, separation and repair.
 | Loudness metering to broadcast and streaming standards | RX | D | S | P1 (research row); D: momentary, short-term, integrated, range, true and sample peak on craft-audio-dsp's BS.1770-4 meter, with EBU R128, ATSC A/85, streaming and podcast targets, a verdict and the gain that reaches each (2026-12-04) |
 | Dialogue isolation from background noise | RX | M | M | P0 (research row) |
 | Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | M | M | P0 (online research, 2026-12-04) |
-| Delta listen: hear exactly what a process removes | RX | M | S | P0 (online research, 2026-12-04) |
-| Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | M | S | P0 (online research, 2026-12-04) |
+| Delta listen: hear exactly what a process removes | RX | P | S | P0 (online research, 2026-12-04); P: every module reports exactly what it removed and the preview and its spectrogram show it, and a Delta node does the same in a graph with delay alignment; not audible until the audio host lands (2026-12-04) |
+| Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | P | S | P0 (online research, 2026-12-04); P: search, preview on the selection with a looping playhead, bypass, apply with undo, presets with Alt+1..9 to load and Alt+Shift+1..9 or Shift-click to load and apply, saved between runs; the preview is not audible until the audio host lands (2026-12-04) |
 | Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | D | S | P0 (online research, 2026-12-04); D: linear, log, ERB, mel and MIDI scales, six transform sizes, brightness, contrast and range on a scrolling view of an audio node's output, drawn in the theme's colours (2026-12-04) |
 | Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | M | M | P0 (online research, 2026-12-04) |
 | Wide audio I/O: up to 384 kHz and 8+ channels, common compressed formats, markers and metadata | SL | M | M | P0 (online research, 2026-12-04) |
@@ -167,8 +167,8 @@ Spectrogram layers, note objects, separation and repair.
 | Multitrack note view: edit notes across several tracks together, and quantise timing to a reference track | MEL, SA | M | L | P1 (online research, 2026-12-04) |
 | Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | M | M | P1 (online research, 2026-12-04) |
 | External-editor round trip: open a file at a position from a host, send the result back, and notify the host over a socket | SL | M | S | P1 (online research, 2026-12-04) |
-| Selection extras: adjustable selection fades, save and load selections, select similar events | SL, RX | M | S | P1 (online research, 2026-12-04) |
-| Silence and breath shortening with threshold and crossfade | RX | M | S | P1 (online research, 2026-12-04) |
+| Selection extras: adjustable selection fades, save and load selections, select similar events | SL, RX | D | S | P1 (online research, 2026-12-04); D: raised-cosine fades at both selection edges that blend the result into the surrounding sound, named saved selections kept between runs, and select-similar by spectral shape (2026-12-04) |
+| Silence and breath shortening with threshold and crossfade | RX | D | S | P1 (online research, 2026-12-04); D: threshold, minimum length, kept length and crossfade, with an option for breaths (quiet, noisy stretches), on a selection, with the cut audio available as the delta (2026-12-04) |
 | Per-overtone timbre editing and cross-synthesis (imprint one sound's spectrum on another) | MEL, SL | M | M | P2 (online research, 2026-12-04) |
 
 ## Track

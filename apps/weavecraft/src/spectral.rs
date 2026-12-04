@@ -3,10 +3,14 @@
 //! spectrogram. The numbers behind the picture (scales, curves, loudness) live in
 //! `weavecraft_nodes::analysis`; this holds the state and builds the picture.
 
+use std::path::{Path, PathBuf};
+
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 use weavecraft_graph::NodeId;
 use weavecraft_nodes::analysis::loudness::{self, Meter, Reading};
-use weavecraft_nodes::analysis::stft::{Analyzer, Column, Display, RowMap, column_at, levels, snap_fft};
+use weavecraft_nodes::analysis::module::{self, Edit, Presets, Values};
+use weavecraft_nodes::analysis::select::{Book, DEFAULT_SIMILARITY, Selection, find_similar};
+use weavecraft_nodes::analysis::stft::{Analyzer, Column, Display, RowMap, analyse, column_at, levels, snap_fft};
 
 use crate::theme::Palette;
 
@@ -26,6 +30,69 @@ struct PictureKey {
     size: (usize, usize),
     light: bool,
     sample_rate: u32,
+}
+
+/// The most edits that can be taken back.
+const MAX_HISTORY: usize = 6;
+
+/// The edit modules' state: which module, its values, how it previews and its presets.
+pub struct Modules {
+    pub query: String,
+    pub id: &'static str,
+    pub values: Values,
+    /// Hear (see) the selection as it was.
+    pub bypass: bool,
+    /// Hear (see) only what the module removes.
+    pub delta: bool,
+    /// Loop the preview over the selection.
+    pub looping: bool,
+    /// Where the looping preview is, in seconds.
+    pub pos: f64,
+    pub presets: Presets,
+    pub preset_name: String,
+    /// The name a selection is saved under.
+    pub selection_name: String,
+    preview: Option<(String, Option<Edit>)>,
+}
+
+impl Default for Modules {
+    fn default() -> Self {
+        let m = &module::MODULES[0];
+        Modules {
+            query: String::new(),
+            id: m.id,
+            values: module::defaults(m),
+            bypass: false,
+            delta: false,
+            looping: false,
+            pos: 0.0,
+            presets: Presets::with_factory(),
+            preset_name: String::new(),
+            selection_name: String::new(),
+            preview: None,
+        }
+    }
+}
+
+impl Modules {
+    /// Picks a module and puts its defaults in.
+    pub fn choose(&mut self, id: &str) {
+        if let Some(m) = module::module(id) {
+            self.id = m.id;
+            self.values = module::defaults(m);
+        }
+    }
+
+    /// Loads preset `name` of the current module; false when there is none.
+    pub fn load(&mut self, name: &str) -> bool {
+        match self.presets.find(self.id, name).cloned() {
+            Some(p) => {
+                self.values = p.values;
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 pub struct SpectralView {
@@ -50,6 +117,17 @@ pub struct SpectralView {
     revision: u64,
     full: bool,
     picture: Option<(TextureHandle, PictureKey)>,
+    pub selection: Option<Selection>,
+    /// Where a selection drag began: seconds and Hz.
+    pub drag_from: Option<(f64, f64)>,
+    /// Events that look like the selection, from [`SpectralView::select_similar`].
+    pub similar: Vec<Selection>,
+    pub book: Book,
+    pub mods: Modules,
+    history: Vec<Vec<f32>>,
+    store: Option<PathBuf>,
+    thumb: Option<(TextureHandle, String)>,
+    sel_reading: Option<(String, Reading)>,
 }
 
 impl Default for SpectralView {
@@ -77,7 +155,174 @@ impl SpectralView {
             revision: 0,
             full: false,
             picture: None,
+            selection: None,
+            drag_from: None,
+            similar: Vec::new(),
+            book: Book::default(),
+            mods: Modules::default(),
+            history: Vec::new(),
+            store: None,
+            thumb: None,
+            sel_reading: None,
         }
+    }
+
+    /// Keeps presets and saved selections in `dir` (read now, written when they change).
+    pub fn set_store(&mut self, dir: Option<PathBuf>) {
+        self.store = dir;
+        let Some(dir) = &self.store else { return };
+        if let Some(p) = read_json::<Presets>(&dir.join("presets.json")) {
+            self.mods.presets = p.sanitised();
+        }
+        if let Some(b) = read_json::<Book>(&dir.join("selections.json")) {
+            self.book = b.sanitised(f64::MAX, 384_000.0);
+        }
+    }
+
+    /// Writes the presets and the saved selections.
+    pub fn save_store(&self) -> Result<(), String> {
+        let Some(dir) = &self.store else { return Ok(()) };
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        write_json(&dir.join("presets.json"), &self.mods.presets)?;
+        write_json(&dir.join("selections.json"), &self.book)
+    }
+
+    /// Keeps `sel`, held inside the clip and the band.
+    pub fn select(&mut self, sel: Selection) {
+        self.similar.clear();
+        self.selection = Some(sel.sanitised(self.duration(), f64::from(self.sample_rate) / 2.0));
+    }
+
+    /// The audio of the selection.
+    pub fn selected_audio(&self) -> &[f32] {
+        let Some(sel) = &self.selection else { return &[] };
+        self.clip.get(sel.samples(f64::from(self.sample_rate), self.clip.len())).unwrap_or(&[])
+    }
+
+    /// The loudness of the selection alone, measured again only when the selection or the clip
+    /// has changed.
+    pub fn selection_reading(&mut self) -> Option<Reading> {
+        let sel = self.selection.as_ref()?;
+        let key = format!("{:?}|{}|{}", (sel.start, sel.end), self.revision, self.clip.len());
+        if self.sel_reading.as_ref().is_none_or(|(k, _)| *k != key) {
+            let a = self.selected_audio();
+            let r = if a.is_empty() { Reading::SILENT } else { loudness::measure(a, f64::from(self.sample_rate)) };
+            self.sel_reading = Some((key, r));
+        }
+        self.sel_reading.as_ref().map(|(_, r)| *r)
+    }
+
+    /// Finds the events that look like the selection (the selection stays as it is).
+    pub fn select_similar(&mut self) -> usize {
+        let Some(sel) = self.selection.clone() else { return 0 };
+        self.similar = find_similar(&self.cols, self.display.fft, f64::from(self.sample_rate), &sel, DEFAULT_SIMILARITY, 32);
+        self.similar.len()
+    }
+
+    /// The current module run on the selection, kept until something it depends on changes.
+    pub fn preview_edit(&mut self) -> Option<&Edit> {
+        let sel = self.selection.as_ref()?;
+        let key = format!("{}|{:?}|{:?}|{}|{}", self.mods.id, self.mods.values, sel, self.revision, self.clip.len());
+        if self.mods.preview.as_ref().is_none_or(|(k, _)| *k != key) {
+            let e = module::edit(self.mods.id, &self.mods.values, &self.clip, f64::from(self.sample_rate), sel).ok();
+            self.mods.preview = Some((key, e));
+        }
+        self.mods.preview.as_ref().and_then(|(_, e)| e.as_ref())
+    }
+
+    /// What a preview plays: the selection as it was (bypass), what the module removes (delta)
+    /// or what it makes.
+    pub fn preview_audio(&mut self) -> Vec<f32> {
+        let (bypass, delta) = (self.mods.bypass, self.mods.delta);
+        let dry = self.selected_audio().to_vec();
+        match self.preview_edit() {
+            None => dry,
+            Some(_) if bypass => dry,
+            Some(e) if delta => e.removed.clone(),
+            Some(e) => e.replacement.clone(),
+        }
+    }
+
+    /// Puts the current module's result into the clip; the one step can be taken back.
+    /// Says how many stretches a shortening found and how many seconds it took out.
+    pub fn apply(&mut self) -> Result<(usize, f64), String> {
+        let sel = self.selection.clone().ok_or_else(|| "Select some audio first".to_string())?;
+        let sr = f64::from(self.sample_rate);
+        let e = module::edit(self.mods.id, &self.mods.values, &self.clip, sr, &sel)?;
+        self.history.push(self.clip.clone());
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+        let range = module::splice(&mut self.clip, &e);
+        self.rebuild();
+        let mut s = sel;
+        s.start = range.start as f64 / sr;
+        s.end = range.end as f64 / sr;
+        self.selection = Some(s);
+        self.similar.clear();
+        Ok((e.regions, if e.regions > 0 { e.removed.len() as f64 / sr } else { 0.0 }))
+    }
+
+    pub fn can_undo_edit(&self) -> bool {
+        !self.history.is_empty()
+    }
+
+    /// Takes back the last applied edit.
+    pub fn undo_edit(&mut self) -> bool {
+        let Some(old) = self.history.pop() else { return false };
+        self.clip = old;
+        self.rebuild();
+        if let Some(s) = self.selection.take() {
+            self.selection = Some(s.sanitised(self.duration(), f64::from(self.sample_rate) / 2.0));
+        }
+        self.similar.clear();
+        true
+    }
+
+    /// Analyses the clip again from the start (after an edit).
+    fn rebuild(&mut self) {
+        self.analyzer = Analyzer::new(self.display.fft);
+        self.cols.clear();
+        self.analyzer.push(&self.clip, &mut self.cols);
+        self.meter = Meter::new(f64::from(self.sample_rate));
+        self.meter.push(&self.clip);
+        self.reading = self.meter.reading();
+        self.full = false;
+        self.revision += 1;
+    }
+
+    /// A small picture of the preview audio in `size` pixels, coloured as the main picture.
+    pub fn thumbnail(&mut self, ctx: &Context, pal: &Palette, light: bool, size: (usize, usize)) -> Option<egui::TextureId> {
+        let audio = self.preview_audio();
+        if audio.is_empty() {
+            return None;
+        }
+        let (w, h) = (size.0.clamp(16, 1024), size.1.clamp(16, 512));
+        let key = format!("{}|{}|{:?}|{:?}|{light}|{}", self.mods.id, audio.len(), self.display, (w, h), audio.iter().map(|s| s.abs()).sum::<f32>());
+        if let Some((tex, k)) = &self.thumb
+            && *k == key
+        {
+            return Some(tex.id());
+        }
+        let sr = f64::from(self.sample_rate);
+        let capped = &audio[..audio.len().min((20.0 * sr) as usize)];
+        let cols = analyse(capped, self.display.fft);
+        let stride = cols.len().div_ceil(w).max(1);
+        let map = RowMap::new(self.display.scale, self.display.fft / 2 + 1, sr, h, self.display.scale.min_hz(), sr / 2.0);
+        let px = levels(&cols, 0..cols.len(), stride, &map, &self.display);
+        let width = cols.len().div_ceil(stride);
+        if width == 0 || px.len() != width * map.height() {
+            return None;
+        }
+        let image = ColorImage::new([width, map.height()], px.iter().map(|t| ramp(*t, pal)).collect());
+        match self.thumb.as_mut() {
+            Some((tex, k)) => {
+                tex.set(image, TextureOptions::LINEAR);
+                *k = key;
+            }
+            None => self.thumb = Some((ctx.load_texture("weavecraft-preview-spectrogram", image, TextureOptions::LINEAR), key)),
+        }
+        self.thumb.as_ref().map(|(t, _)| t.id())
     }
 
     pub fn clip(&self) -> &[f32] {
@@ -107,6 +352,9 @@ impl SpectralView {
         self.reading = Reading::SILENT;
         self.full = false;
         self.start = 0.0;
+        self.selection = None;
+        self.similar.clear();
+        self.history.clear();
         self.revision += 1;
     }
 
@@ -215,6 +463,22 @@ impl SpectralView {
     }
 }
 
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let bytes = std::fs::read(path).ok()?;
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            log::warn!("{}: {e}; starting without it", path.display());
+            None
+        }
+    }
+}
+
+fn write_json<T: serde::Serialize>(path: &Path, v: &T) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?;
+    craft_atomic::atomic_write(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// The colour of a brightness from 0 to 1: sunken, through the accent, to the text colour.
 pub fn ramp(t: f32, pal: &Palette) -> Color32 {
     let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
@@ -296,6 +560,79 @@ mod tests {
         assert_eq!(v.visible().0, 12.0, "held inside the clip");
         v.window = f64::NAN.clamp(1.0, 60.0);
         assert!(v.visible().0.is_finite());
+    }
+
+    fn recorded_pauses() -> SpectralView {
+        let mut v = SpectralView::new();
+        let mut x = sine(440.0, 0.5, 48_000);
+        x.extend(std::iter::repeat_n(0.0, 96_000));
+        x.extend(sine(440.0, 0.5, 48_000));
+        v.ingest(&x, 48_000);
+        v
+    }
+
+    #[test]
+    fn a_module_previews_on_the_selection_then_applies_and_one_undo_takes_it_back() {
+        let mut v = recorded_pauses();
+        assert!(v.apply().is_err(), "nothing selected");
+        v.select(Selection::new(0.0, v.duration(), 0.0, 24_000.0));
+        v.mods.choose("shorten");
+        let before = v.clip().len();
+        let preview = v.preview_audio();
+        assert!(preview.len() < before - 90_000, "the preview is the shortened sound");
+        v.mods.delta = true;
+        let removed = v.preview_audio();
+        assert!(removed.len() > 85_000 && removed.iter().all(|s| s.abs() < 1e-6), "the delta is the silence that was cut");
+        v.mods.bypass = true;
+        assert_eq!(v.preview_audio().len(), before, "bypass is the selection as it was");
+        let (regions, secs) = v.apply().unwrap();
+        assert_eq!(regions, 1);
+        assert!(secs > 1.8);
+        assert!(v.clip().len() < before - 90_000);
+        assert!(v.reading.integrated.is_finite());
+        assert!((v.selection.as_ref().unwrap().end - v.duration()).abs() < 1e-6);
+        assert!(v.undo_edit());
+        assert_eq!(v.clip().len(), before);
+        assert!(!v.undo_edit());
+    }
+
+    #[test]
+    fn select_similar_marks_the_matching_events_and_clearing_forgets_them() {
+        let mut v = SpectralView::new();
+        let mut x = vec![0.0f32; 48_000 * 4];
+        for at in [0.5, 1.8, 3.0] {
+            for (k, s) in sine(1000.0, 0.4, 48_000).iter().enumerate() {
+                x[(at * 48_000.0) as usize + k] += s;
+            }
+        }
+        v.ingest(&x, 48_000);
+        v.select(Selection::new(0.55, 0.85, 500.0, 2000.0));
+        assert_eq!(v.select_similar(), 2);
+        v.clear();
+        assert!(v.similar.is_empty() && v.selection.is_none());
+    }
+
+    #[test]
+    fn presets_and_saved_selections_survive_a_restart_and_a_broken_file_is_ignored() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-spectral-test-{}", std::process::id()));
+        let mut v = SpectralView::new();
+        v.set_store(Some(dir.clone()));
+        v.mods.choose("shorten");
+        v.mods.values.insert("keep".into(), 77.0);
+        v.mods.presets.save("mine", "shorten", &v.mods.values.clone()).unwrap();
+        v.book.save("take", &Selection::new(1.0, 2.0, 100.0, 900.0)).unwrap();
+        v.save_store().unwrap();
+        let mut w = SpectralView::new();
+        w.set_store(Some(dir.clone()));
+        w.mods.choose("shorten");
+        assert!(w.mods.load("mine"));
+        assert_eq!(w.mods.values["keep"], 77.0);
+        assert_eq!(w.book.get("take").unwrap().end, 2.0);
+        std::fs::write(dir.join("presets.json"), b"{ not json").unwrap();
+        let mut z = SpectralView::new();
+        z.set_store(Some(dir.clone()));
+        assert!(z.mods.presets.find("normalise", "EBU R128 (-23 LUFS)").is_some(), "the factory presets stay");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

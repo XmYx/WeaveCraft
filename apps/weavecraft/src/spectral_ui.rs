@@ -6,7 +6,9 @@ use egui::{Align2, Color32, PointerButton, Rect, Sense, Stroke, Ui, pos2, vec2};
 use weavecraft_core::DataKind;
 use weavecraft_graph::NodeId;
 use weavecraft_nodes::analysis::loudness::{self, TARGETS, verdict};
+use weavecraft_nodes::analysis::module::{self, Param, Values};
 use weavecraft_nodes::analysis::scale::{FreqScale, hz_text};
+use weavecraft_nodes::analysis::select::Selection;
 use weavecraft_nodes::analysis::stft::FFT_SIZES;
 
 use crate::app::WeaveApp;
@@ -23,11 +25,124 @@ pub fn audio_sources(app: &WeaveApp) -> Vec<(NodeId, String)> {
 
 /// The main view: the transport, the display controls and the spectrogram.
 pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
+    advance_preview(app, ui);
     crate::panels::transport(app, ui);
     ui.add_space(4.0);
     controls(app, ui);
+    ui.add_space(2.0);
+    selection_strip(app, ui);
     ui.add_space(4.0);
     picture(app, ui);
+}
+
+/// Where the picture sits and what it shows, so a selection or an overlay can be placed on it:
+/// time runs left to right over `start..end` seconds, frequency bottom to top on `scale`.
+#[derive(Clone, Copy, Debug)]
+pub struct Mapping {
+    pub rect: Rect,
+    pub start: f64,
+    pub end: f64,
+    pub scale: FreqScale,
+    pub fmax: f64,
+}
+
+impl Mapping {
+    /// The picture's rectangle inside the whole area the view was given (the axes take the rest).
+    pub fn image_rect(outer: Rect) -> Rect {
+        Rect::from_min_max(outer.min + vec2(AXIS_W, 0.0), outer.max - vec2(0.0, AXIS_H))
+    }
+
+    pub fn x(&self, t: f64) -> f32 {
+        self.rect.left() + (((t - self.start) / (self.end - self.start).max(1e-9)) as f32) * self.rect.width()
+    }
+
+    pub fn time(&self, x: f32) -> f64 {
+        self.start + f64::from((x - self.rect.left()) / self.rect.width().max(1.0)) * (self.end - self.start)
+    }
+
+    pub fn y(&self, hz: f64) -> f32 {
+        self.rect.bottom() - self.scale.position(hz, self.scale.min_hz(), self.fmax) as f32 * self.rect.height()
+    }
+
+    pub fn hz(&self, y: f32) -> f64 {
+        self.scale.at(f64::from((self.rect.bottom() - y) / self.rect.height().max(1.0)), self.scale.min_hz(), self.fmax)
+    }
+
+    /// The rectangle of a selection (it may reach past the visible time; the painter clips).
+    pub fn selection(&self, s: &Selection) -> Rect {
+        Rect::from_min_max(pos2(self.x(s.start), self.y(s.high)), pos2(self.x(s.end), self.y(s.low)))
+    }
+}
+
+/// The selection's numbers and what can be done with it: fades, saving, finding the same sound.
+fn selection_strip(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let sel = app.spectral.selection.clone();
+    let mut fade_in = sel.as_ref().map_or(0.0, |s| s.fade_in * 1000.0);
+    let mut fade_out = sel.as_ref().map_or(0.0, |s| s.fade_out * 1000.0);
+    let (mut similar, mut save, mut clear, mut load) = (false, false, false, None::<String>);
+    ui.horizontal_wrapped(|ui| {
+        match &sel {
+            Some(s) => {
+                let text = format!("{} - {}  ·  {} - {}", time_text(s.start, 0.01), time_text(s.end, 0.01), hz_text(s.low), hz_text(s.high));
+                ui.label(egui::RichText::new(text).monospace().color(pal.text));
+                let l = ui.label(egui::RichText::new(tl!("Fade in")).color(pal.weak));
+                ui.add(egui::DragValue::new(&mut fade_in).range(0.0..=5000.0).suffix(" ms")).labelled_by(l.id);
+                let l = ui.label(egui::RichText::new(tl!("Fade out")).color(pal.weak));
+                ui.add(egui::DragValue::new(&mut fade_out).range(0.0..=5000.0).suffix(" ms")).labelled_by(l.id);
+                let l = ui.label(egui::RichText::new(tl!("Name")).color(pal.weak));
+                ui.add(egui::TextEdit::singleline(&mut app.spectral.mods.selection_name).desired_width(90.0)).labelled_by(l.id);
+            }
+            None => {
+                ui.label(egui::RichText::new(tl!("Drag on the spectrogram to select; Esc clears.")).color(pal.weak));
+            }
+        }
+        if !app.spectral.book.items.is_empty() {
+            egui::ComboBox::from_label(tl!("Saved selections")).selected_text(tl!("Load...")).show_ui(ui, |ui| {
+                for s in &app.spectral.book.items {
+                    if ui.selectable_label(false, &s.name).clicked() {
+                        load = Some(s.name.clone());
+                    }
+                }
+            });
+        }
+        if sel.is_some() {
+            save = ui.button(tl!("Save Selection")).on_hover_text(tl!("Keep this selection under the name above")).clicked();
+            similar = ui.button(tl!("Select Similar")).on_hover_text(tl!("Find the events that look like this one")).clicked();
+            clear = ui.button(tl!("Deselect")).clicked();
+        }
+    });
+    if let Some(mut s) = sel {
+        let (fi, fo) = (fade_in / 1000.0, fade_out / 1000.0);
+        if (fi - s.fade_in).abs() > 1e-9 || (fo - s.fade_out).abs() > 1e-9 {
+            s.fade_in = fi;
+            s.fade_out = fo;
+            let keep = app.spectral.similar.clone();
+            app.spectral.select(s.clone());
+            app.spectral.similar = keep;
+        }
+        if save {
+            let name = app.spectral.mods.selection_name.clone();
+            app.status = match app.spectral.book.save(&name, &s).and_then(|()| app.spectral.save_store()) {
+                Ok(()) => tlf!("Saved selection {name}", name = name),
+                Err(e) => tl!(e.as_str()).to_string(),
+            };
+        }
+        if similar {
+            let n = app.spectral.select_similar();
+            app.status = tlf!("{count} similar events found", count = n);
+        }
+        if clear {
+            app.spectral.selection = None;
+            app.spectral.similar.clear();
+        }
+    }
+    if let Some(name) = load
+        && let Some(s) = app.spectral.book.get(&name).cloned()
+    {
+        app.spectral.select(s);
+        app.status = tlf!("Loaded selection {name}", name = name);
+    }
 }
 
 fn controls(app: &mut WeaveApp, ui: &mut Ui) {
@@ -96,7 +211,7 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
     let avail = ui.available_size();
     let (outer, resp) = ui.allocate_exact_size(vec2(avail.x.max(120.0), avail.y.max(80.0)), Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Spectrogram")));
-    let img = Rect::from_min_max(outer.min + vec2(AXIS_W, 0.0), outer.max - vec2(0.0, AXIS_H));
+    let img = Mapping::image_rect(outer);
     let painter = ui.painter_at(outer);
     painter.rect_filled(img, 2.0, pal.sunken);
 
@@ -117,6 +232,7 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
     if resp.double_clicked() {
         app.spectral.follow = true;
     }
+    select_by_dragging(app, &resp, img, ui);
 
     let size = (img.width() as usize, img.height() as usize);
     let (light, ctx) = (app.light, ui.ctx().clone());
@@ -130,7 +246,68 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
         }
     }
     axes(app, &painter, &pal, img, outer, ui);
+    overlays(app, &painter, &pal, img);
     readout(app, &painter, &pal, img, &resp, ui);
+}
+
+fn mapping(app: &WeaveApp, img: Rect) -> Mapping {
+    let (start, end) = app.spectral.visible();
+    Mapping { rect: img, start, end, scale: app.spectral.display.scale, fmax: f64::from(app.spectral.sample_rate) / 2.0 }
+}
+
+/// Dragging with the primary button draws a selection; a click or Esc takes it away.
+fn select_by_dragging(app: &mut WeaveApp, resp: &egui::Response, img: Rect, ui: &Ui) {
+    let map = mapping(app, img);
+    let at = |p: egui::Pos2| (map.time(p.x), map.hz(p.y.clamp(img.top(), img.bottom())));
+    if resp.drag_started_by(PointerButton::Primary)
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        app.spectral.drag_from = Some(at(p));
+    }
+    if resp.dragged_by(PointerButton::Primary)
+        && let (Some((t0, f0)), Some(p)) = (app.spectral.drag_from, resp.interact_pointer_pos())
+    {
+        let (t1, f1) = at(p);
+        let keep = app.spectral.selection.as_ref().map(|s| (s.fade_in, s.fade_out));
+        let mut s = Selection::new(t0, t1, f0, f1);
+        if let Some((fi, fo)) = keep {
+            s.fade_in = fi;
+            s.fade_out = fo;
+        }
+        app.spectral.select(s);
+    }
+    if resp.drag_stopped() {
+        app.spectral.drag_from = None;
+    }
+    if resp.clicked_by(PointerButton::Primary) || (resp.hovered() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+        app.spectral.selection = None;
+        app.spectral.similar.clear();
+    }
+}
+
+/// The selection, the similar events and the looping preview's playhead over the picture.
+fn overlays(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
+    let map = mapping(app, img);
+    let clip = painter.with_clip_rect(img);
+    for s in &app.spectral.similar {
+        clip.rect_stroke(map.selection(s), 2.0, Stroke::new(1.5, pal.text), egui::StrokeKind::Inside);
+    }
+    let Some(s) = &app.spectral.selection else { return };
+    let r = map.selection(s);
+    clip.rect_filled(r, 2.0, pal.accent.gamma_multiply(0.22));
+    clip.rect_stroke(r, 2.0, Stroke::new(1.5, pal.accent), egui::StrokeKind::Inside);
+    for (len, from_left) in [(s.fade_in, true), (s.fade_out, false)] {
+        if len > 0.0 {
+            let w = map.x(map.start + len) - map.x(map.start);
+            let (a, b) = if from_left { (r.left_top(), r.left_bottom()) } else { (r.right_top(), r.right_bottom()) };
+            let tip = if from_left { pos2(a.x + w, r.top()) } else { pos2(a.x - w, r.top()) };
+            clip.line_segment([b, tip], Stroke::new(1.5, pal.text));
+        }
+    }
+    if app.spectral.mods.looping {
+        let x = map.x(app.spectral.mods.pos);
+        clip.line_segment([pos2(x, img.top()), pos2(x, img.bottom())], Stroke::new(2.0, pal.text));
+    }
 }
 
 fn pan(app: &mut WeaveApp, fraction: f64) {
@@ -202,6 +379,162 @@ pub fn time_text(t: f64, step: f64) -> String {
     }
 }
 
+/// Moves the looping preview's playhead along the selection.
+fn advance_preview(app: &mut WeaveApp, ui: &Ui) {
+    let Some(sel) = &app.spectral.selection else { return };
+    if app.spectral.mods.looping {
+        let dt = f64::from(ui.input(|i| i.stable_dt)).clamp(0.0, 0.1);
+        app.spectral.mods.pos = module::loop_advance(app.spectral.mods.pos, dt, sel.start, sel.end);
+        ui.ctx().request_repaint();
+    }
+}
+
+fn apply_module(app: &mut WeaveApp) {
+    app.status = match app.spectral.apply() {
+        Ok((n, secs)) if n > 0 => tlf!("{count} stretches shortened, {seconds} s removed", count = n, seconds = format!("{secs:.2}")),
+        Ok(_) => tl!("Applied").to_string(),
+        Err(e) => tl!(e.as_str()).to_string(),
+    };
+}
+
+fn param(ui: &mut Ui, p: &Param, values: &mut Values) {
+    let mut v = values.get(p.key).copied().unwrap_or(p.default);
+    let before = v;
+    if p.min == 0.0 && p.max == 1.0 && p.unit.is_empty() {
+        let mut on = v >= 0.5;
+        ui.checkbox(&mut on, tl!(p.label));
+        v = if on { 1.0 } else { 0.0 };
+    } else {
+        let suffix = if p.unit.is_empty() { String::new() } else { format!(" {}", p.unit) };
+        ui.add(egui::Slider::new(&mut v, p.min..=p.max).suffix(suffix).text(tl!(p.label)));
+    }
+    if v != before {
+        values.insert(p.key.to_string(), v);
+    }
+}
+
+/// The edit modules: search, the module's settings, preview with bypass, delta and a loop,
+/// apply and undo, and presets (Shift-click or Alt+Shift+1..9 loads and applies; Alt+1..9 loads).
+pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
+    use egui::{Key, KeyboardShortcut, Modifiers};
+    let pal = app.theme.palette(app.light);
+    let search = ui.label(tl!("Search")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.spectral.mods.query).hint_text(tl!("Module name")).desired_width(f32::INFINITY)).labelled_by(search);
+    let mut choose = None;
+    ui.horizontal_wrapped(|ui| {
+        for m in module::search(&app.spectral.mods.query) {
+            if ui.selectable_label(app.spectral.mods.id == m.id, tl!(m.label)).on_hover_text(tl!(m.about)).clicked() {
+                choose = Some(m.id);
+            }
+        }
+    });
+    if let Some(id) = choose {
+        app.spectral.mods.choose(id);
+    }
+    let Some(def) = module::module(app.spectral.mods.id) else { return };
+    ui.label(egui::RichText::new(tl!(def.about)).color(pal.weak));
+    ui.add_space(4.0);
+    for p in def.params {
+        param(ui, p, &mut app.spectral.mods.values);
+    }
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut app.spectral.mods.bypass, tl!("Bypass")).on_hover_text(tl!("Hear the selection as it was"));
+        ui.checkbox(&mut app.spectral.mods.delta, tl!("Listen to removed")).on_hover_text(tl!("Hear exactly what the module takes away"));
+        ui.checkbox(&mut app.spectral.mods.looping, tl!("Loop")).on_hover_text(tl!("Loop the preview over the selection"));
+    });
+    let has_selection = app.spectral.selection.is_some();
+    let mut apply = false;
+    ui.horizontal(|ui| {
+        apply = ui.add_enabled(has_selection, egui::Button::new(tl!("Apply"))).on_hover_text(tl!("Replace the selection with the result")).clicked();
+        if ui.add_enabled(app.spectral.can_undo_edit(), egui::Button::new(tl!("Undo Edit"))).clicked() && app.spectral.undo_edit() {
+            app.status = tl!("Edit undone").to_string();
+        }
+    });
+    // presets
+    let id = app.spectral.mods.id;
+    let names: Vec<String> = app.spectral.mods.presets.of(id).iter().map(|p| p.name.clone()).collect();
+    let shift = ui.input(|i| i.modifiers.shift);
+    let (mut load, mut load_apply) = (None::<String>, false);
+    egui::ComboBox::from_label(tl!("Preset")).selected_text(tl!("Choose...")).show_ui(ui, |ui| {
+        for (n, name) in names.iter().enumerate() {
+            let hint = if n < 9 { format!("Alt+{}", n + 1) } else { String::new() };
+            if ui.selectable_label(false, name).on_hover_text(hint).clicked() {
+                load = Some(name.clone());
+                load_apply = shift;
+            }
+        }
+    });
+    let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+    for (n, key) in keys.into_iter().enumerate() {
+        let both = ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::ALT | Modifiers::SHIFT, key)));
+        let only = !both && ui.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::ALT, key)));
+        if (both || only)
+            && let Some(name) = names.get(n)
+        {
+            load = Some(name.clone());
+            load_apply = both;
+        }
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(egui::RichText::new(tl!("Save as")).color(pal.weak));
+        ui.add(egui::TextEdit::singleline(&mut app.spectral.mods.preset_name).desired_width(110.0)).labelled_by(l.id);
+        if ui.button(tl!("Save Preset")).clicked() {
+            let (name, values) = (app.spectral.mods.preset_name.clone(), app.spectral.mods.values.clone());
+            app.status = match app.spectral.mods.presets.save(&name, id, &values).and_then(|()| app.spectral.save_store()) {
+                Ok(()) => tlf!("Saved preset {name}", name = name),
+                Err(e) => tl!(e.as_str()).to_string(),
+            };
+        }
+        if ui.button(tl!("Delete Preset")).clicked() && app.spectral.mods.presets.remove(id, &app.spectral.mods.preset_name.clone()) {
+            app.status = app.spectral.save_store().map_or_else(|e| e, |()| tl!("Preset deleted").to_string());
+        }
+    });
+    if let Some(name) = load
+        && app.spectral.mods.load(&name)
+    {
+        app.status = tlf!("Loaded preset {name}", name = name);
+        apply |= load_apply;
+    }
+    if apply {
+        apply_module(app);
+    }
+    // what the preview is
+    ui.add_space(6.0);
+    match app.spectral.preview_edit().map(|e| (e.regions, e.gain_db, e.removed.len())) {
+        None => {
+            ui.label(egui::RichText::new(tl!("Select audio on the spectrogram to preview a module.")).color(pal.weak));
+        }
+        Some((regions, gain, removed)) => {
+            let sr = f64::from(app.spectral.sample_rate);
+            let line = if regions > 0 {
+                tlf!("{count} stretches shortened, {seconds} s removed", count = regions, seconds = format!("{:.2}", removed as f64 / sr))
+            } else if gain != 0.0 {
+                tlf!("Gain {db} dB", db = format!("{gain:+.1}"))
+            } else {
+                tl!("No change").to_string()
+            };
+            ui.label(egui::RichText::new(line).color(pal.text));
+            let what = if app.spectral.mods.bypass {
+                tl!("Preview: the selection as it was")
+            } else if app.spectral.mods.delta {
+                tl!("Preview: what the module removes")
+            } else {
+                tl!("Preview: the result")
+            };
+            ui.label(egui::RichText::new(what).color(pal.weak));
+            let w = ui.available_width().max(60.0);
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, 90.0), Sense::hover());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Preview spectrogram")));
+            let (light, ctx) = (app.light, ui.ctx().clone());
+            ui.painter().rect_filled(rect, 3.0, pal.sunken);
+            if let Some(tex) = app.spectral.thumbnail(&ctx, &pal, light, (rect.width() as usize, rect.height() as usize)) {
+                ui.painter().image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
+    }
+}
+
 /// The loudness readout: the measurements, a bar for the momentary level and how the programme
 /// stands against a delivery standard.
 pub fn loudness_panel(app: &mut WeaveApp, ui: &mut Ui) {
@@ -245,6 +578,22 @@ pub fn loudness_panel(app: &mut WeaveApp, ui: &mut Ui) {
     if r.true_peak.is_finite() {
         let peak = if v.peak_ok { tlf!("True peak is under {limit} dBTP", limit = limit) } else { tlf!("True peak is over {limit} dBTP", limit = limit) };
         ui.label(egui::RichText::new(peak).color(pal.text));
+    }
+    if let Some(sel) = app.spectral.selection_reading() {
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(tl!("Selection")).strong().color(pal.text));
+        ui.label(
+            egui::RichText::new(tlf!(
+                "{loudness} LUFS integrated, {peak} dBTP true peak",
+                loudness = loudness::text(sel.integrated),
+                peak = loudness::text(sel.true_peak)
+            ))
+            .color(pal.weak),
+        );
+        let v = verdict(&sel, &target);
+        if let Some(o) = v.offset {
+            ui.label(egui::RichText::new(tlf!("{amount} LU from {target} LUFS", amount = format!("{o:+.1}"), target = lufs)).color(pal.weak));
+        }
     }
     ui.add_space(6.0);
     if ui.button(tl!("Reset")).on_hover_text(tl!("Start the programme measurement again from now")).clicked() {

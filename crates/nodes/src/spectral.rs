@@ -61,6 +61,51 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .plog("max", "Highest (Hz)", 1000.0, 100.0, 4000.0)
             .p("threshold", "Threshold", 0.15, 0.01, 0.5),
     );
+    v.push(
+        NodeDef::new(
+            "spectral.delta",
+            "Delta (Removed Sound)",
+            place(),
+            "Plays exactly what a process took away: the sound before it minus the sound after it. Align the sound before for a process that delays.",
+            delta,
+        )
+        .i("before", K::Audio)
+        .i("after", K::Audio)
+        .o("out", K::Audio)
+        .p("align", "Align before (samples)", 0.0, 0.0, 8192.0)
+        .p("gain", "Gain (dB)", 0.0, -24.0, 24.0)
+        .c("listen", "Listen to", 0, &["Removed", "After"]),
+    );
+}
+
+// --- delta ---
+
+/// What a process removed: the delayed sound before it, less the sound after it.
+struct Delta {
+    line: VecDeque<f32>,
+}
+
+fn delta(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Delta { line: VecDeque::new() })
+}
+
+impl Processor for Delta {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let align = (pv(p, 0).max(0.0) as usize).min(8192);
+        let gain = 10f32.powf(pv(p, 1) as f32 / 20.0);
+        let after_only = pv(p, 2) >= 0.5;
+        let (before, after) = (input(i, 0).audio(), input(i, 1).audio());
+        let Some(buf) = audio_out(o, 0, cx.frames) else { return };
+        while self.line.len() > align {
+            self.line.pop_front();
+        }
+        for (k, out) in buf.iter_mut().enumerate() {
+            self.line.push_back(before.and_then(|a| a.get(k)).copied().map_or(0.0, finite));
+            let delayed = if self.line.len() > align { self.line.pop_front().unwrap_or(0.0) } else { 0.0 };
+            let wet = after.and_then(|a| a.get(k)).copied().map_or(0.0, finite);
+            *out = if after_only { wet } else { (delayed - wet) * gain };
+        }
+    }
 }
 
 /// Scales a bin so a unit sine reads 1 for this window and size (|X| = A·n/4).
@@ -438,6 +483,30 @@ mod tests {
         }
         assert!(noise < noise_in * 0.1, "noise {noise} vs {noise_in}");
         assert!(tone > 179.0 * 256.0 * 0.125 * 0.5, "tone {tone}");
+    }
+
+    #[test]
+    fn the_delta_node_plays_what_a_process_removed_and_can_align_a_delay() {
+        let x = sine(440.0, 256, 0, 0.5);
+        let half: Vec<f32> = x.iter().map(|s| s * 0.5).collect();
+        let mut d = delta(&setup());
+        let mut o = vec![Value::None];
+        let (before, after) = (Value::Audio(x.clone()), Value::Audio(half));
+        d.process(&Cx::at(0.0, 256.0 / 48_000.0, 256), &[0.0, 0.0, 0.0], &[&before, &after], &mut o);
+        let out = o[0].audio().unwrap();
+        assert!(out.iter().zip(&x).all(|(r, s)| (r - s * 0.5).abs() < 1e-6), "half of the sound was removed");
+        // a process that delays the sound by 3 samples removes nothing once the delay is aligned
+        let mut delayed = vec![0.0f32; 3];
+        delayed.extend(&x[..253]);
+        let mut aligned = delta(&setup());
+        let (b, a) = (Value::Audio(x.clone()), Value::Audio(delayed));
+        aligned.process(&Cx::at(0.0, 256.0 / 48_000.0, 256), &[3.0, 0.0, 0.0], &[&b, &a], &mut o);
+        assert!(energy(&o[0]) < 1e-9, "{}", energy(&o[0]));
+        aligned.process(&Cx::at(0.0, 256.0 / 48_000.0, 256), &[0.0, 0.0, 1.0], &[&b, &a], &mut o);
+        assert!(energy(&o[0]) > 1.0, "After passes the processed sound");
+        let mut quiet = delta(&setup());
+        quiet.process(&Cx::at(0.0, 256.0 / 48_000.0, 256), &[0.0, 0.0, 0.0], &[&Value::None, &Value::None], &mut o);
+        assert_eq!(energy(&o[0]), 0.0);
     }
 
     #[test]

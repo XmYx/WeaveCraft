@@ -6,7 +6,9 @@
 //! Audio is mono `f32` at a stated sample rate; a non-finite sample reads as silence.
 
 pub mod loudness;
+pub mod module;
 pub mod scale;
+pub mod select;
 pub mod stft;
 
 /// A sample that is safe to analyse.
