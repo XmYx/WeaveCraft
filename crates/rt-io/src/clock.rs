@@ -1,0 +1,323 @@
+//! The clock threads: the audio clock that runs the scheduler ahead of the device, and paced
+//! threads for clocks that tick at their own rate.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use weavecraft_graph::{Document, NodeId};
+use weavecraft_sched::Runner;
+
+use crate::ring::{InputSide, OutputSide, Stats};
+use crate::{MAX_CHANNELS, MAX_LATENCY_BLOCKS, RtError};
+
+/// How the audio clock runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockConfig {
+    /// Frames per scheduler block (held to 16..=4096 by the scheduler).
+    pub block: usize,
+    /// Output channels; the scheduler's mono mix goes to each.
+    pub channels: usize,
+    /// Input channels (0: no input ring).
+    pub input_channels: usize,
+    /// Blocks the output ring holds ahead of the device (1..=[`MAX_LATENCY_BLOCKS`]).
+    pub latency_blocks: usize,
+}
+
+impl Default for ClockConfig {
+    fn default() -> Self {
+        ClockConfig { block: weavecraft_sched::DEFAULT_BLOCK, channels: 2, input_channels: 0, latency_blocks: 2 }
+    }
+}
+
+impl ClockConfig {
+    /// The same config with every number held to what the host supports.
+    pub fn sanitized(self) -> ClockConfig {
+        ClockConfig {
+            block: self.block.clamp(16, 4096),
+            channels: self.channels.clamp(1, MAX_CHANNELS),
+            input_channels: self.input_channels.min(MAX_CHANNELS),
+            latency_blocks: self.latency_blocks.clamp(1, MAX_LATENCY_BLOCKS),
+        }
+    }
+}
+
+enum Msg {
+    /// A changed document: recompiled on the clock thread between two blocks.
+    Update(Box<Document>),
+    /// A parameter moved live (a fader, a knob): no recompile.
+    Param(NodeId, String, f64),
+}
+
+/// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
+/// device. Dropping it stops the thread and waits for it.
+pub struct AudioClock {
+    tx: Option<mpsc::Sender<Msg>>,
+    stop: Arc<AtomicBool>,
+    stats: Arc<Stats>,
+    thread: Option<JoinHandle<()>>,
+    config: ClockConfig,
+    sample_rate: u32,
+}
+
+impl std::fmt::Debug for AudioClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AudioClock").field("config", &self.config).field("sample_rate", &self.sample_rate).finish_non_exhaustive()
+    }
+}
+
+impl AudioClock {
+    /// Starts the audio clock over `doc`. Returns the clock, the output side for the output
+    /// device's callback and, when `config.input_channels > 0`, the input side for the input
+    /// device's callback. The output ring is filled before this returns, so a device started
+    /// right after plays sound from its first callback.
+    pub fn spawn(doc: &Document, config: ClockConfig) -> Result<(AudioClock, OutputSide, Option<InputSide>), RtError> {
+        let config = config.sanitized();
+        let stats = Arc::new(Stats::default());
+        let out_len = config.block * config.channels * config.latency_blocks;
+        let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_len);
+        let (input_side, input_ring) = if config.input_channels > 0 {
+            // Room for the latency plus two blocks, so a device callback larger than a block fits.
+            let in_len = config.block * config.input_channels * (config.latency_blocks + 2);
+            let (p, c) = rtrb::RingBuffer::<f32>::new(in_len);
+            (Some(InputSide { ring: p, stats: stats.clone() }), Some(c))
+        } else {
+            (None, None)
+        };
+        let (tx, rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut runner = Runner::new(doc, config.block);
+        runner.set_capture(false);
+        let sample_rate = runner.sample_rate();
+        let mut worker =
+            Worker { runner, out: out_tx, input: input_ring, rx, stats: stats.clone(), config, scratch_in: vec![0.0; config.block * config.input_channels] };
+        // Prefill on this thread, so the device's first callback finds sound waiting.
+        while worker.out.slots() >= config.block * config.channels {
+            worker.step();
+        }
+        let flag = stop.clone();
+        let thread =
+            std::thread::Builder::new().name("weavecraft-audio-clock".into()).spawn(move || worker.run(&flag)).map_err(|e| RtError::Thread(e.to_string()))?;
+        let clock = AudioClock { tx: Some(tx), stop, stats: stats.clone(), thread: Some(thread), config, sample_rate };
+        Ok((clock, OutputSide { ring: out_rx, stats }, input_side))
+    }
+
+    /// Hands a changed document to the clock; its plan is swapped in at the next block boundary,
+    /// keeping the state of nodes that stayed. Returns false when the clock has stopped.
+    pub fn update(&self, doc: &Document) -> bool {
+        self.send(Msg::Update(Box::new(doc.clone())))
+    }
+
+    /// Moves one parameter live, without a recompile.
+    pub fn set_param(&self, id: NodeId, key: &str, value: f64) -> bool {
+        self.send(Msg::Param(id, key.to_string(), value))
+    }
+
+    fn send(&self, msg: Msg) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.send(msg).is_ok())
+    }
+
+    pub fn stats(&self) -> &Arc<Stats> {
+        &self.stats
+    }
+
+    pub fn config(&self) -> ClockConfig {
+        self.config
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    /// Frames the output ring holds ahead of the device: the latency this host adds on top of
+    /// the device's own buffer.
+    pub fn latency_frames(&self) -> usize {
+        self.config.block * self.config.latency_blocks
+    }
+
+    /// Whether the clock thread is still running.
+    pub fn running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+}
+
+impl Drop for AudioClock {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.tx = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct Worker {
+    runner: Runner,
+    out: rtrb::Producer<f32>,
+    input: Option<rtrb::Consumer<f32>>,
+    rx: mpsc::Receiver<Msg>,
+    stats: Arc<Stats>,
+    config: ClockConfig,
+    scratch_in: Vec<f32>,
+}
+
+impl Worker {
+    fn run(mut self, stop: &AtomicBool) {
+        let need = self.config.block * self.config.channels;
+        let block_time = Duration::from_secs_f64(self.config.block as f64 / f64::from(self.runner.sample_rate().max(1)));
+        // Wake at least four times a block, so the ring is refilled well before the device needs it.
+        let nap = (block_time / 4).max(Duration::from_micros(100));
+        while !stop.load(Ordering::Relaxed) {
+            if self.out.is_abandoned() {
+                break;
+            }
+            // Edits land here, between two blocks: a plan swap at a block boundary.
+            loop {
+                match self.rx.try_recv() {
+                    Ok(msg) => self.apply(msg),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => return,
+                }
+            }
+            if self.out.slots() >= need {
+                self.step();
+            } else {
+                match self.rx.recv_timeout(nap) {
+                    Ok(msg) => self.apply(msg),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        }
+    }
+
+    fn apply(&mut self, msg: Msg) {
+        match msg {
+            Msg::Update(doc) => self.runner.update(&doc),
+            Msg::Param(id, key, value) => self.runner.set_param_live(id, &key, value),
+        }
+    }
+
+    /// Computes one block and queues it for the output device.
+    fn step(&mut self) {
+        self.read_input();
+        let started = Instant::now();
+        self.runner.step();
+        let budget = self.config.block as f32 / self.runner.sample_rate().max(1) as f32;
+        let load = started.elapsed().as_secs_f32() / budget.max(f32::EPSILON);
+        let channels = self.config.channels;
+        let need = self.config.block * channels;
+        let mono = self.runner.last_block();
+        let mut peak = 0.0f32;
+        if let Ok(mut chunk) = self.out.write_chunk(need) {
+            let (a, b) = chunk.as_mut_slices();
+            for (k, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
+                let s = mono.get(k / channels).copied().unwrap_or(0.0);
+                let s = if s.is_finite() { s } else { 0.0 };
+                peak = peak.max(s.abs());
+                *d = s;
+            }
+            chunk.commit_all();
+        }
+        self.stats.block_done(load, peak);
+    }
+
+    /// Takes one block of input, if the device delivered one, and records its peak.
+    fn read_input(&mut self) {
+        let Some(ring) = self.input.as_mut() else { return };
+        let want = self.scratch_in.len();
+        if want == 0 || ring.slots() < want {
+            return;
+        }
+        let mut peak = 0.0f32;
+        if let Ok(chunk) = ring.read_chunk(want) {
+            let (a, b) = chunk.as_slices();
+            for (d, s) in self.scratch_in.iter_mut().zip(a.iter().chain(b.iter())) {
+                *d = if s.is_finite() { *s } else { 0.0 };
+                peak = peak.max(d.abs());
+            }
+            chunk.commit_all();
+        }
+        self.stats.input_peak(peak);
+    }
+}
+
+/// A thread that ticks at a fixed rate, for a clock that is not the audio clock (a camera's
+/// frames on the render clock, a 1 kHz control source). Ticks that start late are counted, and a
+/// tick that overran is never made up with a burst. Dropping it stops the thread and waits.
+pub struct ClockThread {
+    stop: Arc<AtomicBool>,
+    ticks: Arc<AtomicU64>,
+    late: Arc<AtomicU64>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for ClockThread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClockThread").field("ticks", &self.ticks()).field("late", &self.late()).finish_non_exhaustive()
+    }
+}
+
+impl ClockThread {
+    /// Starts `tick` on its own thread `hz` times a second (held to 0.1..=10 000). The tick gets
+    /// its index.
+    pub fn spawn<F>(name: &str, hz: f64, mut tick: F) -> Result<ClockThread, RtError>
+    where
+        F: FnMut(u64) + Send + 'static,
+    {
+        let hz = if hz.is_finite() { hz.clamp(0.1, 10_000.0) } else { 60.0 };
+        let period = Duration::from_secs_f64(1.0 / hz);
+        let stop = Arc::new(AtomicBool::new(false));
+        let ticks = Arc::new(AtomicU64::new(0));
+        let late = Arc::new(AtomicU64::new(0));
+        let (s, t, l) = (stop.clone(), ticks.clone(), late.clone());
+        let thread = std::thread::Builder::new()
+            .name(format!("weavecraft-clock-{name}"))
+            .spawn(move || {
+                let mut next = Instant::now();
+                let mut n = 0u64;
+                while !s.load(Ordering::Relaxed) {
+                    tick(n);
+                    n += 1;
+                    t.store(n, Ordering::Relaxed);
+                    next += period;
+                    let now = Instant::now();
+                    if next > now {
+                        // Sleep in short naps so a stop is noticed within a few milliseconds.
+                        let mut left = next - now;
+                        while left > Duration::ZERO && !s.load(Ordering::Relaxed) {
+                            let nap = left.min(Duration::from_millis(5));
+                            std::thread::sleep(nap);
+                            left = left.saturating_sub(nap);
+                        }
+                    } else {
+                        l.fetch_add(1, Ordering::Relaxed);
+                        next = now;
+                    }
+                }
+            })
+            .map_err(|e| RtError::Thread(e.to_string()))?;
+        Ok(ClockThread { stop, ticks, late, thread: Some(thread) })
+    }
+
+    /// Ticks run so far.
+    pub fn ticks(&self) -> u64 {
+        self.ticks.load(Ordering::Relaxed)
+    }
+
+    /// Ticks that started after their time.
+    pub fn late(&self) -> u64 {
+        self.late.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for ClockThread {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
