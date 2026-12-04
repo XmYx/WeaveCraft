@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use weavecraft_ai::card::{self, ModelCard};
-use weavecraft_ai::{Field, Input, Lane, LaneState, Picture, Request, runtime};
+use weavecraft_ai::{Field, Input, Lane, LaneState, Picture, Prompt, Request, runtime};
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
 use crate::value::Image;
@@ -39,6 +39,40 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("every", "At most every (s)", 0.0, 0.0, 10.0);
     depth.params.insert(0, model_param("ai.depth"));
     v.push(depth);
+
+    let mut select = NodeDef::new(
+        "ai.segment",
+        "AI Select",
+        Place { workspace: Workspace::Track, ..place() },
+        "Selects the object under a click (or under tracked points) with a local model: a soft mask and a cut-out.",
+        segment,
+    )
+    .i("in", K::Texture)
+    .i("points", K::Track)
+    .o("mask", K::Texture)
+    .o("cutout", K::Texture)
+    .p("x", "Click X", 0.5, 0.0, 1.0)
+    .p("y", "Click Y", 0.5, 0.0, 1.0)
+    .p("threshold", "Hard edge at", 0.0, 0.0, 1.0)
+    .p("every", "At most every (s)", 0.0, 0.0, 10.0);
+    select.params.insert(0, model_param("ai.segment"));
+    v.push(select);
+
+    let mut image = NodeDef::new(
+        "ai.image",
+        "AI Image",
+        place(),
+        "Makes a picture with a local diffusion model, from noise or by repainting its input; the seed makes it repeatable.",
+        image,
+    )
+    .i("in", K::Texture)
+    .o("out", K::Texture)
+    .p("steps", "Steps", 20.0, 1.0, 100.0)
+    .p("strength", "Repaint strength", 0.6, 0.0, 1.0)
+    .p("seed", "Seed", 1.0, 0.0, 1_000_000.0)
+    .p("every", "At most every (s)", 0.0, 0.0, 60.0);
+    image.params.insert(0, model_param("ai.image"));
+    v.push(image);
 }
 
 /// The `model` choice every AI node starts with.
@@ -177,10 +211,163 @@ impl Processor for Depth {
     }
 }
 
+/// A soft mask as a grey texture, hardened at `threshold` when it is above 0.
+pub(crate) fn mask_image(f: &Field, threshold: f64) -> Image {
+    let mut img = Image::new(f.width, f.height);
+    let t = threshold as f32;
+    for (px, v) in img.px.iter_mut().zip(&f.values) {
+        let a = if t > 0.0 { if *v >= t { 1.0 } else { 0.0 } } else { v.clamp(0.0, 1.0) };
+        *px = [a, a, a, 1.0];
+    }
+    img
+}
+
+/// `src` with its alpha multiplied by the mask (resampled to `src`'s size when they differ).
+pub(crate) fn cutout(src: &Image, mask: &Image) -> Image {
+    let mut out = src.clone();
+    let (sw, sh) = (src.width.max(1) as f32, src.height.max(1) as f32);
+    for y in 0..src.height {
+        for x in 0..src.width {
+            let mx = ((x as f32 + 0.5) / sw * mask.width as f32) as i64;
+            let my = ((y as f32 + 0.5) / sh * mask.height as f32) as i64;
+            let a = mask.get(mx, my)[0];
+            if let Some(px) = out.px.get_mut((y * src.width + x) as usize) {
+                px[3] *= a;
+            }
+        }
+    }
+    out
+}
+
+struct Segment {
+    job: Job,
+    /// The input the shown mask belongs to, for the cut-out.
+    source: Option<Arc<Image>>,
+}
+
+fn segment(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Segment { job: Job::new("ai.segment"), source: None })
+}
+
+impl Processor for Segment {
+    fn process(&mut self, cx: &Cx, p: &[f64], inputs: &[&Value], out: &mut [Value]) {
+        let (choice, x, y, threshold, every) = (pv(p, 0), pv(p, 1), pv(p, 2), pv(p, 3), pv(p, 4));
+        if let Some(tex) = input(inputs, 0).texture() {
+            // Tracked points click for the user; without them, the click parameters do.
+            let mut clicks: Vec<Prompt> = input(inputs, 1)
+                .track()
+                .map(|t| t.points.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).take(16).map(|q| Prompt { x: q.x, y: q.y, include: true }).collect())
+                .unwrap_or_default();
+            if clicks.is_empty() {
+                clicks.push(Prompt { x: x as f32, y: y as f32, include: true });
+            }
+            let mut key = fingerprint(tex);
+            for c in &clicks {
+                key = key.rotate_left(7) ^ u64::from(c.x.to_bits()) ^ (u64::from(c.y.to_bits()) << 32);
+            }
+            let tex = tex.clone();
+            let mut sent = false;
+            self.job.submit(cx, choice, key, every, || {
+                sent = true;
+                Request::new().with(Input::Picture(picture(&tex)?)).ok()?.with(Input::Prompts(clicks)).ok()
+            });
+            if sent {
+                self.source = Some(tex);
+            }
+        }
+        if let Some(frame) = self.job.take()
+            && let Some(field) = frame.output.field()
+        {
+            let mask = mask_image(field, threshold);
+            if let Some(src) = &self.source {
+                set(out, 1, Value::Texture(Arc::new(cutout(src, &mask))));
+            }
+            set(out, 0, Value::Texture(Arc::new(mask)));
+        }
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.job.problem()
+    }
+}
+
+struct Generate {
+    job: Job,
+}
+
+fn image(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Generate { job: Job::new("ai.image") })
+}
+
+/// A picture as a texture.
+pub(crate) fn picture_image(p: &Picture) -> Image {
+    let mut img = Image::new(p.width, p.height);
+    for (dst, src) in img.px.iter_mut().zip(&p.rgba) {
+        *dst = *src;
+    }
+    img
+}
+
+impl Processor for Generate {
+    fn process(&mut self, cx: &Cx, p: &[f64], inputs: &[&Value], out: &mut [Value]) {
+        let (choice, steps, strength, seed, every) = (pv(p, 0), pv(p, 1), pv(p, 2), pv(p, 3), pv(p, 4));
+        let tex = input(inputs, 0).texture().cloned();
+        let mut key = steps.to_bits() ^ strength.to_bits().rotate_left(11) ^ seed.to_bits().rotate_left(23);
+        if let Some(t) = &tex {
+            key ^= fingerprint(t).rotate_left(37);
+        }
+        let seed = if seed.is_finite() { seed.max(0.0) as u64 } else { 0 };
+        self.job.submit(cx, choice, key, every, || {
+            let mut r = Request::new().param("steps", steps).param("strength", strength).seed(seed);
+            if let Some(t) = &tex {
+                r = r.with(Input::Picture(picture(t)?)).ok()?;
+            }
+            Some(r)
+        });
+        if let Some(frame) = self.job.take()
+            && let Some(pic) = frame.output.picture()
+        {
+            set(out, 0, Value::Texture(Arc::new(picture_image(pic))));
+        }
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.job.problem()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use weavecraft_ai::fake::Echo;
+
+    #[test]
+    fn masks_harden_and_cut_out() {
+        let f = Field::new(2, 1, vec![0.2, 0.8]).unwrap();
+        assert_eq!(mask_image(&f, 0.0).px[0][0], 0.2);
+        assert_eq!(mask_image(&f, 0.5).px[0][0], 0.0);
+        assert_eq!(mask_image(&f, 0.5).px[1][0], 1.0);
+        let src = Image::filled(4, 2, [1.0, 0.5, 0.25, 1.0]);
+        let c = cutout(&src, &mask_image(&f, 0.5));
+        assert_eq!(c.px[0][3], 0.0);
+        assert_eq!(c.px[3][3], 1.0);
+        assert_eq!(c.px[3][1], 0.5, "colour is kept");
+    }
+
+    #[test]
+    fn segment_and_image_say_what_is_missing() {
+        for kind in ["ai.segment", "ai.image"] {
+            let def = crate::def(kind).unwrap();
+            let mut node = def.make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+            let tex = Value::Texture(Arc::new(Image::filled(16, 8, [0.2, 0.4, 0.6, 1.0])));
+            let params = def.resolve(&Default::default());
+            let mut outs = vec![Value::None; def.outputs.len()];
+            let ins: Vec<&Value> = def.inputs.iter().map(|_| &tex).collect();
+            node.process(&Cx::at(0.0, 1.0 / 60.0, 0), &params, &ins, &mut outs);
+            assert!(node.problem().is_some_and(|p| p.contains("AI")), "{kind}: {:?}", node.problem());
+            assert!(outs.iter().all(|o| *o == Value::None));
+        }
+    }
 
     #[test]
     fn fingerprints_follow_content_not_identity() {
