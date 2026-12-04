@@ -119,7 +119,7 @@ Best options, in order:
 2. SS in a browser.
 3. 3DE, SE, MO and PF natively on the workstation, from their demos or trials.
 4. The M1 Mac for TD, MAX, RES, MEL, RX, SL and SA.
-5. TD under Wine on the workstation as a second route.
+5. The Windows VM for TD, MAX and RES (under Wine on the workstation they stop before their main window) and for PS and GS; VV already runs under Wine.
 
 PS, GS and VV need Windows. Downloads are approved (see Decisions); installing, running and any sign-up still wait for a
 maintainer's go-ahead.
