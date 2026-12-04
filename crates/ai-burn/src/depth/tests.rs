@@ -25,7 +25,7 @@ fn write_zeros(path: &std::path::Path, keys: &[(String, Vec<usize>)]) {
         offset += bytes;
     }
     let mut text = serde_json::to_string(&header).unwrap();
-    while text.len() % 8 != 0 {
+    while !text.len().is_multiple_of(8) {
         text.push(' ');
     }
     let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
