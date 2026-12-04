@@ -10,6 +10,7 @@
 mod i18n;
 mod app;
 mod audio_io;
+mod capture_panel;
 mod clip;
 mod dialogs;
 mod dock;
