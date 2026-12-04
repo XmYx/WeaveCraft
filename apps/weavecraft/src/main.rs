@@ -26,6 +26,7 @@ mod spectral;
 mod spectral_ui;
 #[cfg(test)]
 mod spectral_ui_tests;
+mod splat_view;
 mod state;
 mod stems_view;
 mod store;
@@ -45,6 +46,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
   --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
   --at <SECONDS>       where to open it (with --edit)
@@ -65,6 +67,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// A splat scene to open in the Splat workspace.
+    pub splat: Option<PathBuf>,
     /// An audio file for the Spectral workspace.
     pub clip: Option<PathBuf>,
     /// Open this audio file for a host (`--edit`).
@@ -86,6 +90,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--splat" => cli.splat = Some(PathBuf::from(it.next().ok_or("--splat needs a file")?)),
             "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             "--edit" => cli.edit = Some(bridge::Request { file: PathBuf::from(it.next().ok_or("--edit needs a file")?), ..Default::default() }),
             "--at" => {
@@ -148,6 +153,8 @@ mod tests {
         assert!(cli.light);
         assert_eq!(cli.workspace, Some(weavecraft_core::Workspace::Splat));
         assert_eq!(cli.file, Some(PathBuf::from("x.weave")));
+        assert_eq!(parse(args(&["--splat", "a.spz"])).unwrap().unwrap().splat, Some(PathBuf::from("a.spz")));
+        assert!(parse(args(&["--splat"])).is_err());
         assert!(parse(args(&["--workspace", "nope"])).is_err());
         assert!(parse(args(&["--bogus"])).is_err());
         assert!(parse(args(&["--help"])).unwrap().is_none());

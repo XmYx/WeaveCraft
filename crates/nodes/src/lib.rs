@@ -43,6 +43,7 @@ pub mod track_solve;
 pub mod value;
 mod vis;
 
+pub use splat::{OrbitView, render_orbit};
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
 
 /// What a processor knows about the tick it runs in.

@@ -10358,6 +10358,7 @@ dependencies = [
  "weavecraft-sched",
  "weavecraft-sfm",
  "weavecraft-spectral",
+ "weavecraft-splat",
  "weavecraft-splat-gpu",
 ]
 
@@ -10500,6 +10501,7 @@ dependencies = [
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-splat",
 ]
 
 [[package]]
@@ -10581,6 +10583,27 @@ dependencies = [
  "serde",
  "serde_json",
  "weavecraft-core",
+]
+
+[[package]]
+name = "weavecraft-splat"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "weavecraft-nodes",
+ "weavecraft-splat-format",
+]
+
+[[package]]
+name = "weavecraft-splat-format"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "proptest",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

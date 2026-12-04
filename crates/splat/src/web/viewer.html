@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root { color-scheme: dark light; --bg: #14161a; --fg: #e8eaed; --weak: #9aa0a6; --accent: #4f9cff; --panel: #1d2025; }
+@media (prefers-color-scheme: light) { :root { --bg: #f4f5f7; --fg: #202124; --weak: #5f6368; --accent: #1a73e8; --panel: #ffffff; } }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#hud { position: fixed; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; background: var(--panel); padding: 6px 10px; border-radius: 8px; opacity: 0.93; }
+#hud span { color: var(--weak); }
+button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--weak); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tag { position: fixed; transform: translate(-50%, -130%); background: var(--panel); padding: 2px 8px; border-radius: 6px; font-size: 12px; pointer-events: none; white-space: pre; }
+#msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: var(--weak); }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Splat scene: drag to orbit, right-drag to pan, scroll to zoom"></canvas>
+<div id="hud" role="toolbar" aria-label="Viewer controls">
+  <strong id="title"></strong>
+  <span id="count"></span>
+  <button id="spin" aria-pressed="false" title="Turn the scene slowly">Orbit</button>
+  <button id="tour" aria-pressed="false" title="Fly through the saved cameras" hidden>Tour</button>
+  <button id="reset" title="Back to the first view">Reset</button>
+</div>
+<div id="msg" role="alert"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="application/json" id="scene">__DATA__</script>
+<script>
+"use strict";
+(function () {
+  var D = JSON.parse(document.getElementById("scene").textContent);
+  var canvas = document.getElementById("c");
+  var msg = document.getElementById("msg");
+  function fail(t) { msg.textContent = t; msg.style.display = "flex"; }
+  var gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+  if (!gl) { fail("This page needs WebGL 2."); return; }
+  document.getElementById("title").textContent = document.title;
+
+  // --- the camera: the same orbit view the app uses ---
+  var START = D.view;
+  var cam;
+  var dirty = true;
+  function resetCam() { cam = { orbit: START.orbit, tilt: START.tilt, t: START.target.slice(), dist: START.distance, fov: START.fov }; dirty = true; }
+  function rows() {
+    var so = Math.sin(cam.orbit), co = Math.cos(cam.orbit), st = Math.sin(cam.tilt), ct = Math.cos(cam.tilt);
+    // R = Ry(orbit) * Rx(tilt)
+    return [[co, so * st, so * ct], [0, ct, -st], [-so, co * st, co * ct]];
+  }
+  function focal() { return canvas.height * 0.5 / Math.tan(cam.fov * Math.PI / 360); }
+
+  // --- shaders ---
+  var VS = "#version 300 es\n" +
+    "precision highp float; precision highp int; precision highp sampler2D;\n" +
+    "uniform sampler2D uData; uniform sampler2D uCol;\n" +
+    "uniform mat3 uV; uniform vec3 uTarget; uniform float uDist; uniform vec2 uFocal; uniform vec2 uView;\n" +
+    "in vec2 aCorner; in float aIndex;\n" +
+    "out vec4 vColor; out vec2 vPos;\n" +
+    "ivec2 at(int t) { return ivec2(t & 2047, t >> 11); }\n" +
+    "void main() {\n" +
+    "  int i = int(aIndex);\n" +
+    "  vec3 p = texelFetch(uData, at(i * 3), 0).xyz;\n" +
+    "  vec3 s = texelFetch(uData, at(i * 3 + 1), 0).xyz;\n" +
+    "  vec4 q = texelFetch(uData, at(i * 3 + 2), 0);\n" +
+    "  vec4 col = texelFetch(uCol, ivec2(i & 2047, i >> 11), 0);\n" +
+    "  vec3 t = uV * (p - uTarget) + vec3(0.0, 0.0, uDist);\n" +
+    "  if (t.z < 0.05) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }\n" +
+    "  float w = q.x, x = q.y, y = q.z, z = q.w;\n" +
+    "  mat3 R = mat3(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y),\n" +
+    "                2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x),\n" +
+    "                2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y));\n" +
+    "  mat3 M = uV * R * mat3(s.x, 0.0, 0.0, 0.0, s.y, 0.0, 0.0, 0.0, s.z);\n" +
+    "  mat3 Sg = M * transpose(M);\n" +
+    "  float iz = 1.0 / t.z;\n" +
+    "  vec3 j0 = vec3(uFocal.x * iz, 0.0, -uFocal.x * t.x * iz * iz);\n" +
+    "  vec3 j1 = vec3(0.0, uFocal.y * iz, -uFocal.y * t.y * iz * iz);\n" +
+    "  float a = dot(j0, Sg * j0) + 0.3, b = dot(j0, Sg * j1), c = dot(j1, Sg * j1) + 0.3;\n" +
+    "  float mid = 0.5 * (a + c);\n" +
+    "  float rad = sqrt(max(mid * mid - (a * c - b * b), 0.0));\n" +
+    "  float l1 = mid + rad, l2 = max(mid - rad, 0.01);\n" +
+    "  vec2 v1 = abs(b) < 1e-6 ? (a >= c ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) : normalize(vec2(b, l1 - a));\n" +
+    "  vec2 v2 = vec2(-v1.y, v1.x);\n" +
+    "  float r1 = min(sqrt(l1), 512.0), r2 = min(sqrt(l2), 512.0);\n" +
+    "  vec2 pos = aCorner * 3.0;\n" +
+    "  vec2 off = pos.x * r1 * v1 + pos.y * r2 * v2;\n" +
+    "  vec2 ndc = vec2(2.0 * uFocal.x * t.x * iz / uView.x, 2.0 * uFocal.y * t.y * iz / uView.y) + off * 2.0 / uView;\n" +
+    "  gl_Position = vec4(ndc, 0.0, 1.0);\n" +
+    "  vColor = col; vPos = pos;\n" +
+    "}\n";
+  var FS = "#version 300 es\n" +
+    "precision highp float;\n" +
+    "in vec4 vColor; in vec2 vPos; out vec4 o;\n" +
+    "void main() {\n" +
+    "  float r2 = dot(vPos, vPos);\n" +
+    "  if (r2 > 9.0) discard;\n" +
+    "  float a = min(vColor.a * exp(-0.5 * r2), 0.99);\n" +
+    "  if (a < 1.0 / 255.0) discard;\n" +
+    "  o = vec4(vColor.rgb, a);\n" +
+    "}\n";
+  function shader(type, src) {
+    var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { throw new Error(gl.getShaderInfoLog(s)); }
+    return s;
+  }
+  var prog;
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { throw new Error(gl.getProgramInfoLog(prog)); }
+  } catch (e) { fail("The viewer could not start: " + e.message); return; }
+  gl.useProgram(prog);
+  var U = {};
+  ["uData", "uCol", "uV", "uTarget", "uDist", "uFocal", "uView"].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+
+  // --- the data: three levels of detail, decoded one after the other ---
+  var total = D.count, W = 2048;
+  var rowsData = Math.max(1, Math.ceil(total * 3 / W)), rowsCol = Math.max(1, Math.ceil(total / W));
+  var dataArr = new Float32Array(W * rowsData * 4);
+  var colArr = new Uint8Array(W * rowsCol * 4);
+  var P = new Float32Array(total * 3);
+  var loaded = 0, order = new Float32Array(total);
+  var sorted = false;
+  function b64(s) { var bin = atob(s), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) { a[i] = bin.charCodeAt(i); } return a; }
+  function makeTex(unit) {
+    var t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  var texData = makeTex(0), texCol = makeTex(1);
+  function upload() {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texData);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, rowsData, 0, gl.RGBA, gl.FLOAT, dataArr);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texCol);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, rowsCol, 0, gl.RGBA, gl.UNSIGNED_BYTE, colArr);
+  }
+  function loadLevel(k) {
+    var bytes = b64(D.chunks[k]), n = D.lods[k], dv = new DataView(bytes.buffer);
+    for (var i = 0; i < n; i++) {
+      var o = i * 32, j = loaded + i, d = j * 12;
+      var px = dv.getFloat32(o, true), py = dv.getFloat32(o + 4, true), pz = dv.getFloat32(o + 8, true);
+      P[j * 3] = px; P[j * 3 + 1] = py; P[j * 3 + 2] = pz;
+      dataArr[d] = px; dataArr[d + 1] = py; dataArr[d + 2] = pz; dataArr[d + 3] = 1;
+      dataArr[d + 4] = dv.getFloat32(o + 12, true); dataArr[d + 5] = dv.getFloat32(o + 16, true); dataArr[d + 6] = dv.getFloat32(o + 20, true); dataArr[d + 7] = 0;
+      var qw = bytes[o + 24] / 127.5 - 1, qx = bytes[o + 25] / 127.5 - 1, qy = bytes[o + 26] / 127.5 - 1, qz = bytes[o + 27] / 127.5 - 1;
+      var ql = Math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz) || 1;
+      dataArr[d + 8] = qw / ql; dataArr[d + 9] = qx / ql; dataArr[d + 10] = qy / ql; dataArr[d + 11] = qz / ql;
+      colArr[j * 4] = bytes[o + 28]; colArr[j * 4 + 1] = bytes[o + 29]; colArr[j * 4 + 2] = bytes[o + 30]; colArr[j * 4 + 3] = bytes[o + 31];
+    }
+    loaded += n; upload(); sorted = false; dirty = true;
+    document.getElementById("count").textContent = loaded.toLocaleString() + " / " + total.toLocaleString() + " splats";
+    if (k + 1 < D.chunks.length) { setTimeout(function () { loadLevel(k + 1); }, 40); }
+  }
+
+  // --- drawing: far to near, sorted on the CPU by a 16-bit counting sort ---
+  var quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  var inst = gl.createBuffer();
+  var vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  var aCorner = gl.getAttribLocation(prog, "aCorner"), aIndex = gl.getAttribLocation(prog, "aIndex");
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(aCorner); gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.enableVertexAttribArray(aIndex); gl.vertexAttribPointer(aIndex, 1, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(aIndex, 1);
+  var counts = new Uint32Array(65536), keys = new Uint16Array(total), sortedKey = "";
+  function sortSplats(r) {
+    var key = loaded + ":" + r[2][0].toFixed(5) + ":" + r[2][1].toFixed(5) + ":" + r[2][2].toFixed(5);
+    if (sorted && key === sortedKey) { return; }
+    var n = loaded, lo = Infinity, hi = -Infinity, depth = new Float32Array(n);
+    var a = r[2][0], b = r[2][1], c = r[2][2];
+    for (var i = 0; i < n; i++) { var z = a * P[i * 3] + b * P[i * 3 + 1] + c * P[i * 3 + 2]; depth[i] = z; if (z < lo) { lo = z; } if (z > hi) { hi = z; } }
+    var scale = hi > lo ? 65535 / (hi - lo) : 0;
+    counts.fill(0);
+    for (var i2 = 0; i2 < n; i2++) { var k = ((depth[i2] - lo) * scale) | 0; keys[i2] = k; counts[k]++; }
+    // far splats (large depth) first
+    var acc = 0;
+    for (var bkt = 65535; bkt >= 0; bkt--) { var cnt = counts[bkt]; counts[bkt] = acc; acc += cnt; }
+    for (var i3 = 0; i3 < n; i3++) { order[counts[keys[i3]]++] = i3; }
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+    gl.bufferData(gl.ARRAY_BUFFER, order.subarray(0, n), gl.DYNAMIC_DRAW);
+    sorted = true; sortedKey = key;
+  }
+
+  var tags = (D.annotations || []).map(function (a) {
+    var d = document.createElement("div"); d.className = "tag"; d.textContent = a.text; d.style.display = "none"; document.body.appendChild(d);
+    return { el: d, pos: a.pos };
+  });
+  function resize() {
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.max(1, Math.floor(canvas.clientWidth * dpr)), h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; dirty = true; }
+  }
+  function draw() {
+    resize();
+    var r = rows();
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    var bg = D.bg;
+    gl.clearColor(bg, bg, bg, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (loaded > 0) {
+      sortSplats(r);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(prog); gl.bindVertexArray(vao);
+      gl.uniform1i(U.uData, 0); gl.uniform1i(U.uCol, 1);
+      gl.uniformMatrix3fv(U.uV, false, [r[0][0], r[1][0], r[2][0], r[0][1], r[1][1], r[2][1], r[0][2], r[1][2], r[2][2]]);
+      gl.uniform3f(U.uTarget, cam.t[0], cam.t[1], cam.t[2]); gl.uniform1f(U.uDist, cam.dist);
+      var f = focal(); gl.uniform2f(U.uFocal, f, f); gl.uniform2f(U.uView, canvas.width, canvas.height);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, loaded);
+    }
+    var f2 = focal(), dpr = window.devicePixelRatio || 1;
+    tags.forEach(function (t) {
+      var p = [t.pos[0] - cam.t[0], t.pos[1] - cam.t[1], t.pos[2] - cam.t[2]];
+      var x = r[0][0] * p[0] + r[0][1] * p[1] + r[0][2] * p[2], y = r[1][0] * p[0] + r[1][1] * p[1] + r[1][2] * p[2], z = r[2][0] * p[0] + r[2][1] * p[1] + r[2][2] * p[2] + cam.dist;
+      if (z < 0.05) { t.el.style.display = "none"; return; }
+      t.el.style.display = "block";
+      t.el.style.left = (canvas.width / 2 + f2 * x / z) / dpr + "px"; t.el.style.top = (canvas.height / 2 - f2 * y / z) / dpr + "px";
+    });
+  }
+
+  // --- moving: mouse, the turntable and the tour ---
+  var spin = !!D.turntable, tour = false, tourT = 0, last = 0, busy = 0;
+  var spinBtn = document.getElementById("spin"), tourBtn = document.getElementById("tour");
+  function pressed() { spinBtn.setAttribute("aria-pressed", spin ? "true" : "false"); tourBtn.setAttribute("aria-pressed", tour ? "true" : "false"); }
+  spinBtn.onclick = function () { spin = !spin; tour = false; pressed(); };
+  tourBtn.onclick = function () { tour = !tour; spin = false; tourT = 0; pressed(); };
+  document.getElementById("reset").onclick = function () { resetCam(); spin = false; tour = false; pressed(); };
+  var cams = (D.cameras || []).map(function (c) {
+    var d = [START.target[0] - c.pos[0], START.target[1] - c.pos[1], START.target[2] - c.pos[2]];
+    var len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1;
+    // the view direction is the third row of the rotation: (-sin o, cos o * sin t, cos o * cos t)
+    var f = [d[0] / len, d[1] / len, d[2] / len], r = Math.sqrt(f[1] * f[1] + f[2] * f[2]), o, t;
+    if (f[2] >= 0) { t = Math.atan2(f[1], f[2]); o = Math.atan2(-f[0], r); } else { t = Math.atan2(-f[1], -f[2]); o = Math.atan2(-f[0], -r); }
+    return { orbit: o, tilt: Math.max(-1.5, Math.min(1.5, t)), dist: len };
+  });
+  if (cams.length >= 2) { tourBtn.hidden = false; }
+  function lerpAngle(a, b, t) { var d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * t; }
+  var drag = null;
+  canvas.addEventListener("pointerdown", function (e) { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0 || e.shiftKey }; busy = performance.now(); });
+  canvas.addEventListener("pointerup", function () { drag = null; });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!drag) { return; }
+    var dpr = window.devicePixelRatio || 1, dx = (e.clientX - drag.x) * dpr, dy = (e.clientY - drag.y) * dpr;
+    drag.x = e.clientX; drag.y = e.clientY; busy = performance.now(); spin = false; tour = false; pressed();
+    if (drag.pan) {
+      var r = rows(), per = cam.dist / focal();
+      for (var i = 0; i < 3; i++) { cam.t[i] -= (r[0][i] * dx - r[1][i] * dy) * per; }
+    } else { cam.orbit -= dx * 0.01; cam.tilt = Math.max(-1.5, Math.min(1.5, cam.tilt + dy * 0.01)); }
+    dirty = true;
+  });
+  canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  canvas.addEventListener("wheel", function (e) { e.preventDefault(); cam.dist = Math.max(0.001, Math.min(1e6, cam.dist * Math.exp(e.deltaY * 0.001))); dirty = true; }, { passive: false });
+  function frame(now) {
+    var dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (tour && cams.length >= 2) {
+      tourT += dt / 4;
+      var n = cams.length, k = Math.floor(tourT) % n, f = tourT - Math.floor(tourT), a = cams[k], b = cams[(k + 1) % n], s = f * f * (3 - 2 * f);
+      cam.orbit = lerpAngle(a.orbit, b.orbit, s); cam.tilt = a.tilt + (b.tilt - a.tilt) * s; cam.dist = a.dist + (b.dist - a.dist) * s; dirty = true;
+    } else if (spin && now - busy > 1500) { cam.orbit += dt * 0.3; dirty = true; }
+    if (dirty) { dirty = false; draw(); }
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener("resize", function () { dirty = true; });
+  resetCam(); pressed();
+  if (total === 0 || !D.chunks.length) { fail("This scene is empty."); return; }
+  loadLevel(0);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
