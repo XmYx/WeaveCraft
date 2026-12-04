@@ -152,6 +152,7 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
     let mut source = app.spectral.source;
     let mut follow = app.spectral.follow;
     let mut clear = false;
+    let mut send_back = false;
     let full = app.spectral.is_full();
     let pal = app.theme.palette(app.light);
     ui.horizontal_wrapped(|ui| {
@@ -185,6 +186,9 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::Slider::new(&mut display.range_db, 30.0..=120.0).suffix(" dB").text(tl!("Range")));
         ui.add(egui::Slider::new(&mut window, 1.0..=60.0).logarithmic(true).suffix(" s").text(tl!("Window")));
         ui.checkbox(&mut follow, tl!("Follow")).on_hover_text(tl!("Keep the newest sound at the right edge"));
+        if app.spectral.host.is_some() && ui.button(tl!("Send Back")).on_hover_text(tl!("Write the result and tell the host that opened this file")).clicked() {
+            send_back = true;
+        }
         clear = ui.button(tl!("Clear")).on_hover_text(tl!("Forget the recording and start a new one")).clicked();
         if full {
             ui.label(egui::RichText::new(tl!("Recording stopped at two minutes")).color(pal.weak));
@@ -199,6 +203,9 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
         let (left, _) = app.spectral.visible();
         app.spectral.follow = follow;
         app.spectral.start = left;
+    }
+    if send_back {
+        app.send_back();
     }
     if clear {
         app.spectral.clear();
@@ -291,6 +298,10 @@ fn overlays(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
     let clip = painter.with_clip_rect(img);
     for s in &app.spectral.similar {
         clip.rect_stroke(map.selection(s), 2.0, Stroke::new(1.5, pal.text), egui::StrokeKind::Inside);
+    }
+    if let Some(t) = app.spectral.marker {
+        let x = map.x(t);
+        clip.line_segment([pos2(x, img.top()), pos2(x, img.bottom())], Stroke::new(1.5, pal.accent));
     }
     let Some(s) = &app.spectral.selection else { return };
     let r = map.selection(s);

@@ -108,6 +108,33 @@ fn delete_removes_the_selected_node() {
 }
 
 #[test]
+fn a_text_typed_in_the_inspector_is_one_undo_step() {
+    let mut h = harness(Cli::default());
+    let spec = weavecraft_nodes::spec("data.note", [0.0, 0.0]).unwrap();
+    h.state_mut().apply(Command::AddNode { node: spec });
+    let id = h.state().session.document().graph.nodes().next().map(|n| n.id).unwrap();
+    h.state_mut().selected = Some(id);
+    h.run();
+    // The node is also titled "Text": the inspector's field is the text input of that name.
+    fn text_input<'a>(h: &'a Harness<'static, WeaveApp>) -> egui_kittest::Node<'a> {
+        use egui::accesskit::Role;
+        let found = h.query_all_by_label("Text").find(|n| matches!(n.accesskit_node().role(), Role::MultilineTextInput | Role::TextInput));
+        found.unwrap()
+    }
+    text_input(&h).focus();
+    h.run();
+    text_input(&h).type_text("a red fox");
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "nothing is applied while typing");
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(h.state().session.document().graph.node(id).unwrap().texts.get("text").map(String::as_str), Some("a red fox"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "undo takes the text back");
+}
+
+#[test]
 fn playing_runs_the_engine_and_fills_the_preview() {
     let app = WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("visuals".into()), play: true, ..Cli::default() });
     let mut h =
@@ -631,4 +658,58 @@ fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
     assert!(h.query_all_by_label_contains("Input channels").next().is_some());
     h.state_mut().undo();
     assert!(h.state().session.document().extras.devices.is_empty());
+}
+
+#[test]
+fn a_host_opens_a_file_at_a_position_gets_the_edit_back_and_is_told_over_a_socket() {
+    use std::io::{BufRead, BufReader};
+    use weavecraft_nodes::analysis::select::Selection;
+    let dir = std::env::temp_dir().join(format!("weavecraft-host-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("take.wav");
+    let tone: Vec<f32> = (0..48_000 * 3).map(|k| 0.5 * (std::f32::consts::TAU * 440.0 * k as f32 / 48_000.0).sin()).collect();
+    crate::bridge::save(&file, &tone, 48_000).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let heard = std::thread::spawn(move || {
+        (0..2)
+            .map(|_| {
+                let (s, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(s).read_line(&mut line).unwrap();
+                serde_json::from_str::<serde_json::Value>(line.trim()).unwrap()
+            })
+            .collect::<Vec<_>>()
+    });
+    let out = dir.join("edited.wav");
+    let req = crate::bridge::Request { file: file.clone(), at: 1.5, notify: Some(addr), result: Some(out.clone()) };
+    let mut h = harness(Cli { edit: Some(req), ..Cli::default() });
+    assert_eq!(h.state().workspace, Workspace::Spectral, "a host opens the Spectral workspace");
+    let view = &h.state().spectral;
+    assert!((view.duration() - 3.0).abs() < 1e-6 && view.loaded && !view.follow);
+    assert_eq!(view.marker, Some(1.5));
+    let (left, right) = view.visible();
+    assert!(left <= 1.5 && 1.5 <= right, "the view shows the position asked for");
+    assert!(h.query_all_by_label("Send Back").next().is_some());
+    h.state_mut().spectral.select(Selection::new(0.0, 3.0, 0.0, 24_000.0));
+    h.state_mut().spectral.mods.choose("gain");
+    h.state_mut().spectral.mods.values.insert("gain".into(), -20.0);
+    h.state_mut().spectral.apply().unwrap();
+    h.state_mut().send_back();
+    let back = crate::bridge::load(&out, 10.0).unwrap();
+    assert_eq!(back.samples.len(), tone.len());
+    assert!(back.samples.iter().fold(0.0f32, |m, s| m.max(s.abs())) < 0.06, "the edited sound came back");
+    assert_eq!(crate::bridge::load(&file, 10.0).unwrap().samples.len(), tone.len(), "the host's file is left alone");
+    let events = heard.join().unwrap();
+    assert_eq!((events[0]["event"].as_str(), events[1]["event"].as_str()), (Some("opened"), Some("saved")));
+    assert_eq!(events[1]["result"].as_str(), Some(out.display().to_string().as_str()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_says_why_and_the_app_still_starts() {
+    let req = crate::bridge::Request { file: "/no/such/take.wav".into(), ..Default::default() };
+    let h = harness(Cli { edit: Some(req), ..Cli::default() });
+    assert!(h.state().status.contains("take.wav"), "{}", h.state().status);
+    assert!(h.state().spectral.clip().is_empty());
 }

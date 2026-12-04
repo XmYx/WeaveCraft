@@ -87,6 +87,13 @@ pub trait Processor: Send {
         None
     }
 
+    /// The node's text parameters (prompts, labels), in its definition's order, with defaults
+    /// for absent ones and already cleaned and bounded. Called when the node is built and when a
+    /// text changes; never on the audio clock's thread while it runs a block.
+    fn set_texts(&mut self, texts: &[String]) {
+        let _ = texts;
+    }
+
     /// What stops this node from doing its work, in words for the user: a missing model, a
     /// failed job. `None` while it works. The scheduler collects these for the node's error mark.
     fn problem(&self) -> Option<String> {
@@ -179,6 +186,16 @@ impl ParamDef {
     }
 }
 
+/// One text parameter of a node type (a prompt, a label).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct TextDef {
+    pub key: String,
+    pub label: String,
+    pub default: &'static str,
+    /// Show a multi-line editor.
+    pub multiline: bool,
+}
+
 /// How the scheduler builds a node type's processor.
 #[derive(Clone, Copy)]
 pub enum Maker {
@@ -211,6 +228,8 @@ pub struct NodeDef {
     pub inputs: Vec<(&'static str, DataKind)>,
     pub outputs: Vec<(&'static str, DataKind)>,
     pub params: Vec<ParamDef>,
+    /// Text parameters, in order.
+    pub texts: Vec<TextDef>,
     /// One line on what the node does.
     pub about: &'static str,
     pub maker: Maker,
@@ -240,6 +259,7 @@ impl NodeDef {
             inputs: Vec::new(),
             outputs: Vec::new(),
             params: Vec::new(),
+            texts: Vec::new(),
             about,
             maker: Maker::Native(make),
         }
@@ -274,6 +294,12 @@ impl NodeDef {
         self
     }
 
+    /// A text parameter (multi-line when `multiline`).
+    pub(crate) fn t(mut self, key: &str, label: &str, default: &'static str, multiline: bool) -> Self {
+        self.texts.push(TextDef { key: key.into(), label: label.into(), default, multiline });
+        self
+    }
+
     /// The output size parameters every texture generator has.
     pub(crate) fn size(self) -> Self {
         self.p("width", "Width", 320.0, 8.0, 2048.0).p("height", "Height", 180.0, 8.0, 2048.0)
@@ -282,6 +308,11 @@ impl NodeDef {
     /// The parameter values a node with `params` runs with, in definition order.
     pub fn resolve(&self, params: &BTreeMap<String, f64>) -> Vec<f64> {
         self.params.iter().map(|d| d.clamp(params.get(&d.key).copied())).collect()
+    }
+
+    /// The texts a node with `texts` runs with, in definition order, cleaned and bounded.
+    pub fn resolve_texts(&self, texts: &BTreeMap<String, String>) -> Vec<String> {
+        self.texts.iter().map(|d| weavecraft_core::clean_text(texts.get(&d.key).map_or(d.default, String::as_str))).collect()
     }
 
     /// Builds this type's processor.
