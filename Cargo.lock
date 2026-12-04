@@ -9998,6 +9998,7 @@ dependencies = [
  "craft-audio-dsp",
  "log",
  "serde",
+ "serde_json",
  "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-graph",

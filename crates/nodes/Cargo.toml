@@ -19,6 +19,7 @@ craft-audio-dsp = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 weavecraft-ai = { workspace = true, features = ["fake"] }

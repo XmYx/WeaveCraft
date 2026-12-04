@@ -4,15 +4,19 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use weavecraft_nodes::spectral_models::Models;
 use weavecraft_spectral::notes::{Notes, Op};
-use weavecraft_spectral::separate::{Method, Preset, separate};
-use weavecraft_spectral::{align, assist, dialogue, inpaint, matching, midi, render, scales};
+use weavecraft_spectral::separate::Preset;
+use weavecraft_spectral::{align, assist, matching, midi, render, scales};
 
 pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl] [--json notes.json] [--midi out.mid] [--wav out.wav]
                                                  detect note objects; apply corrections and edits; write notes, MIDI and the render
   weavecraft-cli spectral separate <in> --preset song|drums|dialogue|harmonic_percussive --out <dir>
-                                                 split into stems that sum back to the source
+                                                 split into stems that sum back to the source (by the
+                                                 AI model when installed, else signal processing)
   weavecraft-cli spectral isolate <in> --out <dialogue.wav> [--background b.wav] [--strength 0..1]
+  weavecraft-cli spectral transcript <in> [--srt out.srt]
+                                                 words with their times (needs the AI speech model)
   weavecraft-cli spectral diagnose <in>          the repair assistant's findings and proposed chain as JSON
   weavecraft-cli spectral declip <in> --out <out.wav>
   weavecraft-cli spectral inpaint <in> --from S --to S --out <out.wav>
@@ -98,7 +102,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let preset = Preset::from_id(&id).ok_or_else(|| format!("no preset {id}"))?;
             let dir = out(args)?;
             std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            let stems = separate(&x, sr, preset, Method::Dsp, &never)?;
+            let stems = Models::installed().separate(&x, sr, preset, &never)?;
             for s in &stems.stems {
                 write(&dir.join(format!("{}.wav", s.id)), &s.samples, sr)?;
             }
@@ -107,11 +111,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         Some("isolate") => {
             let (x, sr, _) = read(&input(1)?)?;
-            let (d, b) = dialogue::isolate(&x, sr, num(args, "--strength", 1.0)? as f32, None, &never)?;
-            write(&out(args)?, &d, sr)?;
+            let i = Models::installed().isolate(&x, sr, num(args, "--strength", 1.0)? as f32, &never)?;
+            write(&out(args)?, &i.dialogue, sr)?;
             if let Some(p) = flag(args, "--background") {
-                write(Path::new(&p), &b, sr)?;
+                write(Path::new(&p), &i.background, sr)?;
             }
+            println!("{}", json!({"method": i.model.unwrap_or("dsp")}));
+            Ok(())
+        }
+        Some("transcript") => {
+            let (x, sr, _) = read(&input(1)?)?;
+            let t = Models::installed().transcribe(&x, sr, &never)?;
+            if let Some(p) = flag(args, "--srt") {
+                craft_atomic::atomic_write(Path::new(&p), t.to_srt(8).as_bytes()).map_err(|e| format!("{p}: {e}"))?;
+            }
+            println!("{}", json!({"words": t.words}));
             Ok(())
         }
         Some("diagnose") => {
@@ -127,7 +141,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Some("inpaint") => {
             let (x, sr, _) = read(&input(1)?)?;
             let at = |s: f64| (s.max(0.0) * f64::from(sr)) as usize;
-            let y = inpaint::inpaint(&x, sr, (at(num(args, "--from", 0.0)?), at(num(args, "--to", 0.0)?)), None, &never)?;
+            let y = Models::installed().inpaint(&x, sr, (at(num(args, "--from", 0.0)?), at(num(args, "--to", 0.0)?)), &never)?;
             write(&out(args)?, &y, sr)
         }
         Some("align") => {
