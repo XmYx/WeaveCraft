@@ -149,6 +149,7 @@ Still open:
 |---|---|
 | 2026-12-03 | Phase-1 skeleton; SPEC, ROADMAP and parity map v0 |
 | 2026-12-04 | Parity map v0.1: 31 rows found from UI captures and the targets' shipped manuals |
+| 2026-12-04 | M1 gate: `cargo xtask ci` green (fmt, clippy, tests, layers, parity, progress, assets, licences) with dark and light screenshots |
 
 ## Revision history
 
