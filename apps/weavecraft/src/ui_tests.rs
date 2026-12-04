@@ -115,10 +115,15 @@ fn a_text_typed_in_the_inspector_is_one_undo_step() {
     let id = h.state().session.document().graph.nodes().next().map(|n| n.id).unwrap();
     h.state_mut().selected = Some(id);
     h.run();
-    let field = h.get_by_label("Text");
-    field.focus();
+    // The node is also titled "Text": the inspector's field is the text input of that name.
+    fn text_input(h: &Harness<'static, WeaveApp>) -> egui_kittest::Node<'_> {
+        use egui::accesskit::Role;
+        let found = h.query_all_by_label("Text").find(|n| matches!(n.accesskit_node().role(), Role::MultilineTextInput | Role::TextInput));
+        found.unwrap()
+    }
+    text_input(&h).focus();
     h.run();
-    h.get_by_label("Text").type_text("a red fox");
+    text_input(&h).type_text("a red fox");
     h.run();
     assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "nothing is applied while typing");
     h.key_press(Key::Tab);
