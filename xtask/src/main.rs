@@ -113,7 +113,16 @@ const LAYERS: &[(&str, &[&str])] = &[
     ),
     (
         "weavecraft-foley-match",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+        ],
     ),
     (
         "weavecraft-engine",
