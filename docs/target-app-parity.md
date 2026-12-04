@@ -140,32 +140,32 @@ Spectrogram layers, note objects, separation and repair.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Note objects: pitch, drift, vibrato, formant, amplitude, timing and sibilants per note | MEL | M | XL | P0 (monophonic), P1 (polyphonic) |
-| Polyphonic note access inside chords | MEL | M | XL | P1 |
-| Scales, tunings, chord track and audio-to-MIDI | MEL | M | L | P1 |
+| Note objects: pitch, drift, vibrato, formant, amplitude, timing and sibilants per note | MEL | P | XL | P0 (monophonic), P1 (polyphonic); P: pYIN detection, notes with pitch centre, drift, vibrato, formant, level, timing and sibilants, phase-locked vocoder render, Notes pane; no playback until the real-time host (2026-12-04) |
+| Polyphonic note access inside chords | MEL | P | XL | P1; P: iterative multi-pitch notes inside chords, per-note pitch and level edits by comb-mask layers, overtone assignment; library and CLI only, no editor pane yet (2026-12-04) |
+| Scales, tunings, chord track and audio-to-MIDI | MEL | P | L | P1; P: scales, equal and just tunings, Scala files, key and chord detection, correct-pitch, quantise and level macros, Standard MIDI File export (2026-12-04) |
 | Spectral layers with brush, lasso, harmonic and transient selection, cut and copy to a layer | SL | M | L | P0 |
-| Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | M | L | P0 |
+| Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | P | L | P0; P: DSP separation (median-filter HPSS, harmonic comb, NMF drum templates) into song, seven drum, dialogue/music/effects and harmonic/percussive stems that sum to the source; learned models wait for the shared model runtime (2026-12-04) |
 | Repair modules: de-click, de-hum, de-clip, denoise, de-reverb, spectral repair | RX | P | L | P0 (the first six); P: de-click, de-hum, denoise and de-reverb as shared effect nodes, plus a spectral gate; no de-clip or spectral repair (2026-12-04) |
 | Further repair modules toward the reference's 50+ | RX | M | XL | P1 |
-| Repair assistant that detects problems and proposes a chain | RX | M | M | P1 |
-| Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | M | L | P1 |
-| Automatic vocal alignment and doubling | SA | M | L | P1 |
+| Repair assistant that detects problems and proposes a chain | RX | P | M | P1; P: finds DC offset, clipping, clicks, hum, noise, sibilance and low level, proposes an ordered node chain, plus a de-clipper; CLI and library, no pane yet (2026-12-04) |
+| Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | P | L | P1; P: EQ match, ambience (room tone) match, loudness optimise to a target with a true-peak limiter for layouts up to 7.1.2; CLI and library (2026-12-04) |
+| Automatic vocal alignment and doubling | SA | P | L | P1; P: DTW alignment with sync points, protected regions and tightness, played through the phase vocoder; automatic doubling; CLI and library (2026-12-04) |
 | Runs as a plugin inside DAWs over ARA | MEL, RX, SL | M | XL | P2 |
 | Batch processing of a repair chain over many files | RX | M | M | P1 (research row) |
 | Loudness metering to broadcast and streaming standards | RX | M | S | P1 (research row) |
-| Dialogue isolation from background noise | RX | M | M | P0 (research row) |
-| Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | M | M | P0 (online research, 2026-12-04) |
+| Dialogue isolation from background noise | RX | P | M | P0 (research row); P: minimum-statistics noise floor, decision-directed Wiener gain and voice-comb emphasis, dialogue and background summing to the clip, in the Layers pane and the CLI; the learned model waits for the model runtime (2026-12-04) |
+| Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | P | M | P0 (online research, 2026-12-04); P: stems as lanes under the source spectrogram with mute, solo, the resulting mix and a sum-to-source readout in the Layers pane; not heard until the real-time host (2026-12-04) |
 | Delta listen: hear exactly what a process removes | RX | M | S | P0 (online research, 2026-12-04) |
 | Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | M | S | P0 (online research, 2026-12-04) |
 | Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | M | S | P0 (online research, 2026-12-04) |
-| Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | M | M | P0 (online research, 2026-12-04) |
+| Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | P | M | P0 (online research, 2026-12-04); P: split, join, reject and restore, add and remove notes, octave (partial) assignment by click, key and button with exact undo; overtone assignment inside chords in the polyphonic model (2026-12-04) |
 | Wide audio I/O: up to 384 kHz and 8+ channels, common compressed formats, markers and metadata | SL | M | M | P0 (online research, 2026-12-04) |
-| Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | M | L | P1 (online research, 2026-12-04) |
-| Real-time versions of separation, dialogue isolation and denoise for live input | RX | M | L | P1 (online research, 2026-12-04) |
+| Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | P | L | P1 (online research, 2026-12-04); P: example-based fill from the best-matching passage and linear-prediction bridging; the learned model plugs in through the model seam once the runtime lands (2026-12-04) |
+| Real-time versions of separation, dialogue isolation and denoise for live input | RX | P | L | P1 (online research, 2026-12-04); P: Live Denoise, Live Dialogue and Live Split nodes, allocation-free on the audio clock; learned real-time separation later (2026-12-04) |
 | Speech transcript on the timeline; search and select audio by its words | RX, SL | M | M | P1 (online research, 2026-12-04) |
 | Tempo detection and an editable tempo map for free-time recordings | MEL | M | M | P1 (online research, 2026-12-04) |
 | Multitrack note view: edit notes across several tracks together, and quantise timing to a reference track | MEL, SA | M | L | P1 (online research, 2026-12-04) |
-| Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | M | M | P1 (online research, 2026-12-04) |
+| Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | P | M | P1 (online research, 2026-12-04); P: unisons and octaves follow the guide's pitch and vibrato, harmonies keep their pitch, protected regions; sync points in vocal alignment (2026-12-04) |
 | External-editor round trip: open a file at a position from a host, send the result back, and notify the host over a socket | SL | M | S | P1 (online research, 2026-12-04) |
 | Selection extras: adjustable selection fades, save and load selections, select similar events | SL, RX | M | S | P1 (online research, 2026-12-04) |
 | Silence and breath shortening with threshold and crossfade | RX | M | S | P1 (online research, 2026-12-04) |
@@ -222,15 +222,15 @@ Gaussian splat training, editing and rendering.
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
 | Time-aware editing of 4D (dynamic) splats | SPT | P | XL | P2; P: trim, retime, reverse, selections that follow splats through time, range deletes, hide, transform and bake to `.4dgs` (`weavecraft-splat4d`, `weavecraft-cli splat4d edit`); not yet in the app (2026-12-04) |
 | PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
-| Agent tools to select, edit, transform and export | SS | M | S | P0 (MCP) |
+| Agent tools to select, edit, transform and export | SS | P | S | P0 (MCP); P: splat_open, splat_info, splat_select, splat_transform, splat_apply (hide, lock, split, duplicate, delete), undo, export to PLY, compressed PLY or SPZ, and render to PNG, on the same commands as the viewer (2026-12-04) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
-| Measure and annotate in a splat scene | SS | M | S | P2 (research row) |
-| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Measure and annotate in a splat scene | SS | D | S | P2 (research row); D: Measure tool (distance, path, angle) and Note tool; notes and cameras are saved beside the exported file (2026-12-04) |
+| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu in the Splat View: band 0 to 3, tone mapping (linear, soft, filmic), exposure and field of view (2026-12-04) |
 | Splat data panel: per-property histograms that select splats by value | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Hide and lock splats; split a selection into its own object or duplicate it | SS | M | S | P1 (UI capture, 2026-12-04) |
-| Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Hide and lock splats; split a selection into its own object or duplicate it | SS | D | S | P1 (UI capture, 2026-12-04); D: Selection panel and keys H, L: hide, lock, show all, unlock all, split and duplicate the selection, each one undo step (2026-12-04) |
+| Camera-pose and bounding-box overlays, grid plane choice | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu: grid on the floor, wall or side plane, bounding box, camera poses; Add Camera at View keeps a pose (2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
+| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | P | S | P2 (UI capture, 2026-12-04); P: one HTML page with orbit, turntable, camera tour, notes and three levels of detail that load in turn; the page is checked in code, not yet in a browser; no zip form (2026-12-04) |
 | 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | P | M | P1 (online research, 2026-12-04); P: `.4dgs` and frame-sequence clips, loop/once/ping-pong and speed, several clips sampled in sync on one timeline, rendered on the GPU (`splat4d render`); not yet on the app's timeline (2026-12-04) |
 | Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | P | L | P2 (online research, 2026-12-04); P: `build_clip` (nearest-neighbour correspondence with colour, births and deaths with fades, temporal smoothing); reading PLY frame folders follows with the splat format crate (2026-12-04) |
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | P | M | P2 (online research, 2026-12-04); P: sections simplified and stitched with ids kept, A/B/difference images and SSIM over time (`splat4d simplify` reports it); no compare view in the app yet (2026-12-04) |
@@ -242,9 +242,9 @@ Gaussian splat training, editing and rendering.
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
 | Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
 | Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | M | M | P2 (online research, 2026-12-04) |
-| Geospatial or marker-based real-world scale and alignment | PS | M | S | P2 (online research, 2026-12-04) |
+| Geospatial or marker-based real-world scale and alignment | PS | D | S | P2 (online research, 2026-12-04); D: set the scale from a measured known length, level the ground from three points, set the origin, and anchor the origin to latitude, longitude and height (2026-12-04) |
 | Headset view over OpenXR for checking a splat scene | PS, SPT | M | L | P2 (online research, 2026-12-04) |
-| Collision-voxel export for walkable published scenes | SS | M | S | P2 (online research, 2026-12-04) |
+| Collision-voxel export for walkable published scenes | SS | D | S | P2 (online research, 2026-12-04); D: Export Collision Voxels: solid cells and walkable columns with head room, in .wcvx (2026-12-04) |
 
 ## Foley
 

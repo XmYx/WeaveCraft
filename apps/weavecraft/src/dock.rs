@@ -35,6 +35,7 @@ pub enum Pane {
     Output,
     Perform,
     Spectrogram,
+    Notes,
     Layers,
     Footage,
     Tracks,
@@ -45,7 +46,7 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 15] = [
+    pub const ALL: [Pane; 16] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -54,6 +55,7 @@ impl Pane {
         Pane::Output,
         Pane::Perform,
         Pane::Spectrogram,
+        Pane::Notes,
         Pane::Layers,
         Pane::Footage,
         Pane::Tracks,
@@ -73,6 +75,7 @@ impl Pane {
             Pane::Output => tl!("Output"),
             Pane::Perform => tl!("Perform"),
             Pane::Spectrogram => tl!("Spectrogram"),
+            Pane::Notes => tl!("Notes"),
             Pane::Layers => tl!("Layers"),
             Pane::Footage => tl!("Footage"),
             Pane::Tracks => tl!("Tracks"),
@@ -95,13 +98,14 @@ impl Pane {
             Pane::Output => tl!("The live output; mapped outputs follow (phase 3)."),
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
             Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
-            Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
+            Pane::Notes => tl!("The clip's note objects: correct detection and edit pitch, timing and level per note."),
+            Pane::Layers => tl!("Separated stems over the source spectrogram, with mute and solo."),
             Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
-            Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
-            Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::SplatView => tl!("Open a splat scene to look around it: orbit, select and edit."),
+            Pane::Selection => tl!("Splat selection tools and edits."),
         }
         .to_string()
     }
@@ -145,7 +149,8 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live { tabs(&[Pane::Timeline, Pane::Perform]) } else { tabs(&[Pane::Graph, Pane::Timeline]) };
-    let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), tabs(&[main]), bottom);
+    let top = if ws == Workspace::Spectral { tabs(&[main, Pane::Notes]) } else { tabs(&[main]) };
+    let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
     let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(&[Pane::Inspector, Pane::History]));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
@@ -215,6 +220,7 @@ impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
         match pane {
             Pane::Graph => crate::graph_view::show(self.app, ui),
+            Pane::SplatView => crate::splat_view::view(self.app, ui),
             other => {
                 egui::Frame::new().inner_margin(PANEL_MARGIN).show(ui, |ui| match other {
                     Pane::History => history_body(self.app, ui),
@@ -223,7 +229,10 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::Selection => crate::splat_view::selection_panel(self.app, ui),
+                    Pane::Notes => crate::notes_view::show(self.app, ui),
+                    Pane::Layers => crate::stems_view::show(self.app, ui),
+                    Pane::Spectrogram | Pane::Footage => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);

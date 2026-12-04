@@ -18,6 +18,10 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-sched = { workspace = true }
+weavecraft-splat = { workspace = true }
+weavecraft-spectral = { workspace = true }
+craft-audio = { workspace = true, features = ["decode-native"] }
+craft-atomic = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
 log = { workspace = true }
