@@ -216,3 +216,25 @@ fn a_splat_file_opens_by_its_path_and_from_the_command_line() {
     let bad = harness(Cli { splat: Some("/nonexistent/none.ply".into()), ..Cli::default() });
     assert!(!bad.state().splat.has_scene() && bad.state().status.contains("Could not open"));
 }
+
+#[test]
+fn the_measure_and_note_tools_are_in_the_toolbar_and_clicks_are_safe() {
+    let mut h = splat_harness();
+    assert_eq!(h.state().splat.tool, crate::splat_view::Tool::Orbit);
+    h.get_by_label("Measure Tool").click();
+    h.run();
+    assert_eq!(h.state().splat.tool, crate::splat_view::Tool::Measure);
+    h.get_by_label("Splat viewport").click();
+    h.run();
+    let picked = h.state().splat.measure.len();
+    assert!(picked <= 1, "one click picks at most one point");
+    if picked == 0 {
+        assert!(h.state().status.contains("Nothing there"), "{}", h.state().status);
+    }
+    h.get_by_label("Note Tool").click();
+    h.run();
+    assert_eq!(h.state().splat.tool, crate::splat_view::Tool::Note);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(h.state().splat.measure.is_empty(), "Escape drops the measurement");
+}
