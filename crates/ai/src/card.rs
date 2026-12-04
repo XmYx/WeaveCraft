@@ -1,0 +1,265 @@
+//! Model cards: the allowlisted models WeaveCraft can fetch and run, one card each.
+//!
+//! A card is compiled in, so the list is auditable in review and never fetched at run time. It
+//! names the model's licence as an SPDX expression, its terms beyond the licence, the published
+//! paper it implements, and every file it needs, pinned by URL (with the publisher's revision) and
+//! SHA-256. [`ModelCard::check`] refuses a card whose licence is outside the house allowlist or
+//! whose terms restrict use (research-only, non-commercial, gated); such a card is never offered.
+//!
+//! The list with its licences is also in `docs/models.md`; a test keeps the two in step.
+
+use crate::error::AiError;
+
+/// The house licence allowlist (AGENTS.md), as SPDX identifiers.
+pub const LICENCE_ALLOWLIST: &[&str] = &[
+    "ISC",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "Unicode-3.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Bitstream-Vera",
+    "CC0-1.0",
+    "CC-BY-4.0",
+    "CC-BY-SA-4.0",
+    "Zlib",
+    "BSL-1.0",
+    "0BSD",
+    "Unlicense",
+    "IJG",
+    "NCSA",
+    "CDLA-Permissive-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "LicenseRef-Public-Domain",
+];
+
+/// Whether an SPDX expression is allowed: every identifier in it is on the allowlist. `OR`,
+/// `AND` and parentheses are understood; `X WITH Y` counts as one identifier.
+pub fn licence_allowed(expr: &str) -> bool {
+    let cleaned = expr.replace(['(', ')'], " ");
+    let mut any = false;
+    for part in cleaned.split(" OR ").flat_map(|p| p.split(" AND ")) {
+        let id = part.split_whitespace().collect::<Vec<_>>().join(" ");
+        if id.is_empty() {
+            continue;
+        }
+        if !LICENCE_ALLOWLIST.contains(&id.as_str()) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+/// What the model's terms add to its licence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Terms {
+    /// Nothing beyond the licence.
+    Open,
+    /// Research use only.
+    ResearchOnly,
+    /// No commercial use.
+    NonCommercial,
+    /// The host asks for an account or an agreement before downloading.
+    Gated,
+}
+
+/// One file a model needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ModelFile {
+    /// The file's name in the model's folder.
+    pub name: &'static str,
+    /// Where it downloads from, pinned to the publisher's revision.
+    pub url: &'static str,
+    /// Its SHA-256, checked after every download and before every load.
+    pub sha256: &'static str,
+    /// Its size in bytes, shown before the user agrees.
+    pub bytes: u64,
+}
+
+/// One model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct ModelCard {
+    /// Stable id, a token (letters, digits, `-`, `_`), stored in documents and settings.
+    pub id: &'static str,
+    /// The name the app shows: "AI …", never a vendor or model name (AGENTS.md §3).
+    pub label: &'static str,
+    /// What it does, as a craft-ai-core capability (`video.depth`, `audio.embed`).
+    pub capability: &'static str,
+    /// SPDX licence expression of the weights.
+    pub licence: &'static str,
+    pub terms: Terms,
+    /// The model's page at the pinned revision.
+    pub source: &'static str,
+    /// The published paper the engine implements.
+    pub paper: &'static str,
+    /// The credit the licence asks for, shown in About and docs/models.md.
+    pub credit: &'static str,
+    pub files: &'static [ModelFile],
+    /// The engine that runs it (`burn`).
+    pub engine: &'static str,
+    /// The node types that use it, in the order their model choice lists it.
+    pub nodes: &'static [&'static str],
+    /// Rough working memory in MiB, for the user deciding what to keep loaded.
+    pub memory_mb: u64,
+}
+
+impl ModelCard {
+    /// Download size in bytes.
+    pub fn bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.bytes).sum()
+    }
+
+    /// Download size in whole megabytes, rounded up.
+    pub fn megabytes(&self) -> u64 {
+        self.bytes().div_ceil(1_000_000)
+    }
+
+    /// `Ok` when WeaveCraft may offer the model: an allowed licence, open terms, and every file
+    /// pinned to an https URL with a full SHA-256.
+    pub fn check(&self) -> Result<(), AiError> {
+        let refuse = |why: String| Err(AiError::Refused { label: self.label.into(), why });
+        if !licence_allowed(self.licence) {
+            return refuse(format!("its licence {} is not on the allowlist", self.licence));
+        }
+        if self.terms != Terms::Open {
+            return refuse(format!("its terms restrict use ({:?})", self.terms));
+        }
+        if self.files.is_empty() {
+            return refuse("it lists no files".into());
+        }
+        for f in self.files {
+            let hex = f.sha256.len() == 64 && f.sha256.bytes().all(|b| b.is_ascii_hexdigit());
+            if !f.url.starts_with("https://") || !hex || f.name.is_empty() || f.name.contains(['/', '\\']) || f.name.starts_with('.') {
+                return refuse(format!("its file {} is not pinned by https URL and SHA-256", f.name));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Depth Anything V2, small: relative depth from one picture (Apache-2.0; the base and large
+/// weights are non-commercial and are not offered).
+pub const DEPTH_SMALL: ModelCard = ModelCard {
+    id: "depth-small",
+    label: "AI Depth",
+    capability: "video.depth",
+    licence: "Apache-2.0",
+    terms: Terms::Open,
+    source: "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf/tree/5426e4f0f36572d16453bbda7a8389317b1bef99",
+    paper: "L. Yang et al., Depth Anything V2, NeurIPS 2024 (arXiv:2406.09414); R. Ranftl et al., Vision Transformers for Dense Prediction, ICCV 2021; M. Oquab et al., DINOv2, TMLR 2024",
+    credit: "Depth Anything V2 Small, by the Depth Anything authors (HKU and TikTok), Apache-2.0",
+    files: &[ModelFile {
+        name: "model.safetensors",
+        url: "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf/resolve/5426e4f0f36572d16453bbda7a8389317b1bef99/model.safetensors",
+        sha256: "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70",
+        bytes: 99_173_660,
+    }],
+    engine: "burn",
+    nodes: &["ai.depth"],
+    memory_mb: 400,
+};
+
+/// Every card, offered or not; [`offered`] filters.
+pub fn catalog() -> &'static [ModelCard] {
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL];
+    CARDS
+}
+
+/// The card with this id.
+pub fn card(id: &str) -> Option<&'static ModelCard> {
+    catalog().iter().find(|c| c.id == id)
+}
+
+/// The cards that pass [`ModelCard::check`].
+pub fn offered() -> impl Iterator<Item = &'static ModelCard> {
+    catalog().iter().filter(|c| c.check().is_ok())
+}
+
+/// The offered cards a node type can use, in the order its `model` choice lists them.
+pub fn for_node(kind: &str) -> Vec<&'static ModelCard> {
+    offered().filter(|c| c.nodes.contains(&kind)).collect()
+}
+
+/// The card a node of type `kind` uses when its `model` choice is `choice` (an index, as stored
+/// in the document; out-of-range or non-finite picks the first).
+pub fn for_node_choice(kind: &str, choice: Option<f64>) -> Option<&'static ModelCard> {
+    let cards = for_node(kind);
+    let i = match choice {
+        Some(v) if v.is_finite() && v >= 0.0 => v.round() as usize,
+        _ => 0,
+    };
+    cards.get(i).or_else(|| cards.first()).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn licence_expressions() {
+        assert!(licence_allowed("Apache-2.0"));
+        assert!(licence_allowed("MIT OR Apache-2.0"));
+        assert!(licence_allowed("(MIT AND BSD-3-Clause)"));
+        assert!(licence_allowed("Apache-2.0 WITH LLVM-exception"));
+        assert!(!licence_allowed("CC-BY-NC-4.0"));
+        assert!(!licence_allowed("MIT OR CC-BY-NC-4.0"), "every identifier must be allowed");
+        assert!(!licence_allowed("creativeml-openrail-m"));
+        assert!(!licence_allowed(""));
+        assert!(!licence_allowed("GPL-3.0-only"));
+    }
+
+    #[test]
+    fn every_card_is_offerable_and_unique() {
+        let mut seen = std::collections::BTreeSet::new();
+        for c in catalog() {
+            assert!(c.check().is_ok(), "{} {:?}", c.id, c.check());
+            assert!(seen.insert(c.id), "duplicate {}", c.id);
+            assert!(c.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{}", c.id);
+            assert!(c.label.starts_with("AI "), "{}: AI features are labelled AI …", c.label);
+            assert!(c.capability.split_once('.').is_some());
+            assert!(c.bytes() > 0);
+        }
+    }
+
+    #[test]
+    fn restricted_cards_are_refused() {
+        let nc = ModelCard { licence: "CC-BY-NC-4.0", ..DEPTH_SMALL };
+        assert!(matches!(nc.check(), Err(AiError::Refused { .. })));
+        let research = ModelCard { terms: Terms::ResearchOnly, ..DEPTH_SMALL };
+        assert!(research.check().is_err());
+        static PLAIN: &[ModelFile] = &[ModelFile { name: "w.bin", url: "http://example.com/w.bin", sha256: "00", bytes: 1 }];
+        let unpinned = ModelCard { files: PLAIN, ..DEPTH_SMALL };
+        assert!(unpinned.check().is_err());
+        static ESCAPE: &[ModelFile] = &[ModelFile {
+            name: "../w.bin",
+            url: "https://example.com/w.bin",
+            sha256: "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70",
+            bytes: 1,
+        }];
+        assert!(ModelCard { files: ESCAPE, ..DEPTH_SMALL }.check().is_err(), "a file name may not leave the model folder");
+    }
+
+    #[test]
+    fn node_choices_pick_a_card() {
+        assert_eq!(for_node_choice("ai.depth", None).map(|c| c.id), Some("depth-small"));
+        assert_eq!(for_node_choice("ai.depth", Some(f64::NAN)).map(|c| c.id), Some("depth-small"));
+        assert_eq!(for_node_choice("ai.depth", Some(99.0)).map(|c| c.id), Some("depth-small"));
+        assert!(for_node_choice("audio.osc", Some(0.0)).is_none());
+    }
+
+    #[test]
+    fn docs_list_every_card() {
+        let doc = include_str!("../../../docs/models.md");
+        for c in catalog() {
+            assert!(doc.contains(c.id), "docs/models.md lacks {}", c.id);
+            assert!(doc.contains(c.licence), "docs/models.md lacks {}'s licence", c.id);
+            for f in c.files {
+                assert!(doc.contains(f.sha256), "docs/models.md lacks the hash of {}/{}", c.id, f.name);
+            }
+        }
+    }
+}
