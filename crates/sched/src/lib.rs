@@ -136,6 +136,14 @@ impl Queue {
     }
 }
 
+/// Which live input a slot reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Live {
+    No,
+    Audio,
+    Video,
+}
+
 struct Slot {
     id: NodeId,
     kind: String,
@@ -147,8 +155,9 @@ struct Slot {
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
     cook: Cook,
-    /// A live input node: the scheduler hands it the live input channels as its inputs.
-    live: bool,
+    /// A live input node: the scheduler hands it the live audio channels or video sources as
+    /// its inputs.
+    live: Live,
     /// Whether this node's processor said what stops it (a missing model, a failed job); its
     /// problem mark goes when the processor stops saying so.
     proc_problem: bool,
@@ -168,6 +177,10 @@ pub struct Runner {
     next: BTreeMap<Clock, f64>,
     capture: Vec<f32>,
     capturing: bool,
+    /// What a viewer asked to listen to: one node's first audio output, or (`None` inside) the
+    /// mix every audio output plays. `None` outside means no probe.
+    probe: Option<Option<NodeId>>,
+    probed: Vec<f32>,
     last_block: Vec<f32>,
     frame: Option<Arc<Image>>,
     frames: u64,
@@ -180,6 +193,8 @@ pub struct Runner {
     monitor: Monitor,
     /// The current block of live input, one audio value per device channel.
     live: Vec<Value>,
+    /// The newest frame of each live video source (a texture, or none yet).
+    video: Vec<Value>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -223,6 +238,8 @@ impl Runner {
             next: BTreeMap::new(),
             capture: Vec::new(),
             capturing: true,
+            probe: None,
+            probed: Vec::new(),
             last_block: Vec::new(),
             frame: None,
             frames: 0,
@@ -233,6 +250,7 @@ impl Runner {
             probes: BTreeMap::new(),
             monitor: Monitor::default(),
             live: Vec::new(),
+            video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
         };
         r.update(doc);
         r
@@ -282,7 +300,11 @@ impl Runner {
                 outputs,
                 ticks,
                 cook,
-                live: node.kind == weavecraft_nodes::live::AUDIO_INPUT,
+                live: match node.kind.as_str() {
+                    weavecraft_nodes::live::AUDIO_INPUT => Live::Audio,
+                    weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
+                    _ => Live::No,
+                },
                 proc_problem: false,
             });
         }
@@ -465,6 +487,21 @@ impl Runner {
         }
     }
 
+    /// Starts (or with `None` stops) keeping the audio a viewer watches: `Some(Some(id))` is the
+    /// first output of node `id` when it carries audio, `Some(None)` the mix of every audio
+    /// output. Read it with [`Runner::take_probe`]; at most [`MAX_CAPTURE`] samples are kept.
+    pub fn set_probe(&mut self, probe: Option<Option<NodeId>>) {
+        self.probe = probe;
+        if probe.is_none() {
+            self.probed.clear();
+        }
+    }
+
+    /// The probed audio since the last call (nothing when no probe is set).
+    pub fn take_probe(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.probed)
+    }
+
     /// The audio played since the last call.
     pub fn take_audio(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.capture)
@@ -491,6 +528,15 @@ impl Runner {
             for (d, s) in buf.iter_mut().zip(interleaved.iter().skip(c).step_by(channels)) {
                 *d = if s.is_finite() { s.clamp(-64.0, 64.0) } else { 0.0 };
             }
+        }
+    }
+
+    /// Hands a new frame of live video source `source` (0-based, below
+    /// [`weavecraft_nodes::live::MAX_LIVE_VIDEO`]) to the camera nodes reading it; `None` clears
+    /// the source. Cheap: the frame is shared, not copied.
+    pub fn set_live_video(&mut self, source: usize, frame: Option<Arc<Image>>) {
+        if let Some(v) = self.video.get_mut(source) {
+            *v = frame.map_or(Value::None, Value::Texture);
         }
     }
 
@@ -597,7 +643,12 @@ impl Runner {
             }
         }
         if let Some(slot) = self.slots.get(k) {
-            let (slots, queues, live) = (&self.slots, &self.queues, &self.live);
+            let (slots, queues) = (&self.slots, &self.queues);
+            let live: &[Value] = match slot.live {
+                Live::Audio => &self.live,
+                Live::Video => &self.video,
+                Live::No => &[],
+            };
             let mut inputs: Vec<&Value> = slot
                 .inputs
                 .iter()
@@ -607,9 +658,7 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
-            if slot.live {
-                inputs.extend(live.iter());
-            }
+            inputs.extend(live.iter());
             let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
             cost = t.elapsed().as_secs_f32() * 1.0e6;
@@ -665,6 +714,18 @@ impl Runner {
         }
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
+        }
+        if let Some(watch) = self.probe {
+            let room = MAX_CAPTURE.saturating_sub(self.probed.len());
+            match watch {
+                None => self.probed.extend(self.last_block.iter().take(room)),
+                Some(id) => {
+                    let block = self.index.get(&id).and_then(|k| self.slots.get(*k)).and_then(|s| s.outputs.first()).and_then(Value::audio);
+                    if let Some(a) = block {
+                        self.probed.extend(a.iter().take(room).map(|s| if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 }));
+                    }
+                }
+            }
         }
         if self.capturing {
             let room = MAX_CAPTURE.saturating_sub(self.capture.len());
@@ -768,6 +829,28 @@ mod tests {
     }
 
     #[test]
+    fn a_probe_keeps_one_nodes_audio_and_the_mix_on_request() {
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 0.5)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.set_probe(Some(Some(osc)));
+        r.run_for(0.5);
+        let node = r.take_probe();
+        assert!((24_000..24_000 + 128).contains(&node.len()), "{}", node.len());
+        assert!(rms(&node) > 0.3);
+        assert!(r.take_probe().is_empty(), "taking empties it");
+        r.set_probe(Some(None));
+        r.run_for(0.25);
+        let mixed = r.take_probe().len();
+        assert!((12_000..12_000 + 128).contains(&mixed), "{mixed}");
+        r.set_probe(None);
+        r.run_for(0.25);
+        assert!(r.take_probe().is_empty(), "no probe, nothing kept");
+    }
+
+    #[test]
     fn ai_nodes_tick_per_frame_and_report_what_is_missing() {
         // No engine for the depth model is registered in this test process: the node runs on
         // the AI clock, says why it has no result, and outputs nothing rather than a fallback.
@@ -845,6 +928,21 @@ mod tests {
         r.clear_live_input();
         r.step();
         assert!(r.last_block().iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn a_live_camera_frame_reaches_the_render_output() {
+        let mut d = Document::new("t");
+        let cam = add(&mut d, weavecraft_nodes::live::CAMERA_INPUT, &[("source", 3.0)]);
+        let out = add(&mut d, "texture.out", &[]);
+        wire(&mut d, cam, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.05);
+        assert!(r.frame().is_none(), "no camera: nothing shown");
+        r.set_live_video(2, Some(Arc::new(Image::filled(8, 4, [0.5, 0.25, 0.1, 1.0]))));
+        r.set_live_video(99, None);
+        r.run_for(0.05);
+        assert_eq!(r.frame().map(|f| (f.width, f.height)), Some((8, 4)), "source 3 is shown");
     }
 
     #[test]

@@ -25,6 +25,29 @@ pub fn devices() -> serde_json::Value {
     json!(list)
 }
 
+/// `cameras [--modes]`: every camera as JSON, with the modes each offers when asked (which
+/// opens each camera briefly).
+pub fn cameras(args: &[String]) -> serde_json::Value {
+    let modes = args.iter().any(|a| a == "--modes");
+    let list: Vec<_> = weavecraft_rt_io::cameras()
+        .into_iter()
+        .map(|c| {
+            let m = if modes {
+                match weavecraft_rt_io::camera_modes(&c.id) {
+                    Ok(ms) => {
+                        json!(ms.iter().map(|m| json!({"width": m.width, "height": m.height, "fps": m.fps, "format": m.format.label()})).collect::<Vec<_>>())
+                    }
+                    Err(e) => json!({"error": e.to_string()}),
+                }
+            } else {
+                serde_json::Value::Null
+            };
+            json!({"id": c.id, "name": c.name, "modes": m})
+        })
+        .collect();
+    json!(list)
+}
+
 fn num(args: &[String], name: &str) -> Result<Option<f64>, String> {
     flag(args, name).map(|v| v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("{name} takes a number"))).transpose()
 }

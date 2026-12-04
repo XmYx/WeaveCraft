@@ -26,10 +26,13 @@
 //! weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
 //!                                                 track headless; exit 0 ok, 1 error, 3 bad tracks, 4 nothing tracked, 5 warnings
 //! weavecraft-cli marker <id> <out.png>            write printable marker `id` (0..31) for the Marker Finder
-//! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
+//! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
+//!                                                 serve the MCP tools on stdio; file tools stay
+//!                                                 inside the two folders
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 //!                                                 track and solve a shot; write a COLMAP text model
 //! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
 //!                           [--buffer N] [--latency-blocks N]
 //!                                                 play on the audio devices with live input; JSON
@@ -85,9 +88,10 @@ const USAGE: &str = "usage:
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
   weavecraft-cli marker <id> <out.png>
-  weavecraft-cli mcp [file.weave]
+  weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
   weavecraft-cli devices
+  weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
@@ -307,8 +311,8 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("check-models") => {
             let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
-            let store = weavecraft_media::models::FolderStore { root: weavecraft_media::models::default_root() };
-            println!("{}", weavecraft_media::models::report(s.document(), &store));
+
+            println!("{}", weavecraft_media::models::report(s.document()));
             Ok(0)
         }
         Some("headless") => {
@@ -332,11 +336,26 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(())
         }
         Some("mcp") => {
-            let session = match args.get(1) {
-                Some(p) => Session::open(Path::new(p)).map_err(|e| e.to_string())?,
+            // House rule 18: an agent entry point names the folders it may read and write.
+            let (Some(read), Some(write)) = (flag(args, "--automation-read-root"), flag(args, "--automation-write-root")) else {
+                return Err("mcp needs --automation-read-root <folder> and --automation-write-root <folder>; file tools stay inside them".into());
+            };
+            let roots = weavecraft_mcp::Roots::new(Path::new(&read), Path::new(&write))?;
+            // The document is the one argument that is neither a flag nor a flag's value.
+            let mut file = None;
+            let mut rest = args.iter().skip(1);
+            while let Some(a) = rest.next() {
+                if a.starts_with("--") {
+                    rest.next();
+                } else if file.is_none() {
+                    file = Some(a.clone());
+                }
+            }
+            let session = match file {
+                Some(p) => Session::open(&roots.readable(Path::new(&p))?).map_err(|e| e.to_string())?,
                 None => Session::new("Untitled"),
             };
-            let mut server = weavecraft_mcp::server(session);
+            let mut server = weavecraft_mcp::server(session, roots);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
         Some("track") => {
@@ -356,6 +375,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("devices") => {
             println!("{}", live::devices());
+            Ok(0)
+        }
+        Some("cameras") => {
+            println!("{}", live::cameras(args));
             Ok(0)
         }
         Some("live") => live::run(&path(1)?, args),

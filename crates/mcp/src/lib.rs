@@ -2,10 +2,16 @@
 //! (`weavecraft-cli mcp [file]`). The tools drive the same [`Session`] and commands as the GUI,
 //! so an agent's edits land in the same undo history: discover node types, add and wire nodes,
 //! start from a template, and render the graph offline to hear and see what it does.
+//!
+//! Every tool that reads or writes a file checks its path against the [`Roots`] the server was
+//! started with (house rule 18) and refuses paths outside them.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub mod roots;
+pub use roots::Roots;
 
 pub mod batch;
 
@@ -26,6 +32,8 @@ pub const MAX_AGENT_RENDER: f64 = 60.0;
 /// The tool set over one session.
 pub struct WeaveTools {
     pub session: Session,
+    /// The folders file tools may read and write.
+    pub roots: Roots,
 }
 
 fn ok(v: Value) -> Value {
@@ -425,10 +433,12 @@ impl Tools for WeaveTools {
                 if !(seconds.is_finite() && seconds > 0.0 && seconds <= MAX_AGENT_RENDER) {
                     return err(format!("seconds must be between 0 and {MAX_AGENT_RENDER}"));
                 }
-                let wav = args.get("wav").and_then(Value::as_str).map(Path::new);
-                let png = args.get("png").and_then(Value::as_str).map(Path::new);
+                let (wav, png) = match (self.out_path(args, "wav"), self.out_path(args, "png")) {
+                    (Ok(w), Ok(p)) => (w, p),
+                    (Err(e), _) | (_, Err(e)) => return err(e),
+                };
                 let embed = args.get("embed_graph").and_then(Value::as_bool).unwrap_or(true);
-                weavecraft_media::render::render_files(self.session.document(), seconds, wav, png, embed).map_or_else(err, ok)
+                weavecraft_media::render::render_files(self.session.document(), seconds, wav.as_deref(), png.as_deref(), embed).map_or_else(err, ok)
             }
             "describe" => ok(describe(self.session.document())),
             "commands" => ok(command_catalogue()),
@@ -455,18 +465,25 @@ impl Tools for WeaveTools {
             "variations" => self.variations(args),
             "package" => {
                 let Some(out) = args.get("out").and_then(Value::as_str) else { return err("`out` must be a file path") };
+                let out = match self.roots.writable(Path::new(out)) {
+                    Ok(p) => p,
+                    Err(e) => return err(e),
+                };
                 let base = args
                     .get("base")
                     .and_then(Value::as_str)
-                    .map(std::path::PathBuf::from)
+                    .map(PathBuf::from)
                     .or_else(|| self.session.path().and_then(Path::parent).map(Path::to_path_buf))
-                    .unwrap_or_default();
-                match package::package(self.session.document(), &base, Path::new(out)) {
-                    Ok(r) => ok(json!({"files": r.files, "bytes": r.bytes, "missing_media": r.missing, "package": out})),
+                    .unwrap_or_else(|| self.roots.read_root().to_path_buf());
+                if let Err(e) = self.media_readable(&base) {
+                    return err(e);
+                }
+                match package::package(self.session.document(), &base, &out) {
+                    Ok(r) => ok(json!({"files": r.files, "bytes": r.bytes, "missing_media": r.missing, "package": out.display().to_string()})),
                     Err(e) => err(e),
                 }
             }
-            "check_models" => ok(models::report(self.session.document(), &models::FolderStore { root: models::default_root() })),
+            "check_models" => ok(models::report(self.session.document())),
             "open_file" => self.open_file(args),
             "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
             "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
@@ -474,8 +491,18 @@ impl Tools for WeaveTools {
             "redo" => self.session.redo().map_or_else(err, |l| ok(json!({"redone": l}))),
             "history" => ok(json!(self.session.history())),
             "save" => {
-                let path = args.get("path").and_then(Value::as_str).map(Path::new);
-                match self.session.save(path) {
+                let target = match args.get("path").and_then(Value::as_str) {
+                    Some(p) => self.roots.writable(Path::new(p)).map(Some),
+                    None => match self.session.path() {
+                        Some(p) => self.roots.writable(p).map(|_| None),
+                        None => Err("the document has no file yet: give a `path` inside the automation write root".to_string()),
+                    },
+                };
+                let path = match target {
+                    Ok(p) => p,
+                    Err(e) => return err(e),
+                };
+                match self.session.save(path.as_deref()) {
                     Ok(p) => ok(json!({"saved": p.display().to_string()})),
                     Err(e) => err(e),
                 }
@@ -488,6 +515,10 @@ impl Tools for WeaveTools {
 impl WeaveTools {
     fn variations(&mut self, args: &Value) -> Value {
         let Some(dir) = args.get("dir").and_then(Value::as_str) else { return err("`dir` must be a folder") };
+        let dir = match self.roots.writable(Path::new(dir)) {
+            Ok(d) => d,
+            Err(e) => return err(e),
+        };
         let mut plan = variations::Plan::default();
         let num = |k: &str| args.get(k).and_then(Value::as_f64);
         if let Some(v) = num("count") {
@@ -516,12 +547,16 @@ impl WeaveTools {
         if let Some(c) = args.get("category").and_then(Value::as_str) {
             plan.category = Some(weavecraft_media::sfx::Category::new(c, args.get("subcategory").and_then(Value::as_str).unwrap_or_default()));
         }
-        variations::render_batch(self.session.document(), &plan, Path::new(dir)).map_or_else(err, |t| ok(variations::takes_json(&t)))
+        variations::render_batch(self.session.document(), &plan, &dir).map_or_else(err, |t| ok(variations::takes_json(&t)))
     }
 
     fn open_file(&mut self, args: &Value) -> Value {
         let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` must be a file") };
-        let p = Path::new(path);
+        let p = match self.roots.readable(Path::new(path)) {
+            Ok(p) => p,
+            Err(e) => return err(e),
+        };
+        let p = p.as_path();
         let session = if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("weave")) {
             Session::open(p).map_err(|e| e.to_string())
         } else {
@@ -540,6 +575,21 @@ impl WeaveTools {
             }
             Err(e) => err(e),
         }
+    }
+
+    /// The optional output file `key` names, checked against the write root.
+    fn out_path(&self, args: &Value, key: &str) -> Result<Option<PathBuf>, String> {
+        args.get(key).and_then(Value::as_str).map(|p| self.roots.writable(Path::new(p))).transpose()
+    }
+
+    /// Every media file the document names must be readable from `base` (packaging copies them).
+    fn media_readable(&self, base: &Path) -> Result<(), String> {
+        for m in &self.session.document().extras.media {
+            let p = Path::new(&m.path);
+            let full = if p.is_absolute() { p.to_path_buf() } else { base.join(p) };
+            self.roots.readable(&full)?;
+        }
+        Ok(())
     }
 
     fn apply(&mut self, cmd: Command) -> Value {
@@ -566,9 +616,9 @@ impl WeaveTools {
     }
 }
 
-/// A server over `session`.
-pub fn server(session: Session) -> Server<WeaveTools> {
-    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session })
+/// A server over `session` whose file tools stay inside `roots`.
+pub fn server(session: Session, roots: Roots) -> Server<WeaveTools> {
+    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session, roots })
 }
 
 #[cfg(test)]
@@ -582,7 +632,8 @@ mod tests {
     }
 
     fn started() -> Server<WeaveTools> {
-        let mut s = server(Session::new("Set"));
+        let tmp = std::env::temp_dir();
+        let mut s = server(Session::new("Set"), Roots::new(&tmp, &tmp).unwrap());
         let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": craft_mcp_server::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
         assert!(s.handle_line(&init.to_string()).is_some());
         let _ = s.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
@@ -714,5 +765,31 @@ mod tests {
         let m = text(&call(&mut s, 10, "check_models", json!({})));
         assert!(m["missing"].as_array().is_some_and(Vec::is_empty));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn file_tools_refuse_paths_outside_the_roots() {
+        let base = std::env::temp_dir().join(format!("weavecraft-mcp-roots-{}", std::process::id()));
+        let (read, write, other) = (base.join("in"), base.join("out"), base.join("elsewhere"));
+        for d in [&read, &write, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let mut s = server(Session::new("Set"), Roots::new(&read, &write).unwrap());
+        let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": craft_mcp_server::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}});
+        s.handle_line(&init.to_string());
+        let p = |d: &Path, f: &str| d.join(f).to_str().unwrap().to_string();
+        assert!(is_error(&call(&mut s, 1, "save", json!({}))), "no file yet and no path: refused, not saved somewhere");
+        assert!(is_error(&call(&mut s, 2, "save", json!({"path": p(&other, "x.weave")}))));
+        assert!(!other.join("x.weave").exists());
+        assert!(!is_error(&call(&mut s, 3, "save", json!({"path": p(&write, "x.weave")}))));
+        assert!(is_error(&call(&mut s, 4, "render", json!({"seconds": 0.1, "wav": p(&other, "r.wav")}))));
+        assert!(is_error(&call(&mut s, 5, "render", json!({"seconds": 0.1, "png": p(&write, "../elsewhere/r.png")}))));
+        assert!(!other.join("r.wav").exists() && !other.join("r.png").exists());
+        assert!(is_error(&call(&mut s, 6, "variations", json!({"dir": p(&other, "v"), "count": 1, "seconds": 0.1}))));
+        assert!(is_error(&call(&mut s, 7, "package", json!({"out": p(&other, "p.zip")}))));
+        std::fs::copy(write.join("x.weave"), other.join("y.weave")).unwrap();
+        assert!(is_error(&call(&mut s, 8, "open_file", json!({"path": p(&other, "y.weave")}))));
+        assert!(!is_error(&call(&mut s, 9, "open_file", json!({"path": p(&write, "x.weave")}))), "what was saved can be opened again");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

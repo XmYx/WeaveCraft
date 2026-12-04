@@ -1,5 +1,6 @@
 //! What a document keeps beside its graph: dashboard macros, editor bookmarks, parameter
-//! snapshots with the 2D morph pad, favourite node types and the media the project uses.
+//! snapshots with the 2D morph pad, favourite node types, the media the project uses and the
+//! devices the show plays on.
 //!
 //! All of it is plain data with bounds ([`MAX_MACROS`] and friends); a file or an agent may ask
 //! for more and gets the first part. Engine commands edit it, so every change is one undo step.
@@ -121,6 +122,89 @@ pub struct MediaRef {
     pub kind: MediaKind,
 }
 
+/// Camera sources one document keeps.
+pub const MAX_CAMERA_SOURCES: usize = 8;
+
+/// The devices a show uses, saved with the document so it opens on the same hardware. Empty
+/// device ids mean the system default.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeviceSettings {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audio_output: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audio_input: String,
+    /// Whether live audio input is opened with the output.
+    #[serde(default)]
+    pub use_input: bool,
+    /// Input channels (0: the default of two).
+    #[serde(default)]
+    pub input_channels: u16,
+    /// Device buffer in frames (0: the default).
+    #[serde(default)]
+    pub buffer: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cameras: Vec<CameraSetting>,
+}
+
+/// The camera one live video source uses, and how it runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CameraSetting {
+    /// The live video source, 1..=[`MAX_CAMERA_SOURCES`].
+    pub source: u8,
+    pub camera: String,
+    /// 0 for the camera's own choice.
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub fps: u32,
+    /// The pixel format's name (`MJPEG`, `YUYV`, …); empty for the camera's own choice.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub format: String,
+}
+
+impl DeviceSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == DeviceSettings::default()
+    }
+
+    /// The camera setting of `source` (1-based), if any.
+    pub fn camera(&self, source: u8) -> Option<&CameraSetting> {
+        self.cameras.iter().find(|c| c.source == source)
+    }
+
+    /// The same settings with every value held to what the host supports.
+    pub fn sanitized(mut self) -> DeviceSettings {
+        let id = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(512).collect::<String>().trim().to_string() };
+        self.audio_output = id(&self.audio_output);
+        self.audio_input = id(&self.audio_input);
+        self.input_channels = self.input_channels.min(64);
+        self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
+        self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
+        for c in &mut self.cameras {
+            c.source = c.source.clamp(1, MAX_CAMERA_SOURCES as u8);
+            c.camera = id(&c.camera);
+            c.width = c.width.min(16_384);
+            c.height = c.height.min(16_384);
+            c.fps = c.fps.min(1000);
+            c.format = id(&c.format).chars().take(16).collect();
+        }
+        // One setting per source (the last wins), none without a camera.
+        let mut seen = Vec::new();
+        let mut kept: Vec<CameraSetting> = Vec::new();
+        for c in self.cameras.into_iter().rev() {
+            if !c.camera.is_empty() && !seen.contains(&c.source) {
+                seen.push(c.source);
+                kept.push(c);
+            }
+        }
+        kept.sort_by_key(|c| c.source);
+        self.cameras = kept;
+        self
+    }
+}
+
 /// Everything a document keeps beside its graph.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Extras {
@@ -136,6 +220,8 @@ pub struct Extras {
     pub favourites: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<MediaRef>,
+    #[serde(default, skip_serializing_if = "DeviceSettings::is_empty")]
+    pub devices: DeviceSettings,
 }
 
 impl Extras {
@@ -224,6 +310,7 @@ impl Extras {
             m.path = m.path.chars().filter(|c| !c.is_control()).take(1024).collect();
         }
         self.media.retain(|m| !m.name.is_empty() && !m.path.is_empty());
+        self.devices = std::mem::take(&mut self.devices).sanitized();
         self
     }
 }
@@ -231,6 +318,26 @@ impl Extras {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostile_device_settings_are_held_and_one_camera_per_source_is_kept() {
+        let d = DeviceSettings {
+            audio_output: "hw:1\u{0}\n".repeat(400),
+            input_channels: u16::MAX,
+            buffer: 3,
+            cameras: vec![
+                CameraSetting { source: 0, camera: "a".into(), width: u32::MAX, ..Default::default() },
+                CameraSetting { source: 1, camera: "b".into(), ..Default::default() },
+                CameraSetting { source: 200, camera: "".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        }
+        .sanitized();
+        assert!(d.audio_output.len() <= 512 && !d.audio_output.chars().any(char::is_control));
+        assert!(d.input_channels <= 64 && d.buffer >= 16);
+        assert_eq!(d.cameras.len(), 1, "source 1 twice keeps one; an empty camera is dropped");
+        assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("b"));
+    }
 
     fn snap(name: &str, v: f64) -> Snapshot {
         Snapshot { name: name.into(), values: vec![ParamValue { node: NodeId(1), key: "freq".into(), value: v }] }
