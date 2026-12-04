@@ -92,6 +92,7 @@ pub fn stem_label(id: &str) -> &'static str {
         "dialogue" => "Dialogue",
         "music" => "Music",
         "effects" => "Effects",
+        "background" => "Background",
         "harmonic" => "Harmonic",
         "percussive" => "Percussive",
         _ => "Other",

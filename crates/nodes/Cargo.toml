@@ -13,5 +13,6 @@ workspace = true
 [dependencies]
 weavecraft-core = { workspace = true }
 weavecraft-graph = { workspace = true }
+weavecraft-spectral = { workspace = true }
 craft-audio-dsp = { workspace = true }
 serde = { workspace = true }

@@ -24,8 +24,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const UI_CRATES: &[&str] = &["egui", "eframe", "egui-winit", "winit", "rfd", "egui-wgpu", "egui_glow"];
-const CORE: &[&str] =
-    &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine", "weavecraft-mcp"];
+const CORE: &[&str] = &[
+    "weavecraft-core",
+    "weavecraft-graph",
+    "weavecraft-format",
+    "weavecraft-spectral",
+    "weavecraft-nodes",
+    "weavecraft-sched",
+    "weavecraft-engine",
+    "weavecraft-mcp",
+];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[
@@ -36,7 +44,10 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-nodes"]),
     ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-nodes", "weavecraft-sched"]),
-    ("weavecraft-mcp", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"]),
+    (
+        "weavecraft-mcp",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+    ),
 ];
 
 fn root() -> PathBuf {
