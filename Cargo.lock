@@ -10419,6 +10419,7 @@ dependencies = [
  "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
+ "weavecraft-foley-match",
  "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-mcp",
@@ -10450,6 +10451,17 @@ dependencies = [
  "weavecraft-core",
  "weavecraft-format",
  "weavecraft-graph",
+]
+
+[[package]]
+name = "weavecraft-foley-match"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "weavecraft-core",
+ "weavecraft-graph",
+ "weavecraft-nodes",
+ "weavecraft-sched",
 ]
 
 [[package]]

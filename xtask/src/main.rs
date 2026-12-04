@@ -41,6 +41,7 @@ const CORE: &[&str] = &[
     "weavecraft-sched",
     "weavecraft-rt-io",
     "weavecraft-media",
+    "weavecraft-foley-match",
     "weavecraft-engine",
     "weavecraft-splat",
     "weavecraft-mcp",
@@ -125,6 +126,19 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-vision",
             "weavecraft-nodes",
             "weavecraft-sched",
+        ],
+    ),
+    (
+        "weavecraft-foley-match",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
         ],
     ),
     (

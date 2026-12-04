@@ -24,6 +24,7 @@ weavecraft-spectral = { path = "crates/spectral" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
 weavecraft-media = { path = "crates/media" }
+weavecraft-foley-match = { path = "crates/foley-match" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 weavecraft-splat-format = { path = "crates/splat-format" }
