@@ -108,6 +108,33 @@ fn delete_removes_the_selected_node() {
 }
 
 #[test]
+fn a_text_typed_in_the_inspector_is_one_undo_step() {
+    let mut h = harness(Cli::default());
+    let spec = weavecraft_nodes::spec("data.note", [0.0, 0.0]).unwrap();
+    h.state_mut().apply(Command::AddNode { node: spec });
+    let id = h.state().session.document().graph.nodes().next().map(|n| n.id).unwrap();
+    h.state_mut().selected = Some(id);
+    h.run();
+    // The node is also titled "Text": the inspector's field is the text input of that name.
+    fn text_input<'a>(h: &'a Harness<'static, WeaveApp>) -> egui_kittest::Node<'a> {
+        use egui::accesskit::Role;
+        let found = h.query_all_by_label("Text").find(|n| matches!(n.accesskit_node().role(), Role::MultilineTextInput | Role::TextInput));
+        found.unwrap()
+    }
+    text_input(&h).focus();
+    h.run();
+    text_input(&h).type_text("a red fox");
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "nothing is applied while typing");
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(h.state().session.document().graph.node(id).unwrap().texts.get("text").map(String::as_str), Some("a red fox"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "undo takes the text back");
+}
+
+#[test]
 fn playing_runs_the_engine_and_fills_the_preview() {
     let app = WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("visuals".into()), play: true, ..Cli::default() });
     let mut h =

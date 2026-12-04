@@ -39,6 +39,12 @@ pub enum Command {
         key: String,
         value: Option<f64>,
     },
+    /// Sets (or with `null` removes) a text parameter, such as a prompt.
+    SetText {
+        id: NodeId,
+        key: String,
+        value: Option<String>,
+    },
     MoveNode {
         id: NodeId,
         pos: [f32; 2],
@@ -119,6 +125,7 @@ impl Command {
             Command::Connect { .. } => "Connect",
             Command::Disconnect { .. } => "Disconnect",
             Command::SetParam { .. } => "Change Parameter",
+            Command::SetText { .. } => "Change Text",
             Command::MoveNode { .. } => "Move Node",
             Command::Rename { .. } => "Rename",
             Command::SetTransport { .. } => "Change Transport",
@@ -149,6 +156,7 @@ enum Inverse {
     Disconnect(Edge),
     Connect(Edge),
     Param(NodeId, String, Option<f64>),
+    Text(NodeId, String, Option<String>),
     Move(NodeId, [f32; 2]),
     Title(String),
     Transport(Transport),
@@ -343,6 +351,10 @@ impl Session {
             Command::SetParam { id, ref key, value } => {
                 let before = g.set_param(id, key, value)?;
                 (Applied::Done, Inverse::Param(id, clean_name(key), before), cmd)
+            }
+            Command::SetText { id, ref key, ref value } => {
+                let before = g.set_text(id, key, value.as_deref())?;
+                (Applied::Done, Inverse::Text(id, clean_name(key), before), cmd)
             }
             Command::MoveNode { id, pos } => {
                 let before = g.move_node(id, pos)?;
@@ -550,6 +562,9 @@ impl Session {
             Inverse::Param(id, key, before) => {
                 g.set_param(id, &key, before)?;
             }
+            Inverse::Text(id, key, before) => {
+                g.set_text(id, &key, before.as_deref())?;
+            }
             Inverse::Move(id, pos) => {
                 g.move_node(id, pos)?;
             }
@@ -594,6 +609,8 @@ mod tests {
         let cmds = vec![
             Command::Connect { edge },
             Command::SetParam { id: a, key: "rate".into(), value: Some(2.0) },
+            Command::SetText { id: a, key: "prompt".into(), value: Some("a fox".into()) },
+            Command::SetText { id: a, key: "prompt".into(), value: Some("a red fox".into()) },
             Command::MoveNode { id: b, pos: [100.0, 50.0] },
             Command::Rename { title: "Renamed".into() },
             Command::SetTransport { transport: Transport { bpm: 128.0, ..Transport::default() } },
