@@ -1,10 +1,17 @@
 //! Model cards: the allowlisted models WeaveCraft can fetch and run, one card each.
 //!
 //! A card is compiled in, so the list is auditable in review and never fetched at run time. It
-//! names the model's licence as an SPDX expression, its terms beyond the licence, the published
-//! paper it implements, and every file it needs, pinned by URL (with the publisher's revision) and
-//! SHA-256. [`ModelCard::check`] refuses a card whose licence is outside the house allowlist or
-//! whose terms restrict use (research-only, non-commercial, gated); such a card is never offered.
+//! names the model's family, its weight licence (an SPDX expression or a named licence), its terms
+//! beyond the licence, the published paper it implements, and every file it needs, pinned by URL
+//! (with the publisher's revision) and SHA-256.
+//!
+//! **Restricted weights** (decision approved by the maintainer on 2026-12-04, docs/SPEC.md §8): a
+//! model whose weight licence is not on the house allowlist, or whose terms restrict use
+//! (non-commercial, research-only, OpenRAIL use restrictions, community or custom terms), is
+//! listed with a clear label, its licence link and its key restrictions, and downloads only after
+//! the user accepts that licence for that model ([`crate::licence::LicenceBook`]). Nothing accepts
+//! a licence on the user's behalf. Our own code and dependencies stay on the allowlist. Gated
+//! weights (the host requires an account) are refused, since we cannot fetch them.
 //!
 //! The list with its licences is also in `docs/models.md`; a test keeps the two in step.
 
@@ -63,8 +70,70 @@ pub enum Terms {
     ResearchOnly,
     /// No commercial use.
     NonCommercial,
+    /// Use-based restrictions (OpenRAIL-style), a community licence or other custom terms.
+    Custom,
     /// The host asks for an account or an agreement before downloading.
     Gated,
+}
+
+impl Terms {
+    /// The short label the app shows next to a restricted model.
+    pub fn label(self) -> &'static str {
+        match self {
+            Terms::Open => "open",
+            Terms::ResearchOnly => "research only",
+            Terms::NonCommercial => "non-commercial",
+            Terms::Custom => "custom terms",
+            Terms::Gated => "gated",
+        }
+    }
+}
+
+/// What a model makes or reads, for the catalogue's sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Family {
+    ImageGeneration,
+    ImageEditing,
+    Upscaling,
+    Depth,
+    Segmentation,
+    Video,
+    AudioAndMusic,
+    Speech,
+    Text,
+    ThreeD,
+}
+
+impl Family {
+    pub const ALL: [Family; 10] = [
+        Family::ImageGeneration,
+        Family::ImageEditing,
+        Family::Upscaling,
+        Family::Depth,
+        Family::Segmentation,
+        Family::Video,
+        Family::AudioAndMusic,
+        Family::Speech,
+        Family::Text,
+        Family::ThreeD,
+    ];
+
+    /// The English section name (the app translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Family::ImageGeneration => "Image generation",
+            Family::ImageEditing => "Image editing",
+            Family::Upscaling => "Upscaling",
+            Family::Depth => "Depth",
+            Family::Segmentation => "Segmentation",
+            Family::Video => "Video",
+            Family::AudioAndMusic => "Audio and music",
+            Family::Speech => "Speech",
+            Family::Text => "Text",
+            Family::ThreeD => "3D",
+        }
+    }
 }
 
 /// One file a model needs.
@@ -89,9 +158,14 @@ pub struct ModelCard {
     pub label: &'static str,
     /// What it does, as a craft-ai-core capability (`video.depth`, `audio.embed`).
     pub capability: &'static str,
-    /// SPDX licence expression of the weights.
+    pub family: Family,
+    /// The weights' licence: an SPDX expression, or the licence's own name when it has no SPDX id.
     pub licence: &'static str,
+    /// The licence text, pinned where the publisher allows (shown before a restricted download).
+    pub licence_url: &'static str,
     pub terms: Terms,
+    /// The licence's key restrictions in a few words ("non-commercial use only"); empty when open.
+    pub restrictions: &'static str,
     /// The model's page at the pinned revision.
     pub source: &'static str,
     /// The published paper the engine implements.
@@ -118,15 +192,30 @@ impl ModelCard {
         self.bytes().div_ceil(1_000_000)
     }
 
-    /// `Ok` when WeaveCraft may offer the model: an allowed licence, open terms, and every file
-    /// pinned to an https URL with a full SHA-256.
+    /// Whether the weights' licence is outside the allowlist or restricts use, so the user must
+    /// accept it before the first download.
+    pub fn restricted(&self) -> bool {
+        self.terms != Terms::Open || !licence_allowed(self.licence)
+    }
+
+    /// The label shown with a restricted model: "non-commercial · CC-BY-NC-4.0".
+    pub fn licence_label(&self) -> String {
+        if self.restricted() { format!("{} · {}", self.terms.label(), self.licence) } else { self.licence.to_string() }
+    }
+
+    /// `Ok` when WeaveCraft may list the model: every file pinned to an https URL with a full
+    /// SHA-256, and a restricted model's licence link and key restrictions stated. Gated weights
+    /// are refused.
     pub fn check(&self) -> Result<(), AiError> {
         let refuse = |why: String| Err(AiError::Refused { label: self.label.into(), why });
-        if !licence_allowed(self.licence) {
-            return refuse(format!("its licence {} is not on the allowlist", self.licence));
+        if self.licence.trim().is_empty() {
+            return refuse("it names no licence".into());
         }
-        if self.terms != Terms::Open {
-            return refuse(format!("its terms restrict use ({:?})", self.terms));
+        if self.terms == Terms::Gated {
+            return refuse("its host requires an account to download it".into());
+        }
+        if self.restricted() && (!self.licence_url.starts_with("https://") || self.restrictions.trim().is_empty()) {
+            return refuse("its restricted licence has no link or no stated restrictions".into());
         }
         if self.files.is_empty() {
             return refuse("it lists no files".into());
@@ -147,8 +236,11 @@ pub const DEPTH_SMALL: ModelCard = ModelCard {
     id: "depth-small",
     label: "AI Depth",
     capability: "video.depth",
+    family: Family::Depth,
     licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
     terms: Terms::Open,
+    restrictions: "",
     source: "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf/tree/5426e4f0f36572d16453bbda7a8389317b1bef99",
     paper: "L. Yang et al., Depth Anything V2, NeurIPS 2024 (arXiv:2406.09414); R. Ranftl et al., Vision Transformers for Dense Prediction, ICCV 2021; M. Oquab et al., DINOv2, TMLR 2024",
     credit: "Depth Anything V2 Small, by the Depth Anything authors (HKU and TikTok), Apache-2.0",
@@ -168,8 +260,11 @@ pub const SELECT_FAST: ModelCard = ModelCard {
     id: "select-fast",
     label: "AI Select (fast)",
     capability: "video.segment",
+    family: Family::Segmentation,
     licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
     terms: Terms::Open,
+    restrictions: "",
     source: "https://huggingface.co/nielsr/slimsam-50-uniform/tree/2a2699253149cf2eaf4097f9ff925ce41df4a2b9",
     paper: "A. Kirillov et al., Segment Anything, ICCV 2023 (arXiv:2304.02643); Z. Chen et al., SlimSAM: 0.1% Data Makes Segment Anything Slim, NeurIPS 2024 (arXiv:2312.05284)",
     credit: "SlimSAM-50 (uniform), by Zigeng Chen et al., in the SamModel layout; Segment Anything by Meta AI; Apache-2.0",
@@ -189,8 +284,11 @@ pub const SELECT: ModelCard = ModelCard {
     id: "select",
     label: "AI Select",
     capability: "video.segment",
+    family: Family::Segmentation,
     licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
     terms: Terms::Open,
+    restrictions: "",
     source: "https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f",
     paper: "A. Kirillov et al., Segment Anything, ICCV 2023 (arXiv:2304.02643)",
     credit: "Segment Anything (ViT-B), by Meta AI, Apache-2.0",
@@ -211,8 +309,11 @@ pub const IMAGE_CATS: ModelCard = ModelCard {
     id: "image-cats",
     label: "AI Image (cats)",
     capability: "image.generate",
+    family: Family::ImageGeneration,
     licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
     terms: Terms::Open,
+    restrictions: "",
     source: "https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9",
     paper: "J. Ho, A. Jain and P. Abbeel, Denoising Diffusion Probabilistic Models, NeurIPS 2020 (arXiv:2006.11239); J. Song, C. Meng and S. Ermon, Denoising Diffusion Implicit Models, ICLR 2021; C. Meng et al., SDEdit, ICLR 2022",
     credit: "DDPM LSUN cat 256, by the DDPM authors (Google), Apache-2.0",
@@ -281,6 +382,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for c in catalog() {
             assert!(c.check().is_ok(), "{} {:?}", c.id, c.check());
+            assert!(c.licence_url.starts_with("https://"), "{}", c.id);
             assert!(seen.insert(c.id), "duplicate {}", c.id);
             assert!(c.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'), "{}", c.id);
             assert!(c.label.starts_with("AI "), "{}: AI features are labelled AI …", c.label);
@@ -290,11 +392,18 @@ mod tests {
     }
 
     #[test]
-    fn restricted_cards_are_refused() {
-        let nc = ModelCard { licence: "CC-BY-NC-4.0", ..DEPTH_SMALL };
-        assert!(matches!(nc.check(), Err(AiError::Refused { .. })));
-        let research = ModelCard { terms: Terms::ResearchOnly, ..DEPTH_SMALL };
-        assert!(research.check().is_err());
+    fn restricted_cards_are_listed_only_with_their_licence_and_restrictions() {
+        let nc = ModelCard { licence: "CC-BY-NC-4.0", terms: Terms::NonCommercial, ..DEPTH_SMALL };
+        assert!(nc.restricted());
+        assert!(matches!(nc.check(), Err(AiError::Refused { .. })), "no stated restrictions");
+        let nc = ModelCard { restrictions: "non-commercial use only", licence_url: "https://creativecommons.org/licenses/by-nc/4.0/", ..nc };
+        assert!(nc.check().is_ok());
+        assert_eq!(nc.licence_label(), "non-commercial · CC-BY-NC-4.0");
+        let rail = ModelCard { licence: "CreativeML OpenRAIL-M", terms: Terms::Custom, restrictions: "use-based restrictions", ..nc };
+        assert!(rail.restricted() && rail.check().is_ok());
+        assert!(ModelCard { terms: Terms::Gated, ..nc }.check().is_err(), "gated weights cannot be fetched");
+        assert!(!DEPTH_SMALL.restricted());
+        assert_eq!(DEPTH_SMALL.licence_label(), "Apache-2.0");
         static PLAIN: &[ModelFile] = &[ModelFile { name: "w.bin", url: "http://example.com/w.bin", sha256: "00", bytes: 1 }];
         let unpinned = ModelCard { files: PLAIN, ..DEPTH_SMALL };
         assert!(unpinned.check().is_err());

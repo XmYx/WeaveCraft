@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::card::{ModelCard, ModelFile, Terms};
+use crate::card::{Family, ModelCard, ModelFile, Terms};
 use crate::error::AiError;
 use crate::media::{Field, Output, Request};
 use crate::runtime::{Loaded, RunCx, Runner};
@@ -15,8 +15,11 @@ pub const FAKE: ModelCard = ModelCard {
     id: "fake-echo",
     label: "AI Echo",
     capability: "test.echo",
+    family: Family::Text,
     licence: "MIT",
+    licence_url: "https://opensource.org/license/mit",
     terms: Terms::Open,
+    restrictions: "",
     source: "https://example.com/fake",
     paper: "none",
     credit: "none",
