@@ -47,7 +47,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-splat4d", &[]),
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes"]),
-    ("weavecraft-media", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-nodes", "weavecraft-sched"]),
+    ("weavecraft-media", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"]),
     ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"]),
     (
         "weavecraft-mcp",
