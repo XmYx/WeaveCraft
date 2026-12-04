@@ -9,9 +9,15 @@ folder), one per model. Every file is pinned to the publisher's revision by URL 
 after the download and again before each load. The list below is compiled into
 `weavecraft_ai::card::catalog()`; a test keeps the two in step.
 
-A model is offered only when every identifier of its licence is on the house allowlist and its
-terms add no restriction (research-only, non-commercial or gated models are refused, see
-`ModelCard::check`). In the app every AI feature is called "AI …"; model names appear only here.
+Every model has a family (image generation and editing, upscaling, depth, segmentation, video,
+audio and music, speech, text, 3D) and a weight licence. A model whose licence is fully on the
+house allowlist with no added terms is open: it needs only the download agreement. A
+**restricted** model is one whose licence is outside the allowlist or restricts use
+(non-commercial, research-only, OpenRAIL, community or custom terms). It is listed with its
+licence label, link and key restrictions, and downloads only after the user accepts its licence
+for that model in the app (approved by the maintainer on 2026-12-04, docs/SPEC.md §8). The
+acceptance is kept in the app settings (`model-licences.json`). The CLI and MCP never accept a
+licence. Gated models (an account is required) are not offered. In the app every AI feature is called "AI …"; model names appear only here.
 
 | Id | Shown as | Capability | Model | Licence | Size | Engine | Source (pinned) | SHA-256 |
 |---|---|---|---|---|---|---|---|---|
@@ -20,11 +26,11 @@ terms add no restriction (research-only, non-commercial or gated models are refu
 | `select` | AI Select | `video.segment` | Segment Anything, ViT-B | Apache-2.0 | 375 MB | Burn | [sam-vit-base @ 70c1a07](https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f) | `892c410e496344e527255ccdcb2cb7244a609acb5389c7c4fdba1288f861c579` |
 | `image-cats` | AI Image (cats) | `image.generate` | DDPM, LSUN cat 256 × 256 (unconditional) | Apache-2.0 | 455 MB | Burn | [ddpm-cat-256 @ 82ca0d5](https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9) | `0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9` |
 
-Not offered, and why: Depth Anything V2 base and large (CC-BY-NC-4.0, non-commercial); Stable
-Diffusion 1.x, 2.x and XL and their fine-tunes (CreativeML OpenRAIL licences, not on the
-allowlist); SAM 2's video memory is not used yet (single pictures only). The other DDPM
-checkpoints (church, bedroom, faces) are published only as pickled PyTorch files, which this engine
-does not read.
+Not in the catalogue yet: Depth Anything V2 base and large (CC-BY-NC-4.0) and the Stable
+Diffusion family (OpenRAIL licences) can now be listed as restricted models, once their
+architectures land in the engine. SAM 2's video memory is not used yet (single pictures only).
+The other DDPM checkpoints (church, bedroom, faces) are published only as pickled PyTorch files,
+which this engine does not read.
 
 ## Papers
 

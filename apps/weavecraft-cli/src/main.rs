@@ -170,6 +170,7 @@ fn status_json(status: &weavecraft_ai::ModelStatus) -> serde_json::Value {
         S::Ready => json!("ready"),
         S::Missing { consented: false } => json!("needs agreement"),
         S::Missing { consented: true } => json!("not downloaded"),
+        S::NeedsLicence => json!("licence not accepted"),
         S::NoStore => json!("no model folder"),
         S::NoEngine => json!("no engine in this build"),
         S::Refused(why) => json!({ "refused": why }),
@@ -181,7 +182,11 @@ fn card_json(card: &weavecraft_ai::ModelCard, status: &weavecraft_ai::ModelStatu
         "id": card.id,
         "label": card.label,
         "capability": card.capability,
+        "family": card.family.label(),
         "licence": card.licence,
+        "licence_url": card.licence_url,
+        "restricted": card.restricted(),
+        "restrictions": card.restrictions,
         "megabytes": card.megabytes(),
         "source": card.source,
         "credit": card.credit,
@@ -255,6 +260,17 @@ fn models(args: &[String]) -> Result<(), String> {
         Some("get") => {
             let card = card(1)?;
             let store = store()?;
+            // The CLI never accepts a licence for the user: a restricted model downloads here only
+            // after it was accepted in the app.
+            if !store.licences().allows(card) {
+                return Err(format!(
+                    "{} has a restricted licence ({}: {}, {}). Accept it in the app's AI Models first; the command line never accepts a licence for you.",
+                    card.label,
+                    card.licence_label(),
+                    card.restrictions,
+                    card.licence_url
+                ));
+            }
             if store.needs_consent(card) {
                 if !args.iter().any(|a| a == "--agree") {
                     return Err(format!(

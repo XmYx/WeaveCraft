@@ -121,6 +121,8 @@ pub enum ModelStatus {
     Missing {
         consented: bool,
     },
+    /// The weights' licence is restricted and not accepted yet (the app's AI Models asks).
+    NeedsLicence,
     /// No model folder is set.
     NoStore,
     /// No engine in this build runs it.
@@ -137,6 +139,7 @@ impl ModelStatus {
             ModelStatus::Ready => None,
             ModelStatus::Missing { consented: false } => Some(AiError::NeedsConsent { label, mb: card.megabytes(), licence: card.licence.into() }),
             ModelStatus::Missing { consented: true } => Some(AiError::Missing { label }),
+            ModelStatus::NeedsLicence => Some(AiError::LicenceNotAccepted { label, licence: card.licence_label() }),
             ModelStatus::NoStore => Some(AiError::NoStore { label }),
             ModelStatus::NoEngine => Some(AiError::NoEngine { label }),
             ModelStatus::Refused(why) => Some(AiError::Refused { label, why: why.clone() }),
@@ -411,7 +414,13 @@ impl Runtime {
             return ModelStatus::Ready;
         }
         let Some(store) = self.store() else { return ModelStatus::NoStore };
-        if store.present(card) { ModelStatus::Ready } else { ModelStatus::Missing { consented: !store.needs_consent(card) } }
+        if store.present(card) {
+            ModelStatus::Ready
+        } else if !store.licences().allows(card) {
+            ModelStatus::NeedsLicence
+        } else {
+            ModelStatus::Missing { consented: !store.needs_consent(card) }
+        }
     }
 
     /// A new lane to the model on `card`.
