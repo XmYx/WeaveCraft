@@ -214,7 +214,7 @@ Gaussian splat training, editing and rendering.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Local training from photos or video, with live preview | PS | M | XL | P0 (wgpu compute first) |
+| Local training from photos or video, with live preview | PS | P | XL | P0 (wgpu compute first); P: the wgpu trainer and a background job publishing live snapshots; posing photos and the app panel follow (2026-12-04) |
 | Camera import from photogrammetry tools and from our own Track solves | PS | M | M | P0 |
 | Selection tools (eight kinds), transform gizmos, crop and floater removal | SS | P | L | P0; P: box crop, floater removal and transform as nodes; no interactive selection or gizmos (2026-12-04) |
 | GPU sort and render of tens of millions of splats | SS | P | L | P0; P: wgpu projection, stable GPU radix sort and instanced drawing that match the CPU reference, up to four binding-sized chunks (tens of millions on desktop GPUs); one node wire still carries at most 1M splats (2026-12-04) |
@@ -236,7 +236,7 @@ Gaussian splat training, editing and rendering.
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | M | M | P2 (online research, 2026-12-04) |
 | Spatial audio stored with a 4D clip and played on the shared timeline | SPT | M | M | P2 (online research, 2026-12-04) |
 | Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
-| Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | M | L | P1 (online research, 2026-12-04) |
+| Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | P | L | P1 (online research, 2026-12-04); P: all in the trainer (masks through the photo's alpha); not yet in the app (2026-12-04) |
 | Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | P | M | P1 (online research, 2026-12-04); P: stochastic mode averaged over samples, automatic switch on scene size and view motion, opacity-compensated anti-aliasing, all on `splat.render`; not yet checked in the running app (2026-12-04) |
 | Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | M | L | P1 (online research, 2026-12-04) |
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
