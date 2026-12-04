@@ -152,12 +152,12 @@ Spectrogram layers, note objects, separation and repair.
 | Automatic vocal alignment and doubling | SA | M | L | P1 |
 | Runs as a plugin inside DAWs over ARA | MEL, RX, SL | M | XL | P2 |
 | Batch processing of a repair chain over many files | RX | M | M | P1 (research row) |
-| Loudness metering to broadcast and streaming standards | RX | M | S | P1 (research row) |
+| Loudness metering to broadcast and streaming standards | RX | D | S | P1 (research row); D: momentary, short-term, integrated, range, true and sample peak on craft-audio-dsp's BS.1770-4 meter, with EBU R128, ATSC A/85, streaming and podcast targets, a verdict and the gain that reaches each (2026-12-04) |
 | Dialogue isolation from background noise | RX | M | M | P0 (research row) |
 | Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | M | M | P0 (online research, 2026-12-04) |
 | Delta listen: hear exactly what a process removes | RX | M | S | P0 (online research, 2026-12-04) |
 | Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | M | S | P0 (online research, 2026-12-04) |
-| Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | M | S | P0 (online research, 2026-12-04) |
+| Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | D | S | P0 (online research, 2026-12-04); D: linear, log, ERB, mel and MIDI scales, six transform sizes, brightness, contrast and range on a scrolling view of an audio node's output, drawn in the theme's colours (2026-12-04) |
 | Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | M | M | P0 (online research, 2026-12-04) |
 | Wide audio I/O: up to 384 kHz and 8+ channels, common compressed formats, markers and metadata | SL | M | M | P0 (online research, 2026-12-04) |
 | Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | M | L | P1 (online research, 2026-12-04) |

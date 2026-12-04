@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
+pub mod analysis;
 mod audio;
 mod control;
 pub mod demos;

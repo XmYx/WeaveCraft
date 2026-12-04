@@ -13,6 +13,8 @@ mod dock;
 mod framework;
 mod graph_view;
 mod panels;
+mod spectral;
+mod spectral_ui;
 mod theme;
 #[cfg(test)]
 mod ui_tests;

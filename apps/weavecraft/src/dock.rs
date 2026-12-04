@@ -5,8 +5,10 @@
 //! tabbed, floated and closed; switching workspaces keeps each one's arrangement.
 //!
 //! The graph, browser (node library), inspector, output, timeline (transport) and history run on
-//! the engine now; the Spectrogram, Footage and Splat View main views show the live output
-//! until their own editors land, and Sound Models lists the Foley nodes. The rest are empty
+//! the engine now; the Spectrogram records an audio node's output and draws it scrolling, with
+//! its display controls, and the Loudness panel reads it to the broadcast and streaming
+//! standards; the Footage and Splat View main views show the live output until their own editors
+//! land, and Sound Models lists the Foley nodes. The rest are empty
 //! states that say what arrives there and in which roadmap phase (docs/ROADMAP.md).
 
 use std::collections::BTreeMap;
@@ -35,6 +37,7 @@ pub enum Pane {
     Output,
     Perform,
     Spectrogram,
+    Loudness,
     Layers,
     Footage,
     Tracks,
@@ -45,7 +48,7 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 15] = [
+    pub const ALL: [Pane; 16] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -54,6 +57,7 @@ impl Pane {
         Pane::Output,
         Pane::Perform,
         Pane::Spectrogram,
+        Pane::Loudness,
         Pane::Layers,
         Pane::Footage,
         Pane::Tracks,
@@ -73,6 +77,7 @@ impl Pane {
             Pane::Output => tl!("Output"),
             Pane::Perform => tl!("Perform"),
             Pane::Spectrogram => tl!("Spectrogram"),
+            Pane::Loudness => tl!("Loudness"),
             Pane::Layers => tl!("Layers"),
             Pane::Footage => tl!("Footage"),
             Pane::Tracks => tl!("Tracks"),
@@ -94,7 +99,8 @@ impl Pane {
             Pane::Timeline => tl!("One transport for samples, frames and MIDI; the timeline of clips follows (phase 3)."),
             Pane::Output => tl!("The live output; mapped outputs follow (phase 3)."),
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
-            Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
+            Pane::Spectrogram => tl!("An audio node's output as a scrolling spectrogram; spectral layers and note objects follow (phase 4)."),
+            Pane::Loudness => tl!("Loudness to the broadcast and streaming standards."),
             Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
             Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
@@ -146,7 +152,8 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live { tabs(&[Pane::Timeline, Pane::Perform]) } else { tabs(&[Pane::Graph, Pane::Timeline]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), tabs(&[main]), bottom);
-    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(&[Pane::Inspector, Pane::History]));
+    let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
+    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
 }
@@ -223,7 +230,9 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::Spectrogram => crate::spectral_ui::main_view(self.app, ui),
+                    Pane::Loudness => crate::spectral_ui::loudness_panel(self.app, ui),
+                    Pane::Footage | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);

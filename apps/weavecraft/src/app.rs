@@ -37,6 +37,8 @@ pub struct WeaveApp {
     pub playing: bool,
     pub selected: Option<NodeId>,
     pub graph: crate::graph_view::GraphView,
+    /// The Spectral workspace's recording and spectrogram.
+    pub spectral: crate::spectral::SpectralView,
     /// The node library's search text.
     pub lib_filter: String,
     preview: Option<egui::TextureHandle>,
@@ -76,9 +78,15 @@ impl WeaveApp {
         let workspace = cli.workspace.unwrap_or(session.document().workspace);
         let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
         runner.set_capture(false);
+        let mut spectral = crate::spectral::SpectralView::new();
         if cli.play {
             // a screenshot shows the graph already running
+            let record = workspace == Workspace::Spectral;
+            runner.set_probe(record.then_some(None));
             runner.run_for(1.5);
+            if record {
+                spectral.ingest(&runner.take_probe(), runner.sample_rate());
+            }
         }
         WeaveApp {
             session,
@@ -91,6 +99,7 @@ impl WeaveApp {
             playing: cli.play,
             selected: None,
             graph: crate::graph_view::GraphView::default(),
+            spectral,
             lib_filter: String::new(),
             preview: None,
             preview_frame: u64::MAX,
@@ -202,6 +211,8 @@ impl WeaveApp {
         self.runner = Runner::new(self.session.document(), weavecraft_sched::DEFAULT_BLOCK);
         self.runner.set_capture(false);
         self.preview_frame = u64::MAX;
+        // a new run is a new take
+        self.spectral.clear();
     }
 
     /// Advances the engine by the time the last frame took (at most a tenth of a second, so a
@@ -211,7 +222,16 @@ impl WeaveApp {
             return;
         }
         let dt = f64::from(ctx.input(|i| i.stable_dt)).clamp(0.0, 0.1);
+        let record = self.workspace == Workspace::Spectral;
+        if self.spectral.source.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
+            self.spectral.source = None;
+        }
+        self.runner.set_probe(record.then_some(self.spectral.source));
         self.runner.run_for(dt);
+        if record {
+            let heard = self.runner.take_probe();
+            self.spectral.ingest(&heard, self.runner.sample_rate());
+        }
         ctx.request_repaint();
     }
 

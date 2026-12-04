@@ -119,3 +119,59 @@ fn playing_runs_the_engine_and_fills_the_preview() {
     assert!(h.state().runner.frame().is_some(), "the texture output has a frame");
     assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
 }
+
+fn spectral_playing(light: bool) -> Harness<'static, WeaveApp> {
+    harness(Cli { workspace: Some(Workspace::Spectral), template: Some("spectral".into()), play: true, light, ..Cli::default() })
+}
+
+#[test]
+fn the_spectrogram_records_what_the_graph_plays_and_offers_its_display_controls() {
+    let mut h = spectral_playing(false);
+    for _ in 0..4 {
+        h.step();
+    }
+    let view = &h.state().spectral;
+    assert!(view.duration() >= 1.5, "{}", view.duration());
+    assert!(!view.columns().is_empty());
+    for control in ["Source", "Scale", "FFT size", "Brightness", "Contrast", "Range", "Window", "Follow", "Clear"] {
+        assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
+    }
+}
+
+#[test]
+fn every_frequency_scale_and_transform_size_draws_without_trouble() {
+    use weavecraft_nodes::analysis::scale::FreqScale;
+    use weavecraft_nodes::analysis::stft::{Display, FFT_SIZES};
+    let mut h = spectral_playing(false);
+    for scale in FreqScale::ALL {
+        for fft in FFT_SIZES {
+            h.state_mut().spectral.set_display(Display { scale, fft, ..Display::default() });
+            h.step();
+        }
+    }
+    assert_eq!(h.state().spectral.display.fft, 16384);
+}
+
+#[test]
+fn the_loudness_panel_reads_the_recording_in_both_modes() {
+    for light in [false, true] {
+        let mut h = spectral_playing(light);
+        for _ in 0..3 {
+            h.step();
+        }
+        assert!(h.state().spectral.reading.integrated.is_finite(), "light {light}");
+        for row in ["Momentary", "Integrated", "True peak", "Standard"] {
+            assert!(h.query_all_by_label(row).next().is_some(), "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_rewind_starts_a_new_take_and_clear_empties_the_view() {
+    let mut h = spectral_playing(false);
+    h.step();
+    assert!(!h.state().spectral.clip().is_empty());
+    h.state_mut().rewind();
+    assert!(h.state().spectral.clip().is_empty());
+    assert!(!h.state().spectral.reading.integrated.is_finite());
+}
