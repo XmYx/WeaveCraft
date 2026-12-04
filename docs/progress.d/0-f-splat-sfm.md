@@ -1,0 +1,1 @@
+- 2026-12-04: Structure from motion for unposed photos and video (`weavecraft-sfm`): Harris features with steered binary descriptors on a pyramid, ratio and mutual matching over every pair or a video window, essential-matrix checks, tracks by union-find, sharpest-frame and near-duplicate selection, and Fast, Balanced and Accurate presets, posed by `weavecraft-vision`'s solver.

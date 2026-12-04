@@ -131,6 +131,11 @@ impl MeshTracker {
     /// Moves the mesh onto `frame` by Gauss–Newton on the vertex positions. Returns the mean
     /// absolute error of the fit.
     pub fn track(&mut self, frame: &Gray) -> f32 {
+        self.track_within(frame, None)
+    }
+
+    /// [`MeshTracker::track`] within a time budget: iterations stop once `deadline` passes.
+    pub fn track_within(&mut self, frame: &Gray, deadline: Option<std::time::Instant>) -> f32 {
         let n = self.verts.len();
         let (nx, ny) = (self.params.cells_x, self.params.cells_y);
         let pyr = Pyramid::build(frame, self.levels.len());
@@ -146,7 +151,10 @@ impl MeshTracker {
         for (l, (s, energy, samples)) in self.levels.iter().enumerate().rev() {
             let Some(img) = pyr.levels.get(l) else { continue };
             let lambda = self.params.stiffness * energy * samples.len() as f64 / n.max(1) as f64;
-            for _ in 0..self.params.iterations.clamp(1, 100) {
+            for it in 0..self.params.iterations.clamp(1, 100) {
+                if it > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    break;
+                }
                 let mut a = DMatrix::<f64>::zeros(2 * n, 2 * n);
                 let mut b = DVector::<f64>::zeros(2 * n);
                 let mut sum = 0.0;
