@@ -95,6 +95,7 @@ impl PlanarTracker {
         let area = ((maxx - minx) * (maxy - miny)).max(1.0);
         let step0 = (area / params.samples.clamp(64, 200_000) as f64).sqrt().max(1.0);
         let mut levels = Vec::new();
+        let mut base_energy = 0.0;
         for (l, img) in pyr.levels.iter().enumerate() {
             let scale = 0.5f64.powi(l as i32);
             let step = step0.max(1.0 / scale);
@@ -119,7 +120,10 @@ impl PlanarTracker {
             }
             // a level whose texture blurs away would only add noise to the fit
             let energy = lv.sd.iter().map(|s| (s[4] * s[4] + s[5] * s[5]) / (k * k * scale * scale)).sum::<f64>() / lv.sd.len().max(1) as f64;
-            if lv.pts.len() >= 16 && (l == 0 || energy > 1e-6) {
+            if l == 0 {
+                base_energy = energy;
+            }
+            if lv.pts.len() >= 16 && (l == 0 || energy > 0.02 * base_energy.max(1e-9)) {
                 levels.push(lv);
             } else if l > 0 {
                 break;
@@ -273,7 +277,8 @@ mod tests {
         let base = texture(240, 200, 0.0, 0.0);
         let front_quad = [(100.0, 60.0), (150.0, 60.0), (150.0, 140.0), (100.0, 140.0)];
         // a bright panel in front, moving right, over the textured back plane moving down
-        let panel = Gray::from_fn(240, 200, |x, y| 0.2 + 0.6 * (((x / 6) + (y / 6)) % 2) as f32);
+        let panel =
+            Gray::from_fn(240, 200, |x, y| (0.5 + 0.3 * (x as f32 * 0.31).sin() * (y as f32 * 0.23).cos() + 0.15 * ((x as f32 - y as f32) * 0.13).sin()));
         let compose = |f: f64| {
             let back = warped(&base, &Matrix3::new(1.0, 0.0, 0.0, 0.0, 1.0, 1.0 * f, 0.0, 0.0, 1.0), None);
             let q = front_quad.map(|p| (p.0 + 3.0 * f, p.1));
