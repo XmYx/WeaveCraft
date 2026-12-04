@@ -93,7 +93,6 @@ impl WeaveApp {
             (None, None) => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
         };
         let mut splat = crate::splat_view::SplatUi::default();
-        let mut status = status;
         let mut workspace = if cli.edit.is_some() { Workspace::Spectral } else { cli.workspace.unwrap_or(session.document().workspace) };
         if let Some(p) = &cli.splat {
             workspace = cli.workspace.unwrap_or(Workspace::Splat);
