@@ -21,3 +21,6 @@ weavecraft-media = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
 serde_json = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }
+craft-image-codecs = { workspace = true }
