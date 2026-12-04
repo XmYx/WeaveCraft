@@ -35,6 +35,7 @@ const CORE: &[&str] = &[
     "weavecraft-capture",
     "weavecraft-spectral",
     "weavecraft-splat-gpu",
+    "weavecraft-splat-format",
     "weavecraft-splat4d",
     "weavecraft-nodes",
     "weavecraft-sched",
@@ -42,6 +43,7 @@ const CORE: &[&str] = &[
     "weavecraft-media",
     "weavecraft-foley-match",
     "weavecraft-engine",
+    "weavecraft-splat",
     "weavecraft-mcp",
 ];
 
@@ -60,6 +62,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     // leaf crates below the nodes, with no internal dependency of their own
     ("weavecraft-splat-gpu", &[]),
     ("weavecraft-splat4d", &[]),
+    ("weavecraft-splat-format", &[]),
     ("weavecraft-spectral", &["weavecraft-core"]),
     ("weavecraft-vision", &["weavecraft-core"]),
     // structure from motion for photos: features and matching over the vision solve
@@ -69,6 +72,20 @@ const LAYERS: &[(&str, &[&str])] = &[
     (
         "weavecraft-nodes",
         &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"],
+    ),
+    (
+        "weavecraft-splat",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-splat-format",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+        ],
     ),
     (
         "weavecraft-sched",
@@ -152,6 +169,8 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-sched",
             "weavecraft-media",
             "weavecraft-engine",
+            "weavecraft-splat",
+            "weavecraft-splat-format",
         ],
     ),
 ];

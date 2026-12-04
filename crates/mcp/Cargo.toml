@@ -15,9 +15,11 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-splat = { workspace = true }
 weavecraft-sched = { workspace = true }
 craft-audio = { workspace = true }
 craft-png = { workspace = true }
+craft-exr = { workspace = true }
 craft-atomic = { workspace = true }
 serde_json = { workspace = true }
 craft-mcp-server = { workspace = true }

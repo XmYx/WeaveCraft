@@ -33,6 +33,7 @@ craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }
 craft-image-codecs = { workspace = true }
 serde_json = { workspace = true }
+craft-png = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
 weavecraft-capture = { workspace = true }
 weavecraft-sfm = { workspace = true }

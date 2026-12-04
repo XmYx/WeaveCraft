@@ -865,7 +865,7 @@ dependencies = [
  "bitflags 2.13.2",
  "cexpr",
  "clang-sys",
- "itertools 0.13.0",
+ "itertools 0.12.1",
  "proc-macro2",
  "quote",
  "regex",
@@ -1796,7 +1796,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -2243,6 +2243,19 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "craft-exr"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "exr",
+ "flate2",
+ "half",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5655,15 +5668,6 @@ dependencies = [
 
 [[package]]
 name = "itertools"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
-dependencies = [
- "either",
-]
-
-[[package]]
-name = "itertools"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
@@ -7588,7 +7592,7 @@ dependencies = [
  "combine",
  "downcast-rs 2.0.2",
  "dyn-clone",
- "hashbrown 0.17.1",
+ "hashbrown 0.13.2",
  "hi_sparse_bitset 0.10.1",
  "indexmap",
  "inventory",
@@ -7861,7 +7865,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools 0.12.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -10358,6 +10362,7 @@ dependencies = [
  "weavecraft-sched",
  "weavecraft-sfm",
  "weavecraft-spectral",
+ "weavecraft-splat",
  "weavecraft-splat-gpu",
 ]
 
@@ -10412,6 +10417,7 @@ dependencies = [
  "craft-atomic",
  "craft-audio",
  "craft-image-codecs",
+ "craft-png",
  "serde_json",
  "weavecraft-ai",
  "weavecraft-ai-burn",
@@ -10492,6 +10498,7 @@ version = "0.1.0"
 dependencies = [
  "craft-atomic",
  "craft-audio",
+ "craft-exr",
  "craft-mcp-server",
  "craft-png",
  "serde_json",
@@ -10500,6 +10507,7 @@ dependencies = [
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-splat",
 ]
 
 [[package]]
@@ -10581,6 +10589,27 @@ dependencies = [
  "serde",
  "serde_json",
  "weavecraft-core",
+]
+
+[[package]]
+name = "weavecraft-splat"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "weavecraft-nodes",
+ "weavecraft-splat-format",
+]
+
+[[package]]
+name = "weavecraft-splat-format"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "proptest",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

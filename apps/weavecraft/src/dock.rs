@@ -132,11 +132,11 @@ impl Pane {
             Pane::Notes => tl!("The clip's note objects: correct detection and edit pitch, timing and level per note."),
             Pane::Layers => tl!("Separated stems over the source spectrogram, with mute and solo."),
             Pane::Footage => tl!("The shot with every track, shape and the solved 3D points drawn over it."),
-            Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
+            Pane::Tracks => tl!("The error browser: tracks ranked by how badly they jump; planar tracks, shapes and solves are in the footage view."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
-            Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
-            Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::SplatView => tl!("Open a splat scene to look around it: orbit, select and edit."),
+            Pane::Selection => tl!("Splat selection tools and edits."),
             Pane::Capture => tl!("Photos or video frames to trained splats."),
             Pane::Console => tl!("Every node output's live value, with probes."),
             Pane::Monitor => tl!("What the engine and each node cost."),
@@ -270,6 +270,7 @@ impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
         match pane {
             Pane::Graph => crate::graph_view::show(self.app, ui),
+            Pane::SplatView => crate::splat_view::view(self.app, ui),
             other => {
                 egui::Frame::new().inner_margin(PANEL_MARGIN).show(ui, |ui| match other {
                     Pane::History => history_body(self.app, ui),
@@ -278,11 +279,13 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Tracks => crate::track_errors::show(self.app, ui),
                     Pane::Capture => crate::capture_panel::show(self.app, ui),
                     Pane::Spectrogram => crate::spectral_ui::main_view(self.app, ui),
                     Pane::Loudness => crate::spectral_ui::loudness_panel(self.app, ui),
                     Pane::Modules => crate::spectral_ui::modules_panel(self.app, ui),
                     Pane::Footage => crate::footage::footage(self.app, ui),
+                    Pane::Selection => crate::splat_view::selection_panel(self.app, ui),
                     Pane::Console => crate::live_panels::console(self.app, ui),
                     Pane::Monitor => crate::live_panels::monitor(self.app, ui),
                     Pane::Devices => crate::audio_io::devices_pane(self.app, ui),
@@ -292,11 +295,6 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
-                    Pane::SplatView => {
-                        crate::panels::transport(self.app, ui);
-                        ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
-                        crate::panels::preview(self.app, ui);
-                    }
                     _ => empty_state(self.app, ui, *other),
                 });
             }

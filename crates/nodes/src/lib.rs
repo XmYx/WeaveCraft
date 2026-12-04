@@ -23,11 +23,15 @@ mod audio;
 mod control;
 pub mod demos;
 pub mod fft;
+pub mod fiducial;
 mod foley;
 mod fx;
 mod geometry;
+pub mod lens;
 pub mod live;
+pub mod matte;
 mod physics;
+pub mod sensors;
 mod separation;
 mod spectral;
 pub mod spectral_models;
@@ -40,9 +44,12 @@ mod track_plane;
 mod track_plate;
 mod track_roto;
 pub mod track_solve;
+mod trackaid;
+pub mod trackerr;
 pub mod value;
 mod vis;
 
+pub use splat::{OrbitView, render_orbit};
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
 
 /// What a processor knows about the tick it runs in.
@@ -344,6 +351,12 @@ pub fn registry() -> &'static [NodeDef] {
         spectral::defs(&mut v);
         separation::defs(&mut v);
         track::defs(&mut v);
+        lens::defs(&mut v);
+        sensors::defs(&mut v);
+        trackaid::defs(&mut v);
+        trackerr::defs(&mut v);
+        fiducial::defs(&mut v);
+        matte::defs(&mut v);
         track_klt::defs(&mut v);
         track_plane::defs(&mut v);
         track_solve::defs(&mut v);

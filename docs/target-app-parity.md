@@ -202,17 +202,17 @@ Planar and point tracking, segmentation and camera solving.
 | Survey and known-geometry constraints in the solve | PF, 3DE | P | L | P1 (research row); P: surveyed points align the solve (similarity) and constrain bundle adjustment, measured distances set the scale; no survey editor in the app yet (2026-12-04) |
 | Dense depth and point cloud from a solved shot | PF, SE | P | L | P1 (research row); P: plane-sweep stereo against solved neighbours with occlusion-robust costs, as the Camera Solve node's Dense depth option and PLY output in the library (2026-12-04) |
 | Image sequences, ProRes and camera raw input | SE, PF | M | M | P0 (research row; via craft-video and craft-exr) |
-| Per-point error browser and error graphs over time to find bad tracks | 3DE, PF | M | S | P0 (online research, 2026-12-04) |
-| Lens distortion as a live node using the exact solver model, plus ST-map export for other apps | SE, PF, 3DE | M | S | P0 (online research, 2026-12-04) |
+| Per-point error browser and error graphs over time to find bad tracks | 3DE, PF | P | S | P0 (online research, 2026-12-04); P: Track Error Browser node ranks tracks by frame-to-frame jump, with a worst-first list and error graph in the Tracks panel; solve reprojection error joins the same report when the solver lands (2026-12-04) |
+| Lens distortion as a live node using the exact solver model, plus ST-map export for other apps | SE, PF, 3DE | P | S | P0 (online research, 2026-12-04); P: Lens Distortion node (Brown-Conrady and division) on the shared `weavecraft_core::lens` model, ST-map output, `weavecraft-cli track --stmap` writes it as EXR; the solver reuses the model (2026-12-04) |
 | Refine an existing solve (drop bad features, fix bad frames) without solving again | MO | M | M | P1 (online research, 2026-12-04) |
 | Automatic per-shot choice of lens model from grid shots or footage | PF | M | M | P1 (online research, 2026-12-04) |
 | Distortion that changes with zoom and focus | 3DE, SE | M | M | P1 (online research, 2026-12-04) |
-| Camera sensor database (sensor size and active area per recording mode) | SE, PF | M | S | P1 (online research, 2026-12-04) |
-| Tracking-only image preprocessing (high-pass, contrast, grade) that never touches the output | MO, 3DE | M | S | P1 (online research, 2026-12-04) |
-| Carry a track through off-screen or occluded frames by extrapolation | MO | M | S | P1 (online research, 2026-12-04) |
-| Fiducial marker detection for automatic scale and orientation | SE, PS | M | S | P1 (online research, 2026-12-04) |
-| Matte output as multi-layer EXR or one colour per layer | MO | M | S | P1 (online research, 2026-12-04) |
-| Headless batch tracking and solving with exit codes and scripts | 3DE, PF, MO | M | S | P1 (online research, 2026-12-04) |
+| Camera sensor database (sensor size and active area per recording mode) | SE, PF | P | S | P1 (online research, 2026-12-04); P: 14 sensor formats and crop modes and a Camera Sensor node giving the lens node its focal length; grows by adding table rows (2026-12-04) |
+| Tracking-only image preprocessing (high-pass, contrast, grade) that never touches the output | MO, 3DE | P | S | P1 (online research, 2026-12-04); P: Tracking Prep node; its pass output is the untouched frame (2026-12-04) |
+| Carry a track through off-screen or occluded frames by extrapolation | MO | P | S | P1 (online research, 2026-12-04); P: Carry Through Occlusion node extrapolates damped motion, fades the score, drops after a set gap (2026-12-04) |
+| Fiducial marker detection for automatic scale and orientation | SE, PS | P | S | P1 (online research, 2026-12-04); P: Marker Finder node with 32 own markers (printable with `weavecraft-cli marker`), scale from the printed size and angle outputs; no third-party marker families (2026-12-04) |
+| Matte output as multi-layer EXR or one colour per layer | MO | P | S | P1 (online research, 2026-12-04); P: Matte Layers node (four layers, one colour each) and `weavecraft-cli track --exr` writes one multi-layer EXR through craft-exr (2026-12-04) |
+| Headless batch tracking and solving with exit codes and scripts | 3DE, PF, MO | P | S | P1 (online research, 2026-12-04); P: `weavecraft-cli track` runs documents headless with exit codes 0, 1, 3, 4, 5 and JSON reports (docs/batch-tracking.md); solving joins when the solver lands (2026-12-04) |
 | Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | P | L | P2 (online research, 2026-12-04); P: views from several cameras, each with its own intrinsics, solve together in the library; no app or CLI way to add witness footage yet (2026-12-04) |
 | Face and head detection into tracked layers, and a deforming head mesh | MO, SE | P | L | P2 (online research, 2026-12-04); P: Head Tracker node (head pose from six landmark tracks, a generic head mesh deformed by the landmarks) and face-to-layer association; face detection waits for an AI detector on the shared runtime (2026-12-04) |
 | Articulated-object solving (kinematic chains) with live preview while editing | SE | P | L | P2 (online research, 2026-12-04); P: per-frame Levenberg-Marquardt over a chain's root and joint angles, warm-started so a frame re-solves at once; no chain editor in the app yet (2026-12-04) |
@@ -234,15 +234,15 @@ Gaussian splat training, editing and rendering.
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
 | Time-aware editing of 4D (dynamic) splats | SPT | P | XL | P2; P: trim, retime, reverse, selections that follow splats through time, range deletes, hide, transform and bake to `.4dgs` (`weavecraft-splat4d`, `weavecraft-cli splat4d edit`); not yet in the app (2026-12-04) |
 | PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
-| Agent tools to select, edit, transform and export | SS | M | S | P0 (MCP) |
+| Agent tools to select, edit, transform and export | SS | P | S | P0 (MCP); P: splat_open, splat_info, splat_select, splat_transform, splat_apply (hide, lock, split, duplicate, delete), undo, export to PLY, compressed PLY or SPZ, and render to PNG, on the same commands as the viewer (2026-12-04) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
-| Measure and annotate in a splat scene | SS | M | S | P2 (research row) |
-| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Measure and annotate in a splat scene | SS | D | S | P2 (research row); D: Measure tool (distance, path, angle) and Note tool; notes and cameras are saved beside the exported file (2026-12-04) |
+| Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu in the Splat View: band 0 to 3, tone mapping (linear, soft, filmic), exposure and field of view (2026-12-04) |
 | Splat data panel: per-property histograms that select splats by value | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Hide and lock splats; split a selection into its own object or duplicate it | SS | M | S | P1 (UI capture, 2026-12-04) |
-| Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
+| Hide and lock splats; split a selection into its own object or duplicate it | SS | D | S | P1 (UI capture, 2026-12-04); D: Selection panel and keys H, L: hide, lock, show all, unlock all, split and duplicate the selection, each one undo step (2026-12-04) |
+| Camera-pose and bounding-box overlays, grid plane choice | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu: grid on the floor, wall or side plane, bounding box, camera poses; Add Camera at View keeps a pose (2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
-| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
+| Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | P | S | P2 (UI capture, 2026-12-04); P: one HTML page with orbit, turntable, camera tour, notes and three levels of detail that load in turn; the page is checked in code, not yet in a browser; no zip form (2026-12-04) |
 | 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | P | M | P1 (online research, 2026-12-04); P: `.4dgs` and frame-sequence clips, loop/once/ping-pong and speed, several clips sampled in sync on one timeline, rendered on the GPU (`splat4d render`); not yet on the app's timeline (2026-12-04) |
 | Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | P | L | P2 (online research, 2026-12-04); P: `build_clip` (nearest-neighbour correspondence with colour, births and deaths with fades, temporal smoothing); reading PLY frame folders follows with the splat format crate (2026-12-04) |
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | P | M | P2 (online research, 2026-12-04); P: sections simplified and stitched with ids kept, A/B/difference images and SSIM over time (`splat4d simplify` reports it); no compare view in the app yet (2026-12-04) |
@@ -254,9 +254,9 @@ Gaussian splat training, editing and rendering.
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
 | Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
 | Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | M | M | P2 (online research, 2026-12-04) |
-| Geospatial or marker-based real-world scale and alignment | PS | M | S | P2 (online research, 2026-12-04) |
+| Geospatial or marker-based real-world scale and alignment | PS | D | S | P2 (online research, 2026-12-04); D: set the scale from a measured known length, level the ground from three points, set the origin, and anchor the origin to latitude, longitude and height (2026-12-04) |
 | Headset view over OpenXR for checking a splat scene | PS, SPT | M | L | P2 (online research, 2026-12-04) |
-| Collision-voxel export for walkable published scenes | SS | M | S | P2 (online research, 2026-12-04) |
+| Collision-voxel export for walkable published scenes | SS | D | S | P2 (online research, 2026-12-04); D: Export Collision Voxels: solid cells and walkable columns with head room, in .wcvx (2026-12-04) |
 
 ## Foley
 
