@@ -290,13 +290,6 @@ impl WeaveApp {
         if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::Enter))) {
             self.set_playing(!self.playing);
         }
-        if self.workspace == Workspace::Splat
-            && self.splat.has_scene()
-            && !ctx.text_edit_focused()
-            && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::Escape)))
-        {
-            crate::splat_view::escape(self);
-        }
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
         for (ws, key) in Workspace::ALL.into_iter().zip(keys) {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, key))) {

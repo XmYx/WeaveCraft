@@ -4,7 +4,7 @@
 //! Mouse in the viewer: drag to orbit, right or middle drag to pan, wheel to zoom, double-click
 //! to frame the scene. With the Select tool a click picks the splat under the pointer (Shift adds,
 //! Ctrl removes) and a drag draws a box around the splats to select. Keys: F frames, A selects
-//! all, I inverts, Escape clears, H hides the selection, L locks it, Delete removes it, and Undo
+//! all, I inverts, D clears the measurement or the selection, H hides the selection, L locks it, Delete removes it, and Undo
 //! and Redo take back and redo scene edits. Every edit is a `weavecraft_splat::Command`, the same
 //! commands the MCP tools send.
 //!
@@ -458,6 +458,9 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
     if pressed(Key::I) {
         select_all_objects(app, Shape::Invert);
     }
+    if pressed(Key::D) {
+        clear(app);
+    }
     if selected(app) > 0 {
         if pressed(Key::H) {
             hide_selected(app);
@@ -471,9 +474,9 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
     }
 }
 
-/// Escape in the Splat workspace: drops the measurement, then the selection. (The app takes the
-/// key before the dock can, see `WeaveApp::shortcuts`.)
-pub fn escape(app: &mut WeaveApp) {
+/// D in the viewer: drops the measurement, or when there is none the selection. (The UI runtime
+/// keeps Escape for itself.)
+fn clear(app: &mut WeaveApp) {
     if app.splat.measure.is_empty() {
         select_all_objects(app, Shape::None);
     } else {
@@ -630,7 +633,7 @@ fn select_section(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.button(tl!("Select All")).on_hover_text("A").clicked() {
             select_all_objects(app, Shape::All);
         }
-        if ui.button(tl!("Select None")).on_hover_text("Esc").clicked() {
+        if ui.button(tl!("Select None")).on_hover_text("D").clicked() {
             select_all_objects(app, Shape::None);
         }
         if ui.button(tl!("Invert Selection")).on_hover_text("I").clicked() {
@@ -722,7 +725,7 @@ fn measure_section(app: &mut WeaveApp, ui: &mut Ui) {
     } else {
         ui.label(measurement_text(app));
     }
-    if ui.add_enabled(!app.splat.measure.is_empty(), egui::Button::new(tl!("Clear Measurement"))).on_hover_text("Esc").clicked() {
+    if ui.add_enabled(!app.splat.measure.is_empty(), egui::Button::new(tl!("Clear Measurement"))).on_hover_text("D").clicked() {
         app.splat.measure.clear();
         app.splat.revision += 1;
     }

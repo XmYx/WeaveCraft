@@ -159,9 +159,9 @@ fn keys_select_hide_and_undo_in_the_viewer() {
     h.key_press(Key::A);
     h.run();
     assert!(h.state().splat.session.scene.selected_count() > 0);
-    h.key_press(Key::Escape);
+    h.key_press(Key::D);
     h.run();
-    assert_eq!(h.state().splat.session.scene.selected_count(), 0, "Escape clears the selection");
+    assert_eq!(h.state().splat.session.scene.selected_count(), 0, "D clears the selection");
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_measure_and_note_tools_are_in_the_toolbar_and_clicks_are_safe() {
     h.get_by_label("Note Tool").click();
     h.run();
     assert_eq!(h.state().splat.tool, crate::splat_view::Tool::Note);
-    h.key_press(Key::Escape);
+    h.key_press(Key::D);
     h.run();
-    assert!(h.state().splat.measure.is_empty(), "Escape drops the measurement");
+    assert!(h.state().splat.measure.is_empty(), "D drops the measurement");
 }
