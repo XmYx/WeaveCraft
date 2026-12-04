@@ -112,10 +112,10 @@ impl Diffusion {
                 let small = p.resized(SIDE as u32, SIDE as u32);
                 let mut v = vec![0.0f32; n];
                 for (i, px) in small.rgba.iter().enumerate() {
-                    for c in 0..3 {
+                    for (c, channel) in px.iter().take(3).enumerate() {
                         let at = c * SIDE * SIDE + i;
                         if let (Some(slot), Some(e)) = (v.get_mut(at), eps0.get(at)) {
-                            let x0 = f64::from(px[c].clamp(0.0, 1.0)) * 2.0 - 1.0;
+                            let x0 = f64::from(channel.clamp(0.0, 1.0)) * 2.0 - 1.0;
                             *slot = (a0.sqrt() * x0 + (1.0 - a0).sqrt() * f64::from(*e)) as f32;
                         }
                     }
