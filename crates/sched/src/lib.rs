@@ -516,8 +516,8 @@ mod tests {
         wire(&mut d, solid, 0, depth, 0);
         let mut r = Runner::new(&d, 128);
         assert!(r.warnings().is_empty(), "{:?}", r.warnings());
-        r.run_for(0.5);
-        assert_eq!(r.ticks(depth), 30);
+        r.run_for(1.0);
+        assert_eq!(r.ticks(depth), 60);
         let problems = r.problems();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(problems[0].0, depth);
