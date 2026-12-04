@@ -56,8 +56,8 @@ pub(crate) fn box_blur(img: &Image, r: usize) -> Vec<[f32; 3]> {
         let mut acc = [0.0f32; 3];
         for k in 0..=2 * r {
             let p = at(k.saturating_sub(r).min(w - 1), y);
-            for c in 0..3 {
-                acc[c] += p[c];
+            for (a, v) in acc.iter_mut().zip(p) {
+                *a += v;
             }
         }
         for x in 0..w {
@@ -66,8 +66,8 @@ pub(crate) fn box_blur(img: &Image, r: usize) -> Vec<[f32; 3]> {
             }
             let (add, sub) = ((x + r + 1).min(w - 1), x.saturating_sub(r));
             let (a, s) = (at(add, y), at(sub, y));
-            for c in 0..3 {
-                acc[c] += a[c] - s[c];
+            for ((t, x), y) in acc.iter_mut().zip(a).zip(s) {
+                *t += x - y;
             }
         }
     }
@@ -77,8 +77,8 @@ pub(crate) fn box_blur(img: &Image, r: usize) -> Vec<[f32; 3]> {
         let mut acc = [0.0f32; 3];
         for k in 0..=2 * r {
             let p = col(k.saturating_sub(r).min(h - 1));
-            for c in 0..3 {
-                acc[c] += p[c];
+            for (a, v) in acc.iter_mut().zip(p) {
+                *a += v;
             }
         }
         for y in 0..h {
@@ -86,8 +86,8 @@ pub(crate) fn box_blur(img: &Image, r: usize) -> Vec<[f32; 3]> {
                 *o = [acc[0] / n, acc[1] / n, acc[2] / n];
             }
             let (a, s) = (col((y + r + 1).min(h - 1)), col(y.saturating_sub(r)));
-            for c in 0..3 {
-                acc[c] += a[c] - s[c];
+            for ((t, x), y) in acc.iter_mut().zip(a).zip(s) {
+                *t += x - y;
             }
         }
     }
