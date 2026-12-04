@@ -859,6 +859,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "craft-media",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-audio-dsp"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+
+[[package]]
 name = "craft-behavior"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -1026,6 +1040,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-media"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+
+[[package]]
 name = "craft-metadata"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -1076,6 +1095,15 @@ dependencies = [
  "x11rb",
  "xcap",
  "zbus",
+]
+
+[[package]]
+name = "craft-png"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "png",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -5368,6 +5396,9 @@ dependencies = [
  "serde",
  "weavecraft-core",
  "weavecraft-engine",
+ "weavecraft-graph",
+ "weavecraft-nodes",
+ "weavecraft-sched",
 ]
 
 [[package]]
@@ -5377,6 +5408,7 @@ dependencies = [
  "serde_json",
  "weavecraft-engine",
  "weavecraft-mcp",
+ "weavecraft-nodes",
 ]
 
 [[package]]
@@ -5424,9 +5456,34 @@ dependencies = [
 name = "weavecraft-mcp"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
+ "craft-audio",
  "craft-mcp-server",
+ "craft-png",
  "serde_json",
  "weavecraft-engine",
+ "weavecraft-graph",
+ "weavecraft-nodes",
+ "weavecraft-sched",
+]
+
+[[package]]
+name = "weavecraft-nodes"
+version = "0.1.0"
+dependencies = [
+ "craft-audio-dsp",
+ "serde",
+ "weavecraft-core",
+ "weavecraft-graph",
+]
+
+[[package]]
+name = "weavecraft-sched"
+version = "0.1.0"
+dependencies = [
+ "weavecraft-core",
+ "weavecraft-graph",
+ "weavecraft-nodes",
 ]
 
 [[package]]

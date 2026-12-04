@@ -17,4 +17,5 @@ workspace = true
 [dependencies]
 weavecraft-engine = { workspace = true }
 weavecraft-mcp = { workspace = true }
+weavecraft-nodes = { workspace = true }
 serde_json = { workspace = true }

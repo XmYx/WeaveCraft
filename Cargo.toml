@@ -11,10 +11,12 @@ rust-version = "1.95"
 repository = "https://github.com/storytold/weavecraft"
 
 [workspace.dependencies]
-# internal (layer order: core → graph → format → engine → mcp → apps; see docs/SPEC.md §7)
+# internal (layer order: core → graph → format → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
 weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
+weavecraft-nodes = { path = "crates/nodes" }
+weavecraft-sched = { path = "crates/sched" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 
@@ -30,6 +32,9 @@ craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "092a2
 craft-host = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-window = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false }
+craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", features = ["egui"] }
 
 # foundation

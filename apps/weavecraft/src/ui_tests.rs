@@ -68,3 +68,54 @@ fn undo_by_keys_takes_back_an_engine_command() {
     h.run();
     assert_eq!(h.state().session.document().title, "Set");
 }
+
+#[test]
+fn a_template_opens_with_its_nodes_in_the_graph() {
+    let h = harness(Cli { template: Some("synth".into()), ..Cli::default() });
+    assert!(h.state().session.document().graph.node_count() >= 8);
+    assert!(h.query_all_by_label("Poly Synth node").next().is_some(), "the synth is drawn in the graph");
+}
+
+#[test]
+fn the_library_adds_a_node_and_ports_wire_by_clicks() {
+    let mut h = harness(Cli::default());
+    h.get_by_label("Oscillator").click();
+    h.run();
+    h.get_by_label("Audio Out").click();
+    h.run();
+    assert_eq!(h.state().session.document().graph.node_count(), 2);
+    h.get_by_label("Oscillator output out").click();
+    h.run();
+    h.get_by_label("Audio Out input in").click();
+    h.run();
+    assert_eq!(h.state().session.document().graph.edges().len(), 1, "{}", h.state().status);
+    // one undo step takes the wire back
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(h.state().session.document().graph.edges().is_empty());
+}
+
+#[test]
+fn delete_removes_the_selected_node() {
+    let mut h = harness(Cli::default());
+    h.get_by_label("LFO").click();
+    h.run();
+    assert_eq!(h.state().session.document().graph.node_count(), 1);
+    assert!(h.state().selected.is_some(), "a new node is selected");
+    h.key_press(Key::Delete);
+    h.run();
+    assert!(h.state().session.document().graph.is_empty());
+}
+
+#[test]
+fn playing_runs_the_engine_and_fills_the_preview() {
+    let app = WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("visuals".into()), play: true, ..Cli::default() });
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    for _ in 0..4 {
+        h.step();
+    }
+    assert!(h.state().runner.time() >= 1.5);
+    assert!(h.state().runner.frame().is_some(), "the texture output has a frame");
+    assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
+}

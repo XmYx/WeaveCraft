@@ -1,0 +1,533 @@
+//! Control, event, MIDI-note and data nodes: values, LFOs, envelopes, maths, clocks and counters,
+//! a step sequencer and note generation. All run on the control clock (1 kHz).
+
+use std::sync::Arc;
+
+use weavecraft_core::{Clock, DataKind as K, Workspace};
+
+use crate::value::MAX_EVENTS;
+use crate::{Cx, Event, Family, NodeDef, Note, Place, Processor, Rng, Setup, Value, count, ctl, input, pv, set};
+
+const fn place(family: Family) -> Place {
+    Place { family, workspace: Workspace::Live, clock: Clock::Control }
+}
+
+const LFO_WAVES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "Random"];
+
+pub(crate) fn defs(v: &mut Vec<NodeDef>) {
+    let c = || place(Family::Control);
+    let e = || place(Family::Events);
+    v.push(
+        NodeDef::new("control.value", "Value", c(), "A constant you can set, map and automate.", value)
+            .o("value", K::Control)
+            .p("value", "Value", 0.5, -1.0e6, 1.0e6),
+    );
+    v.push(
+        NodeDef::new("control.lfo", "LFO", c(), "A low-frequency oscillator: offset plus depth times the wave.", lfo)
+            .i("rate", K::Control)
+            .o("value", K::Control)
+            .c("wave", "Wave", 0, LFO_WAVES)
+            .plog("rate", "Rate (Hz)", 0.5, 0.001, 200.0)
+            .p("depth", "Depth", 1.0, -1.0e4, 1.0e4)
+            .p("offset", "Offset", 0.0, -1.0e5, 1.0e5)
+            .c("sync", "Tempo sync", 0, &["Off", "On"]),
+    );
+    v.push(
+        NodeDef::new("control.adsr", "Envelope", c(), "An attack-decay-sustain-release envelope; each trigger opens the gate for its length.", adsr)
+            .i("trigger", K::Events)
+            .o("value", K::Control)
+            .plog("attack", "Attack (s)", 0.01, 0.0005, 10.0)
+            .plog("decay", "Decay (s)", 0.15, 0.0005, 10.0)
+            .p("sustain", "Sustain", 0.6, 0.0, 1.0)
+            .plog("release", "Release (s)", 0.4, 0.0005, 20.0)
+            .plog("length", "Gate (s)", 0.2, 0.001, 60.0),
+    );
+    v.push(
+        NodeDef::new("control.map", "Map Range", c(), "Maps a value from one range to another.", map)
+            .i("in", K::Control)
+            .o("out", K::Control)
+            .p("in_min", "In min", 0.0, -1.0e6, 1.0e6)
+            .p("in_max", "In max", 1.0, -1.0e6, 1.0e6)
+            .p("out_min", "Out min", 0.0, -1.0e6, 1.0e6)
+            .p("out_max", "Out max", 1.0, -1.0e6, 1.0e6)
+            .c("clamp", "Clamp", 1, &["Off", "On"]),
+    );
+    v.push(
+        NodeDef::new("control.math", "Math", c(), "Combines two values; each input falls back to its parameter.", math)
+            .i("a", K::Control)
+            .i("b", K::Control)
+            .o("out", K::Control)
+            .c("op", "Operation", 0, &["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power"])
+            .p("a", "A", 0.0, -1.0e6, 1.0e6)
+            .p("b", "B", 1.0, -1.0e6, 1.0e6),
+    );
+    v.push(
+        NodeDef::new("control.smooth", "Smooth", c(), "Glides towards its input (a one-pole lag).", smooth)
+            .i("in", K::Control)
+            .o("out", K::Control)
+            .plog("time", "Time (s)", 0.05, 0.0005, 30.0),
+    );
+    v.push(
+        NodeDef::new("control.mtof", "Note to Hz", c(), "Converts a MIDI note number to a frequency.", mtof)
+            .i("note", K::Control)
+            .o("freq", K::Control)
+            .p("note", "Note", 60.0, 0.0, 127.0),
+    );
+    v.push(
+        NodeDef::new("events.metro", "Metronome", e(), "Triggers on every beat division, in time with the transport.", metro)
+            .o("trigger", K::Events)
+            .p("beats", "Every (beats)", 1.0, 0.0625, 64.0)
+            .c("sync", "Tempo sync", 1, &["Off (seconds)", "On (beats)"]),
+    );
+    v.push(
+        NodeDef::new("events.counter", "Counter", e(), "Counts triggers and wraps at its length.", counter)
+            .i("trigger", K::Events)
+            .i("reset", K::Events)
+            .o("count", K::Control)
+            .p("length", "Length", 8.0, 1.0, 1.0e6),
+    );
+    v.push(
+        NodeDef::new("events.random", "Random", e(), "A new random value on every trigger.", random)
+            .i("trigger", K::Events)
+            .o("value", K::Control)
+            .p("min", "Min", 0.0, -1.0e6, 1.0e6)
+            .p("max", "Max", 1.0, -1.0e6, 1.0e6),
+    );
+    let mut seq = NodeDef::new("events.sequencer", "Step Sequencer", e(), "Steps through up to eight notes, one per trigger.", sequencer)
+        .i("trigger", K::Events)
+        .o("note", K::Control)
+        .o("trigger", K::Events)
+        .p("steps", "Steps", 8.0, 1.0, 8.0);
+    for ((key, label), n) in STEP_KEYS.iter().zip(STEP_LABELS).zip([57.0, 60.0, 64.0, 67.0, 69.0, 67.0, 64.0, 60.0]) {
+        seq = seq.p(key, label, n, 0.0, 127.0);
+    }
+    v.push(seq);
+    v.push(
+        NodeDef::new("midi.notes", "Notes", place(Family::Midi), "Turns triggers into MIDI notes at the pitch on its note input.", notes)
+            .i("trigger", K::Events)
+            .i("note", K::Control)
+            .o("midi", K::Midi)
+            .p("note", "Note", 60.0, 0.0, 127.0)
+            .plog("length", "Length (s)", 0.2, 0.005, 10.0)
+            .p("velocity", "Velocity", 0.8, 0.0, 1.0),
+    );
+    v.push(
+        NodeDef::new("data.text", "Value to Text", place(Family::Data), "Shows a control value as text.", text)
+            .i("value", K::Control)
+            .o("text", K::Data)
+            .p("digits", "Digits", 3.0, 0.0, 8.0),
+    );
+}
+
+const STEP_KEYS: [&str; 8] = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
+const STEP_LABELS: [&str; 8] = ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7", "Step 8"];
+
+/// Is this event a trigger (a positive, finite value)?
+pub(crate) fn is_trigger(e: &Event) -> bool {
+    e.value.is_finite() && e.value > 0.0
+}
+
+/// Did any trigger arrive this tick?
+fn triggered(v: &Value) -> bool {
+    v.events().iter().any(is_trigger)
+}
+
+// --- value ---
+
+struct Constant;
+
+fn value(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Constant)
+}
+
+impl Processor for Constant {
+    fn process(&mut self, _: &Cx, p: &[f64], _: &[&Value], o: &mut [Value]) {
+        set(o, 0, Value::Control(pv(p, 0)));
+    }
+}
+
+// --- LFO ---
+
+struct Lfo {
+    phase: f64,
+    held: f64,
+    rng: Rng,
+}
+
+fn lfo(s: &Setup) -> Box<dyn Processor> {
+    Box::new(Lfo { phase: 0.0, held: 0.0, rng: Rng::new(s.seed) })
+}
+
+impl Processor for Lfo {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let mut rate = ctl(i, 0, pv(p, 1)).clamp(0.0, 1000.0);
+        if pv(p, 4) >= 0.5 {
+            // in sync, the rate is in cycles per beat
+            rate *= cx.bpm.clamp(1.0, 999.0) / 60.0;
+        }
+        let before = self.phase;
+        self.phase = (self.phase + rate * cx.dt.max(0.0)).fract();
+        if self.phase < before {
+            self.held = self.rng.signed();
+        }
+        let t = self.phase;
+        let w = match count(pv(p, 0), 4) {
+            0 => (t * std::f64::consts::TAU).sin(),
+            1 => 1.0 - 4.0 * (t - 0.5).abs(),
+            2 => 2.0 * t - 1.0,
+            3 => {
+                if t < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            _ => self.held,
+        };
+        set(o, 0, Value::Control(pv(p, 3) + pv(p, 2) * w));
+    }
+}
+
+// --- envelope ---
+
+struct Adsr {
+    level: f64,
+    gate_until: f64,
+    stage: Stage,
+    peak: f64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Idle,
+    Attack,
+    Decay,
+    Release,
+}
+
+fn adsr(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Adsr { level: 0.0, gate_until: f64::NEG_INFINITY, stage: Stage::Idle, peak: 1.0 })
+}
+
+impl Processor for Adsr {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (a, d, s, r, len) = (pv(p, 0).max(1e-4), pv(p, 1).max(1e-4), pv(p, 2), pv(p, 3).max(1e-4), pv(p, 4));
+        if let Some(e) = input(i, 0).events().iter().rev().find(|e| is_trigger(e)) {
+            self.stage = Stage::Attack;
+            self.gate_until = cx.time + len;
+            self.peak = e.value.min(1.0);
+        }
+        let dt = cx.dt.max(0.0);
+        if matches!(self.stage, Stage::Attack | Stage::Decay) && cx.time >= self.gate_until {
+            self.stage = Stage::Release;
+        }
+        match self.stage {
+            Stage::Idle => self.level = 0.0,
+            Stage::Attack => {
+                self.level += dt / a * self.peak;
+                if self.level >= self.peak {
+                    self.level = self.peak;
+                    self.stage = Stage::Decay;
+                }
+            }
+            Stage::Decay => {
+                let target = s * self.peak;
+                self.level = target + (self.level - target) * (-dt / d * 5.0).exp();
+            }
+            Stage::Release => {
+                self.level *= (-dt / r * 5.0).exp();
+                if self.level < 1e-5 {
+                    self.level = 0.0;
+                    self.stage = Stage::Idle;
+                }
+            }
+        }
+        set(o, 0, Value::Control(self.level));
+    }
+}
+
+// --- map, math, smooth, mtof ---
+
+struct Map;
+
+fn map(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Map)
+}
+
+impl Processor for Map {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let x = ctl(i, 0, 0.0);
+        let (a, b, c, d) = (pv(p, 0), pv(p, 1), pv(p, 2), pv(p, 3));
+        let span = b - a;
+        let mut t = if span.abs() > 1e-12 { (x - a) / span } else { 0.0 };
+        if pv(p, 4) >= 0.5 {
+            t = t.clamp(0.0, 1.0);
+        }
+        set(o, 0, Value::Control(c + (d - c) * t));
+    }
+}
+
+struct Math;
+
+fn math(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Math)
+}
+
+impl Processor for Math {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let a = ctl(i, 0, pv(p, 1));
+        let b = ctl(i, 1, pv(p, 2));
+        let r = match count(pv(p, 0), 6) {
+            0 => a + b,
+            1 => a - b,
+            2 => a * b,
+            3 => {
+                if b.abs() > 1e-12 {
+                    a / b
+                } else {
+                    0.0
+                }
+            }
+            4 => a.min(b),
+            5 => a.max(b),
+            _ => a.abs().powf(b.clamp(-64.0, 64.0)) * a.signum(),
+        };
+        set(o, 0, Value::Control(if r.is_finite() { r } else { 0.0 }));
+    }
+}
+
+struct Smooth(Option<f64>);
+
+fn smooth(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Smooth(None))
+}
+
+impl Processor for Smooth {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let x = ctl(i, 0, self.0.unwrap_or(0.0));
+        let k = 1.0 - (-cx.dt.max(0.0) / pv(p, 0).max(1e-4)).exp();
+        let y = match self.0 {
+            Some(y) => y + (x - y) * k,
+            None => x,
+        };
+        self.0 = Some(y);
+        set(o, 0, Value::Control(y));
+    }
+}
+
+struct Mtof;
+
+fn mtof(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Mtof)
+}
+
+/// The frequency of MIDI note `n` (A4 = 69 = 440 Hz).
+pub(crate) fn note_hz(n: f64) -> f64 {
+    440.0 * 2f64.powf((n.clamp(-24.0, 160.0) - 69.0) / 12.0)
+}
+
+impl Processor for Mtof {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        set(o, 0, Value::Control(note_hz(ctl(i, 0, pv(p, 0)))));
+    }
+}
+
+// --- events ---
+
+struct Metro {
+    next: Option<f64>,
+}
+
+fn metro(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Metro { next: None })
+}
+
+impl Processor for Metro {
+    fn process(&mut self, cx: &Cx, p: &[f64], _: &[&Value], o: &mut [Value]) {
+        let period = if pv(p, 1) >= 0.5 { pv(p, 0) * 60.0 / cx.bpm.clamp(1.0, 999.0) } else { pv(p, 0) };
+        let period = period.max(1e-3);
+        let end = cx.time + cx.dt.max(0.0);
+        let mut next = self.next.unwrap_or(cx.time);
+        if !next.is_finite() || next < cx.time - period * 4.0 {
+            next = cx.time; // the transport jumped
+        }
+        let mut ev = Vec::new();
+        while next < end && ev.len() < MAX_EVENTS {
+            ev.push(Event { at: next, value: 1.0 });
+            next += period;
+        }
+        self.next = Some(next);
+        set(o, 0, Value::Events(ev));
+    }
+}
+
+struct Counter(u64);
+
+fn counter(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Counter(0))
+}
+
+impl Processor for Counter {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let len = count(pv(p, 0), 1_000_000).max(1) as u64;
+        if triggered(input(i, 1)) {
+            self.0 = 0;
+        }
+        let n = input(i, 0).events().iter().filter(|e| is_trigger(e)).count() as u64;
+        self.0 = (self.0 + n) % len;
+        set(o, 0, Value::Control(self.0 as f64));
+    }
+}
+
+struct Random {
+    rng: Rng,
+    value: Option<f64>,
+}
+
+fn random(s: &Setup) -> Box<dyn Processor> {
+    Box::new(Random { rng: Rng::new(s.seed ^ 0xabcd), value: None })
+}
+
+impl Processor for Random {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (lo, hi) = (pv(p, 0), pv(p, 1));
+        if self.value.is_none() || triggered(input(i, 0)) {
+            self.value = Some(self.rng.unit());
+        }
+        let t = self.value.unwrap_or(0.0);
+        set(o, 0, Value::Control(lo + (hi - lo) * t));
+    }
+}
+
+struct Sequencer {
+    step: usize,
+    started: bool,
+}
+
+fn sequencer(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Sequencer { step: 0, started: false })
+}
+
+impl Processor for Sequencer {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let steps = count(pv(p, 0), 8).max(1);
+        let trig: Vec<Event> = input(i, 0).events().iter().filter(|e| is_trigger(e)).take(MAX_EVENTS).copied().collect();
+        for _ in &trig {
+            if self.started {
+                self.step = (self.step + 1) % steps;
+            }
+            self.started = true;
+        }
+        self.step %= steps;
+        set(o, 0, Value::Control(pv(p, 1 + self.step)));
+        set(o, 1, Value::Events(trig));
+    }
+}
+
+/// Note-offs waiting for their time.
+struct Notes {
+    pending: Vec<(f64, u8)>,
+}
+
+fn notes(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Notes { pending: Vec::new() })
+}
+
+impl Processor for Notes {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let end = cx.time + cx.dt.max(0.0);
+        let mut out = Vec::new();
+        self.pending.retain(|(at, key)| {
+            if *at < end || !at.is_finite() {
+                out.push(Note { at: *at, key: *key, velocity: 0.0, on: false });
+                false
+            } else {
+                true
+            }
+        });
+        let key = ctl(i, 1, pv(p, 0)).round().clamp(0.0, 127.0) as u8;
+        let velocity = pv(p, 2) as f32;
+        for e in input(i, 0).events().iter().filter(|e| is_trigger(e)).take(64) {
+            let at = if e.at.is_finite() { e.at } else { cx.time };
+            out.push(Note { at, key, velocity: velocity * e.value.min(1.0) as f32, on: true });
+            if self.pending.len() < MAX_EVENTS {
+                self.pending.push((at + pv(p, 1), key));
+            }
+        }
+        set(o, 0, Value::Midi(out));
+    }
+}
+
+struct Text;
+
+fn text(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Text)
+}
+
+impl Processor for Text {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let digits = count(pv(p, 0), 8);
+        let s = match input(i, 0).control() {
+            Some(v) => format!("{v:.digits$}"),
+            None => "-".into(),
+        };
+        set(o, 0, Value::Data(Arc::from(s)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> Setup {
+        Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 3 }
+    }
+
+    #[test]
+    fn a_metronome_ticks_on_the_beat() {
+        let mut m = metro(&setup());
+        let mut total = 0;
+        for k in 0..2000 {
+            let mut o = vec![Value::None];
+            m.process(&Cx::at(f64::from(k) / 1000.0, 0.001, 0), &[1.0, 1.0], &[], &mut o);
+            total += o[0].events().len();
+        }
+        assert_eq!(total, 4, "two seconds at 120 BPM");
+    }
+
+    #[test]
+    fn an_envelope_rises_and_falls() {
+        let mut env = adsr(&setup());
+        let trig = Value::Events(vec![Event { at: 0.0, value: 1.0 }]);
+        let p = [0.01, 0.05, 0.5, 0.05, 0.1];
+        let mut o = vec![Value::None];
+        let mut max = 0.0f64;
+        for k in 0..1000 {
+            let ins: [&Value; 1] = [if k == 0 { &trig } else { &crate::NONE }];
+            env.process(&Cx::at(f64::from(k) / 1000.0, 0.001, 0), &p, &ins, &mut o);
+            max = max.max(o[0].control().unwrap());
+        }
+        assert!(max > 0.95);
+        assert!(o[0].control().unwrap() < 0.01);
+    }
+
+    #[test]
+    fn the_sequencer_steps_and_notes_end() {
+        let mut s = sequencer(&setup());
+        let trig = Value::Events(vec![Event { at: 0.0, value: 1.0 }]);
+        let p = [3.0, 10.0, 20.0, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let mut o = vec![Value::None, Value::None];
+            s.process(&Cx::at(0.0, 0.001, 0), &p, &[&trig], &mut o);
+            seen.push(o[0].control().unwrap());
+        }
+        assert_eq!(seen, vec![10.0, 20.0, 30.0, 10.0]);
+        let mut n = notes(&setup());
+        let mut o = vec![Value::None];
+        n.process(&Cx::at(0.0, 0.001, 0), &[60.0, 0.01, 1.0], &[&trig], &mut o);
+        assert!(o[0].notes()[0].on);
+        n.process(&Cx::at(0.02, 0.001, 0), &[60.0, 0.01, 1.0], &[], &mut o);
+        assert!(!o[0].notes()[0].on);
+    }
+}

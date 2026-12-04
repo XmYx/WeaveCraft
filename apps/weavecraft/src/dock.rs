@@ -4,8 +4,10 @@
 //! and the inspector on the right, and the timeline under the main view. Panels can be moved,
 //! tabbed, floated and closed; switching workspaces keeps each one's arrangement.
 //!
-//! In phase 1 every panel body is an empty state that says what arrives there and in which
-//! roadmap phase (docs/ROADMAP.md).
+//! The graph, browser (node library), inspector, output, timeline (transport) and history run on
+//! the engine now; the Spectrogram, Footage and Splat View main views show the live output
+//! until their own editors land, and Sound Models lists the Foley nodes. The rest are empty
+//! states that say what arrives there and in which roadmap phase (docs/ROADMAP.md).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,7 +18,7 @@ use craft_ui::contract::{Bind, BodyCx, PlainData, SizeLimits, Tracked};
 use craft_ui::docking::{DockConfig, DockPanels, PanelSpec, PanelSpecs};
 use craft_ui::patterns::dock::DockArea;
 use egui::Ui;
-use weavecraft_core::{Clock, Workspace};
+use weavecraft_core::Workspace;
 
 use crate::app::WeaveApp;
 
@@ -85,20 +87,20 @@ impl Pane {
     /// What the panel will hold, and when (the empty state's text).
     pub fn hint(self) -> String {
         match self {
-            Pane::Graph => tl!("Nodes, ports and wires, coloured by clock. Node families arrive with the engine core (phase 2)."),
-            Pane::Inspector => tl!("The selected node's parameters (phase 2)."),
-            Pane::Browser => tl!("Media, models and node presets (phase 3)."),
+            Pane::Graph => tl!("Nodes, ports and wires, coloured by clock."),
+            Pane::Inspector => tl!("The selected node's parameters."),
+            Pane::Browser => tl!("The node library; media, models and presets follow (phase 3)."),
             Pane::History => tl!("Every step of the shared undo history."),
-            Pane::Timeline => tl!("One transport for samples, frames and MIDI, on exact ticks (phase 2)."),
-            Pane::Output => tl!("Live output viewers and mapped outputs (phase 3)."),
+            Pane::Timeline => tl!("One transport for samples, frames and MIDI; the timeline of clips follows (phase 3)."),
+            Pane::Output => tl!("The live output; mapped outputs follow (phase 3)."),
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
-            Pane::Spectrogram => tl!("Spectral layers and note objects (phase 4)."),
+            Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
             Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
-            Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay (phase 5)."),
+            Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
-            Pane::Models => tl!("Impact, footstep and material models (phase 7)."),
+            Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
-            Pane::SplatView => tl!("Gaussian splats: train, select, edit and render (phase 6)."),
+            Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
             Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
         }
         .to_string()
@@ -212,10 +214,20 @@ struct Bodies<'a> {
 impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
         match pane {
-            Pane::Graph => graph_body(self.app, ui),
+            Pane::Graph => crate::graph_view::show(self.app, ui),
             other => {
                 egui::Frame::new().inner_margin(PANEL_MARGIN).show(ui, |ui| match other {
                     Pane::History => history_body(self.app, ui),
+                    Pane::Browser => crate::panels::library(self.app, ui, None),
+                    Pane::Models => crate::panels::models(self.app, ui),
+                    Pane::Inspector => crate::panels::inspector(self.app, ui),
+                    Pane::Output => crate::panels::output(self.app, ui),
+                    Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                        crate::panels::transport(self.app, ui);
+                        ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
+                        crate::panels::preview(self.app, ui);
+                    }
                     _ => empty_state(self.app, ui, *other),
                 });
             }
@@ -257,45 +269,6 @@ const PANEL_MARGIN: egui::Margin = egui::Margin { left: 10, right: 10, top: 8, b
 fn empty_state(app: &WeaveApp, ui: &mut Ui, pane: Pane) {
     let pal = app.theme.palette(app.light);
     ui.label(egui::RichText::new(pane.hint()).color(pal.weak));
-}
-
-/// The node editor: an empty canvas with its dot grid, the graph's counts, and the clock legend
-/// (the colours ports and wires will carry).
-fn graph_body(app: &WeaveApp, ui: &mut Ui) {
-    let pal = app.theme.palette(app.light);
-    let rect = ui.available_rect_before_wrap();
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, pal.canvas);
-    let dot = pal.weak.gamma_multiply(0.35);
-    let step = 24.0;
-    let mut y = rect.top() + step;
-    let mut dots = 0usize;
-    while y < rect.bottom() && dots < 20_000 {
-        let mut x = rect.left() + step;
-        while x < rect.right() && dots < 20_000 {
-            painter.circle_filled(egui::pos2(x, y), 1.0, dot);
-            x += step;
-            dots += 1;
-        }
-        y += step;
-    }
-    let g = &app.session.document().graph;
-    let inner = rect.shrink2(egui::vec2(f32::from(PANEL_MARGIN.left), f32::from(PANEL_MARGIN.top)));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-        let counts = tlf!("{nodes} nodes · {wires} wires", nodes = g.node_count(), wires = g.edges().len());
-        ui.label(egui::RichText::new(if g.is_empty() { tl!("Empty graph").to_string() } else { counts }).color(pal.weak));
-        ui.label(egui::RichText::new(Pane::Graph.hint()).color(pal.weak));
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            for c in Clock::ALL {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, pal.clock(c));
-                ui.label(egui::RichText::new(c.label()).color(pal.weak));
-                ui.add_space(6.0);
-            }
-        });
-    });
-    ui.allocate_rect(rect, egui::Sense::hover());
 }
 
 fn history_body(app: &WeaveApp, ui: &mut Ui) {

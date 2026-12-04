@@ -1,6 +1,6 @@
 # WeaveCraft specification
 
-> **Last updated:** 2026-12-03 · **Change:** major (first version) · **Stage:** phase 1 (skeleton)
+> **Last updated:** 2026-12-04 · **Change:** minor (engine core, first pass) · **Stage:** phase 2 (engine core)
 
 WeaveCraft is a clean-room Rust app in the Craft suite: **one real-time, multi-rate node engine
 and five workspaces on it** — Live, Spectral, Track, Foley and Splat. This file says what the app
@@ -150,11 +150,40 @@ match or one side is `any`. An input takes one wire; an output feeds many.
 All five share the Browser, Inspector, History and Timeline panels. The Graph is the Live main
 view and a bottom tab in the other four, so the graph is always one click away.
 
-Node type ids are `<family>.<name>`, for example `live.osc`, `spectral.declick`, `track.planar`,
-`foley.impact` or `splat.crop`. A family is a Rust module that registers its node types: ports,
-clock, parameters with ranges, and a process function per clock. A `NodeSpec` with an unknown
-`kind` still loads, shows as a placeholder and keeps its parameters, so a file from a newer build
-loses nothing.
+Node type ids are `<family>.<name>`, for example `audio.osc`, `spectral.gate`, `track.follow`,
+`foley.impact` or `splat.crop`. A family is a Rust module of `weavecraft-nodes` that registers
+its node types (`NodeDef`): ports, clock, parameters with ranges and choices, and a `Processor`
+that the scheduler calls on the node's clock. A `NodeSpec` with an unknown `kind` still loads,
+shows as a placeholder, keeps its parameters and does nothing (the runner reports it), so a file
+from a newer build loses nothing.
+
+### 5.1 Node families (built: `weavecraft-nodes`, 2026-12-04)
+
+| Family | Clock | Node types |
+|---|---|---|
+| Audio | audio | oscillator, noise, gain, mixer, filter, echo, level follower, audio out |
+| Effects | audio | every mono-usable craft-audio-dsp effect as `fx.<id>`: EQs, dynamics, delays, reverbs, modulation, pitch, and the restoration set (de-noise, de-hum, de-click, de-reverb, de-ess); restoration and pitch list under Spectral |
+| Control | control | value, LFO (tempo-sync), envelope, map range, math, smooth, note to Hz |
+| Events | control | metronome (tempo-synced), counter, random, eight-step sequencer |
+| MIDI | control, audio | trigger to notes; eight-voice poly synth |
+| Texture | render | solid, gradient, fractal noise, circle, blend (five modes), transform, levels and hue, feedback, scope, spectrum view, texture out |
+| Geometry | render | grid, sphere, 3D transform, noise displace, point renderer |
+| Splat | render | splat cloud, points to splats, transform (turns each Gaussian), crop box, floater removal, EWA renderer with depth sort |
+| Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect |
+| Track | render | Harris features, template point tracker, track overlay |
+| Physics | physics | bouncing ball with contact events, particle emitter |
+| Foley | audio | modal impact (four materials), footsteps (four surfaces), wind, rain |
+| Data | control | value to text |
+
+Every processor is tested alone, and one test feeds every node type wrong-kind, NaN and extreme
+inputs and parameters; nothing may panic and audio stays finite. Six templates
+(`weavecraft_nodes::demos`) wire the families together and run end to end in the scheduler's
+tests: a step synth, audio-reactive visuals, a bouncing ball striking metal, a splat orbit, a
+tracked point playing pitch, and a spectral clean-up.
+
+Texture, geometry and splat rendering is on the CPU in this pass so every node is testable
+headless; the wgpu path (craft-gpu) replaces the pixel loops behind the same node types, and the
+CPU splat renderer stays as the reference the GPU one must match.
 
 **Algorithm sources** (clean room, from papers):
 
@@ -173,14 +202,14 @@ loses nothing.
 | L0 | `weavecraft-core` | clocks, data kinds, workspaces, limits, name cleaning | built |
 | L1 | `weavecraft-graph` | `Document`, `Graph`, `Node`, `Port`, `Edge`, `Transport`, checked edits | built |
 | L2 | `weavecraft-format` | `.weave` read/write, bounded and atomic | built |
-| L3 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
-| L3 | `weavecraft-sched` | per-clock plan compiler, clock threads, crossings | phase 2 |
+| L3 | `weavecraft-nodes` | node registry, values on wires, processors, templates | built (first families) |
+| L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
+| L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
 | L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
-| L3 | `weavecraft-nodes-*` | node families, one crate per workspace family | phases 2–7 |
-| L4 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server) | built (stub) |
-| L5 | `apps/weavecraft` | egui shell: theme, docking, workspaces, panels | built (shell) |
-| L5 | `apps/weavecraft-cli` | headless: `new`, `info`, `run`, `mcp` | built |
+| L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): documents, node types, add, apply, templates, render | built |
+| L7 | `apps/weavecraft` | egui shell: theme, docking, workspaces; node editor, library, inspector, live preview | built (first editor) |
+| L7 | `apps/weavecraft-cli` | headless: `new [--template]`, `info`, `run`, `nodes`, `templates`, `render`, `mcp` | built |
 | — | `xtask` | `ci`, `layers`, `parity`, `assets`, `progress`, `licenses` | built |
 
 ### 6.1 craft-libs crates used
@@ -199,7 +228,8 @@ theme, GPU and host crates, so upstream is pinned.
 | Settings, menus, keys, dialogs | craft-settings, craft-menu, craft-keymap, craft-dialogs, craft-quit | phase 2 |
 | GPU | craft-gpu, craft-gpu-wgpu | phase 2 |
 | Time | craft-time, craft-timeline (OTIO) | phase 2 |
-| Audio | craft-audio (codecs), craft-audio-dsp (EQ, dynamics, convolution, denoise, de-reverb, pitch and formant shift), craft-midi | phases 2–4 |
+| Audio | craft-audio-dsp (oscillators, biquads and every effect as a node), craft-audio (WAV export), craft-png (frames) | used |
+| Audio, later | craft-audio decoders, craft-midi | phases 2–4 |
 | Video and images | craft-media, craft-video, craft-frame, craft-exr, craft-dpx, craft-cms | phases 3–5 |
 | 3D | craft-mesh, craft-usd, craft-materialx | phases 5–6 |
 | AI | craft-ai-core (connections, jobs, consent) | phase 3 |
@@ -226,7 +256,9 @@ proposed back to craft-libs under house rule 16.
 - it depends only on WeaveCraft crates in the layers below it.
 
 GPU work below the UI layer goes through craft-gpu (wgpu), never egui-wgpu. The node families
-depend on core, graph and the scheduler's node trait, never on the engine's `Session` or the apps.
+depend on core and graph only; the scheduler on the node families; neither knows the engine's
+`Session` or the apps. The layer order is core → graph → format → nodes → sched → engine → mcp →
+apps.
 
 ## 8. AI and model policy
 

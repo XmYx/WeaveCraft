@@ -1,0 +1,589 @@
+//! Texture nodes on the render clock: generators, compositing, transforms, colour, feedback,
+//! audio and spectrum viewers and the texture output.
+//!
+//! Phase 2 renders on the CPU so every node is testable headless; the wgpu path (craft-gpu)
+//! replaces the per-pixel loops behind the same node types (docs/ROADMAP.md, M2 slice 5).
+
+use std::sync::Arc;
+
+use weavecraft_core::{Clock, DataKind as K, Workspace};
+
+use crate::{Cx, Family, Image, NodeDef, Place, Processor, Setup, Value, count, ctl, input, pv, set, side};
+
+const fn place() -> Place {
+    Place { family: Family::Texture, workspace: Workspace::Live, clock: Clock::Render }
+}
+
+pub(crate) fn defs(v: &mut Vec<NodeDef>) {
+    v.push(
+        NodeDef::new("texture.solid", "Solid Colour", place(), "A texture of one colour.", solid)
+            .o("out", K::Texture)
+            .p("r", "Red", 0.1, 0.0, 1.0)
+            .p("g", "Green", 0.1, 0.0, 1.0)
+            .p("b", "Blue", 0.12, 0.0, 1.0)
+            .p("a", "Alpha", 1.0, 0.0, 1.0)
+            .size(),
+    );
+    v.push(
+        NodeDef::new("texture.gradient", "Gradient", place(), "A two-colour ramp: horizontal, vertical or radial.", gradient)
+            .i("offset", K::Control)
+            .o("out", K::Texture)
+            .c("shape", "Shape", 0, &["Horizontal", "Vertical", "Radial"])
+            .p("r0", "From red", 0.02, 0.0, 1.0)
+            .p("g0", "From green", 0.02, 0.0, 1.0)
+            .p("b0", "From blue", 0.1, 0.0, 1.0)
+            .p("r1", "To red", 0.5, 0.0, 1.0)
+            .p("g1", "To green", 0.1, 0.0, 1.0)
+            .p("b1", "To blue", 0.4, 0.0, 1.0)
+            .size(),
+    );
+    v.push(
+        NodeDef::new("texture.noise", "Noise", place(), "Animated fractal value noise.", noise)
+            .i("speed", K::Control)
+            .o("out", K::Texture)
+            .plog("scale", "Scale", 4.0, 0.1, 200.0)
+            .p("speed", "Speed", 0.3, 0.0, 20.0)
+            .p("octaves", "Octaves", 3.0, 1.0, 6.0)
+            .p("seed", "Seed", 0.0, 0.0, 1.0e6)
+            .size(),
+    );
+    v.push(
+        NodeDef::new("texture.shape", "Circle", place(), "A soft-edged circle; its radius and position can follow control inputs.", shape)
+            .i("radius", K::Control)
+            .i("x", K::Control)
+            .i("y", K::Control)
+            .o("out", K::Texture)
+            .p("x", "X", 0.5, -1.0, 2.0)
+            .p("y", "Y", 0.5, -1.0, 2.0)
+            .p("radius", "Radius", 0.2, 0.0, 2.0)
+            .p("soft", "Softness", 0.02, 0.0, 1.0)
+            .p("r", "Red", 1.0, 0.0, 1.0)
+            .p("g", "Green", 0.55, 0.0, 1.0)
+            .p("b", "Blue", 0.2, 0.0, 1.0)
+            .size(),
+    );
+    v.push(
+        NodeDef::new("texture.blend", "Blend", place(), "Composites b over a with a blend mode and amount.", blend)
+            .i("a", K::Texture)
+            .i("b", K::Texture)
+            .i("amount", K::Control)
+            .o("out", K::Texture)
+            .c("mode", "Mode", 0, &["Over", "Add", "Multiply", "Screen", "Difference"])
+            .p("amount", "Amount", 1.0, 0.0, 1.0),
+    );
+    v.push(
+        NodeDef::new("texture.transform", "Transform", place(), "Moves, scales and rotates a texture.", transform)
+            .i("in", K::Texture)
+            .i("rotate", K::Control)
+            .o("out", K::Texture)
+            .p("x", "Move X", 0.0, -2.0, 2.0)
+            .p("y", "Move Y", 0.0, -2.0, 2.0)
+            .plog("scale", "Scale", 1.0, 0.01, 100.0)
+            .p("rotate", "Rotate (°)", 0.0, -3600.0, 3600.0)
+            .c("edge", "Edges", 0, &["Transparent", "Repeat"]),
+    );
+    v.push(
+        NodeDef::new("texture.levels", "Levels", place(), "Brightness, contrast, saturation and hue.", levels)
+            .i("in", K::Texture)
+            .i("brightness", K::Control)
+            .o("out", K::Texture)
+            .p("brightness", "Brightness", 0.0, -1.0, 1.0)
+            .p("contrast", "Contrast", 1.0, 0.0, 4.0)
+            .p("saturation", "Saturation", 1.0, 0.0, 4.0)
+            .p("hue", "Hue shift (°)", 0.0, -180.0, 180.0)
+            .c("invert", "Invert", 0, &["Off", "On"]),
+    );
+    v.push(
+        NodeDef::new("texture.feedback", "Feedback", place(), "Mixes each frame with the last one, moved and faded: trails and tunnels.", feedback)
+            .i("in", K::Texture)
+            .o("out", K::Texture)
+            .p("decay", "Decay", 0.9, 0.0, 0.999)
+            .p("zoom", "Zoom", 1.01, 0.5, 2.0)
+            .p("rotate", "Rotate (°)", 0.5, -45.0, 45.0),
+    );
+    v.push(
+        NodeDef::new("texture.scope", "Scope", place(), "Draws the latest audio block as a waveform.", scope)
+            .i("audio", K::Audio)
+            .o("out", K::Texture)
+            .p("gain", "Gain", 1.0, 0.0, 16.0)
+            .p("r", "Red", 0.4, 0.0, 1.0)
+            .p("g", "Green", 0.9, 0.0, 1.0)
+            .p("b", "Blue", 1.0, 0.0, 1.0)
+            .size(),
+    );
+    v.push(
+        NodeDef::new("texture.spectrum", "Spectrum View", place(), "Draws a spectrum as bars on a log frequency axis.", spectrum_view)
+            .i("spectrum", K::Spectrum)
+            .o("out", K::Texture)
+            .p("floor", "Floor (dB)", -90.0, -160.0, -10.0)
+            .p("bars", "Bars", 64.0, 4.0, 512.0)
+            .size(),
+    );
+    v.push(NodeDef::new("texture.out", "Texture Out", place(), "The document's video output.", out).i("in", K::Texture));
+}
+
+fn emit(o: &mut [Value], img: Image) {
+    set(o, 0, Value::Texture(Arc::new(img)));
+}
+
+/// The width and height parameters at `w` and `w + 1`.
+fn size(p: &[f64], w: usize) -> (u32, u32) {
+    (side(pv(p, w)), side(pv(p, w + 1)))
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// The centre of pixel `k` of a `w`-wide image, in normalized coordinates.
+fn uv(k: usize, w: u32, h: u32) -> (f32, f32) {
+    let w = w.max(1) as usize;
+    (((k % w) as f32 + 0.5) / w as f32, ((k / w) as f32 + 0.5) / h.max(1) as f32)
+}
+
+// --- generators ---
+
+struct Solid;
+
+fn solid(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Solid)
+}
+
+impl Processor for Solid {
+    fn process(&mut self, _: &Cx, p: &[f64], _: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 4);
+        emit(o, Image::filled(w, h, [pv(p, 0) as f32, pv(p, 1) as f32, pv(p, 2) as f32, pv(p, 3) as f32]));
+    }
+}
+
+struct Gradient;
+
+fn gradient(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Gradient)
+}
+
+impl Processor for Gradient {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 7);
+        let a = [pv(p, 1) as f32, pv(p, 2) as f32, pv(p, 3) as f32];
+        let b = [pv(p, 4) as f32, pv(p, 5) as f32, pv(p, 6) as f32];
+        let shift = ctl(i, 0, 0.0) as f32;
+        let shift = if shift.is_finite() { shift } else { 0.0 };
+        let mode = count(pv(p, 0), 2);
+        let aspect = w as f32 / h as f32;
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (x, y) = uv(k, w, h);
+            let t = match mode {
+                0 => x,
+                1 => y,
+                _ => (((x - 0.5) * aspect).powi(2) + (y - 0.5).powi(2)).sqrt() * 2.0,
+            };
+            let t = (t + shift).clamp(-1.0e6, 1.0e6).rem_euclid(1.0);
+            *px = [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t), 1.0];
+        }
+        emit(o, img);
+    }
+}
+
+/// A hash of three lattice coordinates to 0..1.
+fn hash3(x: i64, y: i64, z: i64, seed: u64) -> f32 {
+    let mut h =
+        (x as u64).wrapping_mul(0x9E37_79B1_85EB_CA87) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (z as u64).wrapping_mul(0x1656_67B1_9E37_79F9) ^ seed;
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h ^= h >> 33;
+    (h >> 40) as f32 / (1u64 << 24) as f32
+}
+
+fn smoothstep(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Smooth value noise in 0..1.
+pub(crate) fn value_noise(x: f32, y: f32, z: f32, seed: u64) -> f32 {
+    let clean = |v: f32| if v.is_finite() { v.clamp(-1.0e6, 1.0e6) } else { 0.0 };
+    let (x, y, z) = (clean(x), clean(y), clean(z));
+    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
+    let (tx, ty, tz) = (smoothstep(x - fx), smoothstep(y - fy), smoothstep(z - fz));
+    let (ix, iy, iz) = (fx as i64, fy as i64, fz as i64);
+    let c = |dx, dy, dz| hash3(ix + dx, iy + dy, iz + dz, seed);
+    let x00 = lerp(c(0, 0, 0), c(1, 0, 0), tx);
+    let x10 = lerp(c(0, 1, 0), c(1, 1, 0), tx);
+    let x01 = lerp(c(0, 0, 1), c(1, 0, 1), tx);
+    let x11 = lerp(c(0, 1, 1), c(1, 1, 1), tx);
+    lerp(lerp(x00, x10, ty), lerp(x01, x11, ty), tz)
+}
+
+/// Fractal noise in 0..1.
+pub(crate) fn fractal(x: f32, y: f32, z: f32, octaves: usize, seed: u64) -> f32 {
+    let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
+    for o in 0..octaves.clamp(1, 8) {
+        sum += value_noise(x * freq, y * freq, z, seed.wrapping_add(o as u64)) * amp;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    sum / norm
+}
+
+struct Noise;
+
+fn noise(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Noise)
+}
+
+impl Processor for Noise {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 4);
+        let scale = pv(p, 0) as f32;
+        let z = (cx.time * ctl(i, 0, pv(p, 1))) as f32;
+        let z = if z.is_finite() { z % 65_536.0 } else { 0.0 };
+        let octaves = count(pv(p, 2), 6).max(1);
+        let seed = pv(p, 3) as u64;
+        let aspect = w as f32 / h as f32;
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (x, y) = uv(k, w, h);
+            let n = fractal(x * scale * aspect, y * scale, z, octaves, seed);
+            *px = [n, n, n, 1.0];
+        }
+        emit(o, img);
+    }
+}
+
+struct Shape;
+
+fn shape(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Shape)
+}
+
+impl Processor for Shape {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 7);
+        let px_ = ctl(i, 1, pv(p, 0)) as f32;
+        let py = ctl(i, 2, pv(p, 1)) as f32;
+        let r = ctl(i, 0, pv(p, 2)).clamp(0.0, 4.0) as f32;
+        let soft = (pv(p, 3) as f32).max(1e-4);
+        let col = [pv(p, 4) as f32, pv(p, 5) as f32, pv(p, 6) as f32];
+        let aspect = w as f32 / h as f32;
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (x, y) = uv(k, w, h);
+            let d = (((x - px_) * aspect).powi(2) + (y - py).powi(2)).sqrt();
+            let a = ((r - d) / soft + 0.5).clamp(0.0, 1.0);
+            *px = [col[0], col[1], col[2], if a.is_finite() { a } else { 0.0 }];
+        }
+        emit(o, img);
+    }
+}
+
+// --- compositing and filters ---
+
+struct Blend;
+
+fn blend(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Blend)
+}
+
+impl Processor for Blend {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (a, b) = (input(i, 0).texture(), input(i, 1).texture());
+        let amount = ctl(i, 2, pv(p, 1)).clamp(0.0, 1.0) as f32;
+        let mode = count(pv(p, 0), 4);
+        let Some(base) = a.or(b) else { return };
+        let (w, h) = (base.width, base.height);
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (u, v) = uv(k, w, h);
+            let pa = a.map_or([0.0; 4], |t| t.sample(u, v));
+            let pb = b.map_or([0.0; 4], |t| t.sample(u, v));
+            let t = pb[3] * amount;
+            let mut out = [0.0; 4];
+            for ((o, x), y) in out.iter_mut().zip(pa).zip(pb).take(3) {
+                let mixed = match mode {
+                    0 => y,
+                    1 => x + y,
+                    2 => x * y,
+                    3 => 1.0 - (1.0 - x) * (1.0 - y),
+                    _ => (x - y).abs(),
+                };
+                *o = lerp(x, mixed, t);
+            }
+            out[3] = (pa[3] + t * (1.0 - pa[3])).clamp(0.0, 1.0);
+            *px = out;
+        }
+        emit(o, img);
+    }
+}
+
+/// A move, a scale and a rotation (radians) about the centre.
+#[derive(Clone, Copy)]
+struct Affine {
+    mx: f32,
+    my: f32,
+    scale: f32,
+    rot: f32,
+}
+
+/// Samples `src` where the inverse of `t` takes `(u, v)`.
+fn warp(src: &Image, u: f32, v: f32, t: Affine, repeat: bool) -> [f32; 4] {
+    let aspect = src.width as f32 / src.height as f32;
+    let (x, y) = ((u - 0.5 - t.mx) * aspect, v - 0.5 - t.my);
+    let (s, c) = (-t.rot).sin_cos();
+    let (x, y) = ((x * c - y * s) / t.scale, (x * s + y * c) / t.scale);
+    let (u2, v2) = (x / aspect + 0.5, y + 0.5);
+    if repeat {
+        src.sample(u2.rem_euclid(1.0), v2.rem_euclid(1.0))
+    } else if (0.0..=1.0).contains(&u2) && (0.0..=1.0).contains(&v2) {
+        src.sample(u2, v2)
+    } else {
+        [0.0; 4]
+    }
+}
+
+fn finite_or(v: f32, d: f32) -> f32 {
+    if v.is_finite() { v } else { d }
+}
+
+struct Transform;
+
+fn transform(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Transform)
+}
+
+impl Processor for Transform {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let Some(src) = input(i, 0).texture() else { return };
+        let rot = finite_or((ctl(i, 1, pv(p, 3)) as f32).to_radians(), 0.0);
+        let t = Affine { mx: pv(p, 0) as f32, my: pv(p, 1) as f32, scale: (pv(p, 2) as f32).max(1e-3), rot };
+        let repeat = pv(p, 4) >= 0.5;
+        let (w, h) = (src.width, src.height);
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (u, v) = uv(k, w, h);
+            *px = warp(src, u, v, t, repeat);
+        }
+        emit(o, img);
+    }
+}
+
+struct Levels;
+
+fn levels(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Levels)
+}
+
+/// Rotates an RGB colour's hue by `deg` degrees about the grey axis.
+fn hue_rotate(c: [f32; 3], deg: f32) -> [f32; 3] {
+    let (s, co) = deg.to_radians().sin_cos();
+    let k: f32 = 1.0 / 3.0;
+    let sq = k.sqrt();
+    let m = |a: f32, b: f32, cc: f32| -> f32 { a * (co + (1.0 - co) * k) + b * (k * (1.0 - co) - sq * s) + cc * (k * (1.0 - co) + sq * s) };
+    [m(c[0], c[1], c[2]), m(c[1], c[2], c[0]), m(c[2], c[0], c[1])]
+}
+
+impl Processor for Levels {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let Some(src) = input(i, 0).texture() else { return };
+        let bright = finite_or(ctl(i, 1, pv(p, 0)) as f32, 0.0);
+        let (contrast, sat, hue, invert) = (pv(p, 1) as f32, pv(p, 2) as f32, pv(p, 3) as f32, pv(p, 4) >= 0.5);
+        let mut img = (**src).clone();
+        for px in img.px.iter_mut() {
+            let mut c = [px[0], px[1], px[2]];
+            if hue.abs() > 1e-3 {
+                c = hue_rotate(c, hue);
+            }
+            let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            for v in c.iter_mut() {
+                let mut x = lerp(l, *v, sat);
+                x = (x - 0.5) * contrast + 0.5 + bright;
+                if invert {
+                    x = 1.0 - x;
+                }
+                *v = if x.is_finite() { x.clamp(0.0, 64.0) } else { 0.0 };
+            }
+            *px = [c[0], c[1], c[2], px[3]];
+        }
+        emit(o, img);
+    }
+}
+
+struct Feedback {
+    last: Option<Arc<Image>>,
+}
+
+fn feedback(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Feedback { last: None })
+}
+
+impl Processor for Feedback {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let src = input(i, 0).texture();
+        let t = Affine { mx: 0.0, my: 0.0, scale: (pv(p, 1) as f32).max(0.01), rot: (pv(p, 2) as f32).to_radians() };
+        let decay = pv(p, 0) as f32;
+        let Some((w, h)) = src.or(self.last.as_ref()).map(|b| (b.width, b.height)) else { return };
+        let last = self.last.as_ref().filter(|l| l.width == w && l.height == h);
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (u, v) = uv(k, w, h);
+            let prev = last.map_or([0.0; 4], |l| warp(l, u, v, t, false));
+            let cur = src.map_or([0.0; 4], |s| s.sample(u, v));
+            let a = cur[3].clamp(0.0, 1.0);
+            for ((d, c), pr) in px.iter_mut().zip(cur).zip(prev).take(3) {
+                *d = finite_or(c * a + pr * decay * (1.0 - a), 0.0);
+            }
+            px[3] = finite_or(a + prev[3] * decay * (1.0 - a), 0.0).clamp(0.0, 1.0);
+        }
+        let img = Arc::new(img);
+        self.last = Some(img.clone());
+        set(o, 0, Value::Texture(img));
+    }
+}
+
+// --- viewers ---
+
+/// Draws a line between two points given in pixels.
+pub(crate) fn line(img: &mut Image, a: (f32, f32), b: (f32, f32), c: [f32; 4]) {
+    if !(a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()) {
+        return;
+    }
+    let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs()).ceil() as usize).clamp(1, 8192);
+    for s in 0..=steps {
+        let t = s as f32 / steps as f32;
+        let (x, y) = (lerp(a.0, b.0, t), lerp(a.1, b.1, t));
+        if x >= 0.0 && y >= 0.0 && (x as u32) < img.width && (y as u32) < img.height {
+            let k = y as usize * img.width as usize + x as usize;
+            if let Some(px) = img.px.get_mut(k) {
+                *px = c;
+            }
+        }
+    }
+}
+
+struct Scope;
+
+fn scope(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Scope)
+}
+
+impl Processor for Scope {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 4);
+        let mut img = Image::filled(w, h, [0.0, 0.0, 0.0, 1.0]);
+        let gain = pv(p, 0) as f32;
+        let c = [pv(p, 1) as f32, pv(p, 2) as f32, pv(p, 3) as f32, 1.0];
+        let mid = h as f32 / 2.0;
+        line(&mut img, (0.0, mid), (w as f32, mid), [0.15, 0.15, 0.15, 1.0]);
+        if let Some(a) = input(i, 0).audio().filter(|a| a.len() > 1) {
+            let n = a.len();
+            let mut prev = None;
+            for x in 0..w {
+                let k = (x as usize * (n - 1)) / (w as usize).max(1);
+                let s = crate::finite(a.get(k).copied().unwrap_or(0.0)) * gain;
+                let y = mid - s.clamp(-1.0, 1.0) * (mid - 1.0);
+                if let Some(pr) = prev {
+                    line(&mut img, pr, (x as f32, y), c);
+                }
+                prev = Some((x as f32, y));
+            }
+        }
+        emit(o, img);
+    }
+}
+
+struct SpectrumView;
+
+fn spectrum_view(_: &Setup) -> Box<dyn Processor> {
+    Box::new(SpectrumView)
+}
+
+impl Processor for SpectrumView {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let (w, h) = size(p, 2);
+        let mut img = Image::filled(w, h, [0.0, 0.0, 0.0, 1.0]);
+        let floor = (pv(p, 0) as f32).min(-1.0);
+        let bars = count(pv(p, 1), 512).max(1);
+        if let Some(s) = input(i, 0).spectrum().filter(|s| s.mags.len() > 2) {
+            let n = s.mags.len();
+            let bw = w as f32 / bars as f32;
+            for b in 0..bars {
+                // log-spaced bins from bin 1 to Nyquist
+                let lo = ((n as f32).powf(b as f32 / bars as f32) as usize).max(1);
+                let hi = ((n as f32).powf((b + 1) as f32 / bars as f32) as usize).max(lo + 1).min(n);
+                let m = s.mags.get(lo..hi).map_or(0.0, |r| r.iter().fold(0.0f32, |a, v| a.max(finite_or(*v, 0.0))));
+                let db = 20.0 * m.max(1e-9).log10();
+                let t = ((db - floor) / -floor).clamp(0.0, 1.0);
+                let top = h as f32 * (1.0 - t);
+                let col = [0.2 + 0.8 * t, 0.5, 1.0 - 0.6 * t, 1.0];
+                let x0 = b as f32 * bw;
+                let mut x = x0;
+                while x < x0 + bw.max(1.0) - 0.5 {
+                    line(&mut img, (x, h as f32), (x, top), col);
+                    x += 1.0;
+                }
+            }
+        }
+        emit(o, img);
+    }
+}
+
+struct Out {
+    frame: Value,
+}
+
+fn out(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Out { frame: Value::None })
+}
+
+impl Processor for Out {
+    fn process(&mut self, _: &Cx, _: &[f64], i: &[&Value], _: &mut [Value]) {
+        self.frame = match input(i, 0).texture() {
+            Some(t) => Value::Texture(t.clone()),
+            None => Value::None,
+        };
+    }
+
+    fn tap(&self) -> Option<&Value> {
+        Some(&self.frame)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(f: fn(&Setup) -> Box<dyn Processor>, p: &[f64], ins: &[&Value]) -> Value {
+        let mut proc = f(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        let mut o = vec![Value::None];
+        proc.process(&Cx::at(0.5, 1.0 / 60.0, 0), p, ins, &mut o);
+        o.remove(0)
+    }
+
+    #[test]
+    fn a_circle_over_a_solid_composites() {
+        let bg = run(solid, &[0.0, 0.0, 1.0, 1.0, 32.0, 32.0], &[]);
+        let dot = run(shape, &[0.5, 0.5, 0.25, 0.01, 1.0, 0.0, 0.0, 32.0, 32.0], &[]);
+        let out = run(blend, &[0.0, 1.0], &[&bg, &dot]);
+        let img = out.texture().unwrap();
+        assert_eq!(img.get(16, 16), [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(img.get(0, 0), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn noise_moves_with_time_and_stays_in_range() {
+        let n = run(noise, &[4.0, 1.0, 3.0, 0.0, 32.0, 32.0], &[]);
+        let img = n.texture().unwrap();
+        assert!(img.px.iter().all(|p| (0.0..=1.0).contains(&p[0])));
+        let m = img.mean()[0];
+        assert!(m > 0.2 && m < 0.8, "{m}");
+    }
+
+    #[test]
+    fn a_scope_draws_audio() {
+        let a = Value::Audio((0..256).map(|k| (k as f32 / 20.0).sin()).collect());
+        let s = run(scope, &[1.0, 1.0, 1.0, 1.0, 64.0, 32.0], &[&a]);
+        let lit = s.texture().unwrap().px.iter().filter(|p| p[0] > 0.9).count();
+        assert!(lit > 64);
+    }
+}

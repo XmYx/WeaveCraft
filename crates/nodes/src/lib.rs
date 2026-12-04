@@ -1,0 +1,466 @@
+//! WeaveCraft's node families (layer 3): the registry of node types, what each one's ports and
+//! parameters are, and the [`Processor`] that does its work while the graph runs.
+//!
+//! The scheduler (`weavecraft-sched`) owns the processors and calls them on their node's clock;
+//! this crate knows nothing about threads, files or the UI. A node type is named
+//! `<family>.<name>` (`audio.osc`, `splat.render`); [`spec`] gives the [`NodeSpec`] that adds one
+//! to a graph with its ports and default parameters.
+//!
+//! Every audio effect in craft-audio-dsp is a node too (`fx.<effect id>`), so the restoration,
+//! dynamics, delay and reverb effects the suite shares are patchable here without a copy.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use weavecraft_core::{Clock, DataKind, Workspace};
+use weavecraft_graph::{NodeSpec, Port};
+
+mod audio;
+mod control;
+pub mod demos;
+mod fft;
+mod foley;
+mod fx;
+mod geometry;
+mod physics;
+mod spectral;
+mod splat;
+mod texture;
+mod track;
+pub mod value;
+
+pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
+
+/// What a processor knows about the tick it runs in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cx {
+    pub sample_rate: f64,
+    pub frame_rate: f64,
+    pub bpm: f64,
+    /// Seconds since the transport started, at the start of this tick.
+    pub time: f64,
+    /// The tick's length in seconds.
+    pub dt: f64,
+    /// Audio frames in this tick (audio clock only; 0 on the others).
+    pub frames: usize,
+}
+
+impl Cx {
+    /// A tick for tests and offline tools.
+    pub fn at(time: f64, dt: f64, frames: usize) -> Cx {
+        Cx { sample_rate: 48_000.0, frame_rate: 60.0, bpm: 120.0, time, dt, frames }
+    }
+}
+
+/// The work one node does on each tick of its clock.
+///
+/// `params` holds the node's parameters in its definition's order, already held to their
+/// ranges; `inputs` holds one value per input port (unconnected ones read [`NONE`]); `outputs`
+/// holds one value per output port and keeps the previous tick's values, so a processor may
+/// reuse their allocations.
+pub trait Processor: Send {
+    fn process(&mut self, cx: &Cx, params: &[f64], inputs: &[&Value], outputs: &mut [Value]);
+
+    /// What an output node shows or plays: the scheduler reads it after the tick. `None` for
+    /// every other node.
+    fn tap(&self) -> Option<&Value> {
+        None
+    }
+}
+
+/// How a node type is grouped in the node library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Family {
+    Audio,
+    Effects,
+    Control,
+    Events,
+    Midi,
+    Texture,
+    Geometry,
+    Splat,
+    Spectral,
+    Track,
+    Physics,
+    Foley,
+    Data,
+}
+
+impl Family {
+    pub const ALL: [Family; 13] = [
+        Family::Audio,
+        Family::Effects,
+        Family::Control,
+        Family::Events,
+        Family::Midi,
+        Family::Texture,
+        Family::Geometry,
+        Family::Splat,
+        Family::Spectral,
+        Family::Track,
+        Family::Physics,
+        Family::Foley,
+        Family::Data,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Family::Audio => "Audio",
+            Family::Effects => "Effects",
+            Family::Control => "Control",
+            Family::Events => "Events",
+            Family::Midi => "MIDI",
+            Family::Texture => "Texture",
+            Family::Geometry => "Geometry",
+            Family::Splat => "Splat",
+            Family::Spectral => "Spectral",
+            Family::Track => "Track",
+            Family::Physics => "Physics",
+            Family::Foley => "Foley",
+            Family::Data => "Data",
+        }
+    }
+}
+
+/// One parameter of a node type.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ParamDef {
+    pub key: String,
+    pub label: String,
+    pub default: f64,
+    pub min: f64,
+    pub max: f64,
+    /// Named choices for a stepped parameter (index 0 at `min`); empty for a number.
+    pub choices: Vec<&'static str>,
+    /// Show the control on a logarithmic scale (frequencies, times).
+    pub log: bool,
+}
+
+impl ParamDef {
+    /// `value` held to the range; a missing or non-finite value is the default.
+    pub fn clamp(&self, value: Option<f64>) -> f64 {
+        match value {
+            Some(v) if v.is_finite() => {
+                let v = v.clamp(self.min, self.max);
+                if self.choices.is_empty() { v } else { v.round() }
+            }
+            _ => self.default,
+        }
+    }
+}
+
+/// How the scheduler builds a node type's processor.
+#[derive(Clone, Copy)]
+pub enum Maker {
+    /// A processor of this crate.
+    Native(fn(&Setup) -> Box<dyn Processor>),
+    /// A craft-audio-dsp effect, by its registry id.
+    Effect(&'static str),
+}
+
+/// What a processor is built for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Setup {
+    pub sample_rate: f64,
+    pub frame_rate: f64,
+    /// A per-node seed for noise and randomness (the node id), so runs are repeatable.
+    pub seed: u64,
+}
+
+/// One node type.
+#[derive(Clone)]
+pub struct NodeDef {
+    /// `<family>.<name>`.
+    pub kind: String,
+    /// The English name (the app translates it).
+    pub label: String,
+    pub family: Family,
+    /// The workspace whose node library lists it first.
+    pub workspace: Workspace,
+    pub clock: Clock,
+    pub inputs: Vec<(&'static str, DataKind)>,
+    pub outputs: Vec<(&'static str, DataKind)>,
+    pub params: Vec<ParamDef>,
+    /// One line on what the node does.
+    pub about: &'static str,
+    pub maker: Maker,
+}
+
+impl std::fmt::Debug for NodeDef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeDef").field("kind", &self.kind).field("clock", &self.clock).finish_non_exhaustive()
+    }
+}
+
+/// Where a node type lives and how it runs, for [`NodeDef::new`].
+pub(crate) struct Place {
+    pub family: Family,
+    pub workspace: Workspace,
+    pub clock: Clock,
+}
+
+impl NodeDef {
+    pub(crate) fn new(kind: &str, label: &str, place: Place, about: &'static str, make: fn(&Setup) -> Box<dyn Processor>) -> NodeDef {
+        NodeDef {
+            kind: kind.into(),
+            label: label.into(),
+            family: place.family,
+            workspace: place.workspace,
+            clock: place.clock,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            params: Vec::new(),
+            about,
+            maker: Maker::Native(make),
+        }
+    }
+
+    pub(crate) fn i(mut self, name: &'static str, kind: DataKind) -> Self {
+        self.inputs.push((name, kind));
+        self
+    }
+
+    pub(crate) fn o(mut self, name: &'static str, kind: DataKind) -> Self {
+        self.outputs.push((name, kind));
+        self
+    }
+
+    /// A number parameter.
+    pub(crate) fn p(mut self, key: &str, label: &str, default: f64, min: f64, max: f64) -> Self {
+        self.params.push(ParamDef { key: key.into(), label: label.into(), default, min, max, choices: Vec::new(), log: false });
+        self
+    }
+
+    /// A number parameter shown on a logarithmic scale.
+    pub(crate) fn plog(mut self, key: &str, label: &str, default: f64, min: f64, max: f64) -> Self {
+        self.params.push(ParamDef { key: key.into(), label: label.into(), default, min, max, choices: Vec::new(), log: true });
+        self
+    }
+
+    /// A choice parameter.
+    pub(crate) fn c(mut self, key: &str, label: &str, default: usize, choices: &[&'static str]) -> Self {
+        let max = choices.len().saturating_sub(1) as f64;
+        self.params.push(ParamDef { key: key.into(), label: label.into(), default: default as f64, min: 0.0, max, choices: choices.to_vec(), log: false });
+        self
+    }
+
+    /// The output size parameters every texture generator has.
+    pub(crate) fn size(self) -> Self {
+        self.p("width", "Width", 320.0, 8.0, 2048.0).p("height", "Height", 180.0, 8.0, 2048.0)
+    }
+
+    /// The parameter values a node with `params` runs with, in definition order.
+    pub fn resolve(&self, params: &BTreeMap<String, f64>) -> Vec<f64> {
+        self.params.iter().map(|d| d.clamp(params.get(&d.key).copied())).collect()
+    }
+
+    /// Builds this type's processor.
+    pub fn make(&self, setup: &Setup) -> Box<dyn Processor> {
+        match self.maker {
+            Maker::Native(f) => f(setup),
+            Maker::Effect(id) => fx::make(id, setup),
+        }
+    }
+
+    /// The spec that adds a node of this type, named after the type, at `pos`.
+    pub fn spec(&self, pos: [f32; 2]) -> NodeSpec {
+        NodeSpec {
+            kind: self.kind.clone(),
+            name: self.label.clone(),
+            clock: self.clock,
+            inputs: self.inputs.iter().map(|(n, k)| Port::new(n, *k)).collect(),
+            outputs: self.outputs.iter().map(|(n, k)| Port::new(n, *k)).collect(),
+            params: self.params.iter().map(|p| (p.key.clone(), p.default)).collect(),
+            pos,
+        }
+    }
+}
+
+/// Every node type, native ones first, then the effects.
+pub fn registry() -> &'static [NodeDef] {
+    static REG: OnceLock<Vec<NodeDef>> = OnceLock::new();
+    REG.get_or_init(|| {
+        let mut v = Vec::new();
+        audio::defs(&mut v);
+        control::defs(&mut v);
+        texture::defs(&mut v);
+        geometry::defs(&mut v);
+        splat::defs(&mut v);
+        spectral::defs(&mut v);
+        track::defs(&mut v);
+        physics::defs(&mut v);
+        foley::defs(&mut v);
+        fx::defs(&mut v);
+        v
+    })
+}
+
+/// The node type named `kind`.
+pub fn def(kind: &str) -> Option<&'static NodeDef> {
+    registry().iter().find(|d| d.kind == kind)
+}
+
+/// The spec that adds a node of type `kind` at `pos`.
+pub fn spec(kind: &str, pos: [f32; 2]) -> Option<NodeSpec> {
+    def(kind).map(|d| d.spec(pos))
+}
+
+// --- helpers shared by the node modules ---
+
+/// Parameter `i`, or 0 when the definition and the values disagree.
+pub(crate) fn pv(p: &[f64], i: usize) -> f64 {
+    p.get(i).copied().unwrap_or(0.0)
+}
+
+/// Input `i`, or [`NONE`].
+pub(crate) fn input<'a>(inputs: &[&'a Value], i: usize) -> &'a Value {
+    inputs.get(i).copied().unwrap_or(&NONE)
+}
+
+/// The control value on input `i`, or `fallback` when it is not connected.
+pub(crate) fn ctl(inputs: &[&Value], i: usize, fallback: f64) -> f64 {
+    input(inputs, i).control().unwrap_or(fallback)
+}
+
+/// Output `i` as an audio block of `frames` samples, reusing its allocation.
+pub(crate) fn audio_out(out: &mut [Value], i: usize, frames: usize) -> Option<&mut [f32]> {
+    let slot = out.get_mut(i)?;
+    if !matches!(slot, Value::Audio(_)) {
+        *slot = Value::Audio(Vec::new());
+    }
+    match slot {
+        Value::Audio(v) => {
+            v.clear();
+            v.resize(frames, 0.0);
+            Some(v.as_mut_slice())
+        }
+        _ => None,
+    }
+}
+
+/// Sets output `i`.
+pub(crate) fn set(out: &mut [Value], i: usize, v: Value) {
+    if let Some(slot) = out.get_mut(i) {
+        *slot = v;
+    }
+}
+
+/// A finite sample, or silence.
+pub(crate) fn finite(s: f32) -> f32 {
+    if s.is_finite() { s.clamp(-64.0, 64.0) } else { 0.0 }
+}
+
+/// A small, fast, repeatable random number generator (xorshift64*).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rng(u64);
+
+impl Rng {
+    pub(crate) fn new(seed: u64) -> Rng {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    pub(crate) fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// Uniform in 0..1.
+    pub(crate) fn unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// Uniform in -1..1.
+    pub(crate) fn signed(&mut self) -> f64 {
+        self.unit() * 2.0 - 1.0
+    }
+}
+
+/// A parameter read as a count, held to `0..=max`.
+pub(crate) fn count(v: f64, max: usize) -> usize {
+    if v.is_finite() && v > 0.0 { (v as usize).min(max) } else { 0 }
+}
+
+/// A parameter read as a texture side.
+pub(crate) fn side(v: f64) -> u32 {
+    count(v, 2048).max(1) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_are_unique_and_well_formed() {
+        let mut seen = std::collections::BTreeSet::new();
+        for d in registry() {
+            assert!(seen.insert(d.kind.clone()), "duplicate {}", d.kind);
+            assert!(d.kind.contains('.'), "{}", d.kind);
+            for p in &d.params {
+                assert!(p.min <= p.default && p.default <= p.max, "{} {}", d.kind, p.key);
+            }
+        }
+        assert!(registry().len() > 60);
+    }
+
+    #[test]
+    fn every_family_has_a_node() {
+        for f in Family::ALL {
+            assert!(registry().iter().any(|d| d.family == f), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn specs_carry_ports_and_defaults() {
+        let s = spec("audio.osc", [1.0, 2.0]).unwrap();
+        assert_eq!(s.clock, Clock::Audio);
+        assert_eq!(s.outputs.len(), 1);
+        assert_eq!(s.params.get("freq"), Some(&220.0));
+        assert!(spec("nope.nothing", [0.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn every_processor_survives_hostile_input() {
+        // Every input gets a value of the wrong kind, a NaN control or a NaN block; every
+        // parameter its extremes. Nothing may panic, and audio stays finite.
+        let setup = Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 7 };
+        let wrong = [Value::None, Value::Control(f64::NAN), Value::Audio(vec![f32::NAN; 64]), Value::Events(vec![Event { at: f64::NAN, value: 1e300 }])];
+        for d in registry() {
+            for w in &wrong {
+                for extreme in [false, true] {
+                    let mut p = d.make(&setup);
+                    let params: Vec<f64> = d
+                        .params
+                        .iter()
+                        .map(|q| {
+                            if q.key == "width" || q.key == "height" {
+                                16.0 // small textures keep the test fast
+                            } else if extreme {
+                                q.max
+                            } else {
+                                q.min
+                            }
+                        })
+                        .collect();
+                    let ins: Vec<&Value> = d.inputs.iter().map(|_| w).collect();
+                    let mut outs = vec![Value::None; d.outputs.len()];
+                    let cx = Cx::at(0.0, 64.0 / 48_000.0, 64);
+                    for _ in 0..3 {
+                        p.process(&cx, &params, &ins, &mut outs);
+                    }
+                    for o in &outs {
+                        if let Value::Audio(a) = o {
+                            assert!(a.iter().all(|s| s.is_finite()), "{} gave a non-finite sample", d.kind);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

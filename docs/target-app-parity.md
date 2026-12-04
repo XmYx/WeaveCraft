@@ -1,6 +1,6 @@
 # WeaveCraft vs its target apps: parity assessment
 
-> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-04 · **Change:** minor (v0.1: rows from UI captures) · **Target:** each area's leader as of December 2026 (below)
+> **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-04 · **Change:** minor (v0.3: engine core, first pass) · **Target:** each area's leader as of December 2026 (below)
 
 This is the only file in the repository that names the reference products (AGENTS.md §2). Every row
 starts as **M** (missing): v0 is the map, not a claim. Rows come from the vendors' public feature
@@ -12,20 +12,20 @@ files or assets.
 <!-- parity:start -->
 | | Value | Kind |
 |---|---|---|
-| In-scope feature rows | 95 | counted |
-| Done / exceeds / partial / missing | 0 / 0 / 0 / 95 | counted |
+| In-scope feature rows | 165 | counted |
+| Done / exceeds / partial / missing | 0 / 0 / 14 / 151 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **0.0 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **0.0 %** | counted |
-| Size-weighted parity over all rows, no area weights | 0.0 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **4.2 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **4.7 %** | counted |
+| Size-weighted parity over all rows, no area weights | 4.9 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 43 | 0 | 0 | 0 | 43 | 0 | 0 % | 0 % |
-| Spectral | 25 (25 %) | 14 | 0 | 0 | 0 | 14 | 0 | 0 % | 0 % |
-| Track | 20 (20 %) | 12 | 0 | 0 | 0 | 12 | 0 | 0 % | 0 % |
-| Splat | 15 (15 %) | 17 | 0 | 0 | 0 | 17 | 0 | 0 % | 0 % |
-| Foley | 10 (10 %) | 9 | 0 | 0 | 0 | 9 | 0 | 0 % | 0 % |
+| Live | 30 (30 %) | 61 | 0 | 0 | 8 | 53 | 0 | 7 % | 6 % |
+| Spectral | 25 (25 %) | 30 | 0 | 0 | 1 | 29 | 0 | 2 % | 2 % |
+| Track | 20 (20 %) | 26 | 0 | 0 | 1 | 25 | 0 | 2 % | 3 % |
+| Splat | 15 (15 %) | 31 | 0 | 0 | 1 | 30 | 0 | 2 % | 2 % |
+| Foley | 10 (10 %) | 17 | 0 | 0 | 3 | 14 | 0 | 9 % | 15 % |
 <!-- parity:end -->
 
 Scored by `cargo xtask parity` (`--write` refreshes the block above). Status: `D` done, `X`
@@ -39,22 +39,22 @@ parity, **P2** beyond parity.
 
 | Code | Product (version checked) | Area |
 |---|---|---|
-| TD | TouchDesigner 2025 (build 2025.33230) | Live |
+| TD | TouchDesigner 2025 (build 2025.33500, checked 2026-12-04) | Live |
 | MAX | Max 9.2 with RNBO | Live |
-| RES | Resolume Arena 7.28 | Live |
+| RES | Resolume Arena 7.29 | Live |
 | VV | vvvv gamma 7.4 | Live |
-| CUI | ComfyUI 0.44 | Live (AI nodes) |
+| CUI | ComfyUI 0.47.1 | Live (AI nodes) |
 | MEL | Melodyne 5 Studio | Spectral |
-| SL | SpectraLayers Pro 12 | Spectral |
+| SL | SpectraLayers Pro 13 | Spectral |
 | RX | iZotope RX 12 Advanced | Spectral |
-| SA | VocAlign Ultra / Revoice Pro 5 | Spectral |
+| SA | VocAlign 7 Pro / Revoice Pro 5 | Spectral |
 | MO | Mocha Pro 2026 | Track |
-| SE | SynthEyes 2025.5 | Track |
-| PF | PFTrack 25 | Track (high end) |
+| SE | SynthEyes 2027 | Track |
+| PF | PFTrack 26.11 | Track (high end) |
 | 3DE | 3DEqualizer4 R8 | Track (high end) |
-| SS | SuperSplat Editor 2.32.5 (web, checked 2026-12-04) | Splat |
+| SS | SuperSplat Editor 3.10.1 (web; 2.32.5 observed running on 2026-12-04) | Splat |
 | PS | Postshot 1.x | Splat |
-| SPT | "Splattic 4.0" (named in the design doc; not found in a public search on 2026-12-03, see the open questions in docs/ROADMAP.md) | Splat (4D) |
+| SPT | Splattic Public Beta 4.1.0 (browser 4D-splat editor; found 2026-12-04, see docs/ROADMAP.md) | Splat (4D) |
 | GS | GameSynth | Foley |
 
 Rows are measured by running WeaveCraft, never by reading its code alone: a row turns **D** only
@@ -70,7 +70,7 @@ The engine's home: patch, perform and map outputs.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Operator families for audio, image, geometry, control and data, with live viewers on every node | TD, MAX | M | XL | P0 |
+| Operator families for audio, image, geometry, control and data, with live viewers on every node | TD, MAX | P | XL | P0; P: first families in every data kind run in the app; values show in the inspector and the output preview, not yet a viewer on every node (2026-12-04) |
 | GPU point and geometry operators with custom attributes | TD, MAX | M | L | P1 |
 | Per-sample audio DSP authored inside a node | MAX | M | L | P1 |
 | Clip grid, layers, blend modes, BPM and Link-style tempo sync | RES | M | L | P0 |
@@ -81,17 +81,17 @@ The engine's home: patch, perform and map outputs.
 | Diffusion, segmentation and depth nodes on local models | CUI, RES | M | L | P1 |
 | Export a graph to a plugin, a web page or a small device | MAX | M | XL | P2 |
 | Scripting inside the graph | TD, MAX | M | M | P1 (Rhai, as ToonCraft) |
-| Agent control over MCP | RES | M | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph) |
-| Edit the graph while it runs, with no stop or recompile pause | VV, MAX | M | L | P0 (research row) |
+| Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: agents discover node types, build, edit, undo and render documents; control of a running window is next (2026-12-04) |
+| Edit the graph while it runs, with no stop or recompile pause | VV, MAX | P | L | P0 (research row); P: edits recompile the plan and keep running nodes' state; the real-time thread comes with the audio host (2026-12-04) |
 | Shader node with live-compiled WGSL and exposed uniforms | TD, VV | M | M | P1 (research row) |
-| Audio analysis nodes: spectrum bands, onsets, envelope follower, beat | RES, TD | M | M | P0 (research row) |
+| Audio analysis nodes: spectrum bands, onsets, envelope follower, beat | RES, TD | P | M | P0 (research row); P: level follower, spectrum and centroid; no onsets or beat yet (2026-12-04) |
 | Cue lists and parameter timelines over a running graph | TD, RES | M | M | P1 (research row) |
 | Fullscreen performance outputs on several displays | TD, RES | M | M | P0 (research row) |
 | Reusable components: group nodes into a module with its own panel | TD, MAX, VV | M | M | P1 (research row) |
 | Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | M | M | P0 (UI capture, 2026-12-04) |
 | Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | M | M | P0 (UI capture, 2026-12-04) |
-| Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | M | S | P0 (UI capture, 2026-12-04) |
-| Signal probes, a value console and per-node error marks while patching | MAX, CUI | M | S | P0 (UI capture, 2026-12-04) |
+| Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | P | S | P0 (UI capture, 2026-12-04); P: node library with search by family; no favourites, minimap, bookmarks or fit view (2026-12-04) |
+| Signal probes, a value console and per-node error marks while patching | MAX, CUI | P | S | P0 (UI capture, 2026-12-04); P: the inspector shows every output's live value and the transport lists engine warnings; no marks on the canvas (2026-12-04) |
 | Missing-model check per document, with a one-step consented download | CUI | M | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04) |
 | A/B crossfader and clip transitions with transition effects | RES | M | M | P1 (UI capture, 2026-12-04) |
 | Clip follow actions (autopilot), cue points and a beat looper | RES | M | M | P1 (UI capture, 2026-12-04) |
@@ -103,7 +103,7 @@ The engine's home: patch, perform and map outputs.
 | Multichannel wires and voice polyphony | MAX | M | L | P1 (UI capture, 2026-12-04) |
 | Host VST3 and CLAP effects on audio nodes | TD, RES | M | L | P1 (out of process, phase 8) (UI capture, 2026-12-04) |
 | Remote control: OSCQuery parameter discovery and an HTTP API with a web remote | VV, RES | M | M | P1 (UI capture, 2026-12-04) |
-| Offline render of a graph to files, faster or slower than real time | MAX | M | M | P1 (UI capture, 2026-12-04) |
+| Offline render of a graph to files, faster or slower than real time | MAX | P | M | P1 (UI capture, 2026-12-04); P: CLI and MCP render to WAV and PNG; not yet from the app (2026-12-04) |
 | Run queue: batch count, re-run on change, cancel, free model memory | CUI | M | M | P1 (UI capture, 2026-12-04) |
 | App mode: publish a graph as a simple control app showing only its exposed inputs and outputs | CUI | M | M | P1 (UI capture, 2026-12-04) |
 | Network and hardware data: WebSocket, Redis, serial and microcontroller boards | VV | M | M | P2 (UI capture, 2026-12-04) |
@@ -113,6 +113,24 @@ The engine's home: patch, perform and map outputs.
 | Package a project with its media for another machine | TD | M | S | P2 (UI capture, 2026-12-04) |
 | Built-in learning: a help browser with tutorial videos, example patches, per-node help and start-up tips | VV, TD, MAX | M | M | P1 (UI capture, 2026-12-04) |
 | Define new data types by patching: records with properties and nested elements | VV | M | L | P2 (UI capture, 2026-12-04) |
+| Per-node cook time and a frame-time monitor showing which nodes cost the most | TD | M | S | P0 (online research, 2026-12-04) |
+| Lazy pull evaluation: only nodes feeding a visible viewer or an output compute; unchanged results are cached and only changed branches re-run | TD, CUI | M | L | P0 (online research, 2026-12-04) |
+| Parameter modes: a value can be a constant, an expression, an export from another node or a two-way bind | TD, MAX | M | M | P0 (online research, 2026-12-04) |
+| Dataflow debugging: animate events along wires, step through them, set watchpoints on a wire | MAX, VV | M | M | P1 (online research, 2026-12-04) |
+| Global named parameter channels with presets and timed transitions, bindable to UI, OSC and MIDI | VV | M | M | P1 (online research, 2026-12-04) |
+| Outputs carry the graph that made them: dropping a rendered file back on the canvas restores that graph | CUI | M | S | P1 (online research, 2026-12-04) |
+| Text-based, merge-friendly document format with a merge helper for version control | VV | M | M | P1 (online research, 2026-12-04) |
+| Run a document headless (no window) from the command line or as a service, for installs and CI | VV, CUI, GS | P | S | P1 (online research, 2026-12-04); P: offline only (`weavecraft-cli render`); a live headless run comes with the audio host (2026-12-04) |
+| Remote graph building over HTTP or WebSocket: create, connect and delete nodes and stream progress, beside MCP | RES, CUI | M | M | P1 (online research, 2026-12-04) |
+| GPU-decoded intra-frame video codec with alpha for many simultaneous layers, plus a batch transcoder | RES | M | L | P0 (online research, 2026-12-04) |
+| Instancing: draw many copies of a geometry or 2D path driven by point attributes | TD, RES | M | M | P1 (online research, 2026-12-04) |
+| 2D vector paths and polygons as a data type for mapping and generative visuals | RES | M | M | P1 (online research, 2026-12-04) |
+| HDR and 10-bit output with a scene working colour space | RES, TD | M | M | P1 (online research, 2026-12-04) |
+| Third-party node packages run sandboxed, with declared permissions and pinned dependency versions | CUI | M | L | P1 (online research, 2026-12-04) |
+| Multi-machine sync: one graph across several computers with frame-locked outputs and replicated edits | TD, VV | M | XL | P2 (online research, 2026-12-04) |
+| Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
+| Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
+| Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
 
 ## Spectral
 
@@ -127,7 +145,7 @@ Spectrogram layers, note objects, separation and repair.
 | Scales, tunings, chord track and audio-to-MIDI | MEL | M | L | P1 |
 | Spectral layers with brush, lasso, harmonic and transient selection, cut and copy to a layer | SL | M | L | P0 |
 | Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | M | L | P0 |
-| Repair modules: de-click, de-hum, de-clip, denoise, de-reverb, spectral repair | RX | M | L | P0 (the first six) |
+| Repair modules: de-click, de-hum, de-clip, denoise, de-reverb, spectral repair | RX | P | L | P0 (the first six); P: de-click, de-hum, denoise and de-reverb as shared effect nodes, plus a spectral gate; no de-clip or spectral repair (2026-12-04) |
 | Further repair modules toward the reference's 50+ | RX | M | XL | P1 |
 | Repair assistant that detects problems and proposes a chain | RX | M | M | P1 |
 | Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | M | L | P1 |
@@ -136,6 +154,22 @@ Spectrogram layers, note objects, separation and repair.
 | Batch processing of a repair chain over many files | RX | M | M | P1 (research row) |
 | Loudness metering to broadcast and streaming standards | RX | M | S | P1 (research row) |
 | Dialogue isolation from background noise | RX | M | M | P0 (research row) |
+| Stem view: separated stems as time-aligned tracks over one spectrogram, with mute and solo, that sum back to the source | RX, SL | M | M | P0 (online research, 2026-12-04) |
+| Delta listen: hear exactly what a process removes | RX | M | S | P0 (online research, 2026-12-04) |
+| Module conventions: looped preview over the selection, bypass, apply, presets with load and load-and-apply shortcuts, module search | SL, RX | M | S | P0 (online research, 2026-12-04) |
+| Spectrogram display controls: linear, log, ERB, mel and MIDI frequency scales, FFT size, brightness and contrast curve | SL | M | S | P0 (online research, 2026-12-04) |
+| Detection correction: the user fixes note detection by hand (assign or reject overtones, split or join notes) | MEL | M | M | P0 (online research, 2026-12-04) |
+| Wide audio I/O: up to 384 kHz and 8+ channels, common compressed formats, markers and metadata | SL | M | M | P0 (online research, 2026-12-04) |
+| Learned reconstruction of long missing or damaged regions (inpainting) | SL, RX | M | L | P1 (online research, 2026-12-04) |
+| Real-time versions of separation, dialogue isolation and denoise for live input | RX | M | L | P1 (online research, 2026-12-04) |
+| Speech transcript on the timeline; search and select audio by its words | RX, SL | M | M | P1 (online research, 2026-12-04) |
+| Tempo detection and an editable tempo map for free-time recordings | MEL | M | M | P1 (online research, 2026-12-04) |
+| Multitrack note view: edit notes across several tracks together, and quantise timing to a reference track | MEL, SA | M | L | P1 (online research, 2026-12-04) |
+| Harmony-aware pitch matching (unisons follow the guide, harmonies keep their pitch), protected regions and sync points | SA | M | M | P1 (online research, 2026-12-04) |
+| External-editor round trip: open a file at a position from a host, send the result back, and notify the host over a socket | SL | M | S | P1 (online research, 2026-12-04) |
+| Selection extras: adjustable selection fades, save and load selections, select similar events | SL, RX | M | S | P1 (online research, 2026-12-04) |
+| Silence and breath shortening with threshold and crossfade | RX | M | S | P1 (online research, 2026-12-04) |
+| Per-overtone timbre editing and cross-synthesis (imprint one sound's spectrum on another) | MEL, SL | M | M | P2 (online research, 2026-12-04) |
 
 ## Track
 
@@ -146,7 +180,7 @@ Planar and point tracking, segmentation and camera solving.
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
 | Planar tracking with layers, and mesh-warp tracking of deforming surfaces | MO | M | XL | P0 |
-| Automatic 2D feature tracking with learned motion estimation, through occlusion | SE | M | L | P0 |
+| Automatic 2D feature tracking with learned motion estimation, through occlusion | SE | P | L | P0; P: corner features and a block-matching point tracker; no occlusion handling or learned motion (2026-12-04) |
 | Prompted segmentation and matte refinement into editable roto shapes | MO | M | L | P0 |
 | 3D camera solve, moving-object solve and solve refinement | MO, SE, PF, 3DE | M | XL | P0 |
 | Lens distortion models, anamorphic, rolling shutter, lens-aware export | SE, 3DE | M | L | P1 |
@@ -157,6 +191,20 @@ Planar and point tracking, segmentation and camera solving.
 | Survey and known-geometry constraints in the solve | PF, 3DE | M | L | P1 (research row) |
 | Dense depth and point cloud from a solved shot | PF, SE | M | L | P1 (research row) |
 | Image sequences, ProRes and camera raw input | SE, PF | M | M | P0 (research row; via craft-video and craft-exr) |
+| Per-point error browser and error graphs over time to find bad tracks | 3DE, PF | M | S | P0 (online research, 2026-12-04) |
+| Lens distortion as a live node using the exact solver model, plus ST-map export for other apps | SE, PF, 3DE | M | S | P0 (online research, 2026-12-04) |
+| Refine an existing solve (drop bad features, fix bad frames) without solving again | MO | M | M | P1 (online research, 2026-12-04) |
+| Automatic per-shot choice of lens model from grid shots or footage | PF | M | M | P1 (online research, 2026-12-04) |
+| Distortion that changes with zoom and focus | 3DE, SE | M | M | P1 (online research, 2026-12-04) |
+| Camera sensor database (sensor size and active area per recording mode) | SE, PF | M | S | P1 (online research, 2026-12-04) |
+| Tracking-only image preprocessing (high-pass, contrast, grade) that never touches the output | MO, 3DE | M | S | P1 (online research, 2026-12-04) |
+| Carry a track through off-screen or occluded frames by extrapolation | MO | M | S | P1 (online research, 2026-12-04) |
+| Fiducial marker detection for automatic scale and orientation | SE, PS | M | S | P1 (online research, 2026-12-04) |
+| Matte output as multi-layer EXR or one colour per layer | MO | M | S | P1 (online research, 2026-12-04) |
+| Headless batch tracking and solving with exit codes and scripts | 3DE, PF, MO | M | S | P1 (online research, 2026-12-04) |
+| Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | M | L | P2 (online research, 2026-12-04) |
+| Face and head detection into tracked layers, and a deforming head mesh | MO, SE | M | L | P2 (online research, 2026-12-04) |
+| Articulated-object solving (kinematic chains) with live preview while editing | SE | M | L | P2 (online research, 2026-12-04) |
 
 ## Splat
 
@@ -168,7 +216,7 @@ Gaussian splat training, editing and rendering.
 |---|---|---|---|---|
 | Local training from photos or video, with live preview | PS | M | XL | P0 (wgpu compute first) |
 | Camera import from photogrammetry tools and from our own Track solves | PS | M | M | P0 |
-| Selection tools (eight kinds), transform gizmos, crop and floater removal | SS | M | L | P0 |
+| Selection tools (eight kinds), transform gizmos, crop and floater removal | SS | P | L | P0; P: box crop, floater removal and transform as nodes; no interactive selection or gizmos (2026-12-04) |
 | GPU sort and render of tens of millions of splats | SS | M | L | P0 |
 | Colour adjustment on a selection; centres and rings views | SS | M | M | P1 |
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
@@ -183,6 +231,20 @@ Gaussian splat training, editing and rendering.
 | Camera-pose and bounding-box overlays, grid plane choice | SS | M | S | P1 (UI capture, 2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
 | Export a standalone web viewer page (HTML or zip) with animation and LODs | SS | M | S | P2 (UI capture, 2026-12-04) |
+| 4D playback: frame-sequence and compressed 4D clips on the timeline, several in sync with renders | SS, SPT, PS | M | M | P1 (online research, 2026-12-04) |
+| Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | M | L | P2 (online research, 2026-12-04) |
+| 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | M | M | P2 (online research, 2026-12-04) |
+| Spatial audio stored with a 4D clip and played on the shared timeline | SPT | M | M | P2 (online research, 2026-12-04) |
+| Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
+| Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | M | L | P1 (online research, 2026-12-04) |
+| Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | M | M | P1 (online research, 2026-12-04) |
+| Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | M | L | P1 (online research, 2026-12-04) |
+| Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
+| Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
+| Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | M | M | P2 (online research, 2026-12-04) |
+| Geospatial or marker-based real-world scale and alignment | PS | M | S | P2 (online research, 2026-12-04) |
+| Headset view over OpenXR for checking a splat scene | PS, SPT | M | L | P2 (online research, 2026-12-04) |
+| Collision-voxel export for walkable published scenes | SS | M | S | P2 (online research, 2026-12-04) |
 
 ## Foley
 
@@ -192,15 +254,23 @@ Procedural and physically modelled sound.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Ready models: impacts, whooshes, footsteps, engines, particles, environments | GS | M | XL | P0 (impacts and footsteps) |
-| Modular patching of 130+ sound modules | GS | M | L | P1 (shared with Live) |
+| Ready models: impacts, whooshes, footsteps, engines, particles, environments | GS | P | XL | P0 (impacts and footsteps); P: impacts (four materials), footsteps (four surfaces), wind and rain; no whooshes or engines (2026-12-04) |
+| Modular patching of 130+ sound modules | GS | P | L | P1 (shared with Live); P: about 60 audio nodes (native and shared effects) patchable with the Live nodes (2026-12-04) |
 | Draw a gesture or curve to drive a sound | GS | M | M | P1 |
 | Automatic variations for game use | GS | M | M | P0 |
 | Import animation curves to sync sound to motion | GS | M | M | P1 |
 | Export to game audio middleware | GS | M | M | P2 |
 | Find a model from a recording (analysis to parameters) | GS | M | L | P2 (beyond: fit physical parameters) |
 | Batch render variations to named files | GS | M | S | P0 (research row) |
-| Physics events from Simulation nodes drive sounds | — | M | M | P0 (WeaveCraft's own: no target has it) |
+| Physics events from Simulation nodes drive sounds | — | P | M | P0 (WeaveCraft's own: no target has it); P: a bouncing body's contacts strike an impact model in the running graph; heard in offline renders until the audio device lands (2026-12-04) |
+| Standard sound-effect category names and metadata written on export | GS | M | S | P0 (online research, 2026-12-04) |
+| Patch library with search, tags, filters and a map that clusters similar-sounding patches | GS | M | M | P1 (online research, 2026-12-04) |
+| Video playback to perform or draw sound in sync with picture | GS | M | S | P1 (online research, 2026-12-04) |
+| 2D morph pad between parameter snapshots | GS | M | S | P1 (online research, 2026-12-04) |
+| Remote-control API with host scripts for engines, DAWs and editors (render to clip length or to timeline markers) | GS | M | M | P1 (online research, 2026-12-04) |
+| Search the patch library with an example recording | GS | M | M | P2 (online research, 2026-12-04) |
+| Voice and creature effect racks | GS | M | M | P2 (online research, 2026-12-04) |
+| A small embeddable runtime that plays patches inside a game | GS | M | XL | P2 (online research, 2026-12-04) |
 
 ## Revision history
 
@@ -208,3 +278,5 @@ Procedural and physically modelled sound.
 |---|---|---|
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
 | 2026-12-04 | minor | v0.1: 31 rows found by running CUI, SS and VV and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
+| 2026-12-04 | minor | v0.2: 70 rows from the targets' public feature pages, manuals and release notes (online research); versions brought up to date; SPT identified |
+| 2026-12-04 | minor | v0.3: engine core, first pass: 14 rows partial, each checked in the running app or its tests |

@@ -1,6 +1,6 @@
 # WeaveCraft roadmap
 
-**Stage: phase 1 (skeleton)** · next: phase 2, engine core
+**Stage: phase 2 (engine core), first pass landed** · next: the real-time host and audio device
 
 > **Last reviewed:** 2026-12-03 · **Last updated:** 2026-12-04 · **Change:** major (first version) · **Target:** see docs/target-app-parity.md
 
@@ -13,10 +13,11 @@ counted score lives in [target-app-parity.md](target-app-parity.md).
 
 | | Value | Kind |
 |---|---|---|
-| Parity rows (v0.1 map) | 95 in five areas, all missing | counted (`cargo xtask parity`) |
+| Parity rows (v0.2 map) | 165 in five areas | counted (`cargo xtask parity`) |
 | Weighted parity | 0.0 % | counted |
 | Area weights | Live 30 · Spectral 25 · Track 20 · Splat 15 · Foley 10 | decided |
-| Crates in the tree | 5 engine crates, 2 apps, xtask | counted |
+| Crates in the tree | 7 engine crates, 2 apps, xtask | counted |
+| Node types | about 50 native in 13 families, plus every shared Craft audio effect | counted (`weavecraft-cli nodes`) |
 
 ## Phases and gates
 
@@ -53,24 +54,27 @@ maintainer's go-ahead.
 | M7 Foley and RC | phase 7 | the Live → Foley → Spectral flow; release candidate |
 | M8 Parity pass | phase 8 | P1 rows counted; plugin hosting |
 
-### Next milestone: engine core (M2), in slices
+### Current milestone: engine core (M2), in slices
 
-1. **Scheduler skeleton.** `weavecraft-sched`: compile each clock's sub-graph into a flat plan, a
-   node trait with a `process` per clock, plan swap at block boundaries; tests on a fake clock.
-2. **Crossings.** Bounded SPSC rings and double buffers per SPEC §2.2, with drop counters and
-   property tests (no allocation on the consumer side, checked with a counting allocator in tests).
-3. **Audio I/O.** `weavecraft-rt-io` on cpal and a lock-free ring (the named `unsafe` boundary,
-   approved 2026-12-03); device choice in settings; xrun counter in the status bar.
-4. **First nodes.** Oscillator, gain, filter (craft-audio-dsp), LFO, envelope, MIDI in, OSC in and
-   out, output.
-5. **Render clock.** `weavecraft-gpu` on craft-gpu/wgpu: a WGSL shader node, a texture output
-   viewer in the Output panel.
-6. **Node editor.** Draw nodes, ports by kind and clock, wires; add, connect, move and delete
-   through commands; keyboard paths and kittest tests.
-7. **Transport.** craft-time ticks, play/stop, BPM.
-8. **Agents.** MCP: node-family discovery, transport, render-to-PNG; craft-control link to a
-   running window.
-9. **Gate.** The three-clock graph under load for 30 minutes; numbers in docs/performance.md.
+| # | Slice | State (2026-12-04) |
+|---|---|---|
+| 1 | **Scheduler.** Per-clock flat plans in topological order; loops reported, not run | **done** (`weavecraft-sched`): deterministic, single-threaded runner; tests on exact clock rates |
+| 2 | **Crossings.** Bounded queues and sample-and-hold per SPEC §2.2, with drop counters | **partial**: events and MIDI cross through bounded per-wire queues (no loss, counted drops); lock-free SPSC rings and control-to-audio ramps come with slice 3 |
+| 3 | **Audio I/O.** `weavecraft-rt-io` on cpal and a lock-free ring (the named `unsafe` boundary, approved 2026-12-03); one thread per clock; device choice; xrun counter | next |
+| 4 | **First nodes** | **done, wider than planned**: audio, effects, control, events, MIDI, texture, geometry, splat, spectral, track, physics, Foley and data families (`weavecraft-nodes`); every family has working nodes, each with a test, and every processor survives hostile input |
+| 5 | **Render clock.** Texture nodes and a live preview | **partial**: CPU texture, geometry and splat (EWA) renderers drive the app's preview; the wgpu path (craft-gpu, WGSL shader node) replaces the pixel loops behind the same node types |
+| 6 | **Node editor.** Nodes, ports by clock, wires; add, connect, move, delete through commands; library and inspector | **done, first pass**: kittest tests click ports and keys; minimap, search-to-add at the pointer, groups and box selection next |
+| 7 | **Transport.** craft-time ticks, play/stop, BPM | **partial**: play, stop and rewind; BPM drives tempo-synced nodes; ticks move to craft-time with slice 3 |
+| 8 | **Agents.** MCP: node discovery, transport, render to files; link to a running window | **partial**: `node_types`, `add_node`, `templates`, `new_from_template` and `render` (WAV and PNG) work; the running-window link (craft-control) is next |
+| 9 | **Gate.** The three-clock graph under load for 30 minutes; numbers in docs/performance.md | after slice 3 |
+
+Added to phase 2 by the 2026-12-04 research (see the parity rows marked "online research"):
+
+- **Pull evaluation and caching**: a node computes only when something it feeds is shown or
+  played, and caches its result; per-node cook time in the inspector and a frame-time monitor.
+- **Parameter modes**: a parameter can be a value, an expression or a link to another node's
+  output (the parameter-links row), without drawing a wire.
+- **Headless run**: `weavecraft-cli run-live <file>` with the real-time host, for installations.
 
 ## Risks
 
@@ -138,10 +142,59 @@ Decided by the maintainer on 2026-12-03:
   the Linux workstation (official vendor sources only; kept outside the repository; no accounts are
   created on the maintainer's behalf).
 
+Resolved on 2026-12-04:
+
+- **The 4D-splat target (SPT)** exists: a free browser beta (4.1.0) found by the online
+  research; it stays the 4D reference, with the second Splat target's 4D timeline as a stable
+  second reference. WeaveCraft's own 4D container follows the open `.4dgs` format (Apache-2.0),
+  never a target's internals.
+
 Still open:
 
-1. **Splattic 4.0.** The design doc names it as the 4D-splat target, but it was not found in a
-   public search. Is there a URL, or should another 4D-splat editor replace it?
+1. **Tracking targets' trials** (MO, SE, PF, 3DE) need vendor accounts; none is created on the
+   maintainer's behalf.
+2. **The Windows VM** for TD, MAX, RES and PS is still to be set up.
+
+## Where WeaveCraft can do better than the targets
+
+From users' public complaints about the targets (sources in the research notes kept outside the
+repository), each answered by a design choice already in the spec:
+
+| Complaint | WeaveCraft's answer |
+|---|---|
+| Most targets have no Linux build; users run them under compatibility layers that freeze | Native on Linux, macOS and Windows from one codebase |
+| GPU vendor lock-in (CUDA-only training, vendor-only learned trackers) | wgpu on Vulkan, Metal and DX12; portable inference (burn or candle on wgpu) before vendor providers |
+| Crashes and audio crackle in long live sessions | The never-crash rules, an audio clock that never allocates, bounded queues, watchdogged GPU jobs |
+| Export round trips between tracker, compositor, DAW and splat trainer break | One document: the solved camera, lens, splat training and live output share it |
+| Activation managers, online licence checks, edition-gated scripting and CLI | Open, offline, no activation; CLI and MCP in every build |
+| No agent control, or agent control limited to part of the app | MCP over the same command bus as the GUI, sharing undo |
+| Third-party extensions run arbitrary code and updates break saved work | Sandboxed, versioned node packages (phase 8); a versioned, migrated file format |
+| Browser memory ceilings on large splat scenes | Native, streamed, out-of-core splat storage (phase 6) |
+| Steep learning curves | One selection model, timeline, node browser and help system across five workspaces; templates |
+| Cross-domain work needs several apps | Audio-reactive splats, Foley driven by tracking or physics, live spectral repair, a solved camera driving projection mapping: all one graph (the templates show four of them) |
+
+## Implementations to use (licences checked 2026-12-04)
+
+Only permissive licences on the allowlist. GPL, LGPL and non-commercial work is listed only so it is
+avoided (its code is never read).
+
+| Area | Use | Licence |
+|---|---|---|
+| Real-time I/O | cpal (audio devices), rtrb or ringbuf (lock-free queues), midir and wmidi (MIDI), rosc (OSC), sacn and artnet_protocol (lighting) | MIT / Apache-2.0 |
+| Plugins | CLAP with clack; the VST3 SDK (MIT since 3.8) | MIT, MIT/Apache-2.0 |
+| Video | HAP (GPU-decoded intra-frame video, the codec row), rav1d or dav1d and openh264 for decode, mp4 for demux; ffmpeg only as a separate user-installed tool | BSD-2 / MIT |
+| Splat | Brush (Rust + wgpu trainer and viewer) as the training reference or dependency; SPZ and SOG formats; the `.4dgs` container (`fourdgs` crate); gsplat's published strategies (MCMC densification) | Apache-2.0 / MIT |
+| Track | KLT and inverse-compositional homography from the papers; nalgebra with levenberg-marquardt or argmin for solves; the COLMAP text format for camera interchange; RAFT, TAPIR and SAM 2 as optional models | Apache-2.0 / MIT / BSD-3 |
+| Spectral | pYIN (pyin crate) after the YIN node; realfft and rubato; Signalsmith Stretch; Demucs and DeepFilterNet as optional models; Basic Pitch for audio-to-MIDI | MIT / Apache-2.0 |
+| Foley | Modal synthesis and physically informed stochastic models from the papers (used for the first impact, footstep and rain nodes); fundsp building blocks | papers / MIT-Apache |
+| Avoid | Ableton Link (GPL; write a clean-room sync over MIDI clock and OSC), Rubber Band, aubio, libltc (implement LTC from SMPTE 12M), CoTracker and the original 3DGS rasteriser (non-commercial), ffmpeg bindings | — |
+
+## API gaps found in craft-libs
+
+| Library | Gap | Workaround now | Proposal |
+|---|---|---|---|
+| craft-audio-dsp | The planned FFT is crate-private (`pub(crate) mod fft`) | a small radix-2 FFT in `weavecraft-nodes` (`fft.rs`) | make `fft` public; WeaveCraft then drops its copy |
+| craft-audio | `pcm_export::SampleFormat` duplicates the crate-root `SampleFormat` with fewer variants | use the module's enum | one enum, or a `From` between them |
 
 ## Progress log
 
@@ -149,6 +202,7 @@ Still open:
 |---|---|
 | 2026-12-03 | Phase-1 skeleton; SPEC, ROADMAP and parity map v0 |
 | 2026-12-04 | Parity map v0.1: 31 rows found from UI captures and the targets' shipped manuals |
+| 2026-12-04 | Engine core, first pass: node registry in every family, the multi-rate scheduler, six templates, node editor, library, inspector and live preview; CLI and MCP render to WAV and PNG; parity map v0.2 (+70 rows from online research) |
 | 2026-12-04 | M1 gate: `cargo xtask ci` green (fmt, clippy, tests, layers, parity, progress, assets, licences) with dark and light screenshots |
 
 ## Revision history

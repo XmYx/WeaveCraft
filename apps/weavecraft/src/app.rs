@@ -1,6 +1,11 @@
 //! The window: the top bar (app mark, menus, the workspace switcher, undo and redo), the dock of
 //! the current workspace, and the status bar. All document changes go through the engine's
 //! commands; the workspace switch is view state and is not an undo step.
+//!
+//! The app owns a [`Runner`] over the document. While playing it advances by the time each frame
+//! took, so the preview, the scope and the inspector's output values are live; every applied,
+//! undone or redone command recompiles it, keeping running nodes' state. Sound goes to the
+//! device once the real-time host lands (docs/ROADMAP.md, M2); until then it is drawn, not heard.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,7 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use egui::{Color32, Sense, Stroke, vec2};
 use weavecraft_core::Workspace;
-use weavecraft_engine::Session;
+use weavecraft_engine::{Applied, Command, Session};
+use weavecraft_graph::NodeId;
+use weavecraft_sched::Runner;
 
 use crate::Cli;
 use crate::dock::Docks;
@@ -25,6 +32,15 @@ pub struct WeaveApp {
     pub theme: Theme,
     /// The last message for the status bar.
     pub status: String,
+    /// The engine running the document.
+    pub runner: Runner,
+    pub playing: bool,
+    pub selected: Option<NodeId>,
+    pub graph: crate::graph_view::GraphView,
+    /// The node library's search text.
+    pub lib_filter: String,
+    preview: Option<egui::TextureHandle>,
+    preview_frame: u64,
     screenshot: Option<PathBuf>,
     frames_until_shot: u32,
     shot_done: Arc<AtomicBool>,
@@ -46,14 +62,24 @@ impl WeaveApp {
         let theme = Theme::load(isolated, cli.theme.as_deref());
         let light = cli.light || (!isolated && theme.start_light);
         theme.apply(ctx, light);
-        let (session, status) = match &cli.file {
-            Some(p) => match Session::open(p) {
+        let (session, status) = match (&cli.file, &cli.template) {
+            (Some(p), _) => match Session::open(p) {
                 Ok(s) => (s, tlf!("Opened {file}", file = p.display())),
                 Err(e) => (Session::new(tl!("Untitled")), tlf!("Could not open {file}: {error}", file = p.display(), error = e)),
             },
-            None => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
+            (None, Some(id)) => match weavecraft_nodes::demos::template(id).map(Session::from_document) {
+                Some(Ok(s)) => (s, tlf!("New from template: {name}", name = id)),
+                _ => (Session::new(tl!("Untitled")), tlf!("No template {name}", name = id)),
+            },
+            (None, None) => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
         };
         let workspace = cli.workspace.unwrap_or(session.document().workspace);
+        let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
+        runner.set_capture(false);
+        if cli.play {
+            // a screenshot shows the graph already running
+            runner.run_for(1.5);
+        }
         WeaveApp {
             session,
             workspace,
@@ -61,6 +87,13 @@ impl WeaveApp {
             light,
             theme,
             status,
+            runner,
+            playing: cli.play,
+            selected: None,
+            graph: crate::graph_view::GraphView::default(),
+            lib_filter: String::new(),
+            preview: None,
+            preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
             screenshot: cli.screenshot,
             shot_done: Arc::new(AtomicBool::new(false)),
@@ -89,6 +122,7 @@ impl WeaveApp {
             Ok(l) => tlf!("Undid {step}", step = tl!(l)),
             Err(e) => e.to_string(),
         };
+        self.sync();
     }
 
     pub fn redo(&mut self) {
@@ -96,6 +130,103 @@ impl WeaveApp {
             Ok(l) => tlf!("Redid {step}", step = tl!(l)),
             Err(e) => e.to_string(),
         };
+        self.sync();
+    }
+
+    /// Applies one command as one undo step and recompiles the engine; a refused command
+    /// changes nothing and says why in the status bar.
+    pub fn apply(&mut self, cmd: Command) -> Option<Applied> {
+        let label = cmd.label();
+        match self.session.apply(cmd) {
+            Ok(a) => {
+                self.status = tl!(label).to_string();
+                self.sync();
+                Some(a)
+            }
+            Err(e) => {
+                self.status = tlf!("{step} refused: {error}", step = tl!(label), error = e);
+                None
+            }
+        }
+    }
+
+    /// Brings the engine up to date with the document.
+    fn sync(&mut self) {
+        self.runner.update(self.session.document());
+        if self.selected.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
+            self.selected = None;
+        }
+        self.graph.pending = None;
+    }
+
+    /// Adds a node of `kind` where the editor is looking, and selects it.
+    pub fn add_node(&mut self, kind: &str) {
+        let pos = self.graph.next_pos(self.session.document().graph.node_count());
+        let Some(spec) = weavecraft_nodes::spec(kind, pos) else { return };
+        if let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) {
+            self.selected = Some(id);
+        }
+    }
+
+    /// Replaces the document with a template (unsaved) and shows its workspace.
+    pub fn new_from_template(&mut self, id: &str) {
+        let Some(doc) = weavecraft_nodes::demos::template(id) else { return };
+        match Session::from_document(doc) {
+            Ok(s) => {
+                self.workspace = s.document().workspace;
+                self.session = s;
+                self.rewind();
+                self.graph = crate::graph_view::GraphView::default();
+                self.selected = None;
+                self.status = tlf!("New from template: {name}", name = id);
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    /// A new, empty document.
+    pub fn new_document(&mut self) {
+        self.session = Session::new(tl!("Untitled"));
+        self.rewind();
+        self.selected = None;
+        self.status = tl!("New document").to_string();
+    }
+
+    pub fn set_playing(&mut self, on: bool) {
+        self.playing = on;
+        self.status = if on { tl!("Playing").to_string() } else { tl!("Stopped").to_string() };
+    }
+
+    /// Starts the engine over from time zero (every node's state fresh).
+    pub fn rewind(&mut self) {
+        self.runner = Runner::new(self.session.document(), weavecraft_sched::DEFAULT_BLOCK);
+        self.runner.set_capture(false);
+        self.preview_frame = u64::MAX;
+    }
+
+    /// Advances the engine by the time the last frame took (at most a tenth of a second, so a
+    /// stall never makes it race to catch up).
+    fn advance(&mut self, ctx: &egui::Context) {
+        if !self.playing {
+            return;
+        }
+        let dt = f64::from(ctx.input(|i| i.stable_dt)).clamp(0.0, 0.1);
+        self.runner.run_for(dt);
+        ctx.request_repaint();
+    }
+
+    /// The preview texture, updated when the engine has made a new frame.
+    pub fn preview_texture(&mut self, ctx: &egui::Context) -> Option<(egui::TextureId, egui::Vec2)> {
+        let frame = self.runner.frame()?.clone();
+        if self.preview_frame != self.runner.frames() || self.preview.is_none() {
+            self.preview_frame = self.runner.frames();
+            let img = egui::ColorImage::from_rgba_unmultiplied([frame.width as usize, frame.height as usize], &frame.to_rgba8());
+            match self.preview.as_mut() {
+                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+                None => self.preview = Some(ctx.load_texture("weavecraft-preview", img, egui::TextureOptions::LINEAR)),
+            }
+        }
+        self.preview.as_ref().map(|t| (t.id(), egui::vec2(frame.width as f32, frame.height as f32)))
     }
 
     pub fn save(&mut self) {
@@ -119,6 +250,9 @@ impl WeaveApp {
         if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::S))) {
             self.save();
         }
+        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::Enter))) {
+            self.set_playing(!self.playing);
+        }
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
         for (ws, key) in Workspace::ALL.into_iter().zip(keys) {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, key))) {
@@ -131,6 +265,7 @@ impl WeaveApp {
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.shortcuts(&ctx);
+        self.advance(&ctx);
         let pal = self.theme.palette(self.light);
         let bar = egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("top-bar").exact_size(TOP_BAR_H).frame(bar).show(ui, |ui| self.top_bar(ui));
@@ -174,6 +309,18 @@ impl WeaveApp {
 
     fn menu_items(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(tl!("File"), |ui| {
+            if ui.button(tl!("New")).clicked() {
+                self.new_document();
+                ui.close();
+            }
+            ui.menu_button(tl!("New from Template"), |ui| {
+                for t in weavecraft_nodes::demos::TEMPLATES {
+                    if ui.button(tl!(t.title)).on_hover_text(tl!(t.about)).clicked() {
+                        self.new_from_template(t.id);
+                        ui.close();
+                    }
+                }
+            });
             if ui.button(tl!("Save")).on_hover_text("Ctrl+S").clicked() {
                 self.save();
                 ui.close();
@@ -186,6 +333,17 @@ impl WeaveApp {
             }
             if ui.add_enabled(self.session.can_redo(), egui::Button::new(tl!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
                 self.redo();
+                ui.close();
+            }
+        });
+        ui.menu_button(tl!("Engine"), |ui| {
+            let label = if self.playing { tl!("Stop") } else { tl!("Play") };
+            if ui.button(label).on_hover_text("Ctrl+Enter").clicked() {
+                self.set_playing(!self.playing);
+                ui.close();
+            }
+            if ui.button(tl!("Rewind")).clicked() {
+                self.rewind();
                 ui.close();
             }
         });
@@ -275,7 +433,12 @@ impl WeaveApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let t = self.session.document().transport;
                 let dirty = if self.session.is_dirty() { tl!("Edited").to_string() } else { tl!("Saved").to_string() };
-                let text = format!("{} · {} · {} Hz · {} fps · {} BPM · {}", self.theme.name, tl!("Engine stopped"), t.sample_rate, t.frame_rate, t.bpm, dirty);
+                let engine = if self.playing {
+                    tlf!("Engine running {seconds} s", seconds = format!("{:.1}", self.runner.time()))
+                } else {
+                    tl!("Engine stopped").to_string()
+                };
+                let text = format!("{} · {} · {} Hz · {} fps · {} BPM · {}", self.theme.name, engine, t.sample_rate, t.frame_rate, t.bpm, dirty);
                 ui.label(egui::RichText::new(text).color(pal.weak));
             });
         });

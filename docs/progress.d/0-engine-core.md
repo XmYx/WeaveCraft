@@ -1,0 +1,1 @@
+- 2026-12-04: Engine core, first pass: the node registry (about 50 native nodes in every family plus every shared Craft audio effect as a node), the deterministic multi-rate scheduler with bounded cross-clock queues, six templates, a working node editor, library, inspector and live preview in the app, and CLI and MCP render to WAV and PNG.

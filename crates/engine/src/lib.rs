@@ -110,6 +110,12 @@ impl Session {
         Session { doc: Document::new(title), saved_at: Some(0), ..Session::default() }
     }
 
+    /// A new, unsaved session over `doc` (a template or an import). The document is checked as
+    /// a file would be, so it cannot hold what an edit could not make.
+    pub fn from_document(doc: Document) -> Result<Self, EngineError> {
+        Ok(Session { doc: doc.sanitized()?, saved_at: None, ..Session::default() })
+    }
+
     /// Opens a `.weave` file.
     pub fn open(path: &Path) -> Result<Self, EngineError> {
         let doc = weavecraft_format::load(path)?;

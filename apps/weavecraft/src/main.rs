@@ -1,6 +1,6 @@
 //! WeaveCraft desktop app: one real-time node engine, five workspaces.
 //!
-//! Usage: `weavecraft [--screenshot <file.png>] [--light] [--theme ID] [--workspace ID] [file.weave]`;
+//! Usage: `weavecraft [--screenshot <file.png>] [--light] [--theme ID] [--workspace ID] [--template ID] [--play] [file.weave]`;
 //! `--help` prints the options.
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
@@ -11,6 +11,8 @@ mod i18n;
 mod app;
 mod dock;
 mod framework;
+mod graph_view;
+mod panels;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
@@ -25,6 +27,8 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --light              light mode for this run
   --theme ID           suite theme for this run (craft.artcraft, craft.graphite, ...)
   --workspace ID       start in live, spectral, track, foley or splat
+  --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
+  --play               start with the engine running
   --help               this text
 ";
 
@@ -36,6 +40,10 @@ pub struct Cli {
     pub light: bool,
     pub theme: Option<String>,
     pub workspace: Option<weavecraft_core::Workspace>,
+    /// Start from this template instead of an empty document.
+    pub template: Option<String>,
+    /// Start with the engine running.
+    pub play: bool,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
@@ -51,6 +59,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
                 let id = it.next().ok_or("--workspace needs an id")?;
                 cli.workspace = Some(weavecraft_core::Workspace::from_id(&id).ok_or_else(|| format!("no workspace {id:?}"))?);
             }
+            "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
+            "--play" => cli.play = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => cli.file = Some(PathBuf::from(a)),
         }

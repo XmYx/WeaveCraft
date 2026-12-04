@@ -3,7 +3,8 @@
 //! - `ci`: everything a pull request must pass: `fmt --check`, clippy with `-D warnings`, the
 //!   tests, the layering check, the asset check, the progress fragments, the parity table and the
 //!   licences.
-//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-engine`, `-mcp`)
+//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-nodes`, `-sched`,
+//!   `-engine`, `-mcp`)
 //!   must not depend on any UI crate (egui, eframe, winit, rfd, wgpu front ends), and each layer
 //!   only on the layers below it (docs/SPEC.md §7).
 //! - `assets`: every file under `assets/`, `docs/images/` and `docs/brand/` is listed in
@@ -23,15 +24,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const UI_CRATES: &[&str] = &["egui", "eframe", "egui-winit", "winit", "rfd", "egui-wgpu", "egui_glow"];
-const CORE: &[&str] = &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-engine", "weavecraft-mcp"];
+const CORE: &[&str] =
+    &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine", "weavecraft-mcp"];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-core", &[]),
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format"]),
-    ("weavecraft-mcp", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-engine"]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format"]),
+    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-nodes"]),
+    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-nodes", "weavecraft-sched"]),
+    ("weavecraft-mcp", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"]),
 ];
 
 fn root() -> PathBuf {

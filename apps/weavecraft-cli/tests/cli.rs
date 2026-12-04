@@ -79,3 +79,26 @@ fn bad_arguments_fail_with_usage() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("usage"));
 }
+
+#[test]
+fn a_template_renders_to_wav_and_png() {
+    let d = scratch("render");
+    let file = d.join("synth.weave");
+    let out = cli().args(["new", file.to_str().unwrap(), "--template", "synth"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let (wav, png) = (d.join("synth.wav"), d.join("synth.png"));
+    let out =
+        cli().args(["render", file.to_str().unwrap(), "--seconds", "1", "--wav", wav.to_str().unwrap(), "--png", png.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(report["rms"].as_f64().unwrap() > 0.001, "{report}");
+    assert_eq!(report["samples"], 48_000);
+    // a 32-bit float mono WAV: 48 000 samples after the header
+    assert!(std::fs::metadata(&wav).unwrap().len() >= 48_000 * 4);
+    assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+    // a bad length is refused
+    let out = cli().args(["render", file.to_str().unwrap(), "--seconds", "nan"]).output().unwrap();
+    assert!(!out.status.success());
+    let out = cli().args(["new", d.join("x.weave").to_str().unwrap(), "--template", "nope"]).output().unwrap();
+    assert!(!out.status.success());
+}

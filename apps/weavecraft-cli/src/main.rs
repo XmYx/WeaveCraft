@@ -1,7 +1,12 @@
 //! WeaveCraft without a window: create, inspect and edit documents, and serve the MCP tools.
 //!
 //! ```text
-//! weavecraft-cli new <file.weave> [--title T]     create an empty document
+//! weavecraft-cli new <file.weave> [--title T] [--template ID]
+//!                                                 create an empty document, or one from a template
+//! weavecraft-cli templates                        list the templates as JSON
+//! weavecraft-cli nodes [family]                   list the node types as JSON
+//! weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
+//!                                                 run the graph offline; write its sound and last frame
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
@@ -16,9 +21,16 @@ use std::process::ExitCode;
 
 use serde_json::json;
 use weavecraft_engine::{Command, Session};
+use weavecraft_nodes::demos::{TEMPLATES, template};
+
+/// The longest offline render, in seconds.
+const MAX_RENDER_SECONDS: f64 = 600.0;
 
 const USAGE: &str = "usage:
-  weavecraft-cli new <file.weave> [--title T]
+  weavecraft-cli new <file.weave> [--title T] [--template ID]
+  weavecraft-cli templates
+  weavecraft-cli nodes [family]
+  weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
   weavecraft-cli info <file.weave>
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
@@ -50,9 +62,44 @@ fn run(args: &[String]) -> Result<(), String> {
         Some("new") => {
             let p = path(1)?;
             let title = flag(args, "--title").unwrap_or_else(|| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into()));
-            let mut s = Session::new(&title);
+            let mut s = match flag(args, "--template") {
+                Some(id) => {
+                    let mut doc = template(&id).ok_or_else(|| format!("no template `{id}`; see `weavecraft-cli templates`"))?;
+                    if flag(args, "--title").is_some() {
+                        doc.title = title;
+                    }
+                    Session::from_document(doc).map_err(|e| e.to_string())?
+                }
+                None => Session::new(&title),
+            };
             s.save(Some(&p)).map_err(|e| e.to_string())?;
             println!("created {}", p.display());
+            Ok(())
+        }
+        Some("templates") => {
+            let list: Vec<_> = TEMPLATES.iter().map(|t| json!({"id": t.id, "title": t.title, "workspace": t.workspace.id(), "about": t.about})).collect();
+            println!("{}", json!(list));
+            Ok(())
+        }
+        Some("nodes") => {
+            let family = args.get(1).map(String::as_str);
+            println!("{}", weavecraft_mcp::node_types(family));
+            Ok(())
+        }
+        Some("render") => {
+            let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
+            let seconds = match flag(args, "--seconds") {
+                Some(v) => v
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v > 0.0 && *v <= MAX_RENDER_SECONDS)
+                    .ok_or_else(|| format!("--seconds takes a number of seconds up to {MAX_RENDER_SECONDS}"))?,
+                None => 4.0,
+            };
+            let wav = flag(args, "--wav").map(PathBuf::from);
+            let png = flag(args, "--png").map(PathBuf::from);
+            let report = weavecraft_mcp::render_to(s.document(), seconds, wav.as_deref(), png.as_deref())?;
+            println!("{report}");
             Ok(())
         }
         Some("info") => {
