@@ -30,6 +30,7 @@ const CORE: &[&str] = &[
     "weavecraft-format",
     "weavecraft-ai",
     "weavecraft-ai-burn",
+    "weavecraft-splat-gpu",
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-foley-match",
@@ -46,13 +47,27 @@ const LAYERS: &[(&str, &[&str])] = &[
     // the apps register them, so the node families stay free of any engine.
     ("weavecraft-ai", &["weavecraft-core", "weavecraft-graph"]),
     ("weavecraft-ai-burn", &["weavecraft-core", "weavecraft-graph", "weavecraft-ai"]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-nodes"]),
-    ("weavecraft-foley-match", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-nodes"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-nodes", "weavecraft-sched"]),
+    // leaf crates below the nodes, with no internal dependency of their own
+    ("weavecraft-splat-gpu", &[]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu"]),
+    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes"]),
+    ("weavecraft-foley-match", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes"]),
+    (
+        "weavecraft-engine",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
+    ),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-splat-gpu",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+            "weavecraft-engine",
+        ],
     ),
 ];
 
