@@ -21,10 +21,13 @@ mod graph_view;
 mod live_panels;
 mod notes_view;
 mod panels;
+mod spectral;
+mod spectral_ui;
 #[cfg(test)]
 mod spectral_ui_tests;
 mod state;
 mod stems_view;
+mod store;
 mod theme;
 #[cfg(test)]
 mod ui_tests;

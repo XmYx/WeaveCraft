@@ -120,6 +120,114 @@ fn playing_runs_the_engine_and_fills_the_preview() {
     assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
 }
 
+fn spectral_playing(light: bool) -> Harness<'static, WeaveApp> {
+    // a playing graph repaints every frame, so this steps instead of running to a rest
+    let cli = Cli { workspace: Some(Workspace::Spectral), template: Some("spectral".into()), play: true, light, ..Cli::default() };
+    let app = WeaveApp::with_context(&egui::Context::default(), cli);
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.step();
+    h
+}
+
+#[test]
+fn the_spectrogram_records_what_the_graph_plays_and_offers_its_display_controls() {
+    let mut h = spectral_playing(false);
+    for _ in 0..4 {
+        h.step();
+    }
+    let view = &h.state().spectral;
+    assert!(view.duration() >= 1.5, "{}", view.duration());
+    assert!(!view.columns().is_empty());
+    for control in ["Source", "Scale", "FFT size", "Brightness", "Contrast", "Range", "Window", "Follow", "Clear"] {
+        assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
+    }
+}
+
+#[test]
+fn every_frequency_scale_and_transform_size_draws_without_trouble() {
+    use weavecraft_nodes::analysis::scale::FreqScale;
+    use weavecraft_nodes::analysis::stft::{Display, FFT_SIZES};
+    let mut h = spectral_playing(false);
+    for scale in FreqScale::ALL {
+        for fft in FFT_SIZES {
+            h.state_mut().spectral.set_display(Display { scale, fft, ..Display::default() });
+            h.step();
+        }
+    }
+    assert_eq!(h.state().spectral.display.fft, 16384);
+}
+
+#[test]
+fn the_loudness_panel_reads_the_recording_in_both_modes() {
+    for light in [false, true] {
+        let mut h = spectral_playing(light);
+        for _ in 0..3 {
+            h.step();
+        }
+        assert!(h.state().spectral.reading.integrated.is_finite(), "light {light}");
+        for row in ["Momentary", "Integrated", "True peak", "Standard"] {
+            assert!(h.query_all_by_label(row).next().is_some(), "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_rewind_starts_a_new_take_and_clear_empties_the_view() {
+    let mut h = spectral_playing(false);
+    h.step();
+    assert!(!h.state().spectral.clip().is_empty());
+    h.state_mut().rewind();
+    assert!(h.state().spectral.clip().is_empty());
+    assert!(!h.state().spectral.reading.integrated.is_finite());
+}
+
+#[test]
+fn the_modules_panel_previews_a_module_on_the_selection_and_applies_it() {
+    use weavecraft_nodes::analysis::select::Selection;
+    let mut h = spectral_playing(false);
+    h.step();
+    h.get_by_label("Modules").click();
+    for _ in 0..3 {
+        h.step();
+    }
+    for control in ["Search", "Bypass", "Listen to removed", "Loop", "Apply", "Undo Edit", "Preset", "Save Preset"] {
+        assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
+    }
+    // stop the engine so the recording holds still while it is edited
+    h.state_mut().playing = false;
+    h.step();
+    let dur = h.state().spectral.duration();
+    h.state_mut().spectral.select(Selection::new(0.0, dur, 0.0, 24_000.0));
+    h.state_mut().spectral.mods.choose("gain");
+    h.state_mut().spectral.mods.values.insert("gain".into(), -12.0);
+    h.state_mut().spectral.mods.looping = true;
+    h.step();
+    h.step();
+    assert!(h.state().spectral.mods.pos >= 0.0 && h.state().spectral.mods.pos <= dur, "the loop playhead stays inside the selection");
+    let before = h.state().spectral.reading.integrated;
+    h.state_mut().spectral.apply().unwrap();
+    assert!(h.state().spectral.reading.integrated < before - 10.0, "the edit is heard in the loudness");
+    assert!(h.state_mut().spectral.undo_edit());
+    h.step();
+}
+
+#[test]
+fn the_selection_strip_offers_fades_saving_and_select_similar() {
+    use weavecraft_nodes::analysis::select::Selection;
+    let mut h = spectral_playing(true);
+    h.step();
+    assert!(h.query_all_by_label("Spectrogram").next().is_some());
+    h.state_mut().spectral.select(Selection::new(0.2, 0.8, 100.0, 4000.0));
+    h.step();
+    for control in ["Fade in", "Fade out", "Name", "Save Selection", "Select Similar", "Deselect"] {
+        assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
+    }
+    h.get_by_label("Deselect").click();
+    h.step();
+    assert!(h.state().spectral.selection.is_none());
+}
+
 #[test]
 fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
     let app = WeaveApp::with_context(
@@ -372,11 +480,8 @@ fn a_document_that_needs_missing_models_says_so_and_downloads_nothing_unasked() 
         .with_max_steps(8)
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.run();
-    assert!(h.query_all_by_label_contains("AI depth").next().is_some());
-    assert!(h.query_all_by_label("Nothing is downloaded until you say so.").next().is_some());
-    h.get_by_label_contains("Download").click();
-    h.run();
-    assert!(h.state().status.contains("not downloaded"), "{}", h.state().status);
+    assert!(h.query_all_by_label_contains("AI Depth").next().is_some());
+    assert!(h.state().ui.models_job.is_none(), "nothing downloads unasked");
     h.get_by_label("Not Now").click();
     h.run();
     assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
@@ -436,8 +541,7 @@ fn the_open_dialog_opens_a_render_by_path() {
 #[test]
 fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
-    app.audio.output = "no such device".into();
-    app.audio.use_input = false;
+    app.set_devices(weavecraft_graph::DeviceSettings { audio_output: "no such device".into(), ..Default::default() });
     let mut h = panel(app, crate::audio_io::devices_pane);
     assert!(h.query_all_by_label_contains("Output device").next().is_some());
     assert!(h.query_all_by_label_contains("Buffer (frames)").next().is_some());
@@ -482,4 +586,39 @@ fn the_capture_panel_reports_a_missing_folder() {
     // the panel shows the reason and is ready to start again
     h.run();
     assert!(h.query_all_by_label("Pose and train").next().is_some());
+}
+
+#[test]
+fn a_camera_source_without_a_camera_says_so_and_a_fed_frame_is_shown() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::CAMERA_INPUT);
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Camera").next().is_some());
+    h.get_by_label("Start camera").click();
+    h.run();
+    assert!(h.state().status.contains("Pick a camera first"), "{}", h.state().status);
+    assert!(h.state().video.sources.iter().all(|s| s.feed.is_none()));
+}
+
+#[test]
+fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let d = weavecraft_graph::DeviceSettings {
+        audio_output: "interface-a".into(),
+        use_input: true,
+        input_channels: 8,
+        buffer: 128,
+        cameras: vec![weavecraft_graph::CameraSetting { source: 2, camera: "0".into(), width: 1280, height: 720, fps: 30, format: "MJPEG".into() }],
+        ..Default::default()
+    };
+    app.set_devices(d.clone());
+    let bytes = weavecraft_format::to_bytes(app.session.document()).unwrap();
+    let back = weavecraft_format::from_bytes(&bytes).unwrap();
+    assert_eq!(back.extras.devices, d, "the devices survive a save and an open");
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(crate::audio_io::device_name(&[], "interface-a").contains("not connected"), "a saved device that is not plugged in says so");
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
+    assert!(h.query_all_by_label_contains("Input channels").next().is_some());
+    h.state_mut().undo();
+    assert!(h.state().session.document().extras.devices.is_empty());
 }

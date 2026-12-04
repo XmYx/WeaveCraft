@@ -11,7 +11,7 @@ use weavecraft_vision::geom::{apply_h, homography_dlt};
 use weavecraft_vision::mesh::{MeshParams, MeshTracker};
 use weavecraft_vision::planar::{PlanarParams, PlanarTracker, in_quad};
 
-use crate::vis::{deadline, pixels, tracks, work_gray};
+use crate::vis::{Fresh, deadline, pixels, tracks, work_gray};
 use crate::{Cx, Family, Image, NodeDef, Place, Processor, Setup, Value, count, input, pv, set};
 use weavecraft_vision::camera::Intrinsics;
 use weavecraft_vision::geom::pnp_planar;
@@ -99,6 +99,7 @@ fn quad(p: &[f64], at: usize, w: usize, h: usize) -> [(f64, f64); 4] {
 }
 
 struct Plane {
+    held: Fresh,
     tracker: Option<PlanarTracker>,
     key: Vec<f64>,
     size: (usize, usize),
@@ -107,7 +108,7 @@ struct Plane {
 }
 
 fn plane(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Plane { tracker: None, key: Vec::new(), size: (0, 0), lost: 0 })
+    Box::new(Plane { held: Fresh::default(), tracker: None, key: Vec::new(), size: (0, 0), lost: 0 })
 }
 
 /// Frames a plane may fail before the whole frame is searched for it.
@@ -138,6 +139,10 @@ fn placement(now: &[(f64, f64); 4], reference: &[(f64, f64); 4], w: usize, h: us
 impl Processor for Plane {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let Some(img) = input(i, 0).texture() else { return };
+        // a live source holds its last frame between new ones: track each frame once
+        if !self.held.fresh(img) {
+            return;
+        }
         let g = work_gray(img, pv(p, 10));
         // new corners, pyramid or frame size: this frame becomes the reference (the budget
         // can change while it runs)
@@ -167,18 +172,23 @@ impl Processor for Plane {
 }
 
 struct Mesh {
+    held: Fresh,
     tracker: Option<MeshTracker>,
     key: Vec<f64>,
     size: (usize, usize),
 }
 
 fn mesh(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Mesh { tracker: None, key: Vec::new(), size: (0, 0) })
+    Box::new(Mesh { held: Fresh::default(), tracker: None, key: Vec::new(), size: (0, 0) })
 }
 
 impl Processor for Mesh {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let Some(img) = input(i, 0).texture() else { return };
+        // a live source holds its last frame between new ones: track each frame once
+        if !self.held.fresh(img) {
+            return;
+        }
         let g = work_gray(img, pv(p, 7));
         let key: Vec<f64> = p.iter().enumerate().filter(|(k, _)| *k != 6).map(|(_, v)| *v).collect();
         if self.tracker.is_none() || self.key != key || self.size != (g.width, g.height) {
@@ -198,6 +208,7 @@ impl Processor for Mesh {
 }
 
 struct Face {
+    held: Fresh,
     tracker: Option<PlanarTracker>,
     key: Vec<f64>,
     size: (usize, usize),
@@ -205,7 +216,7 @@ struct Face {
 }
 
 fn face(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Face { tracker: None, key: Vec::new(), size: (0, 0), lost: 0 })
+    Box::new(Face { held: Fresh::default(), tracker: None, key: Vec::new(), size: (0, 0), lost: 0 })
 }
 
 /// Yaw, pitch and roll (degrees) and relative size of a region that faced the camera in the
@@ -232,6 +243,10 @@ fn head_turn(now: &[(f64, f64); 4], reference: &[(f64, f64); 4], k: &Intrinsics)
 impl Processor for Face {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let Some(img) = input(i, 0).texture() else { return };
+        // a live source holds its last frame between new ones: track each frame once
+        if !self.held.fresh(img) {
+            return;
+        }
         let g = work_gray(img, pv(p, 6));
         let (w, h) = (g.width as f64, g.height as f64);
         let key: Vec<f64> = p.iter().enumerate().filter(|(k, _)| *k != 5).map(|(_, v)| *v).collect();

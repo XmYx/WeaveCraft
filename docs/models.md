@@ -16,14 +16,27 @@ terms add no restriction (research-only, non-commercial or gated models are refu
 | Id | Shown as | Capability | Model | Licence | Size | Engine | Source (pinned) | SHA-256 |
 |---|---|---|---|---|---|---|---|---|
 | `depth-small` | AI Depth | `video.depth` | Depth Anything V2, small (DINOv2 ViT-S/14 + DPT) | Apache-2.0 | 99 MB | Burn | [Depth-Anything-V2-Small-hf @ 5426e4f](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf/tree/5426e4f0f36572d16453bbda7a8389317b1bef99) | `3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70` |
+| `select-fast` | AI Select (fast) | `video.segment` | SlimSAM-50 (pruned Segment Anything, ViT-B depth, 384 wide) | Apache-2.0 | 112 MB | Burn | [slimsam-50-uniform @ 2a26992](https://huggingface.co/nielsr/slimsam-50-uniform/tree/2a2699253149cf2eaf4097f9ff925ce41df4a2b9) | `c6146291d993f315ae1951e1209555d6c9dea1404546dc54edbc3f15fb1d8e69` |
+| `select` | AI Select | `video.segment` | Segment Anything, ViT-B | Apache-2.0 | 375 MB | Burn | [sam-vit-base @ 70c1a07](https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f) | `892c410e496344e527255ccdcb2cb7244a609acb5389c7c4fdba1288f861c579` |
+| `image-cats` | AI Image (cats) | `image.generate` | DDPM, LSUN cat 256 × 256 (unconditional) | Apache-2.0 | 455 MB | Burn | [ddpm-cat-256 @ 82ca0d5](https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9) | `0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9` |
 
-Not offered, and why: Depth Anything V2 base and large (CC-BY-NC-4.0, non-commercial).
+Not offered, and why: Depth Anything V2 base and large (CC-BY-NC-4.0, non-commercial); Stable
+Diffusion 1.x, 2.x and XL and their fine-tunes (CreativeML OpenRAIL licences, not on the
+allowlist); SAM 2's video memory is not used yet (single pictures only). The other DDPM
+checkpoints (church, bedroom, faces) are published only as pickled PyTorch files, which this engine
+does not read.
 
 ## Papers
 
 - `depth-small`: L. Yang et al., *Depth Anything V2*, NeurIPS 2024 (arXiv:2406.09414); R. Ranftl,
   A. Bochkovskiy and V. Koltun, *Vision Transformers for Dense Prediction*, ICCV 2021; M. Oquab et
   al., *DINOv2: Learning Robust Visual Features without Supervision*, TMLR 2024.
+
+- `select-fast`, `select`: A. Kirillov et al., *Segment Anything*, ICCV 2023; Z. Chen et al.,
+  *SlimSAM: 0.1% Data Makes Segment Anything Slim*, NeurIPS 2024 (`select-fast`).
+- `image-cats`: J. Ho, A. Jain and P. Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS
+  2020; sampled with DDIM (J. Song, C. Meng and S. Ermon, ICLR 2021); repainting a picture is
+  SDEdit (C. Meng et al., ICLR 2022).
 
 ## Engine: why Burn
 
