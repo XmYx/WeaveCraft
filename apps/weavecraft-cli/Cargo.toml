@@ -23,3 +23,6 @@ weavecraft-ai-burn = { workspace = true }
 weavecraft-foley-match = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 serde_json = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }
+craft-image-codecs = { workspace = true }
