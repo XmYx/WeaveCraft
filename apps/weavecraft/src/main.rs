@@ -15,6 +15,7 @@ mod graph_view;
 mod panels;
 mod spectral;
 mod spectral_ui;
+mod store;
 mod theme;
 #[cfg(test)]
 mod ui_tests;

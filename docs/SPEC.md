@@ -179,7 +179,7 @@ from a newer build loses nothing.
 | Texture | render | solid, gradient, fractal noise, circle, blend (five modes), transform, levels and hue, feedback, scope, spectrum view, texture out |
 | Geometry | render | grid, sphere, 3D transform, noise displace, point renderer |
 | Splat | render | splat cloud, points to splats, transform (turns each Gaussian), crop box, floater removal, EWA renderer with depth sort |
-| Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect |
+| Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect, delta (what a process removed) |
 | Track | render | Harris features, template point tracker, track overlay |
 | Physics | physics | bouncing ball with contact events, particle emitter |
 | Foley | audio | modal impact (four materials), footsteps (four surfaces), wind, rain |

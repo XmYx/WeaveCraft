@@ -38,6 +38,7 @@ pub enum Pane {
     Perform,
     Spectrogram,
     Loudness,
+    Modules,
     Layers,
     Footage,
     Tracks,
@@ -48,7 +49,7 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 16] = [
+    pub const ALL: [Pane; 17] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -58,6 +59,7 @@ impl Pane {
         Pane::Perform,
         Pane::Spectrogram,
         Pane::Loudness,
+        Pane::Modules,
         Pane::Layers,
         Pane::Footage,
         Pane::Tracks,
@@ -78,6 +80,7 @@ impl Pane {
             Pane::Perform => tl!("Perform"),
             Pane::Spectrogram => tl!("Spectrogram"),
             Pane::Loudness => tl!("Loudness"),
+            Pane::Modules => tl!("Modules"),
             Pane::Layers => tl!("Layers"),
             Pane::Footage => tl!("Footage"),
             Pane::Tracks => tl!("Tracks"),
@@ -101,6 +104,7 @@ impl Pane {
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
             Pane::Spectrogram => tl!("An audio node's output as a scrolling spectrogram; spectral layers and note objects follow (phase 4)."),
             Pane::Loudness => tl!("Loudness to the broadcast and streaming standards."),
+            Pane::Modules => tl!("Edit modules for the selection, with preview, bypass, delta and presets."),
             Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
             Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
@@ -153,7 +157,8 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let bottom = if ws == Workspace::Live { tabs(&[Pane::Timeline, Pane::Perform]) } else { tabs(&[Pane::Graph, Pane::Timeline]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), tabs(&[main]), bottom);
     let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
-    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(lower));
+    let upper: &[Pane] = if ws == Workspace::Spectral { &[Pane::Modules, Pane::Layers] } else { &[side_view(ws)] };
+    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(upper), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
 }
@@ -232,6 +237,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Timeline => crate::panels::transport(self.app, ui),
                     Pane::Spectrogram => crate::spectral_ui::main_view(self.app, ui),
                     Pane::Loudness => crate::spectral_ui::loudness_panel(self.app, ui),
+                    Pane::Modules => crate::spectral_ui::modules_panel(self.app, ui),
                     Pane::Footage | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));

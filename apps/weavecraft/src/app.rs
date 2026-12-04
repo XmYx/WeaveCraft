@@ -79,6 +79,9 @@ impl WeaveApp {
         let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
         runner.set_capture(false);
         let mut spectral = crate::spectral::SpectralView::new();
+        if !isolated {
+            spectral.set_store(crate::store::dir());
+        }
         if cli.play {
             // a screenshot shows the graph already running
             let record = workspace == Workspace::Spectral;
