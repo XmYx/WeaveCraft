@@ -31,6 +31,7 @@ mod state;
 mod stems_view;
 mod store;
 mod theme;
+mod track_errors;
 #[cfg(test)]
 mod ui_tests;
 

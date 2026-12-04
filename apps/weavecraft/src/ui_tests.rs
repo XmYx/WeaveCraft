@@ -381,6 +381,16 @@ fn the_selection_strip_offers_fades_saving_and_select_similar() {
 }
 
 #[test]
+fn the_tracks_panel_adds_an_error_browser_and_lists_tracks_once_playing() {
+    let mut h = harness(Cli { workspace: Some(Workspace::Track), template: Some("track".into()), ..Cli::default() });
+    h.get_by_label("Add Track Error Browser").click();
+    h.run();
+    assert!(h.state().session.document().graph.nodes().any(|n| n.kind == "track.errors"));
+    // with nothing wired in, the panel says there is nothing to rank yet
+    assert!(h.query_all_by_label("No tracks yet. Press Play to run the graph.").next().is_some());
+}
+
+#[test]
 fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
     let app = WeaveApp::with_context(
         &egui::Context::default(),

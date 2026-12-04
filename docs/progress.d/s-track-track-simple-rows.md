@@ -1,0 +1,1 @@
+- 2026-12-04: Track simple rows: the Track Error Browser (ranked list and error graph in the Tracks panel), the Lens Distortion node on the shared lens model with ST-map output, the camera sensor database, Tracking Prep, Carry Through Occlusion, the Marker Finder, Matte Layers with multi-layer EXR, and headless `weavecraft-cli track` with exit codes.

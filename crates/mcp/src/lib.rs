@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub mod roots;
 pub use roots::Roots;
 
+pub mod batch;
 mod splat_tools;
 
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
