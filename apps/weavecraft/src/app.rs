@@ -41,6 +41,10 @@ pub struct WeaveApp {
     pub lib_filter: String,
     /// Whether the Footage view draws the tracks.
     pub footage_overlay: bool,
+    /// The Spectral workspace's clip, notes and stems.
+    pub clip: crate::clip::ClipState,
+    /// The Stems pane's spectrogram texture and what it shows.
+    pub clip_spec: Option<((usize, usize, bool), egui::TextureHandle)>,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -95,6 +99,8 @@ impl WeaveApp {
             graph: crate::graph_view::GraphView::default(),
             lib_filter: String::new(),
             footage_overlay: true,
+            clip: crate::clip::ClipState::new(cli.clip.as_deref()),
+            clip_spec: None,
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
