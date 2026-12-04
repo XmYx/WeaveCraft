@@ -29,6 +29,8 @@ const CORE: &[&str] = &[
     "weavecraft-graph",
     "weavecraft-format",
     "weavecraft-vision",
+    "weavecraft-splat-gpu",
+    "weavecraft-splat4d",
     "weavecraft-sfm",
     "weavecraft-nodes",
     "weavecraft-sched",
@@ -41,15 +43,30 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-core", &[]),
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
+    // leaf crates below the nodes, with no internal dependency of their own
+    ("weavecraft-splat-gpu", &[]),
+    ("weavecraft-splat4d", &[]),
     ("weavecraft-vision", &["weavecraft-core"]),
     // structure from motion for photos: features and matching over the vision solve
     ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision"]),
+    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes"]),
+    (
+        "weavecraft-engine",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"],
+    ),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+            "weavecraft-engine",
+        ],
     ),
 ];
 

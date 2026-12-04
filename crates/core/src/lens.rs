@@ -120,7 +120,7 @@ impl Lens {
         if d.abs() < 1e-9 { (x, y) } else { (x / d, y / d) }
     }
 
-    /// Division model, ideal -> distorted: solve `r_d (1 + k1 r_d^2 + k2 r_d^4) = r_u` for `r_d`.
+    /// Division model, ideal -> distorted: solve `r_d = r_u (1 + k1 r_d^2 + k2 r_d^4)` for `r_d`.
     fn div_inverse(&self, x: f64, y: f64) -> (f64, f64) {
         let ru = (x * x + y * y).sqrt();
         if ru < 1e-12 {
@@ -129,8 +129,8 @@ impl Lens {
         let mut rd = ru;
         for _ in 0..ITERATIONS {
             let r2 = rd * rd;
-            let f = rd * (1.0 + r2 * (self.k1 + r2 * self.k2)) - ru;
-            let df = 1.0 + r2 * (3.0 * self.k1 + 5.0 * r2 * self.k2);
+            let f = rd - ru * (1.0 + r2 * (self.k1 + r2 * self.k2));
+            let df = 1.0 - ru * rd * (2.0 * self.k1 + 4.0 * self.k2 * r2);
             if f.abs() < 1e-14 || df.abs() < 1e-9 {
                 break;
             }

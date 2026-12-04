@@ -54,7 +54,8 @@ fn load(path: &Path) -> Result<(Gray, Vec<u8>), String> {
     let img = craft_image_codecs::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let (w, h) = (img.width() as usize, img.height() as usize);
     let rgba = img.to_rgba8();
-    let luma: Vec<f32> = rgba.chunks_exact(4).map(|p| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0).collect();
+    let luma: Vec<f32> =
+        rgba.as_chunks::<4>().0.iter().map(|p| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0).collect();
     Ok((Gray::from_vec(w, h, &luma), rgba))
 }
 

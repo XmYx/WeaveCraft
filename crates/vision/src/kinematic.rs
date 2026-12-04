@@ -229,19 +229,23 @@ pub fn solve_shot(
 mod tests {
     use super::*;
 
-    /// A two-link arm on a base: the base turns about Y, the elbow about Z.
+    /// A two-link arm on a base (the root, with markers of its own): the shoulder turns about
+    /// Y, the elbow about Z. A joint turning about the root's own origin would duplicate the
+    /// root's rotation, so the base is fixed to the root.
     fn arm() -> (Chain, Vec<Marker>) {
         let chain = Chain {
             joints: vec![
-                Joint { parent: None, offset: [0.0; 3], kind: JointKind::Revolute { axis: [0.0, 1.0, 0.0], min: -3.0, max: 3.0 } },
-                Joint { parent: Some(0), offset: [1.0, 0.0, 0.0], kind: JointKind::Revolute { axis: [0.0, 0.0, 1.0], min: -2.0, max: 2.0 } },
+                Joint { parent: None, offset: [0.0; 3], kind: JointKind::Fixed },
+                Joint { parent: Some(0), offset: [0.5, 0.0, 0.0], kind: JointKind::Revolute { axis: [0.0, 1.0, 0.0], min: -3.0, max: 3.0 } },
+                Joint { parent: Some(1), offset: [1.0, 0.0, 0.0], kind: JointKind::Revolute { axis: [0.0, 0.0, 1.0], min: -2.0, max: 2.0 } },
             ],
         };
         let mut markers = Vec::new();
         let mut t = 0;
         for (joint, pts) in [
-            (0usize, [[0.3, 0.1, 0.0], [0.7, -0.1, 0.0], [0.5, 0.0, 0.1], [0.2, 0.0, -0.1]]),
-            (1, [[0.3, 0.1, 0.0], [0.6, -0.1, 0.0], [0.9, 0.0, 0.1], [0.5, 0.0, -0.1]]),
+            (0usize, [[-0.3, 0.2, 0.0], [0.3, -0.2, 0.1], [0.0, 0.3, -0.2], [0.2, 0.1, 0.2]]),
+            (1, [[0.3, 0.1, 0.0], [0.7, -0.1, 0.0], [0.5, 0.0, 0.2], [0.2, 0.0, -0.2]]),
+            (2, [[0.3, 0.1, 0.0], [0.6, -0.1, 0.0], [0.9, 0.0, 0.2], [0.5, 0.0, -0.2]]),
         ] {
             for p in pts {
                 markers.push(Marker { joint, local: p, track: t });
@@ -255,7 +259,7 @@ mod tests {
     fn an_arm_is_followed_through_a_motion() {
         let (chain, markers) = arm();
         let k = Intrinsics::pinhole(1280.0, 720.0, 1000.0);
-        let cam = Pose { r: nalgebra::Matrix3::identity(), t: Vector3::new(-0.5, 0.0, 5.0) };
+        let cam = Pose::look_at(Vector3::new(2.0, -1.5, -5.0), Vector3::new(0.8, 0.0, 0.0), Vector3::new(0.0, -1.0, 0.0));
         let truth: Vec<Posture> = (0..10).map(|f| Posture { root: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], angles: vec![0.05 * f as f64, -0.1 * f as f64] }).collect();
         let frames: Vec<BTreeMap<u32, (f64, f64)>> = truth
             .iter()

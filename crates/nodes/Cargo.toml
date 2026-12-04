@@ -16,4 +16,6 @@ weavecraft-graph = { workspace = true }
 weavecraft-vision = { workspace = true }
 nalgebra = { workspace = true }
 craft-audio-dsp = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+log = { workspace = true }
 serde = { workspace = true }

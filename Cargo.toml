@@ -21,6 +21,8 @@ weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
+weavecraft-splat-gpu = { path = "crates/splat-gpu" }
+weavecraft-splat4d = { path = "crates/splat4d" }
 
 # shared Craft libraries (storytold/craft-libs), pinned by commit at ToonCraft's pin
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -37,6 +39,7 @@ craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e
 craft-audio-dsp = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false }
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-gpu-device = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", features = ["egui"] }
 
 # foundation
@@ -46,6 +49,7 @@ serde_json = "1"
 log = "0.4"
 # linear algebra for the tracker and camera solver (Apache-2.0)
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # ui

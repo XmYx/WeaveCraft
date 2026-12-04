@@ -22,3 +22,5 @@ weavecraft-vision = { workspace = true }
 craft-atomic = { workspace = true }
 craft-image-codecs = { workspace = true }
 serde_json = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }

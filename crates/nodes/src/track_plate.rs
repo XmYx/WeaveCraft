@@ -119,10 +119,13 @@ impl Processor for Stab {
     }
 }
 
+/// A kept frame: its pixels, its transform to the first frame and its matte.
+type Kept = (Arc<Rgba>, Matrix3<f64>, Option<Arc<Gray>>);
+
 struct Plate {
     prev: BTreeMap<u32, (f64, f64)>,
     path: Matrix3<f64>,
-    kept: VecDeque<(Arc<Rgba>, Matrix3<f64>, Option<Arc<Gray>>)>,
+    kept: VecDeque<Kept>,
     plate: Option<Arc<Rgba>>,
     since: usize,
     key: Vec<f64>,

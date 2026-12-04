@@ -393,6 +393,9 @@ impl PointTracker {
             }
             let predicted = flow.as_ref().and_then(|f| f.at(t.x, t.y)).map(|(dx, dy)| (t.x + dx, t.y + dy)).unwrap_or((t.x + t.vx, t.y + t.vy));
             let moved = if t.state == State::Tracked { track_checked(&prev, &next, (t.x, t.y), Some(predicted), &p.klt) } else { None };
+            // a match that no longer looks like the point (it slid onto a look-alike patch while
+            // the point was covered) counts as a miss
+            let moved = moved.filter(|m| t.template.is_empty() || ncc(&patch(frame, m.x, m.y, p.template), &t.template) >= p.reacquire * 0.6);
             match moved {
                 Some(m) => {
                     let (vx, vy) = (m.x - t.x, m.y - t.y);
@@ -464,6 +467,11 @@ fn normalise(v: &mut [f32]) {
     }
 }
 
+/// The normalised cross-correlation of two normalised patches.
+fn ncc(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
 /// The best normalised cross-correlation match of `tpl` within `radius` of `(cx, cy)`, on whole
 /// pixels then refined to a parabola peak.
 fn search(img: &Gray, tpl: &[f32], r: usize, cx: f64, cy: f64, radius: f64) -> Option<(f64, f64, f32)> {
@@ -480,10 +488,10 @@ fn search(img: &Gray, tpl: &[f32], r: usize, cx: f64, cy: f64, radius: f64) -> O
                 continue;
             }
             let p = patch(img, x, y, r);
-            let ncc: f32 = p.iter().zip(tpl).map(|(a, b)| a * b).sum();
-            grid[((dy + rad) * (2 * rad + 1) + dx + rad) as usize] = ncc;
-            if ncc > best.0 {
-                best = (ncc, dx, dy);
+            let score = ncc(&p, tpl);
+            grid[((dy + rad) * (2 * rad + 1) + dx + rad) as usize] = score;
+            if score > best.0 {
+                best = (score, dx, dy);
             }
         }
     }
@@ -544,10 +552,10 @@ mod tests {
         }
     }
 
-    /// A textured background with a flat grey occluder covering columns `from..from + 30`.
+    /// A textured background with a flat grey occluder covering columns `from..from + 50`.
     fn occluded(shift: f64, from: Option<usize>) -> Gray {
         let t = texture(200, 120, shift, 0.0);
-        Gray::from_fn(200, 120, |x, y| if from.is_some_and(|f| x >= f && x < f + 30) { 0.5 } else { t.get(x as i64, y as i64) })
+        Gray::from_fn(200, 120, |x, y| if from.is_some_and(|f| x >= f && x < f + 50) { 0.5 } else { t.get(x as i64, y as i64) })
     }
 
     #[test]
@@ -558,7 +566,7 @@ mod tests {
         assert_eq!(id, Some(0));
         // the scene pans 2 px a frame; an occluder sits over the point for frames 5..9
         for f in 1..16 {
-            let over = (5..10).contains(&f).then_some(70 + 2 * f as usize);
+            let over = (5..10).contains(&f).then_some(55 + 2 * f as usize);
             t.step(&occluded(2.0 * f as f64, over));
             if (6..9).contains(&f) {
                 assert_eq!(t.tracks()[0].state, State::Occluded, "frame {f}");
