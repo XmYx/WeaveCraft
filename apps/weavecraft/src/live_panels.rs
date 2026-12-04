@@ -206,7 +206,7 @@ pub fn dashboard(app: &mut WeaveApp, ui: &mut Ui) {
             let resp = ui.add(egui::Slider::new(&mut v, 0.0..=1.0).text(&m.name));
             if resp.changed() {
                 for (id, key, value) in m.values_at(v) {
-                    app.runner.set_param_live(id, &key, value);
+                    app.param_live(id, &key, value);
                 }
                 app.ui.macro_drag = Some((m.name.clone(), v));
             }
@@ -372,7 +372,7 @@ pub fn morph(app: &mut WeaveApp, ui: &mut Ui) {
         ex.morph.x = x;
         ex.morph.y = y;
         for (id, key, value) in ex.morph_values() {
-            app.runner.set_param_live(id, &key, value);
+            app.param_live(id, &key, value);
         }
         app.ui.morph_drag = Some([x, y]);
     }
