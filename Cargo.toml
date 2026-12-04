@@ -11,10 +11,11 @@ rust-version = "1.95"
 repository = "https://github.com/XmYx/WeaveCraft"
 
 [workspace.dependencies]
-# internal (layer order: core → graph → format → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
+# internal (layer order: core → graph → format → spectral → nodes → sched → engine → mcp → apps; see docs/SPEC.md §7)
 weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
+weavecraft-spectral = { path = "crates/spectral" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
 weavecraft-engine = { path = "crates/engine" }
