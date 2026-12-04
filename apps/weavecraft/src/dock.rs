@@ -191,7 +191,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
     let side: Vec<Pane> = match ws {
         Workspace::Foley => vec![Pane::Variations, Pane::Picture],
-        Workspace::Spectral => vec![Pane::Modules, Pane::Layers],
+        Workspace::Spectral => vec![Pane::Layers, Pane::Modules],
         _ => vec![side_view(ws)],
     };
     let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
