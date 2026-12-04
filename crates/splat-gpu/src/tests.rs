@@ -3,7 +3,7 @@ use crate::pack::{f16_bits, f16_value, quantized};
 
 /// One GPU device at a time in this test binary: several devices opened or dropped at once have
 /// crashed vendor drivers on a busy machine.
-fn turn() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn turn() -> std::sync::MutexGuard<'static, ()> {
     static TURN: Mutex<()> = Mutex::new(());
     TURN.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -84,7 +84,9 @@ fn every_shader_parses_and_validates() {
     ];
     for src in &sources {
         let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+        // every capability: the device decides which it offers, and each pipeline is also built on a real
+        // device by the GPU tests; this check is for types, layouts and uniformity
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{e:?}"));
     }
