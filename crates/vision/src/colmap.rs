@@ -3,7 +3,7 @@
 //!
 //! Export is lens-aware: a spherical lens without distortion is written as `PINHOLE`, a
 //! Brown–Conrady lens as `OPENCV` (or `FULL_OPENCV` when it uses `k3`), and the division model
-//! — which COLMAP has no model for — as the `FULL_OPENCV` polynomial fitted to it across the
+//! — which COLMAP has no model for — as the `FULL_OPENCV` rational model fitted to it across the
 //! frame. Anamorphic squeeze goes into separate `fx` and `fy`. COLMAP puts pixel centres at
 //! half-integers, ours sit at integers, so positions shift by half a pixel on the way out.
 //!
@@ -26,35 +26,41 @@ pub struct Text {
     pub points: String,
 }
 
-/// OpenCV-style coefficients `[k1, k2, p1, p2, k3]` for a lens: exact for Brown–Conrady, a
-/// least-squares fit over normalised radii up to `r_max` for the division model.
-pub fn opencv_coefficients(lens: &Lens, r_max: f64) -> [f64; 5] {
+/// OpenCV-style coefficients `[k1, k2, p1, p2, k3, k4, k5, k6]` (the rational model: radial
+/// factor `(1 + k1 r² + k2 r⁴ + k3 r⁶) / (1 + k4 r² + k5 r⁴ + k6 r⁶)`) for a lens: exact for
+/// Brown–Conrady, a least-squares fit over normalised radii up to `r_max` for the division model.
+pub fn opencv_coefficients(lens: &Lens, r_max: f64) -> [f64; 8] {
     let l = lens.sanitized();
     match l.model {
-        Model::BrownConrady => [l.k1, l.k2, l.p1, l.p2, l.k3],
+        Model::BrownConrady => [l.k1, l.k2, l.p1, l.p2, l.k3, 0.0, 0.0, 0.0],
         Model::Division => {
-            // distort(r) / r - 1 = k1 r² + k2 r⁴ + k3 r⁶
+            // with s = distort(r) / r: s - 1 = k1 r² + k2 r⁴ + k3 r⁶ - s (k4 r² + k5 r⁴ + k6 r⁶),
+            // linear in the six coefficients
             let r_max = if r_max.is_finite() { r_max.clamp(0.05, 4.0) } else { 1.0 };
-            let n = 64;
-            let mut a = DMatrix::<f64>::zeros(n, 3);
+            let n = 96;
+            let mut a = DMatrix::<f64>::zeros(n, 6);
             let mut b = DVector::<f64>::zeros(n);
             for i in 0..n {
                 let r = r_max * (i + 1) as f64 / n as f64;
                 let (xd, _) = l.distort(r, 0.0);
-                let r2 = r * r;
-                a[(i, 0)] = r2;
-                a[(i, 1)] = r2 * r2;
-                a[(i, 2)] = r2 * r2 * r2;
-                b[i] = xd / r - 1.0;
+                let s = xd / r;
+                let (r2, r4, r6) = (r * r, r.powi(4), r.powi(6));
+                for (j, v) in [r2, r4, r6, -s * r2, -s * r4, -s * r6].into_iter().enumerate() {
+                    a[(i, j)] = v;
+                }
+                b[i] = s - 1.0;
             }
-            let ata = a.transpose() * &a;
+            let mut ata = a.transpose() * &a;
+            for d in 0..6 {
+                ata[(d, d)] += 1e-12;
+            }
             let atb = a.transpose() * &b;
             match ata.cholesky() {
                 Some(c) => {
                     let k = c.solve(&atb);
-                    [k[0], k[1], 0.0, 0.0, k[2]]
+                    [k[0], k[1], 0.0, 0.0, k[2], k[3], k[4], k[5]]
                 }
-                None => [0.0; 5],
+                None => [0.0; 8],
             }
         }
     }
@@ -69,11 +75,11 @@ fn camera_line(k: &Intrinsics) -> String {
         return format!("PINHOLE {w} {h} {fx:.9} {fy:.9} {cx:.9} {cy:.9}");
     }
     let r_max = (k.width * 0.5 / k.focal).hypot(k.height * 0.5 / k.focal_y());
-    let [k1, k2, p1, p2, k3] = opencv_coefficients(&k.lens, r_max);
-    if k3 == 0.0 {
+    let [k1, k2, p1, p2, k3, k4, k5, k6] = opencv_coefficients(&k.lens, r_max);
+    if k3 == 0.0 && k4 == 0.0 && k5 == 0.0 && k6 == 0.0 {
         format!("OPENCV {w} {h} {fx:.9} {fy:.9} {cx:.9} {cy:.9} {k1:.12} {k2:.12} {p1:.12} {p2:.12}")
     } else {
-        format!("FULL_OPENCV {w} {h} {fx:.9} {fy:.9} {cx:.9} {cy:.9} {k1:.12} {k2:.12} {p1:.12} {p2:.12} {k3:.12} 0 0 0")
+        format!("FULL_OPENCV {w} {h} {fx:.9} {fy:.9} {cx:.9} {cy:.9} {k1:.12} {k2:.12} {p1:.12} {p2:.12} {k3:.12} {k4:.12} {k5:.12} {k6:.12}")
     }
 }
 
@@ -279,8 +285,8 @@ mod tests {
         for r in [0.2, 0.5, 0.8] {
             let (want, _) = k.lens.distort(r, 0.0);
             let r2 = r * r;
-            let got = r * (1.0 + c[0] * r2 + c[1] * r2 * r2 + c[4] * r2 * r2 * r2);
-            assert!((got - want).abs() < 1e-4, "{r}: {got} vs {want}");
+            let got = r * (1.0 + c[0] * r2 + c[1] * r2 * r2 + c[4] * r2 * r2 * r2) / (1.0 + c[5] * r2 + c[6] * r2 * r2 + c[7] * r2 * r2 * r2);
+            assert!((got - want).abs() < 1e-5, "{r}: {got} vs {want}");
         }
     }
 

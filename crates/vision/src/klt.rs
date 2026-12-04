@@ -393,6 +393,9 @@ impl PointTracker {
             }
             let predicted = flow.as_ref().and_then(|f| f.at(t.x, t.y)).map(|(dx, dy)| (t.x + dx, t.y + dy)).unwrap_or((t.x + t.vx, t.y + t.vy));
             let moved = if t.state == State::Tracked { track_checked(&prev, &next, (t.x, t.y), Some(predicted), &p.klt) } else { None };
+            // a match that no longer looks like the point (it slid onto a look-alike patch while
+            // the point was covered) counts as a miss
+            let moved = moved.filter(|m| t.template.is_empty() || ncc(&patch(frame, m.x, m.y, p.template), &t.template) >= p.reacquire * 0.6);
             match moved {
                 Some(m) => {
                     let (vx, vy) = (m.x - t.x, m.y - t.y);
@@ -464,6 +467,11 @@ fn normalise(v: &mut [f32]) {
     }
 }
 
+/// The normalised cross-correlation of two normalised patches.
+fn ncc(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
 /// The best normalised cross-correlation match of `tpl` within `radius` of `(cx, cy)`, on whole
 /// pixels then refined to a parabola peak.
 fn search(img: &Gray, tpl: &[f32], r: usize, cx: f64, cy: f64, radius: f64) -> Option<(f64, f64, f32)> {
@@ -480,10 +488,10 @@ fn search(img: &Gray, tpl: &[f32], r: usize, cx: f64, cy: f64, radius: f64) -> O
                 continue;
             }
             let p = patch(img, x, y, r);
-            let ncc: f32 = p.iter().zip(tpl).map(|(a, b)| a * b).sum();
-            grid[((dy + rad) * (2 * rad + 1) + dx + rad) as usize] = ncc;
-            if ncc > best.0 {
-                best = (ncc, dx, dy);
+            let score = ncc(&p, tpl);
+            grid[((dy + rad) * (2 * rad + 1) + dx + rad) as usize] = score;
+            if score > best.0 {
+                best = (score, dx, dy);
             }
         }
     }
