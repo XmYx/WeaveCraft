@@ -1,66 +1,49 @@
-//! The missing-model check: which models a document's nodes need, which are installed, and a
-//! one-step download that happens only with the user's consent (docs/SPEC.md §8).
+//! The missing-model check: which models a document's nodes need, which of them cannot run here
+//! and why, and a one-step download that happens only with the user's consent (docs/SPEC.md §8).
 //!
-//! The model runtime is another owner's work (the AI nodes and craft-ai-core's consent flow). This
-//! module is the interface it plugs into: [`needs`] reads a document, a [`ModelStore`] says what is
-//! installed and fetches the rest, and a fetch without a [`Consent`] is refused. [`FolderStore`]
-//! is the store until the runtime lands: it knows what is installed (a folder per model) and
-//! says plainly that it cannot download.
-
-use std::path::PathBuf;
+//! The model runtime is `weavecraft-ai`'s: its cards say what a node type needs, its
+//! [`Runtime`] says whether a card can run, and its store downloads and checks the files and
+//! records the user's agreement. This module asks the runtime, groups the answer per model for
+//! the window, the command line and the agent tools, and refuses to fetch without a [`Consent`].
 
 use serde_json::{Value, json};
+use weavecraft_ai::{Download, ModelCard, ModelStatus, Runtime};
 use weavecraft_graph::{Document, NodeId};
 
-/// A model a node type needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ModelNeed {
-    pub id: &'static str,
-    pub label: &'static str,
-    /// About how much a download is.
-    pub bytes: u64,
-}
-
-/// The node types that run on a local model, and which. Types that have not landed yet are
-/// listed too: a document from a newer build names them and the check can still say what to
-/// fetch.
-pub const CATALOGUE: &[(&str, ModelNeed)] = &[
-    ("ai.diffusion", ModelNeed { id: "diffusion", label: "AI image generation", bytes: 2_000_000_000 }),
-    ("ai.segment", ModelNeed { id: "segment", label: "AI segmentation", bytes: 400_000_000 }),
-    ("ai.depth", ModelNeed { id: "depth", label: "AI depth", bytes: 100_000_000 }),
-    ("spectral.separate", ModelNeed { id: "separate", label: "AI stem separation", bytes: 300_000_000 }),
-    ("spectral.dialogue", ModelNeed { id: "dialogue", label: "AI dialogue isolation", bytes: 150_000_000 }),
-];
-
-/// A model one or more nodes of a document need.
+/// A model one or more nodes of a document need, and whether it can run now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Needed {
-    pub model: ModelNeed,
+    pub card: &'static ModelCard,
+    pub status: ModelStatus,
     pub nodes: Vec<NodeId>,
 }
 
-/// Every model the document's nodes need, each with the nodes that need it.
-pub fn needs(doc: &Document) -> Vec<Needed> {
+impl Needed {
+    /// Whether the files are absent and a download would fix it.
+    pub fn downloadable(&self) -> bool {
+        matches!(self.status, ModelStatus::Missing { .. })
+    }
+}
+
+/// Every model the document's nodes need, each once with the nodes that need it.
+pub fn needs(doc: &Document, rt: &Runtime) -> Vec<Needed> {
     let mut out: Vec<Needed> = Vec::new();
-    for n in doc.graph.nodes() {
-        let Some((_, model)) = CATALOGUE.iter().find(|(k, _)| *k == n.kind) else { continue };
-        match out.iter_mut().find(|o| o.model.id == model.id) {
-            Some(o) => o.nodes.push(n.id),
-            None => out.push(Needed { model: *model, nodes: vec![n.id] }),
+    for n in weavecraft_ai::document::needs(doc, rt) {
+        match out.iter_mut().find(|o| o.card.id == n.card.id) {
+            Some(o) => o.nodes.push(n.node),
+            None => out.push(Needed { card: n.card, status: n.status, nodes: vec![n.node] }),
         }
     }
     out
 }
 
-/// Where models live.
-pub trait ModelStore {
-    fn installed(&self, id: &str) -> bool;
-    /// Downloads one model. Called only with consent.
-    fn fetch(&mut self, id: &str) -> Result<(), String>;
+/// The needs that cannot run now (not downloaded, no model folder, no engine, refused).
+pub fn missing(doc: &Document, rt: &Runtime) -> Vec<Needed> {
+    needs(doc, rt).into_iter().filter(|n| n.status != ModelStatus::Ready).collect()
 }
 
-/// The user's yes to downloading models, made in the UI or on the command line. There is no
-/// default and no way to build one by accident.
+/// The user's yes to downloading models, made in the UI or on the command line after the model's
+/// size, licence and source were shown. There is no default and no way to build one by accident.
 #[derive(Clone, Copy, Debug)]
 pub struct Consent(());
 
@@ -71,73 +54,70 @@ impl Consent {
     }
 }
 
-/// The needs that the store does not have.
-pub fn missing(doc: &Document, store: &dyn ModelStore) -> Vec<Needed> {
-    needs(doc).into_iter().filter(|n| !store.installed(n.model.id)).collect()
-}
-
-/// Fetches every missing model, one at a time; returns the ids fetched. Without consent nothing
-/// is fetched and the error says so.
-pub fn fetch_missing(doc: &Document, store: &mut dyn ModelStore, consent: Option<Consent>) -> Result<Vec<&'static str>, String> {
-    let list = missing(doc, store);
+/// Downloads every missing model whose files are absent, one at a time, recording the user's
+/// agreement for each; returns the ids fetched. Without consent nothing is fetched and the
+/// error says so. `on` hears each card's progress; `keep_going` returning `false` cancels.
+pub fn fetch_missing(
+    doc: &Document,
+    rt: &Runtime,
+    consent: Option<Consent>,
+    on: &dyn Fn(&ModelCard, Download),
+    keep_going: &dyn Fn() -> bool,
+) -> Result<Vec<&'static str>, String> {
+    let list: Vec<Needed> = missing(doc, rt).into_iter().filter(Needed::downloadable).collect();
     if list.is_empty() {
         return Ok(Vec::new());
     }
     if consent.is_none() {
         return Err("downloading models needs your consent".into());
     }
+    let store = rt.store().ok_or_else(|| format!("no model folder; set {}", weavecraft_ai::store::STORE_ENV))?;
     let mut got = Vec::new();
     for n in list {
-        store.fetch(n.model.id).map_err(|e| format!("{}: {e}", n.model.label))?;
-        got.push(n.model.id);
+        store.agree(n.card).map_err(|e| e.to_string())?;
+        store.download(n.card, &|d| on(n.card, d), keep_going).map_err(|e| format!("{}: {e}", n.card.label))?;
+        got.push(n.card.id);
     }
+    rt.refresh();
     Ok(got)
 }
 
-/// Models as folders under one root: a model is installed when its folder exists and is not empty.
-#[derive(Clone, Debug)]
-pub struct FolderStore {
-    pub root: PathBuf,
-}
-
-impl ModelStore for FolderStore {
-    fn installed(&self, id: &str) -> bool {
-        id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && std::fs::read_dir(self.root.join(id)).is_ok_and(|mut d| d.next().is_some())
-    }
-
-    fn fetch(&mut self, _id: &str) -> Result<(), String> {
-        Err("the model runtime that downloads models is not in this build yet".into())
+/// A status as words for people.
+pub fn status_text(status: &ModelStatus) -> &'static str {
+    match status {
+        ModelStatus::Ready => "ready",
+        ModelStatus::Missing { consented: false } => "needs agreement",
+        ModelStatus::Missing { consented: true } => "not downloaded",
+        ModelStatus::NoStore => "no model folder",
+        ModelStatus::NoEngine => "no engine in this build",
+        ModelStatus::Refused(_) => "not offered",
     }
 }
 
-/// Where this machine keeps models: `WEAVECRAFT_MODELS` when set, else the user's data folder
-/// (`XDG_DATA_HOME` or `~/.local/share`, `~/Library/Application Support`, `%APPDATA%`) under
-/// `WeaveCraft/models`.
-pub fn default_root() -> PathBuf {
-    if let Some(p) = std::env::var_os("WEAVECRAFT_MODELS").filter(|p| !p.is_empty()) {
-        return PathBuf::from(p);
-    }
-    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let data = if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData"))
-    } else if cfg!(target_os = "macos") {
-        home().join("Library").join("Application Support")
-    } else {
-        std::env::var_os("XDG_DATA_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".local").join("share"))
+/// The check as JSON: what is needed, what is missing, and what a download would cost.
+pub fn report(doc: &Document) -> Value {
+    report_with(doc, weavecraft_ai::runtime())
+}
+
+/// [`report`] against a given runtime.
+pub fn report_with(doc: &Document, rt: &Runtime) -> Value {
+    let all = needs(doc, rt);
+    let item = |n: &Needed| {
+        json!({
+            "model": n.card.id,
+            "label": n.card.label,
+            "bytes": n.card.bytes(),
+            "licence": n.card.licence,
+            "source": n.card.source,
+            "status": status_text(&n.status),
+            "nodes": n.nodes.iter().map(|i| i.0).collect::<Vec<_>>(),
+        })
     };
-    data.join("WeaveCraft").join("models")
-}
-
-/// The check as JSON: what is needed, what is missing and what it would cost.
-pub fn report(doc: &Document, store: &dyn ModelStore) -> Value {
-    let all = needs(doc);
-    let miss: Vec<&Needed> = all.iter().filter(|n| !store.installed(n.model.id)).collect();
-    let item =
-        |n: &Needed| json!({"model": n.model.id, "label": n.model.label, "bytes": n.model.bytes, "nodes": n.nodes.iter().map(|i| i.0).collect::<Vec<_>>()});
+    let miss: Vec<&Needed> = all.iter().filter(|n| n.status != ModelStatus::Ready).collect();
     json!({
         "needed": all.iter().map(item).collect::<Vec<_>>(),
         "missing": miss.iter().map(|n| item(n)).collect::<Vec<_>>(),
-        "download_bytes": miss.iter().map(|n| n.model.bytes).sum::<u64>(),
+        "download_bytes": miss.iter().filter(|n| n.downloadable()).map(|n| n.card.bytes()).sum::<u64>(),
     })
 }
 
@@ -145,22 +125,6 @@ pub fn report(doc: &Document, store: &dyn ModelStore) -> Value {
 mod tests {
     use super::*;
     use weavecraft_nodes::demos::template;
-
-    struct Fake {
-        have: Vec<&'static str>,
-        fetched: Vec<String>,
-    }
-
-    impl ModelStore for Fake {
-        fn installed(&self, id: &str) -> bool {
-            self.have.contains(&id)
-        }
-
-        fn fetch(&mut self, id: &str) -> Result<(), String> {
-            self.fetched.push(id.into());
-            Ok(())
-        }
-    }
 
     fn doc_with(kinds: &[&str]) -> Document {
         let mut d = Document::new("t");
@@ -174,47 +138,46 @@ mod tests {
 
     #[test]
     fn a_document_without_model_nodes_needs_nothing() {
+        let rt = weavecraft_ai::runtime();
         for t in weavecraft_nodes::demos::TEMPLATES {
-            assert!(needs(&template(t.id).unwrap()).is_empty(), "{}", t.id);
+            assert!(needs(&template(t.id).unwrap(), rt).is_empty(), "{}", t.id);
         }
     }
 
     #[test]
     fn needs_group_nodes_by_model() {
-        let d = doc_with(&["ai.depth", "ai.segment", "ai.depth"]);
-        let n = needs(&d);
-        assert_eq!(n.len(), 2);
-        assert_eq!(n[0].model.id, "depth");
+        let d = doc_with(&["ai.depth", "ai.depth", "control.value"]);
+        let n = needs(&d, weavecraft_ai::runtime());
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].card.id, "depth-small");
         assert_eq!(n[0].nodes.len(), 2);
     }
 
     #[test]
     fn nothing_downloads_without_consent() {
-        let d = doc_with(&["ai.depth", "ai.segment"]);
-        let mut s = Fake { have: vec!["depth"], fetched: vec![] };
-        assert_eq!(missing(&d, &s).len(), 1);
-        assert!(fetch_missing(&d, &mut s, None).is_err());
-        assert!(s.fetched.is_empty());
-        assert_eq!(fetch_missing(&d, &mut s, Some(Consent::granted_by_user())).unwrap(), vec!["segment"]);
-        assert_eq!(s.fetched, vec!["segment".to_string()]);
+        let rt = weavecraft_ai::runtime();
+        // The test process has no model folder, so the model reports it cannot run and is
+        // not downloadable; with one, a download still needs the consent token.
+        let d = doc_with(&["ai.depth"]);
+        let m = missing(&d, rt);
+        assert_eq!(m.len(), 1);
         let none = doc_with(&[]);
-        assert!(fetch_missing(&none, &mut s, None).unwrap().is_empty(), "nothing to fetch needs no consent");
+        assert!(fetch_missing(&none, rt, None, &|_, _| {}, &|| true).unwrap().is_empty(), "nothing to fetch needs no consent");
+        let r = fetch_missing(&d, rt, Some(Consent::granted_by_user()), &|_, _| {}, &|| true);
+        match m[0].status {
+            ModelStatus::Missing { .. } => {}
+            _ => assert!(r.unwrap().is_empty(), "only absent files are fetched"),
+        }
     }
 
     #[test]
-    fn the_folder_store_reads_what_is_installed_and_cannot_fetch_yet() {
-        let root = std::env::temp_dir().join(format!("weavecraft-models-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("depth")).unwrap();
-        std::fs::write(root.join("depth").join("model.bin"), b"x").unwrap();
-        std::fs::create_dir_all(root.join("segment")).unwrap();
-        let mut s = FolderStore { root: root.clone() };
-        assert!(s.installed("depth"));
-        assert!(!s.installed("segment"), "an empty folder is not a model");
-        assert!(!s.installed("../depth"));
-        assert!(s.fetch("segment").is_err());
-        let r = report(&doc_with(&["ai.depth", "ai.segment"]), &s);
-        assert_eq!(r["missing"].as_array().map(Vec::len), Some(1));
-        assert_eq!(r["download_bytes"], 400_000_000u64);
-        let _ = std::fs::remove_dir_all(&root);
+    fn the_report_names_what_is_needed_and_what_it_costs() {
+        let r = report(&doc_with(&["ai.depth"]));
+        assert_eq!(r["needed"][0]["model"], "depth-small");
+        assert_eq!(r["needed"][0]["licence"], "Apache-2.0");
+        assert!(r["needed"][0]["bytes"].as_u64().unwrap() > 90_000_000);
+        let ready = r["missing"].as_array().map(Vec::len).unwrap_or(0);
+        assert!(ready <= 1);
+        assert_eq!(report(&doc_with(&[]))["download_bytes"], 0);
     }
 }

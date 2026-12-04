@@ -118,3 +118,52 @@ pub fn resize_bicubic(x: Tensor<4>, size: [usize; 2]) -> Tensor<4> {
     }
     interpolate(x, InterpolateOptions::new(InterpolateMode::Bicubic).with_align_corners(false).with_output_size(size))
 }
+
+/// Layer norm over the channels of `[b, c, h, w]` (SAM's `LayerNorm2d`).
+#[derive(Module, Debug)]
+pub struct LayerNorm2d {
+    pub weight: Param<Tensor<1>>,
+    pub bias: Param<Tensor<1>>,
+    pub eps: f64,
+}
+
+impl LayerNorm2d {
+    pub fn new(c: usize, eps: f64, dev: &Device) -> LayerNorm2d {
+        LayerNorm2d { weight: Param::from_tensor(Tensor::ones([c], dev)), bias: Param::from_tensor(Tensor::zeros([c], dev)), eps }
+    }
+
+    pub fn forward(&self, x: Tensor<4>) -> Tensor<4> {
+        let c = self.weight.dims()[0];
+        let mean = x.clone().mean_dim(1);
+        let centred = x - mean;
+        let var = centred.clone().square().mean_dim(1);
+        let norm = centred / (var + self.eps).sqrt();
+        norm * self.weight.val().reshape([1, c, 1, 1]) + self.bias.val().reshape([1, c, 1, 1])
+    }
+}
+
+/// `nn.GroupNorm` on `[b, c, h, w]`.
+#[derive(Module, Debug)]
+pub struct GroupNorm {
+    pub weight: Param<Tensor<1>>,
+    pub bias: Param<Tensor<1>>,
+    pub groups: usize,
+    pub eps: f64,
+}
+
+impl GroupNorm {
+    pub fn new(groups: usize, c: usize, eps: f64, dev: &Device) -> GroupNorm {
+        GroupNorm { weight: Param::from_tensor(Tensor::ones([c], dev)), bias: Param::from_tensor(Tensor::zeros([c], dev)), groups: groups.max(1), eps }
+    }
+
+    pub fn forward(&self, x: Tensor<4>) -> Tensor<4> {
+        let [b, c, h, w] = x.dims();
+        let g = self.groups.min(c).max(1);
+        let t = x.reshape([b, g, (c / g) * h * w]);
+        let mean = t.clone().mean_dim(2);
+        let centred = t - mean;
+        let var = centred.clone().square().mean_dim(2);
+        let norm = (centred / (var + self.eps).sqrt()).reshape([b, c, h, w]);
+        norm * self.weight.val().reshape([1, c, 1, 1]) + self.bias.val().reshape([1, c, 1, 1])
+    }
+}

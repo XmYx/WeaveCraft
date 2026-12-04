@@ -19,8 +19,21 @@ weavecraft-nodes = { workspace = true }
 weavecraft-sched = { workspace = true }
 cpal = { workspace = true }
 rtrb = { workspace = true }
+nokhwa = { workspace = true }
+craft-image-codecs = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
+
+# Each platform's own camera API (nokhwa's MJPEG decoder stays off: frames decode through
+# craft-image-codecs).
+[target.'cfg(target_os = "linux")'.dependencies]
+nokhwa = { workspace = true, features = ["input-v4l"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+nokhwa = { workspace = true, features = ["input-msmf"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nokhwa = { workspace = true, features = ["input-avfoundation"] }
 
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so our tests need no `unsafe`.
