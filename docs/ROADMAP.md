@@ -193,7 +193,7 @@ avoided (its code is never read).
 
 | Library | Gap | Workaround now | Proposal |
 |---|---|---|---|
-| craft-audio-dsp | The planned FFT is crate-private (`pub(crate) mod fft`) | a small radix-2 FFT in `weavecraft-nodes` (`fft.rs`) | make `fft` public; WeaveCraft then drops its copy |
+| craft-audio-dsp | The planned FFT is crate-private (`pub(crate) mod fft`) | a small radix-2 FFT in `weavecraft-nodes` (`fft.rs`) and the same copy in `weavecraft-spectral` | make `fft` public; WeaveCraft then drops its copy |
 | craft-audio | `pcm_export::SampleFormat` duplicates the crate-root `SampleFormat` with fewer variants | use the module's enum | one enum, or a `From` between them |
 
 ## Progress log

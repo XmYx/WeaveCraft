@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
+mod ai;
 mod audio;
 mod control;
 pub mod demos;
@@ -27,15 +28,24 @@ mod fx;
 mod geometry;
 pub mod lens;
 pub mod matte;
-mod physics;
 pub mod sensors;
+pub mod live;
+mod physics;
+mod separation;
 mod spectral;
 mod splat;
 mod texture;
 mod track;
 mod trackaid;
 pub mod trackerr;
+mod track_head;
+mod track_klt;
+mod track_plane;
+mod track_plate;
+mod track_roto;
+pub mod track_solve;
 pub mod value;
+mod vis;
 
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
 
@@ -74,6 +84,12 @@ pub trait Processor: Send {
     fn tap(&self) -> Option<&Value> {
         None
     }
+
+    /// What stops this node from doing its work, in words for the user: a missing model, a
+    /// failed job. `None` while it works. The scheduler collects these for the node's error mark.
+    fn problem(&self) -> Option<String> {
+        None
+    }
 }
 
 /// How a node type is grouped in the node library.
@@ -93,10 +109,11 @@ pub enum Family {
     Physics,
     Foley,
     Data,
+    Ai,
 }
 
 impl Family {
-    pub const ALL: [Family; 13] = [
+    pub const ALL: [Family; 14] = [
         Family::Audio,
         Family::Effects,
         Family::Control,
@@ -110,6 +127,7 @@ impl Family {
         Family::Physics,
         Family::Foley,
         Family::Data,
+        Family::Ai,
     ];
 
     pub fn label(self) -> &'static str {
@@ -127,6 +145,7 @@ impl Family {
             Family::Physics => "Physics",
             Family::Foley => "Foley",
             Family::Data => "Data",
+            Family::Ai => "AI",
         }
     }
 }
@@ -296,6 +315,7 @@ pub fn registry() -> &'static [NodeDef] {
         geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
+        separation::defs(&mut v);
         track::defs(&mut v);
         lens::defs(&mut v);
         sensors::defs(&mut v);
@@ -303,8 +323,16 @@ pub fn registry() -> &'static [NodeDef] {
         trackerr::defs(&mut v);
         fiducial::defs(&mut v);
         matte::defs(&mut v);
+        track_klt::defs(&mut v);
+        track_plane::defs(&mut v);
+        track_solve::defs(&mut v);
+        track_roto::defs(&mut v);
+        track_plate::defs(&mut v);
+        track_head::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
+        live::defs(&mut v);
+        ai::defs(&mut v);
         fx::defs(&mut v);
         v
     })
