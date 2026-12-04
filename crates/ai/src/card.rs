@@ -163,9 +163,73 @@ pub const DEPTH_SMALL: ModelCard = ModelCard {
     memory_mb: 400,
 };
 
+/// Promptable segmentation, pruned small encoder (SlimSAM-50): fast enough to follow clicks live.
+pub const SELECT_FAST: ModelCard = ModelCard {
+    id: "select-fast",
+    label: "AI Select (fast)",
+    capability: "video.segment",
+    licence: "Apache-2.0",
+    terms: Terms::Open,
+    source: "https://huggingface.co/nielsr/slimsam-50-uniform/tree/2a2699253149cf2eaf4097f9ff925ce41df4a2b9",
+    paper: "A. Kirillov et al., Segment Anything, ICCV 2023 (arXiv:2304.02643); Z. Chen et al., SlimSAM: 0.1% Data Makes Segment Anything Slim, NeurIPS 2024 (arXiv:2312.05284)",
+    credit: "SlimSAM-50 (uniform), by Zigeng Chen et al., in the SamModel layout; Segment Anything by Meta AI; Apache-2.0",
+    files: &[ModelFile {
+        name: "model.safetensors",
+        url: "https://huggingface.co/nielsr/slimsam-50-uniform/resolve/2a2699253149cf2eaf4097f9ff925ce41df4a2b9/model.safetensors",
+        sha256: "c6146291d993f315ae1951e1209555d6c9dea1404546dc54edbc3f15fb1d8e69",
+        bytes: 111_884_344,
+    }],
+    engine: "burn",
+    nodes: &["ai.segment"],
+    memory_mb: 600,
+};
+
+/// Promptable segmentation, base encoder (SAM ViT-B): finer edges, slower.
+pub const SELECT: ModelCard = ModelCard {
+    id: "select",
+    label: "AI Select",
+    capability: "video.segment",
+    licence: "Apache-2.0",
+    terms: Terms::Open,
+    source: "https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f",
+    paper: "A. Kirillov et al., Segment Anything, ICCV 2023 (arXiv:2304.02643)",
+    credit: "Segment Anything (ViT-B), by Meta AI, Apache-2.0",
+    files: &[ModelFile {
+        name: "model.safetensors",
+        url: "https://huggingface.co/facebook/sam-vit-base/resolve/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f/model.safetensors",
+        sha256: "892c410e496344e527255ccdcb2cb7244a609acb5389c7c4fdba1288f861c579",
+        bytes: 374_979_480,
+    }],
+    engine: "burn",
+    nodes: &["ai.segment"],
+    memory_mb: 1200,
+};
+
+/// Unconditional image diffusion trained on cat photographs (DDPM, 256 × 256): new pictures from
+/// noise, or a picture repainted in the model's subject.
+pub const IMAGE_CATS: ModelCard = ModelCard {
+    id: "image-cats",
+    label: "AI Image (cats)",
+    capability: "image.generate",
+    licence: "Apache-2.0",
+    terms: Terms::Open,
+    source: "https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9",
+    paper: "J. Ho, A. Jain and P. Abbeel, Denoising Diffusion Probabilistic Models, NeurIPS 2020 (arXiv:2006.11239); J. Song, C. Meng and S. Ermon, Denoising Diffusion Implicit Models, ICLR 2021; C. Meng et al., SDEdit, ICLR 2022",
+    credit: "DDPM LSUN cat 256, by the DDPM authors (Google), Apache-2.0",
+    files: &[ModelFile {
+        name: "diffusion_pytorch_model.safetensors",
+        url: "https://huggingface.co/google/ddpm-cat-256/resolve/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9/diffusion_pytorch_model.safetensors",
+        sha256: "0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9",
+        bytes: 454_741_132,
+    }],
+    engine: "burn",
+    nodes: &["ai.image"],
+    memory_mb: 1500,
+};
+
 /// Every card, offered or not; [`offered`] filters.
 pub fn catalog() -> &'static [ModelCard] {
-    static CARDS: &[ModelCard] = &[DEPTH_SMALL];
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS];
     CARDS
 }
 

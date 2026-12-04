@@ -1,5 +1,3 @@
-use std::io::Write;
-
 use super::*;
 use crate::device::processor;
 
@@ -7,39 +5,10 @@ use crate::device::processor;
 const KEYS: &str = include_str!("keys.txt");
 
 fn keys() -> Vec<(String, Vec<usize>)> {
-    KEYS.lines()
-        .filter_map(|l| {
-            let (k, s) = l.split_once(' ')?;
-            Some((k.to_string(), s.split('x').filter_map(|d| d.parse().ok()).collect()))
-        })
-        .collect()
+    crate::testutil::keys(KEYS)
 }
 
-/// Writes a safetensors file holding zeros under `keys`.
-fn write_zeros(path: &std::path::Path, keys: &[(String, Vec<usize>)]) {
-    let mut header = serde_json::Map::new();
-    let mut offset = 0usize;
-    for (k, shape) in keys {
-        let bytes = shape.iter().product::<usize>() * 4;
-        header.insert(k.clone(), serde_json::json!({"dtype": "F32", "shape": shape, "data_offsets": [offset, offset + bytes]}));
-        offset += bytes;
-    }
-    let mut text = serde_json::to_string(&header).unwrap();
-    while text.len() % 8 != 0 {
-        text.push(' ');
-    }
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-    f.write_all(&(text.len() as u64).to_le_bytes()).unwrap();
-    f.write_all(text.as_bytes()).unwrap();
-    let zeros = vec![0u8; 1 << 20];
-    let mut left = offset;
-    while left > 0 {
-        let n = left.min(zeros.len());
-        f.write_all(&zeros[..n]).unwrap();
-        left -= n;
-    }
-    f.flush().unwrap();
-}
+use crate::testutil::write_zeros;
 
 #[test]
 fn the_network_names_every_weight_as_the_checkpoint_does() {
