@@ -95,10 +95,10 @@ docs/target-app-parity.md §"Target and how it was measured").
 
 | Code | Linux workstation | Installed there | M1 Mac | Licence or trial for observation |
 |---|---|---|---|---|
-| TD | Wine: **installed, starts** (2026-12-03; activation not tried) | no | native | free non-commercial edition (resolution cap) |
-| MAX | Wine: **installed, starts** (trial) | no | native | demo/trial; RNBO in demo mode inside it |
-| RES | Wine: **installed, starts** (demo) | no | native | unlimited demo with watermark |
-| VV | Wine: **installed, starts** | no | no (Windows only; a Windows-on-Arm VM) | free for non-commercial use |
+| TD | Wine: installs; with the core fonts added it crashes loading its start project (2026-12-04) | no | native | free non-commercial edition (resolution cap) |
+| MAX | Wine: installs; hangs at its start-up window (2026-12-04) | no | native | demo/trial; RNBO in demo mode inside it |
+| RES | Wine: installs; hangs at its splash (2026-12-04) | no | native | unlimited demo with watermark |
+| VV | Wine: **runs**; editor and help captured (2026-12-04) | no | no (Windows only; a Windows-on-Arm VM) | free for non-commercial use |
 | CUI | native: **observed** 2026-12-04 | **yes, running** | native (slower) | open source (GPL-3.0: observe only, never read its code) |
 | MEL | Wine: installer needs one interactive run (silent install fails) | no | native | 30-day trial |
 | SL | Wine: installed; stops at the vendor's activation manager (needs a vendor ID) | no | native | commercial; trial not confirmed |
