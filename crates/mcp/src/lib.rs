@@ -481,7 +481,7 @@ impl Tools for WeaveTools {
                     Err(e) => err(e),
                 }
             }
-            "check_models" => ok(models::report(self.session.document(), &models::FolderStore { root: models::default_root() })),
+            "check_models" => ok(models::report(self.session.document())),
             "open_file" => self.open_file(args),
             "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
             "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
