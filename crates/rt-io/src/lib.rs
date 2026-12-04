@@ -34,7 +34,7 @@ mod clock;
 mod device;
 mod ring;
 
-pub use clock::{AudioClock, ClockConfig, ClockThread};
+pub use clock::{AudioClock, ClockConfig, ClockThread, InputTap};
 pub use device::{DeviceInfo, InputStream, OutputStream, StreamInfo, devices, open_input, open_output};
 pub use ring::{InputSide, OutputSide, Stats, StatsSnapshot};
 

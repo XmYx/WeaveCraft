@@ -26,6 +26,14 @@
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 //!                                                 track and solve a shot; write a COLMAP text model
+//! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
+//!                           [--buffer N] [--latency-blocks N]
+//!                                                 play on the audio devices with live input; JSON
+//!                                                 status lines; exit code 4 when the device ran dry
+//! weavecraft-cli live-bench [--block N] [--seconds S]
+//!                                                 cost of every audio node on live input, against
+//!                                                 the block's time
 //! weavecraft-cli models [file.weave]              list the AI models (or the ones a document needs) as JSON
 //! weavecraft-cli models get <id> --agree          agree to a model's licence and download it
 //! weavecraft-cli models remove <id>               delete a model's files and withdraw the agreement
@@ -40,6 +48,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod live;
 mod splat4d;
 
 use std::io::{BufRead as _, BufReader, Read as _};
@@ -73,6 +82,9 @@ const USAGE: &str = "usage:
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
+  weavecraft-cli devices
+  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
+  weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
@@ -259,6 +271,12 @@ fn run(args: &[String]) -> Result<u8, String> {
             println!("{summary}");
             Ok(0)
         }
+        Some("devices") => {
+            println!("{}", live::devices());
+            Ok(0)
+        }
+        Some("live") => live::run(&path(1)?, args),
+        Some("live-bench") => live::bench(args),
         Some("models") => models(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {

@@ -15,6 +15,10 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-sched = { workspace = true }
+weavecraft-rt-io = { workspace = true }
 weavecraft-engine = { workspace = true }
 weavecraft-format = { workspace = true }
 weavecraft-media = { workspace = true }

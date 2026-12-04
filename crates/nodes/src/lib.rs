@@ -25,6 +25,7 @@ mod fft;
 mod foley;
 mod fx;
 mod geometry;
+pub mod live;
 mod physics;
 mod separation;
 mod spectral;
@@ -318,6 +319,7 @@ pub fn registry() -> &'static [NodeDef] {
         track_head::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
+        live::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v

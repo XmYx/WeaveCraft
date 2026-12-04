@@ -430,3 +430,29 @@ fn the_open_dialog_opens_a_render_by_path() {
     assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// --- live input: the Devices pane ---
+
+#[test]
+fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.audio.output = "no such device".into();
+    app.audio.use_input = false;
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
+    assert!(h.query_all_by_label_contains("Buffer (frames)").next().is_some());
+    h.get_by_label("Start audio").click();
+    h.run();
+    assert!(h.state().audio.live.is_none());
+    assert!(h.state().status.contains("Audio could not start"), "the reason is in the status bar: {}", h.state().status);
+    assert!(h.query_all_by_label("Start audio").next().is_some(), "still off, and can be tried again");
+}
+
+#[test]
+fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::AUDIO_INPUT);
+    assert!(app.selected.is_some());
+    app.runner.run_for(0.1);
+    assert!(app.runner.last_block().iter().all(|s| *s == 0.0));
+}
