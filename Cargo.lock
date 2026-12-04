@@ -5435,6 +5435,7 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-splat",
 ]
 
 [[package]]
@@ -5504,6 +5505,7 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-splat",
 ]
 
 [[package]]
@@ -5525,6 +5527,18 @@ dependencies = [
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-nodes",
+]
+
+[[package]]
+name = "weavecraft-splat"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "weavecraft-nodes",
+ "weavecraft-splat-format",
 ]
 
 [[package]]
