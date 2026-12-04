@@ -1,5 +1,6 @@
-//! Sound on the devices: the Devices pane (output and input device, input channels, buffer size,
-//! start and stop, latency, xruns and meters) and the app's side of the real-time host.
+//! Sound and pictures from the devices: the Devices pane (output and input device, input
+//! channels, buffer size, start and stop, latency, xruns and meters; cameras per live video
+//! source with size, rate and format) and the app's side of the real-time host.
 //!
 //! While audio is on, the audio clock (`weavecraft-rt-io`) plays the document on the output
 //! device and feeds its live input nodes from the input device. The window keeps its own runner
@@ -8,7 +9,7 @@
 
 use egui::Ui;
 use weavecraft_graph::NodeId;
-use weavecraft_rt_io::{AudioClock, ClockConfig, DeviceInfo, InputStream, InputTap, OutputStream};
+use weavecraft_rt_io::{AudioClock, CameraFeed, CameraInfo, CameraMode, ClockConfig, DeviceInfo, InputStream, InputTap, OutputStream};
 
 use crate::app::WeaveApp;
 
@@ -193,6 +194,12 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
         });
     });
     ui.add_space(6.0);
+    audio_readout(app, ui);
+    cameras_section(app, ui);
+}
+
+fn audio_readout(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
     let Some(live) = &app.audio.live else {
         ui.label(egui::RichText::new(tl!("Audio is off: sound is drawn, not heard.")).color(pal.weak));
         return;
@@ -224,4 +231,149 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
     }
     meter(ui, tl!("Output").to_string(), s.peak_out);
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+}
+
+/// One live video source (a camera node's "Source" number picks it).
+#[derive(Default)]
+pub struct VideoSource {
+    /// The camera's id; empty for none.
+    pub camera: String,
+    /// The modes the camera offers (read when it is picked).
+    pub modes: Vec<CameraMode>,
+    /// The chosen mode; `None` for the camera's fastest.
+    pub mode: Option<CameraMode>,
+    pub feed: Option<CameraFeed>,
+}
+
+/// The cameras and the live video sources.
+pub struct VideoIo {
+    pub cameras: Vec<CameraInfo>,
+    pub sources: Vec<VideoSource>,
+    /// The source the pane edits (0-based).
+    pub editing: usize,
+}
+
+impl Default for VideoIo {
+    fn default() -> Self {
+        VideoIo { cameras: Vec::new(), sources: (0..weavecraft_nodes::live::MAX_LIVE_VIDEO).map(|_| VideoSource::default()).collect(), editing: 0 }
+    }
+}
+
+pub fn mode_label(m: &CameraMode) -> String {
+    format!("{}×{} · {} fps · {}", m.width, m.height, m.fps, m.format.label())
+}
+
+impl WeaveApp {
+    /// Starts the camera picked for source `k`.
+    pub fn start_camera(&mut self, k: usize) {
+        let Some(src) = self.video.sources.get_mut(k) else { return };
+        src.feed = None;
+        if src.camera.is_empty() {
+            self.status = tl!("Pick a camera first").to_string();
+            return;
+        }
+        match CameraFeed::open(&src.camera, src.mode) {
+            Ok(feed) => {
+                self.status = tlf!("Camera on: {camera}, {mode}", camera = feed.name().to_string(), mode = mode_label(&feed.mode()));
+                src.feed = Some(feed);
+                self.playing = true;
+            }
+            Err(e) => self.status = tlf!("The camera could not start: {error}", error = e),
+        }
+    }
+
+    pub fn stop_camera(&mut self, k: usize) {
+        if let Some(src) = self.video.sources.get_mut(k)
+            && src.feed.take().is_some()
+        {
+            self.runner.set_live_video(k, None);
+            self.status = tl!("Camera off").to_string();
+        }
+    }
+
+    /// Hands each running camera's newest frame to the window's runner; stops a camera that
+    /// went away and says so.
+    pub(crate) fn feed_cameras(&mut self) {
+        let mut lost = None;
+        for (k, src) in self.video.sources.iter_mut().enumerate() {
+            let Some(feed) = src.feed.as_mut() else { continue };
+            if feed.lost() {
+                src.feed = None;
+                self.runner.set_live_video(k, None);
+                lost = Some(k + 1);
+                continue;
+            }
+            if let Some(frame) = feed.latest() {
+                self.runner.set_live_video(k, Some(frame));
+            }
+        }
+        if let Some(k) = lost {
+            self.status = tlf!("The camera of source {source} went away; it is off.", source = k);
+        }
+    }
+}
+
+/// The cameras part of the Devices pane.
+pub fn cameras_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(tl!("Cameras")).strong().color(pal.text));
+    ui.horizontal(|ui| {
+        let mut k = app.video.editing + 1;
+        ui.add(egui::Slider::new(&mut k, 1..=weavecraft_nodes::live::MAX_LIVE_VIDEO).text(tl!("Source")));
+        app.video.editing = k.saturating_sub(1).min(weavecraft_nodes::live::MAX_LIVE_VIDEO - 1);
+        if ui.button(tl!("Refresh cameras")).on_hover_text(tl!("List the cameras again")).clicked() {
+            app.video.cameras = weavecraft_rt_io::cameras();
+            if app.video.cameras.is_empty() {
+                app.status = tl!("No cameras found").to_string();
+            }
+        }
+    });
+    let k = app.video.editing;
+    let cams = app.video.cameras.clone();
+    let mut pick = None;
+    let Some(src) = app.video.sources.get_mut(k) else { return };
+    let running = src.feed.is_some();
+    ui.add_enabled_ui(!running, |ui| {
+        let shown = if src.camera.is_empty() {
+            tl!("None").to_string()
+        } else {
+            cams.iter().find(|c| c.id == src.camera).map_or_else(|| src.camera.clone(), |c| c.name.clone())
+        };
+        egui::ComboBox::from_label(tl!("Camera")).selected_text(shown).show_ui(ui, |ui| {
+            for c in &cams {
+                if ui.selectable_label(src.camera == c.id, &c.name).clicked() && src.camera != c.id {
+                    pick = Some(c.id.clone());
+                }
+            }
+        });
+        let shown = src.mode.as_ref().map_or_else(|| tl!("Fastest").to_string(), mode_label);
+        egui::ComboBox::from_label(tl!("Size, rate and format")).selected_text(shown).show_ui(ui, |ui| {
+            ui.selectable_value(&mut src.mode, None, tl!("Fastest"));
+            for m in &src.modes {
+                ui.selectable_value(&mut src.mode, Some(*m), mode_label(m));
+            }
+        });
+    });
+    if let Some(id) = pick {
+        src.modes = weavecraft_rt_io::camera_modes(&id).unwrap_or_default();
+        src.mode = None;
+        src.camera = id;
+    }
+    let line = src.feed.as_ref().map(|f| {
+        tlf!(
+            "{mode} · {frames} frames, {dropped} dropped, {bad} unreadable",
+            mode = mode_label(&f.mode()),
+            frames = f.frames(),
+            dropped = f.dropped(),
+            bad = f.bad_frames()
+        )
+    });
+    let label = if running { tl!("Stop camera") } else { tl!("Start camera") };
+    if ui.button(label).on_hover_text(tl!("Feed this source's camera to the Live Camera In nodes")).clicked() {
+        if running { app.stop_camera(k) } else { app.start_camera(k) }
+    }
+    if let Some(line) = line {
+        ui.label(egui::RichText::new(line).color(pal.weak));
+    }
 }

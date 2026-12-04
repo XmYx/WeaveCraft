@@ -175,3 +175,52 @@ fn live_input_is_heard_through_a_chain_and_reaches_the_window_tap() {
     let mut seen = Vec::new();
     assert!(tap.read(&mut seen, 4096) > 0 && seen.iter().any(|s| *s > 0.1), "the window sees the input too");
 }
+
+// --- cameras: frame conversion and a missing camera ---
+
+use weavecraft_rt_io::{CameraFeed, PixelFormat, to_image};
+
+#[test]
+fn every_camera_format_decodes_a_grey_frame_to_the_same_grey() {
+    let (w, h) = (4u32, 2u32);
+    let yuyv: Vec<u8> = std::iter::repeat_n([126u8, 128, 126, 128], 4).flatten().collect();
+    let nv12: Vec<u8> = [vec![126u8; 8], vec![128u8; 4]].concat();
+    let frames = [
+        (PixelFormat::Yuyv, yuyv),
+        (PixelFormat::Nv12, nv12),
+        (PixelFormat::Gray, vec![128u8; 8]),
+        (PixelFormat::Rgb, vec![128u8; 24]),
+        (PixelFormat::Bgr, vec![128u8; 24]),
+    ];
+    for (f, bytes) in frames {
+        let img = to_image(f, w, h, &bytes).unwrap_or_else(|| panic!("{f:?} decodes"));
+        for p in &img.px {
+            assert!((p[0] - p[1]).abs() < 0.02 && (p[1] - p[2]).abs() < 0.02, "{f:?} is grey");
+            assert!(p[0] > 0.15 && p[0] < 0.3, "{f:?}: mid grey in linear light");
+        }
+    }
+}
+
+#[test]
+fn bgr_frames_swap_red_and_blue() {
+    let rgb = to_image(PixelFormat::Rgb, 1, 1, &[255, 0, 0]).unwrap();
+    let bgr = to_image(PixelFormat::Bgr, 1, 1, &[255, 0, 0]).unwrap();
+    assert!(rgb.px[0][0] > 0.9 && bgr.px[0][2] > 0.9);
+}
+
+#[test]
+fn hostile_camera_frames_are_skipped_not_a_crash() {
+    for f in [PixelFormat::Mjpeg, PixelFormat::Yuyv, PixelFormat::Nv12, PixelFormat::Gray, PixelFormat::Rgb, PixelFormat::Bgr] {
+        assert!(to_image(f, 640, 480, &[1, 2, 3]).is_none(), "{f:?}: short frame");
+        assert!(to_image(f, 0, 480, &[0; 64]).is_none());
+        assert!(to_image(f, u32::MAX, u32::MAX, &[0; 64]).is_none());
+    }
+    assert!(to_image(PixelFormat::Yuyv, 3, 1, &[0; 64]).is_none(), "odd width cannot be YUYV");
+    assert!(to_image(PixelFormat::Mjpeg, 2, 2, &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0]).is_none(), "a broken JPEG");
+}
+
+#[test]
+fn a_missing_camera_is_an_error_not_a_crash() {
+    let _ = weavecraft_rt_io::cameras();
+    assert!(CameraFeed::open("no such camera", None).is_err());
+}

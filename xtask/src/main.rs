@@ -40,7 +40,7 @@ const CORE: &[&str] = &[
 ];
 
 /// Crates with `unsafe` inside that only `weavecraft-rt-io` may pull in (AGENTS.md §0).
-const RT_ONLY: &[&str] = &["cpal", "rtrb"];
+const RT_ONLY: &[&str] = &["cpal", "rtrb", "nokhwa"];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[

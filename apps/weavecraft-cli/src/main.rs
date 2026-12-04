@@ -25,6 +25,7 @@
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
 //! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
 //!                           [--buffer N] [--latency-blocks N]
 //!                                                 play on the audio devices with live input; JSON
@@ -73,6 +74,7 @@ const USAGE: &str = "usage:
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
   weavecraft-cli devices
+  weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
@@ -242,6 +244,10 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("devices") => {
             println!("{}", live::devices());
+            Ok(0)
+        }
+        Some("cameras") => {
+            println!("{}", live::cameras(args));
             Ok(0)
         }
         Some("live") => live::run(&path(1)?, args),

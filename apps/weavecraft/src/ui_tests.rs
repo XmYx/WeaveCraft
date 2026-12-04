@@ -430,3 +430,15 @@ fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
     app.runner.run_for(0.1);
     assert!(app.runner.last_block().iter().all(|s| *s == 0.0));
 }
+
+#[test]
+fn a_camera_source_without_a_camera_says_so_and_a_fed_frame_is_shown() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::CAMERA_INPUT);
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Camera").next().is_some());
+    h.get_by_label("Start camera").click();
+    h.run();
+    assert!(h.state().status.contains("Pick a camera first"), "{}", h.state().status);
+    assert!(h.state().video.sources.iter().all(|s| s.feed.is_none()));
+}

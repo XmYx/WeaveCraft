@@ -55,6 +55,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 # real time: only weavecraft-rt-io may depend on these (AGENTS.md §0)
 cpal = { version = "0.18", default-features = false }
 rtrb = "0.4"
+nokhwa = { version = "0.10", default-features = false }
 allocation-counter = "0.8"
 
 # ui
