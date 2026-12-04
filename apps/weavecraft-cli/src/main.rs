@@ -26,11 +26,17 @@
 //! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
+//! weavecraft-cli models [file.weave]              list the AI models (or the ones a document needs) as JSON
+//! weavecraft-cli models get <id> --agree          agree to a model's licence and download it
+//! weavecraft-cli models remove <id>               delete a model's files and withdraw the agreement
 //! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
 //!                                                 simplify with similarity checks, mix spatial audio
 //! ```
+//!
+//! AI models live in `$WEAVECRAFT_MODELS` or the data folder's `WeaveCraft/models`; nothing
+//! downloads without `--agree` (docs/SPEC.md §8).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -65,6 +71,9 @@ const USAGE: &str = "usage:
                             [--stop-file F] [--wav out.wav] [--png out.png]
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
+  weavecraft-cli models [file.weave]
+  weavecraft-cli models get <id> --agree
+  weavecraft-cli models remove <id>
   weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
@@ -76,6 +85,7 @@ const MAX_COMMANDS: usize = 1_000_000;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    start_ai();
     match run(&args) {
         Ok(0) => ExitCode::SUCCESS,
         Ok(code) => ExitCode::from(code),
@@ -132,6 +142,8 @@ fn run(args: &[String]) -> Result<u8, String> {
             };
             let wav = flag(args, "--wav").map(PathBuf::from);
             let png = flag(args, "--png").map(PathBuf::from);
+            // An offline render waits for each AI result, so the output is complete.
+            weavecraft_ai::runtime().set_offline(true);
             let embed = !args.iter().any(|a| a == "--no-graph");
             let report = weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?;
             println!("{report}");
@@ -245,6 +257,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session, roots);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
+        Some("models") => models(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {
                 print!("{}", spectral::USAGE);
@@ -258,6 +271,104 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         _ => Err(USAGE.to_string()),
+    }
+}
+
+/// Registers the model engines and the model folder with the runtime. Failing to register is
+/// reported, never fatal: AI nodes then say what is missing.
+fn start_ai() {
+    let rt = weavecraft_ai::runtime();
+    if let Err(e) = weavecraft_ai_burn::install(rt) {
+        eprintln!("weavecraft-cli: {e}");
+    }
+    if let Some(dir) = weavecraft_ai::ModelStore::default_dir() {
+        rt.set_store(weavecraft_ai::ModelStore::new(dir));
+    }
+}
+
+fn status_json(status: &weavecraft_ai::ModelStatus) -> serde_json::Value {
+    use weavecraft_ai::ModelStatus as S;
+    match status {
+        S::Ready => json!("ready"),
+        S::Missing { consented: false } => json!("needs agreement"),
+        S::Missing { consented: true } => json!("not downloaded"),
+        S::NoStore => json!("no model folder"),
+        S::NoEngine => json!("no engine in this build"),
+        S::Refused(why) => json!({ "refused": why }),
+    }
+}
+
+fn card_json(card: &weavecraft_ai::ModelCard, status: &weavecraft_ai::ModelStatus) -> serde_json::Value {
+    json!({
+        "id": card.id,
+        "label": card.label,
+        "capability": card.capability,
+        "licence": card.licence,
+        "megabytes": card.megabytes(),
+        "source": card.source,
+        "credit": card.credit,
+        "status": status_json(status),
+    })
+}
+
+/// `models [file]`, `models get <id> --agree`, `models remove <id>`.
+fn models(args: &[String]) -> Result<(), String> {
+    let rt = weavecraft_ai::runtime();
+    let card = |i: usize| {
+        let id = args.get(i).ok_or_else(|| USAGE.to_string())?;
+        weavecraft_ai::card::card(id).ok_or_else(|| format!("no model `{id}`; see `weavecraft-cli models`"))
+    };
+    let store = || rt.store().ok_or_else(|| format!("no model folder; set {}", weavecraft_ai::store::STORE_ENV));
+    match args.first().map(String::as_str) {
+        Some("get") => {
+            let card = card(1)?;
+            let store = store()?;
+            if store.needs_consent(card) {
+                if !args.iter().any(|a| a == "--agree") {
+                    return Err(format!(
+                        "{} is {} MB under {} ({}). Run again with --agree to accept its licence and download it.",
+                        card.label,
+                        card.megabytes(),
+                        card.licence,
+                        card.source
+                    ));
+                }
+                store.agree(card).map_err(|e| e.to_string())?;
+            }
+            let on = |d: weavecraft_ai::Download| {
+                if let weavecraft_ai::Download::Progress { done, total, .. } = d
+                    && total > 0
+                    && done % (16 << 20) < (256 << 10)
+                {
+                    eprintln!("{}: {} of {} MB", card.label, done >> 20, total >> 20);
+                }
+            };
+            store.download(card, &on, &|| true).map_err(|e| e.to_string())?;
+            rt.refresh();
+            println!("{}", card_json(card, &rt.status(card)));
+            Ok(())
+        }
+        Some("remove") => {
+            let card = card(1)?;
+            let store = store()?;
+            store.remove(card).map_err(|e| e.to_string())?;
+            store.withdraw(card).map_err(|e| e.to_string())?;
+            rt.refresh();
+            println!("removed {}", card.id);
+            Ok(())
+        }
+        Some(file) => {
+            let s = Session::open(Path::new(file)).map_err(|e| e.to_string())?;
+            let needs: Vec<_> =
+                weavecraft_ai::document::needs(s.document(), rt).iter().map(|n| json!({ "node": n.node.0, "model": card_json(n.card, &n.status) })).collect();
+            println!("{}", json!(needs));
+            Ok(())
+        }
+        None => {
+            let list: Vec<_> = weavecraft_ai::card::catalog().iter().map(|c| card_json(c, &rt.status(c))).collect();
+            println!("{}", json!(list));
+            Ok(())
+        }
     }
 }
 
