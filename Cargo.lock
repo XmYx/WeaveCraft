@@ -2526,6 +2526,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-zip"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "flate2",
+ "thiserror 2.0.21",
+ "zip 9.9.0",
+]
+
+[[package]]
 name = "crc32c"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9830,6 +9840,7 @@ dependencies = [
  "craft-host",
  "craft-i18n",
  "craft-image-codecs",
+ "craft-png",
  "craft-theme",
  "craft-theme-store",
  "craft-ui",
@@ -9839,11 +9850,13 @@ dependencies = [
  "egui_kittest",
  "log",
  "serde",
+ "serde_json",
  "weavecraft-ai",
  "weavecraft-ai-burn",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
+ "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-sched",
  "weavecraft-spectral",
@@ -9893,7 +9906,9 @@ dependencies = [
  "weavecraft-ai-burn",
  "weavecraft-engine",
  "weavecraft-foley-match",
+ "weavecraft-format",
  "weavecraft-mcp",
+ "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-spectral",
  "weavecraft-splat-gpu",
@@ -9963,6 +9978,26 @@ dependencies = [
  "craft-png",
  "serde_json",
  "weavecraft-engine",
+ "weavecraft-graph",
+ "weavecraft-media",
+ "weavecraft-nodes",
+ "weavecraft-sched",
+]
+
+[[package]]
+name = "weavecraft-media"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "craft-atomic",
+ "craft-audio",
+ "craft-png",
+ "craft-zip",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "weavecraft-core",
+ "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
