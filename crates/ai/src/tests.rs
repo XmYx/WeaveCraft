@@ -78,7 +78,9 @@ fn cancel_stops_a_waiting_request() {
     let lane = runtime().lane(&CARD);
     lane.submit(picture(0.3), 0.0);
     lane.cancel();
+    let started = std::time::Instant::now();
     lane.wait(WAIT);
+    assert!(started.elapsed() < Duration::from_secs(5), "cancel ends the wait");
     assert!(matches!(lane.state(), LaneState::Failed(AiError::Cancelled) | LaneState::Waiting | LaneState::Ready | LaneState::Idle), "{:?}", lane.state());
 }
 

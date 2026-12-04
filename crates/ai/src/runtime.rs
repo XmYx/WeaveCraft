@@ -270,8 +270,17 @@ impl Lane {
 
     /// Cancels the waiting request and asks the running one to stop.
     pub fn cancel(&self) {
-        lock(&self.shared.pending).take();
+        let dropped = lock(&self.shared.pending).take().is_some();
         self.shared.cancel.store(true, Ordering::Release);
+        // A request that never started leaves nothing to finish it: end the wait here.
+        let mut s = lock(&self.shared.state);
+        if dropped && *s == LaneState::Waiting {
+            *s = LaneState::Failed(AiError::Cancelled);
+            drop(s);
+            let mut n = lock(&self.shared.done_lock);
+            *n = n.wrapping_add(1);
+            self.shared.done.notify_all();
+        }
     }
 
     /// Waits up to `timeout` until nothing is waiting or running (offline renders), and returns
