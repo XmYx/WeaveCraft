@@ -356,7 +356,7 @@ impl Presets {
     /// The presets of one module, by name.
     pub fn of(&self, module_id: &str) -> Vec<&Preset> {
         let mut v: Vec<&Preset> = self.items.iter().filter(|p| p.module == module_id).collect();
-        v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        v.sort_by_key(|a| a.name.to_lowercase());
         v
     }
 

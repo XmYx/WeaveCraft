@@ -201,7 +201,7 @@ fn the_modules_panel_previews_a_module_on_the_selection_and_applies_it() {
     let before = h.state().spectral.reading.integrated;
     h.state_mut().spectral.apply().unwrap();
     assert!(h.state().spectral.reading.integrated < before - 10.0, "the edit is heard in the loudness");
-    assert!(h.state().spectral.undo_edit());
+    assert!(h.state_mut().spectral.undo_edit());
     h.step();
 }
 
