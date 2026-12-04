@@ -15,18 +15,25 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-sched = { workspace = true }
+weavecraft-rt-io = { workspace = true }
 weavecraft-engine = { workspace = true }
 weavecraft-format = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-vision = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-ai-burn = { workspace = true }
 weavecraft-foley-match = { workspace = true }
 weavecraft-spectral = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }
+craft-image-codecs = { workspace = true }
 serde_json = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
+weavecraft-capture = { workspace = true }
+weavecraft-sfm = { workspace = true }
 weavecraft-splat4d = { workspace = true }
-craft-image-codecs = { workspace = true }

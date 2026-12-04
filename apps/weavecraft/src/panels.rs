@@ -131,7 +131,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             if p.choices.is_empty() {
                 let resp = ui.add(egui::Slider::new(&mut v, p.min..=p.max).logarithmic(p.log).clamping(egui::SliderClamping::Always).text(label));
                 if resp.changed() {
-                    app.runner.set_param_live(id, &p.key, v);
+                    app.param_live(id, &p.key, v);
                 }
                 if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
                     cmds.push(Command::SetParam { id, key: p.key.clone(), value: Some(v) });

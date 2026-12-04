@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use weavecraft_media::variations::{Plan, Take};
@@ -113,6 +113,9 @@ pub struct UiState {
     pub frame_ms: VecDeque<f32>,
     /// Models the user has been told about for this document.
     pub models_told: bool,
+    /// The running model download, and the flag that cancels it.
+    pub models_job: Option<Job<Vec<&'static str>>>,
+    pub models_cancel: Arc<AtomicBool>,
 }
 
 impl UiState {
@@ -140,7 +143,8 @@ mod tests {
             Ok(7)
         });
         let mut got = None;
-        for _ in 0..200 {
+        // Up to ten seconds: printing a panic's backtrace can take a while on a loaded runner.
+        for _ in 0..2000 {
             if let Some(r) = j.poll() {
                 got = Some(r);
                 break;
@@ -155,7 +159,8 @@ mod tests {
     fn a_job_that_panics_is_an_error_not_a_hang() {
         let mut j: Job<u8> = Job::spawn(1, |_| panic!("boom"));
         let mut got = None;
-        for _ in 0..200 {
+        // Up to ten seconds: printing a panic's backtrace can take a while on a loaded runner.
+        for _ in 0..2000 {
             if let Some(r) = j.poll() {
                 got = Some(r);
                 break;

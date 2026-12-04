@@ -1,0 +1,1 @@
+- 2026-12-04: The Spectral clip tools run on the shared model runtime: separation, dialogue isolation, inpainting and the transcript use an installed and agreed AI model when there is one and say when they fall back to signal processing; `weavecraft-cli spectral transcript` writes timed words and subtitles once a speech model is installed.

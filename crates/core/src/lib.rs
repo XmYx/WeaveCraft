@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod lens;
+
 /// The clock a node runs on. The scheduler (engine core, roadmap phase 2) runs each clock on its
 /// own thread; values crossing between clocks are buffered and, where it makes sense,
 /// interpolated (docs/SPEC.md §2).

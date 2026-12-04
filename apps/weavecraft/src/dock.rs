@@ -5,8 +5,10 @@
 //! tabbed, floated and closed; switching workspaces keeps each one's arrangement.
 //!
 //! The graph, browser (node library), inspector, output, timeline (transport) and history run on
-//! the engine now; the Spectrogram, Footage and Splat View main views show the live output
-//! until their own editors land, and Sound Models lists the Foley nodes. The rest are empty
+//! the engine now; the Spectrogram records an audio node's output and draws it scrolling, with
+//! its display controls, and the Loudness panel reads it to the broadcast and streaming
+//! standards; the Footage and Splat View main views show the live output until their own editors
+//! land, and Sound Models lists the Foley nodes. The rest are empty
 //! states that say what arrives there and in which roadmap phase (docs/ROADMAP.md).
 
 use std::collections::BTreeMap;
@@ -35,6 +37,8 @@ pub enum Pane {
     Output,
     Perform,
     Spectrogram,
+    Loudness,
+    Modules,
     Notes,
     Layers,
     Footage,
@@ -48,10 +52,12 @@ pub enum Pane {
     Dashboard,
     Morph,
     Picture,
+    Devices,
+    Capture,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 21] = [
+    pub const ALL: [Pane; 25] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -60,6 +66,8 @@ impl Pane {
         Pane::Output,
         Pane::Perform,
         Pane::Spectrogram,
+        Pane::Loudness,
+        Pane::Modules,
         Pane::Notes,
         Pane::Layers,
         Pane::Footage,
@@ -73,6 +81,8 @@ impl Pane {
         Pane::Dashboard,
         Pane::Morph,
         Pane::Picture,
+        Pane::Devices,
+        Pane::Capture,
     ];
 
     pub fn label(self) -> String {
@@ -85,6 +95,8 @@ impl Pane {
             Pane::Output => tl!("Output"),
             Pane::Perform => tl!("Perform"),
             Pane::Spectrogram => tl!("Spectrogram"),
+            Pane::Loudness => tl!("Loudness"),
+            Pane::Modules => tl!("Modules"),
             Pane::Notes => tl!("Notes"),
             Pane::Layers => tl!("Layers"),
             Pane::Footage => tl!("Footage"),
@@ -93,11 +105,13 @@ impl Pane {
             Pane::Variations => tl!("Variations"),
             Pane::SplatView => tl!("Splat View"),
             Pane::Selection => tl!("Selection"),
+            Pane::Capture => tl!("Capture"),
             Pane::Console => tl!("Console"),
             Pane::Monitor => tl!("Monitor"),
             Pane::Dashboard => tl!("Dashboard"),
             Pane::Morph => tl!("Morph Pad"),
             Pane::Picture => tl!("Picture"),
+            Pane::Devices => tl!("Devices"),
         }
         .to_string()
     }
@@ -112,20 +126,24 @@ impl Pane {
             Pane::Timeline => tl!("One transport for samples, frames and MIDI; the timeline of clips follows (phase 3)."),
             Pane::Output => tl!("The live output; mapped outputs follow (phase 3)."),
             Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
-            Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
+            Pane::Spectrogram => tl!("An audio node's output as a scrolling spectrogram, with selection, loudness and edit modules."),
+            Pane::Loudness => tl!("Loudness to the broadcast and streaming standards."),
+            Pane::Modules => tl!("Edit modules for the selection, with preview, bypass, delta and presets."),
             Pane::Notes => tl!("The clip's note objects: correct detection and edit pitch, timing and level per note."),
             Pane::Layers => tl!("Separated stems over the source spectrogram, with mute and solo."),
-            Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
+            Pane::Footage => tl!("The shot with every track, shape and the solved 3D points drawn over it."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
             Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
             Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::Capture => tl!("Photos or video frames to trained splats."),
             Pane::Console => tl!("Every node output's live value, with probes."),
             Pane::Monitor => tl!("What the engine and each node cost."),
             Pane::Dashboard => tl!("Macro controls that move many parameters."),
             Pane::Morph => tl!("Blend four parameter snapshots on a square."),
             Pane::Picture => tl!("A picture that plays in time with the transport."),
+            Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
         }
         .to_string()
     }
@@ -169,14 +187,21 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor])
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
     let top = if ws == Workspace::Spectral { tabs(&[main, Pane::Notes]) } else { tabs(&[main]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
-    let side = if ws == Workspace::Foley { tabs(&[Pane::Variations, Pane::Picture]) } else { tabs(&[side_view(ws)]) };
-    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), side, tabs(&[Pane::Inspector, Pane::History]));
+    let side: Vec<Pane> = match ws {
+        Workspace::Foley => vec![Pane::Variations, Pane::Picture],
+        Workspace::Spectral => vec![Pane::Layers, Pane::Modules],
+        // photos to splats sits beside the selection tools
+        Workspace::Splat => vec![side_view(ws), Pane::Capture],
+        _ => vec![side_view(ws)],
+    };
+    let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
+    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&side), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
 }
@@ -253,15 +278,21 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Capture => crate::capture_panel::show(self.app, ui),
+                    Pane::Spectrogram => crate::spectral_ui::main_view(self.app, ui),
+                    Pane::Loudness => crate::spectral_ui::loudness_panel(self.app, ui),
+                    Pane::Modules => crate::spectral_ui::modules_panel(self.app, ui),
+                    Pane::Footage => crate::footage::footage(self.app, ui),
                     Pane::Console => crate::live_panels::console(self.app, ui),
                     Pane::Monitor => crate::live_panels::monitor(self.app, ui),
+                    Pane::Devices => crate::audio_io::devices_pane(self.app, ui),
                     Pane::Dashboard => crate::live_panels::dashboard(self.app, ui),
                     Pane::Morph => crate::live_panels::morph(self.app, ui),
                     Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);
