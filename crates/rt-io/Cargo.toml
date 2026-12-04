@@ -1,0 +1,27 @@
+[package]
+name = "weavecraft-rt-io"
+description = "WeaveCraft real-time host: audio devices, the audio clock thread, paced clock threads and the lock-free rings between them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# The one crate allowed to depend on cpal and rtrb, which contain `unsafe` internally
+# (AGENTS.md §0, approved by the maintainer on 2026-12-03). Our own code stays forbid(unsafe_code).
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-nodes = { workspace = true }
+weavecraft-sched = { workspace = true }
+cpal = { workspace = true }
+rtrb = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+# Counts allocations per thread through its own global allocator, so our tests need no `unsafe`.
+allocation-counter = { workspace = true }
