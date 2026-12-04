@@ -104,7 +104,9 @@ const MAX_COMMANDS: usize = 1_000_000;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("track") {
+    // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
+    let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
+    if batch {
         return match track(&args) {
             Ok(code) => ExitCode::from(code),
             Err(e) => {
