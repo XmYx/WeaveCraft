@@ -158,6 +158,9 @@ struct Slot {
     /// A live input node: the scheduler hands it the live audio channels or video sources as
     /// its inputs.
     live: Live,
+    /// Whether this node's processor said what stops it (a missing model, a failed job); its
+    /// problem mark goes when the processor stops saying so.
+    proc_problem: bool,
 }
 
 /// One compiled graph running in time.
@@ -296,6 +299,7 @@ impl Runner {
                     weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
                     _ => Live::No,
                 },
+                proc_problem: false,
             });
         }
         self.wire(doc);
@@ -336,15 +340,6 @@ impl Runner {
         for clock in Clock::ALL {
             let members: Vec<usize> = self.slots.iter().enumerate().filter(|(_, s)| s.clock == clock).map(|(k, _)| k).collect();
             if members.is_empty() {
-                continue;
-            }
-            if clock == Clock::Ai {
-                self.warnings.push("AI nodes wait for the model runtime (roadmap phase 3)".into());
-                for k in &members {
-                    if let Some(s) = self.slots.get(*k) {
-                        self.problems.insert(s.id, Problem { error: false, text: "waits for the model runtime".into() });
-                    }
-                }
                 continue;
             }
             let (order, stuck) = topo(&self.slots, &members);
@@ -584,6 +579,9 @@ impl Runner {
         let mut at = self.next.get(&Clock::Render).copied().unwrap_or(start);
         let mut guard = 0;
         while at < end && guard < 1000 {
+            // AI nodes never block: they submit jobs and pick up finished frames, once per
+            // displayed frame and before the render clock so a result shows the frame it lands.
+            self.run_clock(Clock::Ai, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.run_clock(Clock::Render, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.collect_frame();
             self.frames += 1;
@@ -644,6 +642,7 @@ impl Runner {
             proc.process(cx, &slot.params, &inputs, &mut outputs);
             cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
+        let said = proc.problem();
         // hand this node's events to the queues it feeds
         for q in self.queues.iter_mut().filter(|q| q.from.0 == k) {
             let Some(v) = outputs.get(q.from.1) else { continue };
@@ -668,6 +667,17 @@ impl Runner {
             if bad {
                 let id = slot.id;
                 self.problems.entry(id).or_insert_with(|| Problem { error: true, text: "produced a value that is not a number".into() });
+            }
+            match said {
+                Some(text) => {
+                    self.problems.insert(slot.id, Problem { error: true, text });
+                    slot.proc_problem = true;
+                }
+                None if slot.proc_problem => {
+                    self.problems.remove(&slot.id);
+                    slot.proc_problem = false;
+                }
+                None => {}
             }
         }
     }
@@ -783,6 +793,24 @@ mod tests {
         let r = render(&d, 1.0);
         assert_eq!(r.audio.len(), 48_000);
         assert!((rms(&r.audio) - 0.5 / 2f32.sqrt()).abs() < 0.01);
+    }
+
+    #[test]
+    fn ai_nodes_tick_per_frame_and_report_what_is_missing() {
+        // No engine for the depth model is registered in this test process: the node runs on
+        // the AI clock, says why it has no result, and outputs nothing rather than a fallback.
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("width", 32.0), ("height", 16.0)]);
+        let depth = add(&mut d, "ai.depth", &[]);
+        wire(&mut d, solid, 0, depth, 0);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.warnings().is_empty(), "{:?}", r.warnings());
+        r.run_for(1.0);
+        assert_eq!(r.ticks(depth), 60);
+        let problems = r.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let p = problems.get(&depth).expect("the depth node is marked");
+        assert!(p.error && p.text.contains("AI Depth"), "{}", p.text);
     }
 
     #[test]
