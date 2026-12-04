@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
+use std::time::Instant;
 
 use weavecraft_core::{Clock, DataKind};
 use weavecraft_graph::{Document, NodeId, Transport};
@@ -31,6 +32,71 @@ pub const DEFAULT_BLOCK: usize = 128;
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
 const QUEUE_CAP: usize = MAX_EVENTS;
+
+/// How many probe samples one watched output keeps.
+pub const PROBE_LEN: usize = 512;
+/// The most outputs watched at once.
+pub const MAX_PROBES: usize = 64;
+/// How many block times the monitor keeps.
+pub const MONITOR_LEN: usize = 240;
+
+/// What one node's processing costs, in microseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cook {
+    /// The last tick.
+    pub last_us: f32,
+    /// A running average (an exponential one, so it follows a changing load).
+    pub avg_us: f32,
+    /// The slowest tick since the last [`Runner::reset_cook`].
+    pub max_us: f32,
+    /// Ticks measured.
+    pub calls: u64,
+}
+
+impl Cook {
+    fn add(&mut self, us: f32) {
+        self.last_us = us;
+        self.avg_us = if self.calls == 0 { us } else { self.avg_us + (us - self.avg_us) * 0.05 };
+        self.max_us = self.max_us.max(us);
+        self.calls += 1;
+    }
+}
+
+/// How the whole graph keeps up: the time each audio block took against the time it plays for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Monitor {
+    /// The last [`MONITOR_LEN`] block times, in microseconds, oldest first.
+    pub history: std::collections::VecDeque<f32>,
+    /// The time a block lasts: what the engine may spend on it before sound drops out.
+    pub budget_us: f32,
+    /// Blocks that took longer than the budget.
+    pub overruns: u64,
+}
+
+impl Monitor {
+    /// The mean of the kept block times.
+    pub fn avg_us(&self) -> f32 {
+        if self.history.is_empty() { 0.0 } else { self.history.iter().sum::<f32>() / self.history.len() as f32 }
+    }
+
+    /// The slowest of the kept block times.
+    pub fn peak_us(&self) -> f32 {
+        self.history.iter().fold(0.0, |m, v| m.max(*v))
+    }
+
+    /// The share of the budget the average block uses (1 is the limit).
+    pub fn load(&self) -> f32 {
+        if self.budget_us > 0.0 { self.avg_us() / self.budget_us } else { 0.0 }
+    }
+}
+
+/// Something wrong with one node while the graph runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// An error stops the node doing its work; otherwise it is a warning.
+    pub error: bool,
+    pub text: String,
+}
 
 /// Where an input reads from.
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +143,7 @@ struct Slot {
     outputs: Vec<Value>,
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
+    cook: Cook,
 }
 
 /// One compiled graph running in time.
@@ -98,6 +165,9 @@ pub struct Runner {
     frames: u64,
     dropped: u64,
     warnings: Vec<String>,
+    problems: BTreeMap<NodeId, Problem>,
+    probes: BTreeMap<(NodeId, usize), std::collections::VecDeque<f32>>,
+    monitor: Monitor,
 }
 
 impl std::fmt::Debug for Runner {
@@ -140,6 +210,9 @@ impl Runner {
             frames: 0,
             dropped: 0,
             warnings: Vec::new(),
+            problems: BTreeMap::new(),
+            probes: BTreeMap::new(),
+            monitor: Monitor::default(),
         };
         r.update(doc);
         r
@@ -150,10 +223,12 @@ impl Runner {
     /// edited without a jump.
     pub fn update(&mut self, doc: &Document) {
         self.transport = doc.transport.sanitized();
+        let old_cook: BTreeMap<NodeId, Cook> = self.slots.iter().map(|s| (s.id, s.cook)).collect();
         let mut old: BTreeMap<NodeId, Slot> = self.slots.drain(..).map(|s| (s.id, s)).collect();
         self.index.clear();
         self.queues.clear();
         self.warnings.clear();
+        self.problems.clear();
         let (sr, fr) = (f64::from(self.transport.sample_rate), self.transport.frame_rate);
         for node in doc.graph.nodes() {
             let def = weavecraft_nodes::def(&node.kind);
@@ -163,6 +238,7 @@ impl Runner {
                 (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
+                    self.problems.insert(node.id, Problem { error: true, text: format!("unknown node type `{}`; it does nothing", node.kind) });
                     (None, vec![Value::None; node.outputs.len()], 0)
                 }
             };
@@ -171,10 +247,13 @@ impl Runner {
             // the definition's clock wins over what a file says
             let clock = def.map_or(node.clock, |d| d.clock);
             self.index.insert(node.id, self.slots.len());
-            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks });
+            let cook = old_cook.get(&node.id).copied().unwrap_or_default();
+            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks, cook });
         }
         self.wire(doc);
         self.plan();
+        let alive: BTreeSet<NodeId> = self.slots.iter().map(|s| s.id).collect();
+        self.probes.retain(|(id, _), _| alive.contains(id));
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
@@ -213,10 +292,21 @@ impl Runner {
             }
             if clock == Clock::Ai {
                 self.warnings.push("AI nodes wait for the model runtime (roadmap phase 3)".into());
+                for k in &members {
+                    if let Some(s) = self.slots.get(*k) {
+                        self.problems.insert(s.id, Problem { error: false, text: "waits for the model runtime".into() });
+                    }
+                }
                 continue;
             }
             let (order, stuck) = topo(&self.slots, &members);
             if stuck > 0 {
+                for k in members.iter().filter(|k| !order.contains(*k)) {
+                    if let Some(s) = self.slots.get(*k) {
+                        self.problems
+                            .insert(s.id, Problem { error: true, text: "is in a loop and was skipped; break the loop with a node on another clock".into() });
+                    }
+                }
                 self.warnings.push(format!("{stuck} {} nodes are in a loop and were skipped; break the loop with a node on another clock", clock.label()));
             }
             self.plans.insert(clock, order);
@@ -250,6 +340,63 @@ impl Runner {
     /// Why parts of the graph do not run (unknown types, loops).
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// What is wrong with each node, by id: unknown types, loops, models not running, and nodes
+    /// that produced a NaN or infinity (until the next edit).
+    pub fn problems(&self) -> &BTreeMap<NodeId, Problem> {
+        &self.problems
+    }
+
+    /// What one node's processing costs.
+    pub fn cook(&self, id: NodeId) -> Option<Cook> {
+        self.index.get(&id).and_then(|k| self.slots.get(*k)).map(|s| s.cook)
+    }
+
+    /// Every node's cost, the most expensive (by average) first.
+    pub fn cook_table(&self) -> Vec<(NodeId, Cook)> {
+        let mut v: Vec<(NodeId, Cook)> = self.slots.iter().filter(|s| s.cook.calls > 0).map(|s| (s.id, s.cook)).collect();
+        v.sort_by(|a, b| b.1.avg_us.total_cmp(&a.1.avg_us).then(a.0.cmp(&b.0)));
+        v
+    }
+
+    /// Forgets the measured costs and the monitor's history.
+    pub fn reset_cook(&mut self) {
+        for s in &mut self.slots {
+            s.cook = Cook::default();
+        }
+        self.monitor = Monitor { budget_us: self.monitor.budget_us, ..Monitor::default() };
+    }
+
+    /// How the engine keeps up with the sound it makes.
+    pub fn monitor(&self) -> &Monitor {
+        &self.monitor
+    }
+
+    /// Starts keeping the last [`PROBE_LEN`] values of one node output (at most [`MAX_PROBES`]
+    /// at once). Returns whether it is watched.
+    pub fn watch(&mut self, id: NodeId, port: usize) -> bool {
+        if !self.index.contains_key(&id) {
+            return false;
+        }
+        if self.probes.len() >= MAX_PROBES && !self.probes.contains_key(&(id, port)) {
+            return false;
+        }
+        self.probes.entry((id, port)).or_default();
+        true
+    }
+
+    pub fn unwatch(&mut self, id: NodeId, port: usize) {
+        self.probes.remove(&(id, port));
+    }
+
+    pub fn is_watched(&self, id: NodeId, port: usize) -> bool {
+        self.probes.contains_key(&(id, port))
+    }
+
+    /// The kept values of a watched output, oldest first (see `Value::scalar`).
+    pub fn probe(&self, id: NodeId, port: usize) -> Vec<f32> {
+        self.probes.get(&(id, port)).map(|q| q.iter().copied().collect()).unwrap_or_default()
     }
 
     /// The last frame a texture output showed.
@@ -298,6 +445,37 @@ impl Runner {
 
     /// Runs one audio block and every control, physics and render tick inside it.
     pub fn step(&mut self) {
+        let started = Instant::now();
+        self.step_inner();
+        let us = started.elapsed().as_secs_f32() * 1.0e6;
+        self.monitor.budget_us = self.block as f32 / self.transport.sample_rate.max(1) as f32 * 1.0e6;
+        if us > self.monitor.budget_us {
+            self.monitor.overruns += 1;
+        }
+        self.monitor.history.push_back(us);
+        while self.monitor.history.len() > MONITOR_LEN {
+            self.monitor.history.pop_front();
+        }
+        self.sample_probes();
+    }
+
+    fn sample_probes(&mut self) {
+        if self.probes.is_empty() {
+            return;
+        }
+        let keys: Vec<(NodeId, usize)> = self.probes.keys().copied().collect();
+        for (id, port) in keys {
+            let v = self.output(id, port).and_then(Value::scalar).unwrap_or(0.0) as f32;
+            if let Some(q) = self.probes.get_mut(&(id, port)) {
+                q.push_back(v);
+                while q.len() > PROBE_LEN {
+                    q.pop_front();
+                }
+            }
+        }
+    }
+
+    fn step_inner(&mut self) {
         let sr = f64::from(self.transport.sample_rate);
         let start = self.pos as f64;
         let end = start + self.block as f64;
@@ -352,6 +530,7 @@ impl Runner {
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
+        let mut cost = 0.0f32;
         let queued: Vec<usize> = slot.inputs.iter().filter_map(|i| if let Src::Queue(q) = i { Some(*q) } else { None }).collect();
         for q in &queued {
             if let Some(queue) = self.queues.get_mut(*q) {
@@ -369,7 +548,9 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
+            let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
+            cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
         // hand this node's events to the queues it feeds
         for q in self.queues.iter_mut().filter(|q| q.from.0 == k) {
@@ -386,10 +567,16 @@ impl Runner {
                 queue.inbox = Value::None;
             }
         }
+        let bad = outputs.iter().any(Value::is_non_finite);
         if let Some(slot) = self.slots.get_mut(k) {
             slot.proc = Some(proc);
             slot.outputs = outputs;
             slot.ticks += 1;
+            slot.cook.add(cost);
+            if bad {
+                let id = slot.id;
+                self.problems.entry(id).or_insert_with(|| Problem { error: true, text: "produced a value that is not a number".into() });
+            }
         }
     }
 
@@ -618,5 +805,97 @@ mod tests {
             assert!(frame.px.iter().any(|p| p[0] + p[1] + p[2] > 0.3), "{} shows black", t.id);
             assert_eq!(r.frames, 120, "{}", t.id);
         }
+    }
+    #[test]
+    fn every_node_has_a_cook_time_and_the_monitor_follows_the_blocks() {
+        let d = template("synth").unwrap();
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let table = r.cook_table();
+        assert!(!table.is_empty());
+        assert!(table.windows(2).all(|w| w[0].1.avg_us >= w[1].1.avg_us), "the dearest node is first");
+        assert!(table.iter().all(|(_, c)| c.calls > 0 && c.max_us >= c.last_us.min(c.max_us)));
+        let m = r.monitor();
+        assert_eq!(m.history.len(), (0.5f64 * 48_000.0 / 128.0).ceil() as usize);
+        assert!((m.budget_us - 128.0 / 48_000.0 * 1.0e6).abs() < 0.01);
+        assert!(m.load() >= 0.0);
+        r.reset_cook();
+        assert!(r.cook_table().is_empty() && r.monitor().history.is_empty());
+        assert!(r.monitor().budget_us > 0.0, "the budget survives a reset");
+    }
+
+    #[test]
+    fn cook_times_survive_an_edit() {
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        let calls = r.cook(osc).unwrap().calls;
+        add(&mut d, "audio.noise", &[]);
+        r.update(&d);
+        assert_eq!(r.cook(osc).unwrap().calls, calls);
+    }
+
+    #[test]
+    fn a_watched_output_keeps_its_recent_values() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.25)]);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.watch(v, 0));
+        assert!(!r.watch(NodeId(99), 0), "a node that is not there cannot be watched");
+        r.run_for(0.05);
+        let p = r.probe(v, 0);
+        assert_eq!(p.len(), (0.05f64 * 48_000.0 / 128.0).ceil() as usize);
+        assert!(p.iter().all(|x| (*x - 0.25).abs() < 1.0e-6));
+        r.run_for(10.0);
+        assert_eq!(r.probe(v, 0).len(), PROBE_LEN, "bounded");
+        r.unwatch(v, 0);
+        assert!(r.probe(v, 0).is_empty());
+        for k in 0..(MAX_PROBES + 10) {
+            r.watch(v, k);
+        }
+        assert!(r.probes.len() <= MAX_PROBES);
+    }
+
+    #[test]
+    fn a_probe_is_dropped_with_its_node() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[]);
+        let mut r = Runner::new(&d, 128);
+        r.watch(v, 0);
+        d.graph.remove_node(v).unwrap();
+        r.update(&d);
+        assert!(!r.is_watched(v, 0));
+    }
+
+    #[test]
+    fn problems_name_unknown_types_and_loops() {
+        let mut d = Document::new("t");
+        let mut spec = weavecraft_nodes::spec("control.value", [0.0, 0.0]).unwrap();
+        spec.kind = "future.thing".into();
+        let ghost = d.graph.add_node(spec).unwrap();
+        let a = add(&mut d, "control.math", &[]);
+        let b = add(&mut d, "control.math", &[]);
+        wire(&mut d, a, 0, b, 0);
+        wire(&mut d, b, 0, a, 0);
+        let fine = add(&mut d, "control.value", &[]);
+        let r = Runner::new(&d, 128);
+        assert!(r.problems().get(&ghost).is_some_and(|p| p.error));
+        assert!(r.problems().get(&a).is_some_and(|p| p.error && p.text.contains("loop")));
+        assert!(r.problems().contains_key(&b));
+        assert!(!r.problems().contains_key(&fine));
+    }
+
+    #[test]
+    fn a_guarded_division_is_not_marked() {
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[]);
+        let div = add(&mut d, "control.math", &[("op", 3.0), ("a", 0.0), ("b", 0.0)]);
+        wire(&mut d, v, 0, div, 0);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.01);
+        // 0 / 0 is guarded by the node, so nothing is marked and the output stays finite
+        assert!(r.output(div, 0).and_then(Value::control).is_some_and(f64::is_finite));
+        assert!(!r.problems().contains_key(&div));
     }
 }

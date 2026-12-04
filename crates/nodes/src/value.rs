@@ -135,6 +135,36 @@ impl Value {
         }
     }
 
+    /// One number that stands for the value, for probes and graphs: a control's value, an audio
+    /// block's RMS, a texture's mean luminance, or how many events or notes arrived. `None` for
+    /// values with no useful single number.
+    pub fn scalar(&self) -> Option<f64> {
+        let v = match self {
+            Value::Control(v) => *v,
+            Value::Audio(a) if !a.is_empty() => (a.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / a.len() as f64).sqrt(),
+            Value::Events(e) => e.len() as f64,
+            Value::Midi(n) => n.len() as f64,
+            Value::Texture(t) => {
+                let m = t.mean();
+                f64::from(0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2])
+            }
+            Value::Geometry(g) => g.pos.len() as f64,
+            Value::Splat(s) => s.items.len() as f64,
+            Value::Track(t) => t.points.len() as f64,
+            _ => return None,
+        };
+        v.is_finite().then_some(v)
+    }
+
+    /// Does the value hold a NaN or infinity (control values and audio blocks are checked)?
+    pub fn is_non_finite(&self) -> bool {
+        match self {
+            Value::Control(v) => !v.is_finite(),
+            Value::Audio(a) => a.iter().any(|s| !s.is_finite()),
+            _ => false,
+        }
+    }
+
     /// A one-line description for viewers and agents.
     pub fn describe(&self) -> String {
         match self {
@@ -337,5 +367,16 @@ mod tests {
         assert_eq!(Value::Control(1.0).kind(), Some(DataKind::Control));
         assert_eq!(Value::Control(f64::NAN).control(), None);
         assert!(NONE.events().is_empty());
+    }
+
+    #[test]
+    fn a_value_reduces_to_one_probe_number() {
+        assert_eq!(Value::Control(0.5).scalar(), Some(0.5));
+        assert_eq!(Value::Control(f64::NAN).scalar(), None);
+        assert!((Value::Audio(vec![0.5; 8]).scalar().unwrap() - 0.5).abs() < 1.0e-9);
+        assert_eq!(Value::Events(vec![Event { at: 0.0, value: 1.0 }; 3]).scalar(), Some(3.0));
+        assert_eq!(Value::None.scalar(), None);
+        assert!(Value::Audio(vec![f32::NAN]).is_non_finite() && Value::Control(f64::INFINITY).is_non_finite());
+        assert!(!Value::Audio(vec![0.0]).is_non_finite());
     }
 }
