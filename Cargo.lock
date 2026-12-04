@@ -920,6 +920,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-exr"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "exr",
+ "flate2",
+ "half",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-font-catalog"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -5394,6 +5407,7 @@ dependencies = [
  "egui_kittest",
  "log",
  "serde",
+ "serde_json",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
@@ -5405,6 +5419,8 @@ dependencies = [
 name = "weavecraft-cli"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
+ "craft-png",
  "serde_json",
  "weavecraft-engine",
  "weavecraft-mcp",
@@ -5458,6 +5474,7 @@ version = "0.1.0"
 dependencies = [
  "craft-atomic",
  "craft-audio",
+ "craft-exr",
  "craft-mcp-server",
  "craft-png",
  "serde_json",
