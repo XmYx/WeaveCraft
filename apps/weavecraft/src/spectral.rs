@@ -117,6 +117,12 @@ pub struct SpectralView {
     revision: u64,
     full: bool,
     picture: Option<(TextureHandle, PictureKey)>,
+    /// A file a host opened is in the view; recording stops until it is cleared.
+    pub loaded: bool,
+    /// The host that opened the file, for Send Back.
+    pub host: Option<crate::bridge::Request>,
+    /// A position to mark on the picture, seconds (where the host asked to open).
+    pub marker: Option<f64>,
     pub selection: Option<Selection>,
     /// Where a selection drag began: seconds and Hz.
     pub drag_from: Option<(f64, f64)>,
@@ -155,6 +161,9 @@ impl SpectralView {
             revision: 0,
             full: false,
             picture: None,
+            loaded: false,
+            host: None,
+            marker: None,
             selection: None,
             drag_from: None,
             similar: Vec::new(),
@@ -352,6 +361,9 @@ impl SpectralView {
         self.reading = Reading::SILENT;
         self.full = false;
         self.start = 0.0;
+        self.loaded = false;
+        self.host = None;
+        self.marker = None;
         self.selection = None;
         self.similar.clear();
         self.history.clear();
@@ -360,7 +372,7 @@ impl SpectralView {
 
     /// Appends audio the engine played at `sample_rate`. A different rate starts a new take.
     pub fn ingest(&mut self, samples: &[f32], sample_rate: u32) {
-        if samples.is_empty() {
+        if samples.is_empty() || self.loaded {
             return;
         }
         let rate = sample_rate.clamp(8_000, 768_000);
@@ -379,6 +391,20 @@ impl SpectralView {
         self.analyzer.push(take, &mut self.cols);
         self.meter.push(take);
         self.reading = self.meter.reading();
+    }
+
+    /// Puts a file's audio in the view in place of the recording, and stops recording.
+    pub fn load(&mut self, samples: Vec<f32>, sample_rate: u32) {
+        self.clear();
+        let rate = sample_rate.clamp(8_000, 768_000);
+        self.sample_rate = rate;
+        let cap = (MAX_SECS * f64::from(rate)) as usize;
+        self.clip = samples;
+        self.clip.truncate(cap);
+        self.loaded = true;
+        self.follow = false;
+        self.rebuild();
+        self.full = false;
     }
 
     /// Starts the programme measurement again from now; the recording stays.
@@ -633,6 +659,21 @@ mod tests {
         z.set_store(Some(dir.clone()));
         assert!(z.mods.presets.find("normalise", "EBU R128 (-23 LUFS)").is_some(), "the factory presets stay");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_loaded_file_replaces_the_recording_and_stops_it_until_cleared() {
+        let mut v = SpectralView::new();
+        v.ingest(&sine(300.0, 1.0, 48_000), 48_000);
+        v.load(sine(500.0, 2.0, 44_100), 44_100);
+        assert_eq!((v.sample_rate, v.clip().len(), v.loaded, v.follow), (44_100, 88_200, true, false));
+        assert!(!v.columns().is_empty() && v.reading.integrated.is_finite());
+        v.ingest(&sine(300.0, 1.0, 44_100), 44_100);
+        assert_eq!(v.clip().len(), 88_200, "a loaded file is not recorded over");
+        v.clear();
+        assert!(!v.loaded && v.host.is_none());
+        v.ingest(&sine(300.0, 1.0, 44_100), 44_100);
+        assert_eq!(v.clip().len(), 44_100);
     }
 
     #[test]

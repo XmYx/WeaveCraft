@@ -9,6 +9,7 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod bridge;
 mod dock;
 mod framework;
 mod graph_view;
@@ -32,6 +33,10 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --edit <FILE>        open an audio file in the Spectral workspace (for a host)
+  --at <SECONDS>       where to open it (with --edit)
+  --notify <ADDR>      tell a host on this loopback address (127.0.0.1:PORT) when the file is up and when the result is sent back
+  --result <FILE>      where Send Back writes the result (beside the file when not given)
   --help               this text
 ";
 
@@ -47,6 +52,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// Open this audio file for a host (`--edit`).
+    pub edit: Option<bridge::Request>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
@@ -64,11 +71,23 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--edit" => cli.edit = Some(bridge::Request { file: PathBuf::from(it.next().ok_or("--edit needs a file")?), ..Default::default() }),
+            "--at" => {
+                let at: f64 = it.next().ok_or("--at needs seconds")?.parse().map_err(|_| "--at needs a number of seconds")?;
+                edit_of(&mut cli)?.at = if at.is_finite() { at.max(0.0) } else { 0.0 };
+            }
+            "--notify" => edit_of(&mut cli)?.notify = Some(it.next().ok_or("--notify needs an address")?.chars().take(64).collect()),
+            "--result" => edit_of(&mut cli)?.result = Some(PathBuf::from(it.next().ok_or("--result needs a file")?)),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => cli.file = Some(PathBuf::from(a)),
         }
     }
     Ok(Some(cli))
+}
+
+/// The `--edit` request an option belongs to.
+fn edit_of(cli: &mut Cli) -> Result<&mut bridge::Request, String> {
+    cli.edit.as_mut().ok_or_else(|| "--at, --notify and --result come after --edit <file>".to_string())
 }
 
 fn main() -> eframe::Result {
@@ -108,5 +127,15 @@ mod tests {
         assert!(parse(args(&["--workspace", "nope"])).is_err());
         assert!(parse(args(&["--bogus"])).is_err());
         assert!(parse(args(&["--help"])).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_host_opens_a_file_at_a_position_with_a_socket_to_tell() {
+        let cli = parse(args(&["--edit", "take.wav", "--at", "12.5", "--notify", "127.0.0.1:7777", "--result", "out.wav"])).unwrap().unwrap();
+        let r = cli.edit.unwrap();
+        assert_eq!((r.file, r.at, r.notify.as_deref(), r.result), (PathBuf::from("take.wav"), 12.5, Some("127.0.0.1:7777"), Some(PathBuf::from("out.wav"))));
+        assert!(parse(args(&["--at", "3"])).is_err(), "--at needs a file first");
+        assert!(parse(args(&["--edit", "a.wav", "--at", "soon"])).is_err());
+        assert_eq!(parse(args(&["--edit", "a.wav", "--at", "-4"])).unwrap().unwrap().edit.unwrap().at, 0.0);
     }
 }
