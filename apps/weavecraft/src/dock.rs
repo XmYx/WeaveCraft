@@ -118,7 +118,7 @@ impl Pane {
             Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
             Pane::Notes => tl!("The clip's note objects: correct detection and edit pitch, timing and level per note."),
             Pane::Layers => tl!("Separated stems over the source spectrogram, with mute and solo."),
-            Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
+            Pane::Footage => tl!("The shot with every track, shape and the solved 3D points drawn over it."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
@@ -257,6 +257,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Footage => crate::footage::footage(self.app, ui),
                     Pane::Console => crate::live_panels::console(self.app, ui),
                     Pane::Monitor => crate::live_panels::monitor(self.app, ui),
                     Pane::Devices => crate::audio_io::devices_pane(self.app, ui),
@@ -266,7 +267,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::Spectrogram | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);

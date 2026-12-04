@@ -936,6 +936,28 @@ mod tests {
     }
 
     #[test]
+    fn the_solve_template_solves_its_camera_while_it_plays() {
+        let d = template("solve").unwrap();
+        let solve = d.graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id).unwrap();
+        let mut r = Runner::new(&d, 512);
+        r.run_for(1.7);
+        // the solve runs in the background; the graph keeps playing meanwhile
+        let mut err = -1.0;
+        for _ in 0..1500 {
+            r.step();
+            err = r.output(solve, 11).and_then(Value::control).unwrap_or(-1.0);
+            if err >= 0.0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!((0.0..1.5).contains(&err), "error {err}: {:?}", r.output(solve, 12));
+        let fov = r.output(solve, 9).and_then(Value::control).unwrap_or(0.0);
+        // the render's 50° vertical field of view is 79.3° across a 16:9 frame
+        assert!((fov - 79.3).abs() < 4.0, "fov {fov}");
+    }
+
+    #[test]
     fn every_template_runs_end_to_end() {
         for t in TEMPLATES {
             let d = template(t.id).unwrap();
