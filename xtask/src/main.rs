@@ -33,10 +33,14 @@ const CORE: &[&str] = &[
     "weavecraft-splat4d",
     "weavecraft-nodes",
     "weavecraft-sched",
+    "weavecraft-rt-io",
     "weavecraft-media",
     "weavecraft-engine",
     "weavecraft-mcp",
 ];
+
+/// Crates with `unsafe` inside that only `weavecraft-rt-io` may pull in (AGENTS.md §0).
+const RT_ONLY: &[&str] = &["cpal", "rtrb"];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[
@@ -49,6 +53,10 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-spectral", &["weavecraft-core"]),
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes"]),
+    (
+        "weavecraft-rt-io",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
+    ),
     (
         "weavecraft-media",
         &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
@@ -110,6 +118,13 @@ fn layers() -> Result<(), String> {
             .collect();
         if !upward.is_empty() {
             return Err(format!("{krate} depends on a crate at or above its own layer: {}", upward.join(", ")));
+        }
+        let names: Vec<&str> = text.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        if *krate != "weavecraft-rt-io" && !names.contains(&"weavecraft-rt-io") {
+            let rt: Vec<&str> = names.iter().copied().filter(|n| RT_ONLY.contains(n)).collect();
+            if !rt.is_empty() {
+                return Err(format!("{krate} depends on {} outside weavecraft-rt-io (AGENTS.md §0)", rt.join(", ")));
+            }
         }
     }
     println!("layers: the engine crates have no UI dependency and depend only downwards");
