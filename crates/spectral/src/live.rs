@@ -212,9 +212,9 @@ impl Denoise {
             // speech is present when the voice band holds clearly more power than its floor (a
             // power ratio, so a few strong partials count as much as broadband energy)
             let (mut power, mut noise) = (0.0f32, 0.0f32);
-            for k in lo..hi.min(bins) {
+            for (k, f) in floor.floor.iter().enumerate().take(hi.min(bins)).skip(lo) {
                 power += at(re, k).powi(2) + at(im, k).powi(2);
-                noise += floor.floor[k];
+                noise += f;
             }
             let speech = power > noise * 2.0;
             for k in 0..bins {
