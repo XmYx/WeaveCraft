@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Workspace, clean_name, limits};
-use weavecraft_graph::{Document, Edge, GraphError, Node, NodeId, NodeSpec, Transport};
+use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
+use weavecraft_graph::{Bookmark, Document, Edge, Extras, GraphError, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot, Transport};
 
 pub use weavecraft_format::FormatError;
 
@@ -55,6 +56,58 @@ pub enum Command {
     SetWorkspace {
         workspace: Workspace,
     },
+    /// Creates a dashboard macro, or replaces the parameters an existing one drives.
+    SetMacro {
+        name: String,
+        targets: Vec<MacroTarget>,
+    },
+    RemoveMacro {
+        name: String,
+    },
+    /// Moves a macro (0..1) and every parameter it drives.
+    SetMacroValue {
+        name: String,
+        value: f64,
+    },
+    /// Saves a place in the node editor; the name is reused when it exists.
+    AddBookmark {
+        bookmark: Bookmark,
+    },
+    RemoveBookmark {
+        name: String,
+    },
+    /// Copies every parameter in the graph into a named snapshot (replacing one of that name).
+    SaveSnapshot {
+        name: String,
+    },
+    RemoveSnapshot {
+        name: String,
+    },
+    /// Puts every parameter a snapshot holds back.
+    RecallSnapshot {
+        name: String,
+    },
+    /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
+    /// bottom right); `None` empties the corner.
+    SetMorphCorner {
+        corner: usize,
+        snapshot: Option<String>,
+    },
+    /// Moves the morph pad's point (each 0..1) and the parameters it blends.
+    SetMorphPoint {
+        x: f64,
+        y: f64,
+    },
+    /// Adds a node type to the favourites, or takes it out when it is there.
+    ToggleFavourite {
+        kind: String,
+    },
+    AddMedia {
+        media: MediaRef,
+    },
+    RemoveMedia {
+        name: String,
+    },
 }
 
 impl Command {
@@ -71,6 +124,19 @@ impl Command {
             Command::Rename { .. } => "Rename",
             Command::SetTransport { .. } => "Change Transport",
             Command::SetWorkspace { .. } => "Switch Workspace",
+            Command::SetMacro { .. } => "Edit Macro",
+            Command::RemoveMacro { .. } => "Delete Macro",
+            Command::SetMacroValue { .. } => "Move Macro",
+            Command::AddBookmark { .. } => "Add Bookmark",
+            Command::RemoveBookmark { .. } => "Delete Bookmark",
+            Command::SaveSnapshot { .. } => "Save Snapshot",
+            Command::RemoveSnapshot { .. } => "Delete Snapshot",
+            Command::RecallSnapshot { .. } => "Recall Snapshot",
+            Command::SetMorphCorner { .. } => "Set Morph Corner",
+            Command::SetMorphPoint { .. } => "Move Morph Point",
+            Command::ToggleFavourite { .. } => "Toggle Favourite",
+            Command::AddMedia { .. } => "Add Media",
+            Command::RemoveMedia { .. } => "Remove Media",
         }
     }
 }
@@ -88,6 +154,10 @@ enum Inverse {
     Title(String),
     Transport(Transport),
     Workspace(Workspace),
+    /// The extras as they were.
+    Extras(Box<Extras>),
+    /// Parameters as they were, and the extras as they were.
+    Params(Vec<(NodeId, String, Option<f64>)>, Box<Extras>),
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +186,12 @@ pub enum EngineError {
     Format(#[from] FormatError),
     #[error("the document has no file yet: save it with a path")]
     NoPath,
+    #[error("no {0} named `{1}`")]
+    NoName(&'static str, String),
+    #[error("too many {0}")]
+    TooMany(&'static str),
+    #[error("a name is needed")]
+    NoNameGiven,
     #[error("nothing to undo")]
     NothingToUndo,
     #[error("nothing to redo")]
@@ -289,7 +365,173 @@ impl Session {
                 let before = std::mem::replace(&mut self.doc.workspace, workspace);
                 (Applied::Done, Inverse::Workspace(before), cmd)
             }
+            other => self.run_extras(other)?,
         })
+    }
+
+    /// Sets many parameters as one step; nodes that are gone are skipped (a macro may outlive
+    /// a node it drove). Returns what they were. A real refusal puts back what was set.
+    fn set_many(&mut self, values: Vec<(NodeId, String, f64)>) -> Result<Vec<(NodeId, String, Option<f64>)>, EngineError> {
+        let mut before: Vec<(NodeId, String, Option<f64>)> = Vec::new();
+        for (id, key, v) in values {
+            if self.doc.graph.node(id).is_none() {
+                continue;
+            }
+            match self.doc.graph.set_param(id, &key, Some(v)) {
+                Ok(old) => before.push((id, clean_name(&key), old)),
+                Err(e) => {
+                    for (id, key, old) in before.into_iter().rev() {
+                        let _ = self.doc.graph.set_param(id, &key, old);
+                    }
+                    return Err(e.into());
+                }
+            }
+        }
+        Ok(before)
+    }
+
+    fn run_extras(&mut self, cmd: Command) -> Result<(Applied, Inverse, Command), EngineError> {
+        let old = Box::new(self.doc.extras.clone());
+        let named = |n: &str| -> Result<String, EngineError> {
+            let n = clean_name(n);
+            if n.is_empty() { Err(EngineError::NoNameGiven) } else { Ok(n) }
+        };
+        let mut params: Option<Vec<(NodeId, String, Option<f64>)>> = None;
+        match &cmd {
+            Command::SetMacro { name, targets } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                if let Some(m) = ex.macros.iter_mut().find(|m| m.name == name) {
+                    m.targets = targets.clone();
+                } else if ex.macros.len() >= MAX_MACROS {
+                    return Err(EngineError::TooMany("macros"));
+                } else {
+                    ex.macros.push(Macro { name, value: 0.0, targets: targets.clone() });
+                }
+            }
+            Command::RemoveMacro { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.macros.iter().position(|m| m.name == name).ok_or(EngineError::NoName("macro", name))?;
+                ex.macros.remove(at);
+            }
+            Command::SetMacroValue { name, value } => {
+                let name = named(name)?;
+                let m = self.doc.extras.macros.iter().find(|m| m.name == name).cloned().ok_or(EngineError::NoName("macro", name.clone()))?;
+                let v = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+                params = Some(self.set_many(m.values_at(v))?);
+                if let Some(m) = self.doc.extras.macros.iter_mut().find(|m| m.name == name) {
+                    m.value = v;
+                }
+            }
+            Command::AddBookmark { bookmark } => {
+                let name = named(&bookmark.name)?;
+                let ex = &mut self.doc.extras;
+                let b = Bookmark { name: name.clone(), pan: bookmark.pan };
+                if let Some(slot) = ex.bookmarks.iter_mut().find(|b| b.name == name) {
+                    *slot = b;
+                } else if ex.bookmarks.len() >= MAX_BOOKMARKS {
+                    return Err(EngineError::TooMany("bookmarks"));
+                } else {
+                    ex.bookmarks.push(b);
+                }
+            }
+            Command::RemoveBookmark { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.bookmarks.iter().position(|b| b.name == name).ok_or(EngineError::NoName("bookmark", name))?;
+                ex.bookmarks.remove(at);
+            }
+            Command::SaveSnapshot { name } => {
+                let name = named(name)?;
+                let values: Vec<ParamValue> =
+                    self.doc.graph.nodes().flat_map(|n| n.params.iter().map(move |(k, v)| ParamValue { node: n.id, key: k.clone(), value: *v })).collect();
+                let snap = Snapshot { name: name.clone(), values };
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.snapshots.iter_mut().find(|s| s.name == name) {
+                    *slot = snap;
+                } else if ex.snapshots.len() >= MAX_SNAPSHOTS {
+                    return Err(EngineError::TooMany("snapshots"));
+                } else {
+                    ex.snapshots.push(snap);
+                }
+            }
+            Command::RemoveSnapshot { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.snapshots.iter().position(|s| s.name == name).ok_or(EngineError::NoName("snapshot", name))?;
+                ex.snapshots.remove(at);
+            }
+            Command::RecallSnapshot { name } => {
+                let name = named(name)?;
+                let snap = self.doc.extras.snapshot(&name).cloned().ok_or(EngineError::NoName("snapshot", name))?;
+                params = Some(self.set_many(snap.values.into_iter().map(|v| (v.node, v.key, v.value)).collect())?);
+            }
+            Command::SetMorphCorner { corner, snapshot } => {
+                if *corner > 3 {
+                    return Err(GraphError::Invalid("morph corner").into());
+                }
+                let value = match snapshot {
+                    Some(n) => {
+                        let n = named(n)?;
+                        if self.doc.extras.snapshot(&n).is_none() {
+                            return Err(EngineError::NoName("snapshot", n));
+                        }
+                        Some(n)
+                    }
+                    None => None,
+                };
+                if let Some(slot) = self.doc.extras.morph.corners.get_mut(*corner) {
+                    *slot = value;
+                }
+            }
+            Command::SetMorphPoint { x, y } => {
+                let f = |v: f64| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+                self.doc.extras.morph.x = f(*x);
+                self.doc.extras.morph.y = f(*y);
+                let values = self.doc.extras.morph_values();
+                params = Some(self.set_many(values)?);
+            }
+            Command::ToggleFavourite { kind } => {
+                let kind = named(kind)?;
+                let ex = &mut self.doc.extras;
+                match ex.favourites.iter().position(|k| *k == kind) {
+                    Some(at) => {
+                        ex.favourites.remove(at);
+                    }
+                    None if ex.favourites.len() >= MAX_FAVOURITES => return Err(EngineError::TooMany("favourites")),
+                    None => ex.favourites.push(kind),
+                }
+            }
+            Command::AddMedia { media } => {
+                let name = named(&media.name)?;
+                if media.path.trim().is_empty() {
+                    return Err(GraphError::Invalid("media path").into());
+                }
+                let ex = &mut self.doc.extras;
+                let m = MediaRef { name: name.clone(), ..media.clone() };
+                if let Some(slot) = ex.media.iter_mut().find(|m| m.name == name) {
+                    *slot = m;
+                } else if ex.media.len() >= MAX_MEDIA {
+                    return Err(EngineError::TooMany("media"));
+                } else {
+                    ex.media.push(m);
+                }
+            }
+            Command::RemoveMedia { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.media.iter().position(|m| m.name == name).ok_or(EngineError::NoName("media", name))?;
+                ex.media.remove(at);
+            }
+            _ => return Err(GraphError::Invalid("command").into()),
+        }
+        self.doc.extras = std::mem::take(&mut self.doc.extras).sanitized();
+        let inv = match params {
+            Some(p) => Inverse::Params(p, old),
+            None => Inverse::Extras(old),
+        };
+        Ok((Applied::Done, inv, cmd))
     }
 
     /// Undoes one step; for an added node, returns the node it took out (see [`Step::readd`]).
@@ -319,6 +561,13 @@ impl Session {
             Inverse::Title(t) => self.doc.title = t,
             Inverse::Transport(t) => self.doc.transport = t,
             Inverse::Workspace(w) => self.doc.workspace = w,
+            Inverse::Extras(e) => self.doc.extras = *e,
+            Inverse::Params(values, e) => {
+                for (id, key, before) in values.into_iter().rev() {
+                    g.set_param(id, &key, before)?;
+                }
+                self.doc.extras = *e;
+            }
         }
         Ok(None)
     }
@@ -415,6 +664,72 @@ mod tests {
         assert!(!s.is_dirty());
         let opened = Session::open(&p).unwrap();
         assert_eq!(opened.document().title, "B");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn macros_snapshots_and_the_morph_pad_undo_exactly() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![]));
+        s.apply(Command::SetParam { id: a, key: "rate".into(), value: Some(1.0) }).unwrap();
+        s.apply(Command::SaveSnapshot { name: "low".into() }).unwrap();
+        s.apply(Command::SetParam { id: a, key: "rate".into(), value: Some(9.0) }).unwrap();
+        s.apply(Command::SaveSnapshot { name: "high".into() }).unwrap();
+        s.apply(Command::SetMorphCorner { corner: 0, snapshot: Some("low".into()) }).unwrap();
+        s.apply(Command::SetMorphCorner { corner: 1, snapshot: Some("high".into()) }).unwrap();
+        assert!(s.apply(Command::SetMorphCorner { corner: 1, snapshot: Some("nope".into()) }).is_err());
+        assert!(s.apply(Command::SetMorphCorner { corner: 4, snapshot: None }).is_err());
+        let rate = |s: &Session| s.document().graph.node(a).and_then(|n| n.params.get("rate").copied());
+        s.apply(Command::SetMorphPoint { x: 0.5, y: 0.0 }).unwrap();
+        assert_eq!(rate(&s), Some(5.0));
+        s.undo().unwrap();
+        assert_eq!(rate(&s), Some(9.0));
+        s.apply(Command::RecallSnapshot { name: "low".into() }).unwrap();
+        assert_eq!(rate(&s), Some(1.0));
+        s.apply(Command::SetMacro { name: "Energy".into(), targets: vec![MacroTarget { node: a, key: "rate".into(), from: 0.0, to: 10.0 }] }).unwrap();
+        let before = s.document().clone();
+        s.apply(Command::SetMacroValue { name: "Energy".into(), value: 0.25 }).unwrap();
+        assert_eq!(rate(&s), Some(2.5));
+        s.undo().unwrap();
+        assert_eq!(s.document(), &before);
+        s.redo().unwrap();
+        assert_eq!(rate(&s), Some(2.5));
+        // a macro outlives the node it drove
+        s.apply(Command::RemoveNode { id: a }).unwrap();
+        s.apply(Command::SetMacroValue { name: "Energy".into(), value: 1.0 }).unwrap();
+        assert!(s.apply(Command::SetMacroValue { name: "none".into(), value: 1.0 }).is_err());
+    }
+
+    #[test]
+    fn bookmarks_favourites_and_media_are_commands() {
+        let mut s = Session::new("Set");
+        s.apply(Command::AddBookmark { bookmark: Bookmark { name: "Drums".into(), pan: [10.0, 20.0] } }).unwrap();
+        s.apply(Command::AddBookmark { bookmark: Bookmark { name: "Drums".into(), pan: [1.0, 2.0] } }).unwrap();
+        assert_eq!(s.document().extras.bookmarks.len(), 1);
+        assert_eq!(s.document().extras.bookmarks[0].pan, [1.0, 2.0]);
+        s.apply(Command::ToggleFavourite { kind: "audio.osc".into() }).unwrap();
+        assert_eq!(s.document().extras.favourites, vec!["audio.osc".to_string()]);
+        s.apply(Command::ToggleFavourite { kind: "audio.osc".into() }).unwrap();
+        assert!(s.document().extras.favourites.is_empty());
+        s.apply(Command::AddMedia { media: MediaRef { name: "shot".into(), path: "shot/".into(), kind: Default::default() } }).unwrap();
+        assert!(s.apply(Command::AddMedia { media: MediaRef { name: "x".into(), path: " ".into(), kind: Default::default() } }).is_err());
+        assert!(s.apply(Command::RemoveBookmark { name: "none".into() }).is_err());
+        assert!(s.apply(Command::AddBookmark { bookmark: Bookmark { name: "\n".into(), pan: [0.0, 0.0] } }).is_err(), "an empty name is refused");
+        for _ in 0..s.history().len() {
+            s.undo().unwrap();
+        }
+        assert_eq!(s.document(), Session::new("Set").document());
+    }
+
+    #[test]
+    fn extras_survive_a_save_and_load() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-extras-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.weave");
+        let mut s = Session::new("Set");
+        s.apply(Command::AddBookmark { bookmark: Bookmark { name: "A".into(), pan: [3.0, 4.0] } }).unwrap();
+        s.save(Some(&p)).unwrap();
+        assert_eq!(Session::open(&p).unwrap().document().extras.bookmarks.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

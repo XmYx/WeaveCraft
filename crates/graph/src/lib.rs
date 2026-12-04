@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
+pub mod extras;
+pub use extras::{Bookmark, Extras, Macro, MacroTarget, MediaKind, MediaRef, Morph, ParamValue, Snapshot};
+
 /// A node's id, unique within its graph and never reused while the graph lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -363,6 +366,9 @@ pub struct Document {
     pub workspace: Workspace,
     #[serde(default)]
     pub graph: Graph,
+    /// Macros, bookmarks, snapshots, favourites and media (see [`Extras`]).
+    #[serde(default, skip_serializing_if = "Extras::is_empty")]
+    pub extras: Extras,
 }
 
 impl Document {
@@ -373,7 +379,13 @@ impl Document {
 
     /// The document with every part checked (see [`Graph::sanitized`]).
     pub fn sanitized(self) -> Result<Document, GraphError> {
-        Ok(Document { title: clean_name(&self.title), transport: self.transport.sanitized(), workspace: self.workspace, graph: self.graph.sanitized()? })
+        Ok(Document {
+            title: clean_name(&self.title),
+            transport: self.transport.sanitized(),
+            workspace: self.workspace,
+            graph: self.graph.sanitized()?,
+            extras: self.extras.sanitized(),
+        })
     }
 }
 

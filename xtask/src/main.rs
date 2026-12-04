@@ -30,6 +30,7 @@ const CORE: &[&str] = &[
     "weavecraft-format",
     "weavecraft-ai",
     "weavecraft-ai-burn",
+    "weavecraft-spectral",
     "weavecraft-splat-gpu",
     "weavecraft-splat4d",
     "weavecraft-nodes",
@@ -51,12 +52,28 @@ const LAYERS: &[(&str, &[&str])] = &[
     // leaf crates below the nodes, with no internal dependency of their own
     ("weavecraft-splat-gpu", &[]),
     ("weavecraft-splat4d", &[]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes"]),
-    ("weavecraft-foley-match", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes"]),
+    ("weavecraft-spectral", &["weavecraft-core"]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu"]),
+    (
+        "weavecraft-sched",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes"],
+    ),
+    (
+        "weavecraft-foley-match",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes"],
+    ),
     (
         "weavecraft-engine",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
     ),
     (
         "weavecraft-mcp",
@@ -65,6 +82,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-graph",
             "weavecraft-format",
             "weavecraft-ai",
+            "weavecraft-spectral",
             "weavecraft-splat-gpu",
             "weavecraft-nodes",
             "weavecraft-sched",
