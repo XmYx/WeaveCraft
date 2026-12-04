@@ -458,10 +458,12 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
     if pressed(Key::I) {
         select_all_objects(app, Shape::Invert);
     }
-    if pressed(Key::Escape) {
+    // the dock may take Escape for itself, so look at the raw events
+    let escape = ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Escape, pressed: true, repeat: false, .. })));
+    if escape {
         select_all_objects(app, Shape::None);
     }
-    if pressed(Key::Escape) && !app.splat.measure.is_empty() {
+    if escape && !app.splat.measure.is_empty() {
         app.splat.measure.clear();
         app.splat.revision += 1;
     }

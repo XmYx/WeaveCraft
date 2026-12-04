@@ -153,9 +153,12 @@ fn keys_select_hide_and_undo_in_the_viewer() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     assert_eq!(hidden(&h), total);
+    h.key_press(Key::A);
+    h.run();
+    assert!(h.state().splat.session.scene.selected_count() > 0);
     h.key_press(Key::Escape);
     h.run();
-    assert_eq!(h.state().splat.session.scene.selected_count(), 0);
+    assert_eq!(h.state().splat.session.scene.selected_count(), 0, "Escape clears the selection");
 }
 
 #[test]
