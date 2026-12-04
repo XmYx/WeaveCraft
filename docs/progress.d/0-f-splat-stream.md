@@ -1,0 +1,1 @@
+- 2026-12-04: Streamed splat scenes: spatial cells with three levels of detail kept in memory or in a disk cache, a per-frame plan within a GPU splat budget that writes only changed cells into a pooled GPU buffer, and a full refill after a lost device.

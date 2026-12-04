@@ -1,0 +1,17 @@
+[package]
+name = "weavecraft-splat4d"
+description = "WeaveCraft 4D gaussian splat clips: playback, time-aware editing, building, simplifying and spatial audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fourdgs = "0.8"
+thiserror = { workspace = true }
+
+[dev-dependencies]
