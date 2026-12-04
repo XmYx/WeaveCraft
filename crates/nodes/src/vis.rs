@@ -88,3 +88,20 @@ pub(crate) fn work_gray(img: &Image, max_width: f64) -> Gray {
 pub(crate) fn deadline(ms: f64) -> Option<std::time::Instant> {
     (ms.is_finite() && ms > 0.0).then(|| std::time::Instant::now() + std::time::Duration::from_secs_f64(ms.min(10_000.0) / 1000.0))
 }
+
+/// Remembers the last frame a tracker saw, so a frame a live source holds (the same image again,
+/// because no new one arrived) is not tracked twice: tracking an unchanged frame would read as
+/// no motion and slow every point down.
+#[derive(Default)]
+pub(crate) struct Fresh(Option<std::sync::Arc<Image>>);
+
+impl Fresh {
+    /// True when `img` is a new frame (and remembers it).
+    pub(crate) fn fresh(&mut self, img: &std::sync::Arc<Image>) -> bool {
+        if self.0.as_ref().is_some_and(|last| std::sync::Arc::ptr_eq(last, img)) {
+            return false;
+        }
+        self.0 = Some(img.clone());
+        true
+    }
+}
