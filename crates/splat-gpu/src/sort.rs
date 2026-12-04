@@ -36,10 +36,21 @@ fn blocks(n: u32) -> u32 {
     n.div_ceil(BLOCK).max(1)
 }
 
-/// The lengths of the scan's levels for `n` pairs: the histogram, then each level's block totals
+/// An exclusive prefix sum over a u32 buffer of up to `capacity` values, in place.
+pub struct Scan {
+    capacity: u32,
+    len: u32,
+    level_uniforms: Vec<wgpu::Buffer>,
+    reduce_groups: Vec<wgpu::BindGroup>,
+    scan_groups: Vec<wgpu::BindGroup>,
+    levels: Vec<wgpu::Buffer>,
+    _dummy: wgpu::Buffer,
+}
+
+/// The lengths of a scan's levels for `n` values: the values, then each level's block totals
 /// until one block holds the rest.
-fn levels(n: u32) -> Vec<u32> {
-    let mut v = vec![256 * blocks(n)];
+fn scan_levels(n: u32) -> Vec<u32> {
+    let mut v = vec![n.max(1)];
     while let Some(&last) = v.last() {
         if last <= SCAN_BLOCK || v.len() > 8 {
             break;
@@ -49,6 +60,77 @@ fn levels(n: u32) -> Vec<u32> {
     v
 }
 
+impl Scan {
+    /// A scan over `data` (at least `capacity` u32 long), or over a buffer of its own.
+    pub fn new(gpu: &Gpu, pipes: &SortPipelines, capacity: u32, data: Option<&wgpu::Buffer>) -> Scan {
+        let lens = scan_levels(capacity);
+        let mut levels: Vec<wgpu::Buffer> = Vec::new();
+        for (k, &l) in lens.iter().enumerate() {
+            if k == 0 && data.is_some() {
+                continue;
+            }
+            levels.push(gpu.storage("splat scan level", u64::from(l) * 4, wgpu::BufferUsages::empty()));
+        }
+        let dummy = gpu.storage("splat scan dummy", 16, wgpu::BufferUsages::empty());
+        let level_uniforms: Vec<wgpu::Buffer> = lens.iter().map(|_| gpu.uniform("splat scan level", 16)).collect();
+        let level_at = |k: usize| -> &wgpu::Buffer {
+            match data {
+                Some(d) if k == 0 => d,
+                Some(_) => levels.get(k - 1).unwrap_or(&dummy),
+                None => levels.get(k).unwrap_or(&dummy),
+            }
+        };
+        let mut reduce_groups = Vec::new();
+        let mut scan_groups = Vec::new();
+        for (k, u) in level_uniforms.iter().enumerate() {
+            let (here, next) = (level_at(k), if k + 1 < lens.len() { level_at(k + 1) } else { &dummy });
+            reduce_groups.push(gpu.bind("splat scan reduce", &pipes.reduce.get_bind_group_layout(0), &[u, here, next]));
+            scan_groups.push(gpu.bind("splat scan", &pipes.scan.get_bind_group_layout(0), &[u, here, next]));
+        }
+        Scan { capacity, len: 0, level_uniforms, reduce_groups, scan_groups, levels, _dummy: dummy }
+    }
+
+    /// The scan's own first level (the data it scans when made without a buffer).
+    pub fn own_data(&self) -> Option<&wgpu::Buffer> {
+        self.levels.first()
+    }
+
+    /// Sets how many values the next [`Scan::encode`] scans.
+    pub fn set_len(&mut self, gpu: &Gpu, n: u32) {
+        let n = n.min(self.capacity);
+        self.len = n;
+        let lens = scan_levels(n);
+        let top = lens.len().saturating_sub(1);
+        for (k, u) in self.level_uniforms.iter().enumerate() {
+            let len = lens.get(k).copied().unwrap_or(0);
+            gpu.queue.write_buffer(u, 0, &le_bytes(&[len, u32::from(k < top), 0, 0]));
+        }
+    }
+
+    /// Records the scan into an open compute pass.
+    pub fn encode_in(&self, pipes: &SortPipelines, pass: &mut wgpu::ComputePass<'_>) {
+        if self.len == 0 {
+            return;
+        }
+        let lens = scan_levels(self.len);
+        let top = lens.len().saturating_sub(1);
+        for k in 0..top {
+            let (Some(g), Some(&len)) = (self.reduce_groups.get(k), lens.get(k)) else { return };
+            let (x, y) = grid(groups_for(len, SCAN_BLOCK));
+            pass.set_pipeline(&pipes.reduce);
+            pass.set_bind_group(0, g, &[]);
+            pass.dispatch_workgroups(x, y, 1);
+        }
+        for k in (0..=top).rev() {
+            let (Some(g), Some(&len)) = (self.scan_groups.get(k), lens.get(k)) else { return };
+            let (x, y) = grid(groups_for(len, SCAN_BLOCK));
+            pass.set_pipeline(&pipes.scan);
+            pass.set_bind_group(0, g, &[]);
+            pass.dispatch_workgroups(x, y, 1);
+        }
+    }
+}
+
 /// One sort's buffers and bind groups for up to `capacity` pairs, ping-ponging between the two
 /// key and two value buffers it was made with. After [`RadixSort::encode`] the sorted pairs are
 /// back in the first pair of buffers.
@@ -56,14 +138,9 @@ pub struct RadixSort {
     capacity: u32,
     count: u32,
     pass_uniforms: Vec<wgpu::Buffer>,
-    level_uniforms: Vec<wgpu::Buffer>,
     histogram_groups: Vec<wgpu::BindGroup>,
     scatter_groups: Vec<wgpu::BindGroup>,
-    reduce_groups: Vec<wgpu::BindGroup>,
-    scan_groups: Vec<wgpu::BindGroup>,
-    // kept alive for the bind groups
-    _levels: Vec<wgpu::Buffer>,
-    _dummy: wgpu::Buffer,
+    scan: Scan,
 }
 
 impl RadixSort {
@@ -72,12 +149,9 @@ impl RadixSort {
         if capacity > MAX_PAIRS {
             return Err(Error::TooMany { count: capacity as usize, capacity: MAX_PAIRS as usize });
         }
-        let lens = levels(capacity);
-        let level_bufs: Vec<wgpu::Buffer> = lens.iter().map(|&l| gpu.storage("splat sort level", u64::from(l) * 4, wgpu::BufferUsages::empty())).collect();
-        let dummy = gpu.storage("splat sort dummy", 16, wgpu::BufferUsages::empty());
+        let scan = Scan::new(gpu, pipes, 256 * blocks(capacity), None);
+        let hist = scan.own_data().ok_or(Error::Gpu("no histogram".into()))?;
         let pass_uniforms: Vec<wgpu::Buffer> = (0..4).map(|_| gpu.uniform("splat sort pass", 16)).collect();
-        let level_uniforms: Vec<wgpu::Buffer> = lens.iter().map(|_| gpu.uniform("splat scan level", 16)).collect();
-        let hist = level_bufs.first().ok_or(Error::Gpu("no histogram".into()))?;
         let mut histogram_groups = Vec::new();
         let mut scatter_groups = Vec::new();
         for (p, u) in pass_uniforms.iter().enumerate() {
@@ -85,25 +159,7 @@ impl RadixSort {
             histogram_groups.push(gpu.bind("splat sort histogram", &pipes.histogram.get_bind_group_layout(0), &[u, keys[a], hist]));
             scatter_groups.push(gpu.bind("splat sort scatter", &pipes.scatter.get_bind_group_layout(0), &[u, keys[a], vals[a], hist, keys[b], vals[b]]));
         }
-        let mut reduce_groups = Vec::new();
-        let mut scan_groups = Vec::new();
-        for (k, (data, u)) in level_bufs.iter().zip(&level_uniforms).enumerate() {
-            let other = level_bufs.get(k + 1).unwrap_or(&dummy);
-            reduce_groups.push(gpu.bind("splat scan reduce", &pipes.reduce.get_bind_group_layout(0), &[u, data, other]));
-            scan_groups.push(gpu.bind("splat scan", &pipes.scan.get_bind_group_layout(0), &[u, data, other]));
-        }
-        Ok(RadixSort {
-            capacity,
-            count: 0,
-            pass_uniforms,
-            level_uniforms,
-            histogram_groups,
-            scatter_groups,
-            reduce_groups,
-            scan_groups,
-            _levels: level_bufs,
-            _dummy: dummy,
-        })
+        Ok(RadixSort { capacity, count: 0, pass_uniforms, histogram_groups, scatter_groups, scan })
     }
 
     pub fn capacity(&self) -> u32 {
@@ -117,12 +173,7 @@ impl RadixSort {
         for (p, u) in self.pass_uniforms.iter().enumerate() {
             gpu.queue.write_buffer(u, 0, &le_bytes(&[n, 8 * p as u32, blocks(n), 0]));
         }
-        let lens = levels(n);
-        let top = lens.len().saturating_sub(1);
-        for (k, u) in self.level_uniforms.iter().enumerate() {
-            let len = lens.get(k).copied().unwrap_or(0);
-            gpu.queue.write_buffer(u, 0, &le_bytes(&[len, u32::from(k < top), 0, 0]));
-        }
+        self.scan.set_len(gpu, 256 * blocks(n));
     }
 
     /// Records the sort of the first `count` pairs (set by [`RadixSort::set_count`]).
@@ -130,8 +181,6 @@ impl RadixSort {
         if self.count == 0 {
             return;
         }
-        let lens = levels(self.count);
-        let top = lens.len().saturating_sub(1);
         let (bx, by) = grid(blocks(self.count));
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("splat sort"), timestamp_writes: None });
         for p in 0..4 {
@@ -139,20 +188,7 @@ impl RadixSort {
             pass.set_pipeline(&pipes.histogram);
             pass.set_bind_group(0, hg, &[]);
             pass.dispatch_workgroups(bx, by, 1);
-            for k in 0..top {
-                let (Some(g), Some(&len)) = (self.reduce_groups.get(k), lens.get(k)) else { return };
-                let (x, y) = grid(groups_for(len, SCAN_BLOCK));
-                pass.set_pipeline(&pipes.reduce);
-                pass.set_bind_group(0, g, &[]);
-                pass.dispatch_workgroups(x, y, 1);
-            }
-            for k in (0..=top).rev() {
-                let (Some(g), Some(&len)) = (self.scan_groups.get(k), lens.get(k)) else { return };
-                let (x, y) = grid(groups_for(len, SCAN_BLOCK));
-                pass.set_pipeline(&pipes.scan);
-                pass.set_bind_group(0, g, &[]);
-                pass.dispatch_workgroups(x, y, 1);
-            }
+            self.scan.encode_in(pipes, &mut pass);
             pass.set_pipeline(&pipes.scatter);
             pass.set_bind_group(0, sg, &[]);
             pass.dispatch_workgroups(bx, by, 1);
@@ -190,6 +226,7 @@ mod tests {
 
     #[test]
     fn scan_levels_end_in_one_block() {
+        let levels = |n: u32| scan_levels(256 * blocks(n));
         assert_eq!(levels(1), vec![256]);
         assert_eq!(levels(4096 * 4), vec![1024]);
         assert_eq!(levels(4096 * 5), vec![1280, 2]);

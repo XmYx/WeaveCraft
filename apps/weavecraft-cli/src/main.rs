@@ -17,12 +17,17 @@
 //! weavecraft-cli foley match <recording> [--top N] the Foley patches that sound most like a recording, as JSON
 //! weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
 //!                                                 find a Foley model's parameters from a recording
+//! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
+//!                                                 4D splat clips: inspect, render a time, bake edits,
+//!                                                 simplify with similarity checks, mix spatial audio
 //! ```
 //!
 //! AI models live in `$WEAVECRAFT_MODELS` or the data folder's `WeaveCraft/models`; nothing
 //! downloads without `--agree` (docs/SPEC.md §8).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+
+mod splat4d;
 
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -48,6 +53,7 @@ const USAGE: &str = "usage:
   weavecraft-cli models remove <id>
   weavecraft-cli foley match <recording> [--top N]
   weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
+  weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
 /// The longest command line `run` reads.
@@ -144,6 +150,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         Some("models") => models(&args[1..]),
         Some("foley") => foley(&args[1..]),
+        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(())

@@ -89,10 +89,8 @@ pub fn pack_bytes(splats: &[Gaussian]) -> Vec<u8> {
     out
 }
 
-/// What the GPU will see of `g` once packed (for tests and for the CPU reference to compare
-/// like with like).
-pub fn quantized(g: &Gaussian) -> Gaussian {
-    let w = pack(g);
+/// The splat eight packed words describe.
+pub fn unpack(w: &[u32; 8]) -> Gaussian {
     let half = |word: u32, hi: bool| f16_value(if hi { (word >> 16) as u16 } else { (word & 0xffff) as u16 });
     let byte = |k: u32| ((w[7] >> (8 * k)) & 0xff) as f32 / 255.0;
     Gaussian {
@@ -102,6 +100,12 @@ pub fn quantized(g: &Gaussian) -> Gaussian {
         rot: [half(w[5], false), half(w[5], true), half(w[6], false), half(w[6], true)],
         color: [byte(0), byte(1), byte(2)],
     }
+}
+
+/// What the GPU will see of `g` once packed (for tests and for the CPU reference to compare
+/// like with like).
+pub fn quantized(g: &Gaussian) -> Gaussian {
+    unpack(&pack(g))
 }
 
 /// `words` as little-endian bytes.

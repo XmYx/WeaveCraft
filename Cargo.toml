@@ -23,6 +23,7 @@ weavecraft-foley-match = { path = "crates/foley-match" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
+weavecraft-splat4d = { path = "crates/splat4d" }
 
 # shared Craft libraries (storytold/craft-libs), pinned by commit at ToonCraft's pin
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }

@@ -4257,6 +4257,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fourdgs"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e354f8a9a73f6f03e3e0c01762d74d4fc712468458f02cd2a378a39147139b1"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9874,6 +9883,7 @@ name = "weavecraft-cli"
 version = "0.1.0"
 dependencies = [
  "craft-audio",
+ "craft-image-codecs",
  "serde_json",
  "weavecraft-ai",
  "weavecraft-ai-burn",
@@ -9881,6 +9891,8 @@ dependencies = [
  "weavecraft-foley-match",
  "weavecraft-mcp",
  "weavecraft-nodes",
+ "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
 ]
 
 [[package]]
@@ -9980,6 +9992,14 @@ dependencies = [
  "log",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "weavecraft-splat4d"
+version = "0.1.0"
+dependencies = [
+ "fourdgs",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
