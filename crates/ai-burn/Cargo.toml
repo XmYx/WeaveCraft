@@ -1,0 +1,24 @@
+[package]
+name = "weavecraft-ai-burn"
+description = "WeaveCraft's Burn engine: model architectures that run on any graphics card through wgpu, or on the processor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-ai = { workspace = true }
+# wgpu (Vulkan, Metal, DirectX 12) with ndarray as the processor fallback; the same pin as the
+# suite's AI engines (craft-ai-integrations), and the same wgpu major as craft-gpu.
+burn = { workspace = true }
+burn-store = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = { workspace = true }

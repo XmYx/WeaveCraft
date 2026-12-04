@@ -93,6 +93,14 @@ fn main() -> eframe::Result {
             std::process::exit(2);
         }
     };
+    // Model engines and the model folder; AI nodes say what is missing when either is absent.
+    let rt = weavecraft_ai::runtime();
+    if let Err(e) = weavecraft_ai_burn::install(rt) {
+        log::warn!("AI engines: {e}");
+    }
+    if let Some(dir) = weavecraft_ai::ModelStore::default_dir() {
+        rt.set_store(weavecraft_ai::ModelStore::new(dir));
+    }
     let size = if cli.screenshot.is_some() { [1600.0, 1000.0] } else { [1500.0, 940.0] };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("WeaveCraft").with_app_id(APP_ID).with_inner_size(size).with_min_inner_size([900.0, 600.0]),
