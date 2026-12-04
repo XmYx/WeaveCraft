@@ -14,12 +14,17 @@
 //! weavecraft-cli models [file.weave]              list the AI models (or the ones a document needs) as JSON
 //! weavecraft-cli models get <id> --agree          agree to a model's licence and download it
 //! weavecraft-cli models remove <id>               delete a model's files and withdraw the agreement
+//! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
+//!                                                 4D splat clips: inspect, render a time, bake edits,
+//!                                                 simplify with similarity checks, mix spatial audio
 //! ```
 //!
 //! AI models live in `$WEAVECRAFT_MODELS` or the data folder's `WeaveCraft/models`; nothing
 //! downloads without `--agree` (docs/SPEC.md §8).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+
+mod splat4d;
 
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -43,6 +48,7 @@ const USAGE: &str = "usage:
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
+  weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
 /// The longest command line `run` reads.
@@ -138,6 +144,7 @@ fn run(args: &[String]) -> Result<(), String> {
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
         }
         Some("models") => models(&args[1..]),
+        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(())
