@@ -15,6 +15,7 @@ repository = "https://github.com/XmYx/WeaveCraft"
 weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
+weavecraft-splat-format = { path = "crates/splat-format" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
 weavecraft-engine = { path = "crates/engine" }
