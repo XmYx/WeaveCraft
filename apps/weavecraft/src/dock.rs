@@ -43,10 +43,15 @@ pub enum Pane {
     Variations,
     SplatView,
     Selection,
+    Console,
+    Monitor,
+    Dashboard,
+    Morph,
+    Picture,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 16] = [
+    pub const ALL: [Pane; 21] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -63,6 +68,11 @@ impl Pane {
         Pane::Variations,
         Pane::SplatView,
         Pane::Selection,
+        Pane::Console,
+        Pane::Monitor,
+        Pane::Dashboard,
+        Pane::Morph,
+        Pane::Picture,
     ];
 
     pub fn label(self) -> String {
@@ -83,6 +93,11 @@ impl Pane {
             Pane::Variations => tl!("Variations"),
             Pane::SplatView => tl!("Splat View"),
             Pane::Selection => tl!("Selection"),
+            Pane::Console => tl!("Console"),
+            Pane::Monitor => tl!("Monitor"),
+            Pane::Dashboard => tl!("Dashboard"),
+            Pane::Morph => tl!("Morph Pad"),
+            Pane::Picture => tl!("Picture"),
         }
         .to_string()
     }
@@ -103,9 +118,14 @@ impl Pane {
             Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
-            Pane::Variations => tl!("Generated variations for game use (phase 7)."),
+            Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
             Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
             Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::Console => tl!("Every node output's live value, with probes."),
+            Pane::Monitor => tl!("What the engine and each node cost."),
+            Pane::Dashboard => tl!("Macro controls that move many parameters."),
+            Pane::Morph => tl!("Blend four parameter snapshots on a square."),
+            Pane::Picture => tl!("A picture that plays in time with the transport."),
         }
         .to_string()
     }
@@ -148,10 +168,15 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 /// A workspace's first arrangement.
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
-    let bottom = if ws == Workspace::Live { tabs(&[Pane::Timeline, Pane::Perform]) } else { tabs(&[Pane::Graph, Pane::Timeline]) };
+    let bottom = if ws == Workspace::Live {
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor])
+    } else {
+        tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
+    };
     let top = if ws == Workspace::Spectral { tabs(&[main, Pane::Notes]) } else { tabs(&[main]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
-    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(&[Pane::Inspector, Pane::History]));
+    let side = if ws == Workspace::Foley { tabs(&[Pane::Variations, Pane::Picture]) } else { tabs(&[side_view(ws)]) };
+    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), side, tabs(&[Pane::Inspector, Pane::History]));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
 }
@@ -228,6 +253,12 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Console => crate::live_panels::console(self.app, ui),
+                    Pane::Monitor => crate::live_panels::monitor(self.app, ui),
+                    Pane::Dashboard => crate::live_panels::dashboard(self.app, ui),
+                    Pane::Morph => crate::live_panels::morph(self.app, ui),
+                    Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
+                    Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
