@@ -49,10 +49,11 @@ pub enum Pane {
     Morph,
     Picture,
     Devices,
+    Capture,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 22] = [
+    pub const ALL: [Pane; 23] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -75,6 +76,7 @@ impl Pane {
         Pane::Morph,
         Pane::Picture,
         Pane::Devices,
+        Pane::Capture,
     ];
 
     pub fn label(self) -> String {
@@ -95,6 +97,7 @@ impl Pane {
             Pane::Variations => tl!("Variations"),
             Pane::SplatView => tl!("Splat View"),
             Pane::Selection => tl!("Selection"),
+            Pane::Capture => tl!("Capture"),
             Pane::Console => tl!("Console"),
             Pane::Monitor => tl!("Monitor"),
             Pane::Dashboard => tl!("Dashboard"),
@@ -124,6 +127,7 @@ impl Pane {
             Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
             Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
             Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::Capture => tl!("Photos or video frames to trained splats."),
             Pane::Console => tl!("Every node output's live value, with probes."),
             Pane::Monitor => tl!("What the engine and each node cost."),
             Pane::Dashboard => tl!("Macro controls that move many parameters."),
@@ -179,7 +183,12 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     };
     let top = if ws == Workspace::Spectral { tabs(&[main, Pane::Notes]) } else { tabs(&[main]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
-    let side = if ws == Workspace::Foley { tabs(&[Pane::Variations, Pane::Picture]) } else { tabs(&[side_view(ws)]) };
+    let side = match ws {
+        Workspace::Foley => tabs(&[Pane::Variations, Pane::Picture]),
+        // photos to splats sits beside the selection tools
+        Workspace::Splat => tabs(&[side_view(ws), Pane::Capture]),
+        _ => tabs(&[side_view(ws)]),
+    };
     let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), side, tabs(&[Pane::Inspector, Pane::History]));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
@@ -257,6 +266,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Capture => crate::capture_panel::show(self.app, ui),
                     Pane::Footage => crate::footage::footage(self.app, ui),
                     Pane::Console => crate::live_panels::console(self.app, ui),
                     Pane::Monitor => crate::live_panels::monitor(self.app, ui),

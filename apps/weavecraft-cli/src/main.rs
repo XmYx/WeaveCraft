@@ -41,6 +41,8 @@
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
 //!                                                 simplify with similarity checks, mix spatial audio
+//! weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N] …
+//!                                                 pose photos or video frames and train splats on them
 //! ```
 //!
 //! AI models live in `$WEAVECRAFT_MODELS` or the data folder's `WeaveCraft/models`; nothing
@@ -60,6 +62,7 @@ use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
 mod spectral;
+mod splat;
 mod track;
 
 /// The longest offline render, in seconds.
@@ -90,6 +93,9 @@ const USAGE: &str = "usage:
   weavecraft-cli models remove <id>
   weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
+  weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
+      [--budget N] [--strategy adaptive|relocate] [--background black|white|learned|sky]
+      [--exposure] [--vignette] [--max-side N] [--cpu] [--png check.png]
 ";
 
 /// The longest command line `run` reads.
@@ -286,6 +292,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             _ => spectral::run(args.get(1..).unwrap_or_default()).map(|()| 0),
         },
         Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])).map(|()| 0),
+        Some("splat-train") => splat::train(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(0)
