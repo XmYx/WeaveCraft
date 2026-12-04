@@ -104,6 +104,117 @@ fn a_template_renders_to_wav_and_png() {
 }
 
 #[test]
+fn a_render_carries_its_graph_and_extract_restores_it() {
+    let d = scratch("carry");
+    let file = d.join("v.weave");
+    assert!(cli().args(["new", file.to_str().unwrap(), "--template", "visuals"]).output().unwrap().status.success());
+    let (wav, png) = (d.join("v.wav"), d.join("v.png"));
+    let out =
+        cli().args(["render", file.to_str().unwrap(), "--seconds", "0.3", "--wav", wav.to_str().unwrap(), "--png", png.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for f in [&wav, &png] {
+        let back = d.join("back.weave");
+        let out = cli().args(["extract", f.to_str().unwrap(), back.to_str().unwrap()]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let a: serde_json::Value = serde_json::from_slice(&cli().args(["info", file.to_str().unwrap()]).output().unwrap().stdout).unwrap();
+        let b: serde_json::Value = serde_json::from_slice(&cli().args(["info", back.to_str().unwrap()]).output().unwrap().stdout).unwrap();
+        assert_eq!(a, b);
+    }
+    let plain = d.join("plain.wav");
+    assert!(
+        cli().args(["render", file.to_str().unwrap(), "--seconds", "0.1", "--wav", plain.to_str().unwrap(), "--no-graph"]).output().unwrap().status.success()
+    );
+    assert!(!cli().args(["extract", plain.to_str().unwrap(), d.join("x.weave").to_str().unwrap()]).output().unwrap().status.success());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn variations_are_named_tagged_files() {
+    let d = scratch("var");
+    let file = d.join("hit.weave");
+    assert!(cli().args(["new", file.to_str().unwrap(), "--template", "foley"]).output().unwrap().status.success());
+    let out = d.join("takes");
+    let o = cli()
+        .args([
+            "variations",
+            file.to_str().unwrap(),
+            "--dir",
+            out.to_str().unwrap(),
+            "--count",
+            "3",
+            "--seconds",
+            "0.3",
+            "--name",
+            "steel hit",
+            "--creator",
+            "Me",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let takes: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(takes.as_array().map(Vec::len), Some(3));
+    let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names.len(), 3);
+    assert!(names[0].ends_with("_SteelHit01_Me_Patch.wav"), "{names:?}");
+    let bad = cli().args(["variations", file.to_str().unwrap(), "--dir", out.to_str().unwrap(), "--count", "0"]).output().unwrap();
+    assert!(!bad.status.success());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_project_packages_and_unpackages() {
+    let d = scratch("pkg");
+    let file = d.join("p.weave");
+    assert!(cli().args(["new", file.to_str().unwrap(), "--template", "synth"]).output().unwrap().status.success());
+    std::fs::write(d.join("cmds.jsonl"), "{\"cmd\":\"add_media\",\"media\":{\"name\":\"hit\",\"path\":\"hit.wav\",\"kind\":\"file\"}}\n").unwrap();
+    std::fs::write(d.join("hit.wav"), b"RIFFxxxx").unwrap();
+    assert!(cli().args(["run", file.to_str().unwrap(), d.join("cmds.jsonl").to_str().unwrap()]).output().unwrap().status.success());
+    let zip = d.join("p.zip");
+    let o = cli().args(["package", file.to_str().unwrap(), zip.to_str().unwrap()]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let rep: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(rep["missing_media"].as_array().map(Vec::len), Some(0));
+    let into = d.join("there");
+    let o = cli().args(["unpackage", zip.to_str().unwrap(), into.to_str().unwrap()]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(into.join("media/hit/hit.wav").is_file());
+    assert!(cli().args(["info", into.join("project.weave").to_str().unwrap()]).output().unwrap().status.success());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn headless_runs_report_and_use_exit_codes() {
+    let d = scratch("headless");
+    let file = d.join("s.weave");
+    assert!(cli().args(["new", file.to_str().unwrap(), "--template", "synth"]).output().unwrap().status.success());
+    let o = cli().args(["headless", file.to_str().unwrap(), "--seconds", "1", "--status-every", "0.5"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = String::from_utf8_lossy(&o.stdout);
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    assert_eq!(last["status"], "finished");
+    assert!(text.lines().count() >= 2, "{text}");
+    let o = cli().args(["headless", d.join("missing.weave").to_str().unwrap(), "--seconds", "1"]).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    let o = cli().args(["headless", file.to_str().unwrap(), "--seconds", "nan"]).output().unwrap();
+    assert!(!o.status.success());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_model_check_lists_what_a_document_needs() {
+    let d = scratch("models");
+    let file = d.join("m.weave");
+    assert!(cli().args(["new", file.to_str().unwrap(), "--template", "synth"]).output().unwrap().status.success());
+    let o = cli().args(["check-models", file.to_str().unwrap()]).output().unwrap();
+    assert!(o.status.success());
+    let r: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(r["missing"].as_array().map(Vec::len), Some(0));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn a_recording_finds_foley_patches_and_fits_one() {
     let d = scratch("foley");
     let doc = d.join("f.weave");

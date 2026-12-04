@@ -3,29 +3,84 @@
 
 use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use weavecraft_engine::Command;
-use weavecraft_nodes::{Family, registry};
+use weavecraft_nodes::{Family, NodeDef, registry};
 
 use crate::app::WeaveApp;
 
-/// The node library: a search field and the node types by family, the current workspace's
-/// families open first. Clicking a type adds it to the graph. `only` limits it to one family.
+/// A five-point star, outlined or filled, for the favourite toggle.
+fn star(painter: &egui::Painter, c: egui::Pos2, r: f32, filled: bool, color: Color32) {
+    let pts: Vec<egui::Pos2> = (0..10)
+        .map(|i| {
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+            let rr = if i % 2 == 0 { r } else { r * 0.45 };
+            pos2(c.x + rr * a.cos(), c.y + rr * a.sin())
+        })
+        .collect();
+    if filled {
+        for i in 0..5 {
+            let (a, b, d) = (pts[(2 * i) % 10], pts[(2 * i + 1) % 10], pts[(2 * i + 9) % 10]);
+            painter.add(egui::Shape::convex_polygon(vec![a, b, d], color, Stroke::NONE));
+        }
+        painter.add(egui::Shape::convex_polygon(vec![pts[1], pts[3], pts[5], pts[7], pts[9]], color, Stroke::NONE));
+    }
+    painter.add(egui::Shape::closed_line(pts, Stroke::new(1.2, color)));
+}
+
+/// Does a node type match what was typed? Name, type id, family and the one-line description all
+/// count, so "foley" or "filter" finds a whole category.
+fn matches(d: &NodeDef, needle: &str) -> bool {
+    needle.is_empty()
+        || d.label.to_lowercase().contains(needle)
+        || d.kind.contains(needle)
+        || d.family.label().to_lowercase().contains(needle)
+        || d.about.to_lowercase().contains(needle)
+}
+
+/// The node library: a search field (it finds by name, family and description), the favourites
+/// on top and the node types by family, the current workspace's families open first. Clicking a
+/// type adds it to the graph; the star keeps it among the favourites. `only` limits it to one
+/// family.
 pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
     let pal = app.theme.palette(app.light);
     let ws = app.workspace;
     let search = ui.label(tl!("Search")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.lib_filter).hint_text(tl!("Node name")).desired_width(f32::INFINITY)).labelled_by(search);
+    ui.add(egui::TextEdit::singleline(&mut app.lib_filter).hint_text(tl!("Name or category")).desired_width(f32::INFINITY)).labelled_by(search);
     ui.add_space(4.0);
     let needle = app.lib_filter.to_lowercase();
+    let favourites = app.session.document().extras.favourites.clone();
     let mut add = None;
+    let mut fav: Option<String> = None;
+    let row = |ui: &mut Ui, d: &NodeDef, fav: &mut Option<String>, add: &mut Option<String>| {
+        ui.horizontal(|ui| {
+            let on = favourites.contains(&d.kind);
+            let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
+            let label = tlf!("Favourite {name}", name = tl!(d.label.as_str()));
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label.clone()));
+            star(ui.painter(), r.center(), 6.5, on, if on || resp.hovered() { pal.accent } else { pal.weak });
+            if resp.clicked() {
+                *fav = Some(d.kind.clone());
+            }
+            let text = egui::RichText::new(tl!(d.label.as_str())).color(pal.text);
+            if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about)).clicked() {
+                *add = Some(d.kind.clone());
+            }
+        });
+    };
     // this workspace's families first
     let mut families: Vec<Family> = Family::ALL.into_iter().filter(|f| only.is_none_or(|o| o == *f)).collect();
     families.sort_by_key(|f| !registry().iter().any(|d| d.family == *f && d.workspace == ws));
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let starred: Vec<&NodeDef> =
+            registry().iter().filter(|d| favourites.contains(&d.kind) && matches(d, &needle) && only.is_none_or(|o| o == d.family)).collect();
+        if !starred.is_empty() {
+            egui::CollapsingHeader::new(format!("{}  ({})", tl!("Favourites"), starred.len())).id_salt("favourites").default_open(true).show(ui, |ui| {
+                for d in starred {
+                    row(ui, d, &mut fav, &mut add);
+                }
+            });
+        }
         for family in families {
-            let defs: Vec<_> = registry()
-                .iter()
-                .filter(|d| d.family == family && (needle.is_empty() || d.label.to_lowercase().contains(&needle) || d.kind.contains(&needle)))
-                .collect();
+            let defs: Vec<&NodeDef> = registry().iter().filter(|d| d.family == family && matches(d, &needle)).collect();
             if defs.is_empty() {
                 continue;
             }
@@ -35,16 +90,16 @@ pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
             let header = if needle.is_empty() { header } else { header.open(Some(true)) };
             header.show(ui, |ui| {
                 for d in defs {
-                    let text = egui::RichText::new(tl!(d.label.as_str())).color(pal.text);
-                    if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about)).clicked() {
-                        add = Some(d.kind.as_str());
-                    }
+                    row(ui, d, &mut fav, &mut add);
                 }
             });
         }
     });
+    if let Some(kind) = fav {
+        app.apply(Command::ToggleFavourite { kind });
+    }
     if let Some(kind) = add {
-        app.add_node(kind);
+        app.add_node(&kind);
     }
 }
 
@@ -116,8 +171,36 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(tl!("Outputs")).strong().color(pal.text));
             for (k, port) in node.outputs.iter().enumerate() {
                 let v = app.runner.output(id, k).map_or_else(|| "-".to_string(), |v| v.describe());
-                ui.label(egui::RichText::new(format!("{}: {v}", tl!(port.name.as_str()))).color(pal.weak));
+                ui.horizontal(|ui| {
+                    let mut watched = app.runner.is_watched(id, k);
+                    let cb = ui.add(egui::Checkbox::without_text(&mut watched));
+                    let a11y = tlf!("Watch {node} {port}", node = node.name, port = port.name);
+                    cb.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, watched, a11y.clone()));
+                    if cb.changed() {
+                        if watched {
+                            app.runner.watch(id, k);
+                        } else {
+                            app.runner.unwatch(id, k);
+                        }
+                    }
+                    ui.label(egui::RichText::new(format!("{}: {v}", tl!(port.name.as_str()))).color(pal.weak));
+                });
             }
+        }
+        if let Some(c) = app.runner.cook(id).filter(|c| c.calls > 0) {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(tlf!(
+                    "Cost {avg} per tick, {max} at most",
+                    avg = crate::live_panels::micros(c.avg_us),
+                    max = crate::live_panels::micros(c.max_us)
+                ))
+                .color(pal.weak),
+            );
+        }
+        if let Some(p) = app.runner.problems().get(&id) {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(&p.text).color(if p.error { pal.bad } else { pal.warn }));
         }
         ui.add_space(6.0);
         if ui.button(tl!("Delete Node")).clicked() {
