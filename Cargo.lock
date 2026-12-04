@@ -10161,6 +10161,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-format",
  "weavecraft-graph",
@@ -10207,6 +10208,14 @@ dependencies = [
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-nodes",
+]
+
+[[package]]
+name = "weavecraft-sfm"
+version = "0.1.0"
+dependencies = [
+ "nalgebra",
+ "weavecraft-vision",
 ]
 
 [[package]]

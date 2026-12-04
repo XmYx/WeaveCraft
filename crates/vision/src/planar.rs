@@ -158,6 +158,13 @@ impl PlanarTracker {
     /// Moves the plane onto `frame`. `ignore` says which pixels of the frame to skip (covered by
     /// something in front). Returns whether the fit is good.
     pub fn track(&mut self, frame: &Gray, ignore: &dyn Fn(f64, f64) -> bool) -> bool {
+        self.track_within(frame, ignore, None)
+    }
+
+    /// [`PlanarTracker::track`] within a time budget, for live input: the fit stops iterating
+    /// when `deadline` passes and keeps what it has (coarse levels first, so a short budget
+    /// still follows large motion).
+    pub fn track_within(&mut self, frame: &Gray, ignore: &dyn Fn(f64, f64) -> bool, deadline: Option<std::time::Instant>) -> bool {
         let pyr = Pyramid::build(frame, self.levels.len());
         let mut g = self.g;
         let mut err = f32::INFINITY;
@@ -165,7 +172,10 @@ impl PlanarTracker {
             let Some(img) = pyr.levels.get(l) else { continue };
             let s = lv.scale;
             let iters = if l == 0 { self.params.iterations } else { self.params.iterations / 2 + 1 };
-            for _ in 0..iters {
+            for it in 0..iters {
+                if it > 0 && deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    break;
+                }
                 // residuals, robust scale and weighted normal equations
                 let mut res: Vec<(usize, f64)> = Vec::with_capacity(lv.pts.len());
                 for (i, &(xn, yn)) in lv.pts.iter().enumerate() {
@@ -211,6 +221,64 @@ impl PlanarTracker {
             self.g = g;
         }
         self.ok
+    }
+
+    /// Finds a lost plane again: the coarsest template level is matched against the whole
+    /// frame by normalised cross-correlation (translation only), and the plane is placed there
+    /// keeping its current shape. Returns whether a match above `min_score` was found.
+    pub fn relocate(&mut self, frame: &Gray, min_score: f32) -> bool {
+        let Some(lv) = self.levels.last() else { return false };
+        let s = lv.scale;
+        let pyr = Pyramid::build(frame, self.levels.len());
+        let Some(img) = pyr.levels.get(self.levels.len() - 1) else { return false };
+        // the template as level pixels relative to the region's centre (normalised (0, 0))
+        let inv = self.nc.try_inverse().unwrap_or_else(Matrix3::identity);
+        let Some(centre) = apply_h(&inv, 0.0, 0.0) else { return false };
+        let pts: Vec<(f64, f64, f32)> = lv
+            .pts
+            .iter()
+            .zip(&lv.t)
+            .filter_map(|(&(xn, yn), &t)| apply_h(&inv, xn, yn).map(|(x, y)| ((x - centre.0) * s, (y - centre.1) * s, t)))
+            .take(4000)
+            .collect();
+        if pts.len() < 16 {
+            return false;
+        }
+        let n = pts.len() as f32;
+        let tm = pts.iter().map(|p| p.2).sum::<f32>() / n;
+        let tn = pts.iter().map(|p| (p.2 - tm).powi(2)).sum::<f32>().sqrt().max(1e-6);
+        let mut best = (f32::MIN, 0.0, 0.0);
+        // at most about 40 000 candidate positions; the fine fit afterwards closes the gap
+        let stride = ((img.width * img.height) as f64 / 40_000.0).sqrt().ceil().max(1.0) as usize;
+        for cy in (0..img.height).step_by(stride) {
+            for cx in (0..img.width).step_by(stride) {
+                let (cxf, cyf) = (cx as f64, cy as f64);
+                let vals: Vec<f32> = pts.iter().map(|p| img.sample(cxf + p.0, cyf + p.1)).collect();
+                let m = vals.iter().sum::<f32>() / n;
+                let norm = vals.iter().map(|v| (v - m).powi(2)).sum::<f32>().sqrt().max(1e-6);
+                let score = vals.iter().zip(&pts).map(|(v, p)| (v - m) * (p.2 - tm)).sum::<f32>() / (norm * tn);
+                if score > best.0 {
+                    best = (score, cxf, cyf);
+                }
+            }
+        }
+        if best.0 < min_score {
+            return false;
+        }
+        // move the plane so its centre lands on the match, then refine at full resolution
+        let target = (best.1 / s, best.2 / s);
+        let h = self.homography();
+        let Some(now) = apply_h(&h, centre.0, centre.1) else { return false };
+        let shift = Matrix3::new(1.0, 0.0, target.0 - now.0, 0.0, 1.0, target.1 - now.1, 0.0, 0.0, 1.0);
+        let moved = shift * h;
+        let keep = self.g;
+        self.set_homography(&moved);
+        if self.track(frame, &|_, _| false) {
+            true
+        } else {
+            self.g = keep;
+            false
+        }
     }
 }
 
@@ -299,6 +367,18 @@ mod tests {
         assert!((back_h[(1, 2)] - 6.0).abs() < 0.3 && back_h[(0, 2)].abs() < 0.3, "{back_h}");
         let front_h = layers.layers[0].homography();
         assert!((front_h[(0, 2)] - 18.0).abs() < 0.3, "{front_h}");
+    }
+
+    #[test]
+    fn a_lost_plane_is_found_again() {
+        let base = texture(240, 200, 0.0, 0.0);
+        let mut t = PlanarTracker::new(&base, QUAD, PlanarParams::default()).unwrap();
+        // the region jumps 50 px, far beyond what frame-to-frame tracking follows
+        let jumped = warped(&base, &Matrix3::new(1.0, 0.0, 50.0, 0.0, 1.0, 30.0, 0.0, 0.0, 1.0), None);
+        assert!(t.relocate(&jumped, 0.6));
+        let c = t.corners()[0];
+        assert!((c.0 - 110.0).abs() < 0.5 && (c.1 - 80.0).abs() < 0.5, "{c:?}");
+        assert!(!t.relocate(&Gray::from_fn(240, 200, |_, _| 0.5), 0.6));
     }
 
     #[test]

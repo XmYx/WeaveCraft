@@ -221,7 +221,7 @@ fn build(t: &Template) -> Result<Document, GraphError> {
             let swing = b.add("control.lfo", 2.0, 1.0, &[("rate", 0.5), ("depth", 20.0), ("offset", 0.0)])?;
             let turn = b.add("geometry.transform", 3.0, 0.0, &[])?;
             let render = b.add("geometry.render", 4.0, 0.0, &[("distance", 4.0), ("fov", 50.0), ("size", 3.0)])?;
-            let auto = b.add("track.auto", 5.0, 0.0, &[("count", 120.0), ("spacing", 8.0)])?;
+            let auto = b.add("track.auto", 5.0, 0.0, &[("count", 120.0), ("spacing", 8.0), ("budget", 0.0)])?;
             let solve = b.add("track.solve", 6.0, 0.0, &[("frames", 90.0), ("fov", 79.0)])?;
             let view = b.add("texture.out", 7.0, 0.0, &[])?;
             let pitch = b.add("control.map", 6.0, 1.0, &[("in_min", 0.0), ("in_max", 120.0), ("out_min", 180.0), ("out_max", 360.0)])?;

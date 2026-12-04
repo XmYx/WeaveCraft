@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use weavecraft_media::variations::{Plan, Take};
@@ -113,6 +113,9 @@ pub struct UiState {
     pub frame_ms: VecDeque<f32>,
     /// Models the user has been told about for this document.
     pub models_told: bool,
+    /// The running model download, and the flag that cancels it.
+    pub models_job: Option<Job<Vec<&'static str>>>,
+    pub models_cancel: Arc<AtomicBool>,
 }
 
 impl UiState {

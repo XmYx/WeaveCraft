@@ -71,3 +71,37 @@ pub(crate) fn pixels(t: &Tracks, w: usize, h: usize) -> Vec<(u32, f64, f64, f32)
         .map(|p| (p.id, f64::from(p.x) * w as f64 - 0.5, f64::from(p.y) * h as f64 - 0.5, p.score))
         .collect()
 }
+
+/// The luminance of a frame at most `max_width` pixels wide (halved until it fits), for
+/// trackers that must keep up with live input; positions they report are normalised, so the
+/// working size does not show outside.
+pub(crate) fn work_gray(img: &Image, max_width: f64) -> Gray {
+    let mut g = gray(img);
+    let max = if max_width.is_finite() { max_width.clamp(32.0, 16_384.0) as usize } else { 640 };
+    while g.width > max && g.width > 32 {
+        g = g.half();
+    }
+    g
+}
+
+/// The moment a tracker's frame budget (milliseconds) runs out; `None` for no limit.
+pub(crate) fn deadline(ms: f64) -> Option<std::time::Instant> {
+    (ms.is_finite() && ms > 0.0).then(|| std::time::Instant::now() + std::time::Duration::from_secs_f64(ms.min(10_000.0) / 1000.0))
+}
+
+/// Remembers the last frame a tracker saw, so a frame a live source holds (the same image again,
+/// because no new one arrived) is not tracked twice: tracking an unchanged frame would read as
+/// no motion and slow every point down.
+#[derive(Default)]
+pub(crate) struct Fresh(Option<std::sync::Arc<Image>>);
+
+impl Fresh {
+    /// True when `img` is a new frame (and remembers it).
+    pub(crate) fn fresh(&mut self, img: &std::sync::Arc<Image>) -> bool {
+        if self.0.as_ref().is_some_and(|last| std::sync::Arc::ptr_eq(last, img)) {
+            return false;
+        }
+        self.0 = Some(img.clone());
+        true
+    }
+}
