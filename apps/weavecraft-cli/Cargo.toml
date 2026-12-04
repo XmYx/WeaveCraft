@@ -20,4 +20,6 @@ weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-ai-burn = { workspace = true }
+weavecraft-foley-match = { workspace = true }
+craft-audio = { workspace = true, features = ["decode-native"] }
 serde_json = { workspace = true }

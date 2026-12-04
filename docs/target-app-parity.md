@@ -260,7 +260,7 @@ Procedural and physically modelled sound.
 | Automatic variations for game use | GS | M | M | P0 |
 | Import animation curves to sync sound to motion | GS | M | M | P1 |
 | Export to game audio middleware | GS | M | M | P2 |
-| Find a model from a recording (analysis to parameters) | GS | M | L | P2 (beyond: fit physical parameters) |
+| Find a model from a recording (analysis to parameters) | GS | P | L | P2 (beyond: fit physical parameters); P: `weavecraft-cli foley fit` picks the closest Foley model and fits its numeric parameters and level to a recording by analysis by synthesis, driven at the recording's own onsets, and saves a playable document; not yet in the app (2026-12-04) |
 | Batch render variations to named files | GS | M | S | P0 (research row) |
 | Physics events from Simulation nodes drive sounds | — | P | M | P0 (WeaveCraft's own: no target has it); P: a bouncing body's contacts strike an impact model in the running graph; heard in offline renders until the audio device lands (2026-12-04) |
 | Standard sound-effect category names and metadata written on export | GS | M | S | P0 (online research, 2026-12-04) |
@@ -268,7 +268,7 @@ Procedural and physically modelled sound.
 | Video playback to perform or draw sound in sync with picture | GS | M | S | P1 (online research, 2026-12-04) |
 | 2D morph pad between parameter snapshots | GS | M | S | P1 (online research, 2026-12-04) |
 | Remote-control API with host scripts for engines, DAWs and editors (render to clip length or to timeline markers) | GS | M | M | P1 (online research, 2026-12-04) |
-| Search the patch library with an example recording | GS | M | M | P2 (online research, 2026-12-04) |
+| Search the patch library with an example recording | GS | P | M | P2 (online research, 2026-12-04); P: `weavecraft-cli foley match` ranks every Foley model and named choice by how close it sounds to a recording (mel spectral shape, brightness, noisiness, envelope, onset rate; level-independent); the app's patch library panel will call the same ranking (2026-12-04) |
 | Voice and creature effect racks | GS | M | M | P2 (online research, 2026-12-04) |
 | A small embeddable runtime that plays patches inside a game | GS | M | XL | P2 (online research, 2026-12-04) |
 

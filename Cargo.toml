@@ -19,6 +19,7 @@ weavecraft-ai = { path = "crates/ai" }
 weavecraft-ai-burn = { path = "crates/ai-burn" }
 weavecraft-nodes = { path = "crates/nodes" }
 weavecraft-sched = { path = "crates/sched" }
+weavecraft-foley-match = { path = "crates/foley-match" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 
