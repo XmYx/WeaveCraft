@@ -51,6 +51,8 @@ pub struct Cook {
     pub max_us: f32,
     /// Ticks measured.
     pub calls: u64,
+    /// All the time measured, for each node's share of the total.
+    pub total_us: f64,
 }
 
 impl Cook {
@@ -58,6 +60,7 @@ impl Cook {
         self.last_us = us;
         self.avg_us = if self.calls == 0 { us } else { self.avg_us + (us - self.avg_us) * 0.05 };
         self.max_us = self.max_us.max(us);
+        self.total_us += f64::from(us);
         self.calls += 1;
     }
 }
@@ -144,6 +147,11 @@ struct Slot {
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
     cook: Cook,
+    /// A live input node: the scheduler hands it the live input channels as its inputs.
+    live: bool,
+    /// Whether this node's processor said what stops it (a missing model, a failed job); its
+    /// problem mark goes when the processor stops saying so.
+    proc_problem: bool,
 }
 
 /// One compiled graph running in time.
@@ -166,8 +174,12 @@ pub struct Runner {
     dropped: u64,
     warnings: Vec<String>,
     problems: BTreeMap<NodeId, Problem>,
+    /// Mixed into every node's seed, so a batch can make takes that differ.
+    seed: u64,
     probes: BTreeMap<(NodeId, usize), std::collections::VecDeque<f32>>,
     monitor: Monitor,
+    /// The current block of live input, one audio value per device channel.
+    live: Vec<Value>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -194,6 +206,12 @@ pub struct Rendered {
 impl Runner {
     /// A runner for `doc`, with blocks of `block` frames (held to 16..=4096).
     pub fn new(doc: &Document, block: usize) -> Runner {
+        Runner::with_seed(doc, block, 0)
+    }
+
+    /// A runner whose random nodes (noise, footsteps, rain) draw from `seed`: the same seed gives
+    /// the same sound, another gives a take that differs. Seed 0 is what [`Runner::new`] uses.
+    pub fn with_seed(doc: &Document, block: usize, seed: u64) -> Runner {
         let mut r = Runner {
             transport: doc.transport.sanitized(),
             block: block.clamp(16, 4096),
@@ -211,8 +229,10 @@ impl Runner {
             dropped: 0,
             warnings: Vec::new(),
             problems: BTreeMap::new(),
+            seed,
             probes: BTreeMap::new(),
             monitor: Monitor::default(),
+            live: Vec::new(),
         };
         r.update(doc);
         r
@@ -235,7 +255,11 @@ impl Runner {
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
             let (proc, outputs, ticks) = match (kept, def) {
                 (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks),
-                (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0),
+                (_, Some(d)) => (
+                    Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0.wrapping_add(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) })),
+                    vec![Value::None; d.outputs.len()],
+                    0,
+                ),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
                     self.problems.insert(node.id, Problem { error: true, text: format!("unknown node type `{}`; it does nothing", node.kind) });
@@ -248,7 +272,19 @@ impl Runner {
             let clock = def.map_or(node.clock, |d| d.clock);
             self.index.insert(node.id, self.slots.len());
             let cook = old_cook.get(&node.id).copied().unwrap_or_default();
-            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks, cook });
+            self.slots.push(Slot {
+                id: node.id,
+                kind: node.kind.clone(),
+                clock,
+                proc,
+                params,
+                inputs: vec![Src::None; n_in],
+                outputs,
+                ticks,
+                cook,
+                live: node.kind == weavecraft_nodes::live::AUDIO_INPUT,
+                proc_problem: false,
+            });
         }
         self.wire(doc);
         self.plan();
@@ -288,15 +324,6 @@ impl Runner {
         for clock in Clock::ALL {
             let members: Vec<usize> = self.slots.iter().enumerate().filter(|(_, s)| s.clock == clock).map(|(k, _)| k).collect();
             if members.is_empty() {
-                continue;
-            }
-            if clock == Clock::Ai {
-                self.warnings.push("AI nodes wait for the model runtime (roadmap phase 3)".into());
-                for k in &members {
-                    if let Some(s) = self.slots.get(*k) {
-                        self.problems.insert(s.id, Problem { error: false, text: "waits for the model runtime".into() });
-                    }
-                }
                 continue;
             }
             let (order, stuck) = topo(&self.slots, &members);
@@ -443,6 +470,35 @@ impl Runner {
         std::mem::take(&mut self.capture)
     }
 
+    /// Hands the next block of live input to the live input nodes: `interleaved` frames of
+    /// `channels` channels (held to the node limit). Fewer frames than a block are padded with
+    /// silence, more are cut; non-finite samples become silence. The block stays until replaced,
+    /// so a caller with no new input passes silence (or calls [`Runner::clear_live_input`]).
+    pub fn set_live_input(&mut self, interleaved: &[f32], channels: usize) {
+        let channels = channels.min(weavecraft_nodes::live::MAX_LIVE_CHANNELS);
+        if channels == 0 {
+            self.live.clear();
+            return;
+        }
+        self.live.resize(channels, Value::None);
+        for (c, v) in self.live.iter_mut().enumerate() {
+            if !matches!(v, Value::Audio(_)) {
+                *v = Value::Audio(Vec::new());
+            }
+            let Value::Audio(buf) = v else { continue };
+            buf.clear();
+            buf.resize(self.block, 0.0);
+            for (d, s) in buf.iter_mut().zip(interleaved.iter().skip(c).step_by(channels)) {
+                *d = if s.is_finite() { s.clamp(-64.0, 64.0) } else { 0.0 };
+            }
+        }
+    }
+
+    /// Removes the live input: live input nodes go silent.
+    pub fn clear_live_input(&mut self) {
+        self.live.clear();
+    }
+
     /// Runs one audio block and every control, physics and render tick inside it.
     pub fn step(&mut self) {
         let started = Instant::now();
@@ -498,6 +554,9 @@ impl Runner {
         let mut at = self.next.get(&Clock::Render).copied().unwrap_or(start);
         let mut guard = 0;
         while at < end && guard < 1000 {
+            // AI nodes never block: they submit jobs and pick up finished frames, once per
+            // displayed frame and before the render clock so a result shows the frame it lands.
+            self.run_clock(Clock::Ai, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.run_clock(Clock::Render, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.collect_frame();
             self.frames += 1;
@@ -538,8 +597,8 @@ impl Runner {
             }
         }
         if let Some(slot) = self.slots.get(k) {
-            let (slots, queues) = (&self.slots, &self.queues);
-            let inputs: Vec<&Value> = slot
+            let (slots, queues, live) = (&self.slots, &self.queues, &self.live);
+            let mut inputs: Vec<&Value> = slot
                 .inputs
                 .iter()
                 .map(|src| match *src {
@@ -548,10 +607,14 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
+            if slot.live {
+                inputs.extend(live.iter());
+            }
             let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
             cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
+        let said = proc.problem();
         // hand this node's events to the queues it feeds
         for q in self.queues.iter_mut().filter(|q| q.from.0 == k) {
             let Some(v) = outputs.get(q.from.1) else { continue };
@@ -576,6 +639,17 @@ impl Runner {
             if bad {
                 let id = slot.id;
                 self.problems.entry(id).or_insert_with(|| Problem { error: true, text: "produced a value that is not a number".into() });
+            }
+            match said {
+                Some(text) => {
+                    self.problems.insert(slot.id, Problem { error: true, text });
+                    slot.proc_problem = true;
+                }
+                None if slot.proc_problem => {
+                    self.problems.remove(&slot.id);
+                    slot.proc_problem = false;
+                }
+                None => {}
             }
         }
     }
@@ -650,7 +724,12 @@ fn topo(slots: &[Slot], members: &[usize]) -> (Vec<usize>, usize) {
 
 /// Renders `doc` offline for `seconds`.
 pub fn render(doc: &Document, seconds: f64) -> Rendered {
-    let mut r = Runner::new(doc, DEFAULT_BLOCK);
+    render_seeded(doc, seconds, 0)
+}
+
+/// Renders `doc` offline for `seconds` with its random nodes seeded by `seed`.
+pub fn render_seeded(doc: &Document, seconds: f64, seed: u64) -> Rendered {
+    let mut r = Runner::with_seed(doc, DEFAULT_BLOCK, seed);
     r.run_for(seconds);
     Rendered { sample_rate: r.sample_rate(), audio: r.take_audio(), frame: r.frame.clone(), frames: r.frames, warnings: r.warnings.clone(), dropped: r.dropped }
 }
@@ -689,6 +768,24 @@ mod tests {
     }
 
     #[test]
+    fn ai_nodes_tick_per_frame_and_report_what_is_missing() {
+        // No engine for the depth model is registered in this test process: the node runs on
+        // the AI clock, says why it has no result, and outputs nothing rather than a fallback.
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("width", 32.0), ("height", 16.0)]);
+        let depth = add(&mut d, "ai.depth", &[]);
+        wire(&mut d, solid, 0, depth, 0);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.warnings().is_empty(), "{:?}", r.warnings());
+        r.run_for(1.0);
+        assert_eq!(r.ticks(depth), 60);
+        let problems = r.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let p = problems.get(&depth).expect("the depth node is marked");
+        assert!(p.error && p.text.contains("AI Depth"), "{}", p.text);
+    }
+
+    #[test]
     fn clocks_tick_at_their_rates() {
         let mut d = Document::new("t");
         let lfo = add(&mut d, "control.lfo", &[]);
@@ -724,6 +821,30 @@ mod tests {
         }
         assert_eq!(onsets, 8, "every trigger sounds once");
         assert_eq!(r.dropped, 0);
+    }
+
+    #[test]
+    fn live_input_flows_through_a_chain_and_stops_when_cleared() {
+        let mut d = Document::new("t");
+        let live = add(&mut d, weavecraft_nodes::live::AUDIO_INPUT, &[("channel", 2.0)]);
+        let gain = add(&mut d, "audio.gain", &[]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, live, 0, gain, 0);
+        wire(&mut d, gain, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0), "no device: silence");
+        // channel 1 silent, channel 2 at 0.25
+        let block: Vec<f32> = (0..256).map(|i| if i % 2 == 1 { 0.25 } else { 0.0 }).collect();
+        r.set_live_input(&block, 2);
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s > 0.0), "the second channel reaches the output");
+        r.set_live_input(&[f32::NAN; 7], 1);
+        r.step();
+        assert!(r.last_block().iter().all(|s| s.is_finite()));
+        r.clear_live_input();
+        r.step();
+        assert!(r.last_block().iter().all(|s| *s == 0.0));
     }
 
     #[test]
@@ -769,6 +890,28 @@ mod tests {
         r.set_param_live(v, "value", 1.0e9);
         r.step();
         assert!(r.output(v, 0).and_then(Value::control).unwrap() <= 1.0e6);
+    }
+
+    #[test]
+    fn the_solve_template_solves_its_camera_while_it_plays() {
+        let d = template("solve").unwrap();
+        let solve = d.graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id).unwrap();
+        let mut r = Runner::new(&d, 512);
+        r.run_for(1.7);
+        // the solve runs in the background; the graph keeps playing meanwhile
+        let mut err = -1.0;
+        for _ in 0..1500 {
+            r.step();
+            err = r.output(solve, 11).and_then(Value::control).unwrap_or(-1.0);
+            if err >= 0.0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!((0.0..1.5).contains(&err), "error {err}: {:?}", r.output(solve, 12));
+        let fov = r.output(solve, 9).and_then(Value::control).unwrap_or(0.0);
+        // the render's 50° vertical field of view is 79.3° across a 16:9 frame
+        assert!((fov - 79.3).abs() < 4.0, "fov {fov}");
     }
 
     #[test]
@@ -875,5 +1018,17 @@ mod tests {
         // 0 / 0 is guarded by the node, so nothing is marked and the output stays finite
         assert!(r.output(div, 0).and_then(Value::control).is_some_and(f64::is_finite));
         assert!(!r.problems().contains_key(&div));
+    }
+
+    #[test]
+    fn a_seed_makes_another_take_and_the_same_seed_the_same_take() {
+        let mut d = Document::new("t");
+        let rain = add(&mut d, "foley.rain", &[]);
+        let out = add(&mut d, "audio.out", &[]);
+        wire(&mut d, rain, 0, out, 0);
+        let a = render_seeded(&d, 0.3, 7);
+        assert_eq!(a.audio, render_seeded(&d, 0.3, 7).audio);
+        assert_ne!(a.audio, render_seeded(&d, 0.3, 8).audio);
+        assert_eq!(render(&d, 0.3).audio, render_seeded(&d, 0.3, 0).audio, "seed 0 is the plain render");
     }
 }

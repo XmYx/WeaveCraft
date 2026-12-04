@@ -13,6 +13,7 @@ use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result,
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};
 use weavecraft_graph::{Document, Edge, NodeId, Socket};
+use weavecraft_media::{carry, models, package, variations};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 use weavecraft_nodes::{Family, registry};
 use weavecraft_sched::Runner;
@@ -65,35 +66,10 @@ fn family_id(f: Family) -> String {
 }
 
 /// Renders `doc` offline for `seconds` and writes the sound to `wav` (32-bit float) and the last
-/// frame to `png` when asked; returns a summary of what came out.
+/// frame to `png` when asked; both carry the graph that made them. Returns a summary of what came
+/// out.
 pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&Path>) -> Result<Value, String> {
-    let r = weavecraft_sched::render(doc, seconds);
-    let peak = r.audio.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-    let rms = (r.audio.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / r.audio.len().max(1) as f64).sqrt();
-    if let Some(p) = wav {
-        let bytes = craft_audio::pcm_export::write_wav(&r.audio, 1, r.sample_rate, craft_audio::pcm_export::SampleFormat::Float32)?;
-        craft_atomic::atomic_write(p, &bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-    }
-    let frame = r.frame.as_ref().map(|f| json!({"width": f.width, "height": f.height, "mean_rgb": &f.mean()[..3]}));
-    if let Some(p) = png {
-        let f = r.frame.as_ref().ok_or("the graph has no texture output to save")?;
-        let mut bytes = Vec::new();
-        craft_png::write_8bit(&mut bytes, f.width, f.height, craft_png::Layout::Rgba, &f.to_rgba8()).map_err(|e| e.to_string())?;
-        craft_atomic::atomic_write(p, &bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-    }
-    Ok(json!({
-        "seconds": seconds,
-        "sample_rate": r.sample_rate,
-        "samples": r.audio.len(),
-        "peak": peak,
-        "rms": rms,
-        "frames": r.frames,
-        "frame": frame,
-        "dropped_events": r.dropped,
-        "warnings": r.warnings,
-        "wav": wav.map(|p| p.display().to_string()),
-        "png": png.map(|p| p.display().to_string()),
-    }))
+    weavecraft_media::render::render_files(doc, seconds, wav, png, true)
 }
 
 /// The engine commands, each with an example, for `commands` and for anyone writing a command
@@ -210,6 +186,11 @@ pub fn profile(doc: &Document, seconds: f64) -> Value {
     })
 }
 
+/// The largest file `open_file` reads.
+fn max_open_bytes() -> u64 {
+    256 << 20
+}
+
 fn seconds_arg(args: &Value, default: f64) -> Result<f64, String> {
     let s = args.get("seconds").and_then(Value::as_f64).unwrap_or(default);
     if s.is_finite() && s > 0.0 && s <= MAX_AGENT_RENDER { Ok(s) } else { Err(format!("seconds must be between 0 and {MAX_AGENT_RENDER}")) }
@@ -300,7 +281,8 @@ impl Tools for WeaveTools {
                     json!({
                         "seconds": {"type": "number", "description": "How long to run, up to 60 s (default 2)"},
                         "wav": string("Where to write the sound (.wav)"),
-                        "png": string("Where to write the last frame (.png)")
+                        "png": string("Where to write the last frame (.png)"),
+                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"}
                     }),
                     &[],
                 ),
@@ -350,6 +332,53 @@ impl Tools for WeaveTools {
                 "Run the graph for a few seconds and report what each node cost per tick (dearest first) and how much of its time budget the engine used.",
                 object(json!({"seconds": {"type": "number", "description": "How long to run, up to 60 s (default 1)"}}), &[]),
                 Effect::ReadOnly,
+            ),
+            tool(
+                "variations",
+                "Variations",
+                "Render the patch many times into a folder, each take a little different, as named and tagged WAV files (sound-library names and metadata unless `ucs` is false).",
+                object(
+                    json!({
+                        "dir": string("The folder to write into"),
+                        "count": {"type": "integer", "description": "How many takes, 1 to 256 (default 4)"},
+                        "seconds": {"type": "number", "description": "Length of each, up to 60 s (default 2)"},
+                        "seed": {"type": "integer", "description": "Batch seed; the same seed makes the same files (default 1)"},
+                        "spread": {"type": "number", "description": "How far Foley parameters move between takes, 0 to 1 (default 0.25)"},
+                        "name": string("The effect's name (default: the document's title)"),
+                        "ucs": {"type": "boolean", "description": "Name files CatID_FXName01_Creator_Source.wav and write metadata (default true)"},
+                        "category": string("Category, e.g. Impact (default: from the patch)"),
+                        "subcategory": string("Subcategory, e.g. Metal"),
+                        "creator": string("Creator in the file name (default WeaveCraft)"),
+                        "source": string("Source in the file name (default Patch)"),
+                        "peak_limit": {"type": "number", "description": "Scale takes louder than this peak (0 to 1) down to it; 0 leaves levels alone"}
+                    }),
+                    &["dir"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "package",
+                "Package",
+                "Write a zip with the document, its media files and a manifest, for another machine.",
+                object(
+                    json!({"out": string("Where to write the .zip"), "base": string("The folder relative media paths are relative to (default: the document's folder)")}),
+                    &["out"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "check_models",
+                "Check models",
+                "Which models the document's nodes need, which are installed and what a download would cost.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "open_file",
+                "Open file",
+                "Replace the open document with a .weave file, or with the graph a rendered PNG or WAV carries.",
+                object(json!({"path": string("The file")}), &["path"]),
+                Effect::Replaces,
             ),
             tool("undo", "Undo", "Take back the last step.", object(json!({}), &[]), Effect::Edits),
             tool("redo", "Redo", "Apply the last undone step again.", object(json!({}), &[]), Effect::Edits),
@@ -403,7 +432,8 @@ impl Tools for WeaveTools {
                 }
                 let wav = args.get("wav").and_then(Value::as_str).map(Path::new);
                 let png = args.get("png").and_then(Value::as_str).map(Path::new);
-                render_to(self.session.document(), seconds, wav, png).map_or_else(err, ok)
+                let embed = args.get("embed_graph").and_then(Value::as_bool).unwrap_or(true);
+                weavecraft_media::render::render_files(self.session.document(), seconds, wav, png, embed).map_or_else(err, ok)
             }
             "describe" => ok(describe(self.session.document())),
             "commands" => ok(command_catalogue()),
@@ -427,6 +457,22 @@ impl Tools for WeaveTools {
                 let f = |k: &str| args.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
                 self.apply(Command::MoveNode { id, pos: [f("x"), f("y")] })
             }
+            "variations" => self.variations(args),
+            "package" => {
+                let Some(out) = args.get("out").and_then(Value::as_str) else { return err("`out` must be a file path") };
+                let base = args
+                    .get("base")
+                    .and_then(Value::as_str)
+                    .map(std::path::PathBuf::from)
+                    .or_else(|| self.session.path().and_then(Path::parent).map(Path::to_path_buf))
+                    .unwrap_or_default();
+                match package::package(self.session.document(), &base, Path::new(out)) {
+                    Ok(r) => ok(json!({"files": r.files, "bytes": r.bytes, "missing_media": r.missing, "package": out})),
+                    Err(e) => err(e),
+                }
+            }
+            "check_models" => ok(models::report(self.session.document(), &models::FolderStore { root: models::default_root() })),
+            "open_file" => self.open_file(args),
             "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
             "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
             "undo" => self.session.undo().map_or_else(err, |l| ok(json!({"undone": l}))),
@@ -445,6 +491,62 @@ impl Tools for WeaveTools {
 }
 
 impl WeaveTools {
+    fn variations(&mut self, args: &Value) -> Value {
+        let Some(dir) = args.get("dir").and_then(Value::as_str) else { return err("`dir` must be a folder") };
+        let mut plan = variations::Plan::default();
+        let num = |k: &str| args.get(k).and_then(Value::as_f64);
+        if let Some(v) = num("count") {
+            plan.count = if v >= 1.0 && v.is_finite() { v as usize } else { 0 };
+        }
+        if let Some(v) = num("seconds") {
+            plan.seconds = v;
+        }
+        if let Some(v) = args.get("seed").and_then(Value::as_u64) {
+            plan.seed = v;
+        }
+        if let Some(v) = num("spread") {
+            plan.spread = v;
+        }
+        if let Some(v) = num("peak_limit") {
+            plan.peak_limit = v as f32;
+        }
+        plan.name = args.get("name").and_then(Value::as_str).map_or_else(|| self.session.document().title.clone(), str::to_string);
+        plan.ucs = args.get("ucs").and_then(Value::as_bool).unwrap_or(true);
+        if let Some(v) = args.get("creator").and_then(Value::as_str) {
+            plan.creator = v.to_string();
+        }
+        if let Some(v) = args.get("source").and_then(Value::as_str) {
+            plan.source = v.to_string();
+        }
+        if let Some(c) = args.get("category").and_then(Value::as_str) {
+            plan.category = Some(weavecraft_media::sfx::Category::new(c, args.get("subcategory").and_then(Value::as_str).unwrap_or_default()));
+        }
+        variations::render_batch(self.session.document(), &plan, Path::new(dir)).map_or_else(err, |t| ok(variations::takes_json(&t)))
+    }
+
+    fn open_file(&mut self, args: &Value) -> Value {
+        let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` must be a file") };
+        let p = Path::new(path);
+        let session = if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("weave")) {
+            Session::open(p).map_err(|e| e.to_string())
+        } else {
+            std::fs::metadata(p)
+                .map_err(|e| format!("{path}: {e}"))
+                .and_then(|m| {
+                    if m.len() > max_open_bytes() { Err("the file is too large".to_string()) } else { std::fs::read(p).map_err(|e| format!("{path}: {e}")) }
+                })
+                .and_then(|b| carry::extract_document(&b).map_err(|e| e.to_string()))
+                .and_then(|d| Session::from_document(d).map_err(|e| e.to_string()))
+        };
+        match session {
+            Ok(s) => {
+                self.session = s;
+                ok(json!({"nodes": self.session.document().graph.node_count(), "title": self.session.document().title}))
+            }
+            Err(e) => err(e),
+        }
+    }
+
     fn apply(&mut self, cmd: Command) -> Value {
         match self.session.apply(cmd) {
             Ok(Applied::Node(id)) => ok(json!({"node": id.0})),
@@ -589,5 +691,36 @@ mod tests {
         assert!(!is_error(&c(&mut s, 5, json!({"cmd": "save_snapshot", "name": "A"}))));
         assert!(!is_error(&c(&mut s, 6, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "A"}))));
         assert!(is_error(&c(&mut s, 7, json!({"cmd": "set_morph_corner", "corner": 0, "snapshot": "missing"}))));
+    }
+
+    #[test]
+    fn an_agent_renders_variations_packages_and_reopens_a_render() {
+        let d = std::env::temp_dir().join(format!("weavecraft-mcp-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let mut s = started();
+        call(&mut s, 1, "new_from_template", json!({"id": "foley"}));
+        let r = call(&mut s, 2, "variations", json!({"dir": d.join("v").to_str().unwrap(), "count": 2, "seconds": 0.3, "name": "steel hit"}));
+        assert!(!is_error(&r), "{r}");
+        let takes = text(&r);
+        assert_eq!(takes.as_array().map(Vec::len), Some(2));
+        assert!(takes[0]["file"].as_str().unwrap().contains("SteelHit01"));
+        assert!(is_error(&call(&mut s, 3, "variations", json!({"dir": d.to_str().unwrap(), "count": 0}))));
+        let r = call(&mut s, 4, "variations", json!({}));
+        assert!(is_error(&r) || r.get("error").is_some(), "dir is required: {r}");
+        let zip = d.join("p.zip");
+        assert!(!is_error(&call(&mut s, 5, "package", json!({"out": zip.to_str().unwrap(), "base": d.to_str().unwrap()}))));
+        assert!(zip.is_file());
+        let wav = d.join("r.wav");
+        assert!(!is_error(&call(&mut s, 6, "render", json!({"seconds": 0.2, "wav": wav.to_str().unwrap()}))));
+        let before = s.tools().session.document().graph.node_count();
+        call(&mut s, 7, "new_from_template", json!({"id": "synth"}));
+        assert_ne!(s.tools().session.document().graph.node_count(), before);
+        let r = call(&mut s, 8, "open_file", json!({"path": wav.to_str().unwrap()}));
+        assert!(!is_error(&r), "{r}");
+        assert_eq!(s.tools().session.document().graph.node_count(), before, "the render's graph came back");
+        assert!(is_error(&call(&mut s, 9, "open_file", json!({"path": d.join("none.png").to_str().unwrap()}))));
+        let m = text(&call(&mut s, 10, "check_models", json!({})));
+        assert!(m["missing"].as_array().is_some_and(Vec::is_empty));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

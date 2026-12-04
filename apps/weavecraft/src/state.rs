@@ -1,0 +1,179 @@
+//! What the new panels remember between frames, and the small background-job helper they share.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+
+use weavecraft_media::variations::{Plan, Take};
+
+/// A piece of work on its own thread: poll it each frame, show its progress, take its result.
+pub struct Job<T> {
+    rx: mpsc::Receiver<Result<T, String>>,
+    /// How many of `total` steps are done.
+    pub progress: Arc<AtomicUsize>,
+    pub total: usize,
+}
+
+impl<T: Send + 'static> Job<T> {
+    /// Starts `work`, which reports its steps into the counter it is given.
+    pub fn spawn(total: usize, work: impl FnOnce(Arc<AtomicUsize>) -> Result<T, String> + Send + 'static) -> Job<T> {
+        let (tx, rx) = mpsc::channel();
+        let progress = Arc::new(AtomicUsize::new(0));
+        let p = progress.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(work(p));
+        });
+        Job { rx, progress, total }
+    }
+
+    /// The result, once there is one. A thread that died without answering is an error.
+    pub fn poll(&mut self) -> Option<Result<T, String>> {
+        match self.rx.try_recv() {
+            Ok(r) => Some(r),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err("the job stopped before it finished".into())),
+        }
+    }
+
+    /// Finished steps over total, 0..1.
+    pub fn fraction(&self) -> f32 {
+        if self.total == 0 { 0.0 } else { (self.progress.load(Ordering::Relaxed) as f32 / self.total as f32).clamp(0.0, 1.0) }
+    }
+}
+
+/// The Variations panel's fields and its running job.
+#[derive(Default)]
+pub struct VariationsUi {
+    pub plan: Plan,
+    pub dir: String,
+    /// Empty means "from the patch".
+    pub category: String,
+    pub subcategory: String,
+    pub job: Option<Job<Vec<Take>>>,
+    pub last: Vec<Take>,
+}
+
+/// The Picture panel's chosen sequence and decoded frames.
+#[derive(Default)]
+pub struct PictureUi {
+    pub chosen: Option<String>,
+    pub add_path: String,
+    /// The files of the chosen sequence, in order.
+    pub files: Vec<PathBuf>,
+    pub files_of: Option<String>,
+    pub textures: BTreeMap<usize, egui::TextureHandle>,
+    pub error: Option<String>,
+}
+
+/// Which window is open over the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dialog {
+    #[default]
+    None,
+    Open,
+    Render,
+    Package,
+    Models,
+}
+
+/// The render window's fields and job.
+pub struct RenderUi {
+    pub seconds: f64,
+    pub wav: String,
+    pub png: String,
+    pub embed: bool,
+    pub job: Option<Job<serde_json::Value>>,
+}
+
+impl Default for RenderUi {
+    fn default() -> Self {
+        RenderUi { seconds: 4.0, wav: String::new(), png: String::new(), embed: true, job: None }
+    }
+}
+
+/// Everything the live, Foley and dialog panels keep.
+#[derive(Default)]
+pub struct UiState {
+    pub dialog: Dialog,
+    pub open_path: String,
+    pub package_path: String,
+    pub render: RenderUi,
+    pub variations: VariationsUi,
+    pub picture: PictureUi,
+    pub console_filter: String,
+    pub new_macro: String,
+    pub snapshot_name: String,
+    /// The morph point while it is being dragged.
+    pub morph_drag: Option<[f64; 2]>,
+    /// The macro being dragged and its value.
+    pub macro_drag: Option<(String, f64)>,
+    /// How long the last UI frames took, in milliseconds.
+    pub frame_ms: VecDeque<f32>,
+    /// Models the user has been told about for this document.
+    pub models_told: bool,
+}
+
+impl UiState {
+    /// Notes how long a UI frame took (the last 240 are kept).
+    pub fn note_frame(&mut self, dt: f32) {
+        if dt.is_finite() && dt >= 0.0 {
+            self.frame_ms.push_back(dt * 1000.0);
+            while self.frame_ms.len() > 240 {
+                self.frame_ms.pop_front();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_reports_progress_and_its_result() {
+        let mut j = Job::spawn(4, |p| {
+            for i in 1..=4 {
+                p.store(i, Ordering::Relaxed);
+            }
+            Ok(7)
+        });
+        let mut got = None;
+        // Up to ten seconds: printing a panic's backtrace can take a while on a loaded runner.
+        for _ in 0..2000 {
+            if let Some(r) = j.poll() {
+                got = Some(r);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(got, Some(Ok(7)));
+        assert_eq!(j.fraction(), 1.0);
+    }
+
+    #[test]
+    fn a_job_that_panics_is_an_error_not_a_hang() {
+        let mut j: Job<u8> = Job::spawn(1, |_| panic!("boom"));
+        let mut got = None;
+        // Up to ten seconds: printing a panic's backtrace can take a while on a loaded runner.
+        for _ in 0..2000 {
+            if let Some(r) = j.poll() {
+                got = Some(r);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(matches!(got, Some(Err(_))));
+    }
+
+    #[test]
+    fn frame_times_are_bounded() {
+        let mut s = UiState::default();
+        for _ in 0..1000 {
+            s.note_frame(0.016);
+        }
+        s.note_frame(f32::NAN);
+        assert_eq!(s.frame_ms.len(), 240);
+    }
+}
