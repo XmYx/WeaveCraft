@@ -66,6 +66,9 @@ struct Step {
     label: &'static str,
     redo: Command,
     undo: Inverse,
+    /// The node an undone `AddNode` took out. Redo puts this node back with its own id, so later
+    /// steps that name the id still find it (running the command again would hand out a new id).
+    readd: Option<Node>,
 }
 
 /// What an applied command produced.
@@ -160,7 +163,7 @@ impl Session {
             self.saved_at = None; // the saved state was in the redo branch this drops
         }
         self.redo.clear();
-        self.undo.push(Step { label: redo.label(), redo, undo });
+        self.undo.push(Step { label: redo.label(), redo, undo, readd: None });
         if self.undo.len() > limits::MAX_UNDO {
             self.undo.remove(0);
             self.saved_at = self.saved_at.and_then(|s| s.checked_sub(1));
@@ -171,22 +174,33 @@ impl Session {
     /// Takes back the last step.
     pub fn undo(&mut self) -> Result<&'static str, EngineError> {
         let step = self.undo.pop().ok_or(EngineError::NothingToUndo)?;
-        if let Err(e) = self.revert(step.undo.clone()) {
-            self.undo.push(step);
-            return Err(e);
+        match self.revert(step.undo.clone()) {
+            Ok(readd) => {
+                let label = step.label;
+                self.redo.push(Step { readd, ..step });
+                Ok(label)
+            }
+            Err(e) => {
+                self.undo.push(step);
+                Err(e)
+            }
         }
-        let label = step.label;
-        self.redo.push(step);
-        Ok(label)
     }
 
     /// Applies the last undone step again.
     pub fn redo(&mut self) -> Result<&'static str, EngineError> {
         let step = self.redo.pop().ok_or(EngineError::NothingToRedo)?;
-        match self.run(step.redo.clone()) {
-            Ok((_, undo, _)) => {
+        let again = match step.readd.clone() {
+            Some(node) => {
+                let id = node.id;
+                self.doc.graph.insert(node).map(|()| Inverse::RemoveAdded(id)).map_err(EngineError::from)
+            }
+            None => self.run(step.redo.clone()).map(|(_, undo, _)| undo),
+        };
+        match again {
+            Ok(undo) => {
                 let label = step.label;
-                self.undo.push(Step { undo, ..step });
+                self.undo.push(Step { undo, readd: None, ..step });
                 Ok(label)
             }
             Err(e) => {
@@ -239,11 +253,12 @@ impl Session {
         })
     }
 
-    fn revert(&mut self, inv: Inverse) -> Result<(), EngineError> {
+    /// Undoes one step; for an added node, returns the node it took out (see [`Step::readd`]).
+    fn revert(&mut self, inv: Inverse) -> Result<Option<Node>, EngineError> {
         let g = &mut self.doc.graph;
         match inv {
             Inverse::RemoveAdded(id) => {
-                g.remove_node(id)?;
+                return Ok(Some(g.remove_node(id)?.node));
             }
             Inverse::Restore(node, edges) => {
                 g.insert(node)?;
@@ -263,7 +278,7 @@ impl Session {
             Inverse::Transport(t) => self.doc.transport = t,
             Inverse::Workspace(w) => self.doc.workspace = w,
         }
-        Ok(())
+        Ok(None)
     }
 }
 
