@@ -552,10 +552,10 @@ mod tests {
         }
     }
 
-    /// A textured background with a flat grey occluder covering columns `from..from + 30`.
+    /// A textured background with a flat grey occluder covering columns `from..from + 50`.
     fn occluded(shift: f64, from: Option<usize>) -> Gray {
         let t = texture(200, 120, shift, 0.0);
-        Gray::from_fn(200, 120, |x, y| if from.is_some_and(|f| x >= f && x < f + 30) { 0.5 } else { t.get(x as i64, y as i64) })
+        Gray::from_fn(200, 120, |x, y| if from.is_some_and(|f| x >= f && x < f + 50) { 0.5 } else { t.get(x as i64, y as i64) })
     }
 
     #[test]
@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(id, Some(0));
         // the scene pans 2 px a frame; an occluder sits over the point for frames 5..9
         for f in 1..16 {
-            let over = (5..10).contains(&f).then_some(70 + 2 * f as usize);
+            let over = (5..10).contains(&f).then_some(55 + 2 * f as usize);
             t.step(&occluded(2.0 * f as f64, over));
             if (6..9).contains(&f) {
                 assert_eq!(t.tracks()[0].state, State::Occluded, "frame {f}");

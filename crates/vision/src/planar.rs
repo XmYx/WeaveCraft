@@ -95,7 +95,7 @@ impl PlanarTracker {
         let area = ((maxx - minx) * (maxy - miny)).max(1.0);
         let step0 = (area / params.samples.clamp(64, 200_000) as f64).sqrt().max(1.0);
         let mut levels = Vec::new();
-        let mut base_energy = 0.0;
+        let mut prev_energy = 0.0;
         for (l, img) in pyr.levels.iter().enumerate() {
             let scale = 0.5f64.powi(l as i32);
             let step = step0.max(1.0 / scale);
@@ -120,10 +120,11 @@ impl PlanarTracker {
             }
             // a level whose texture blurs away would only add noise to the fit
             let energy = lv.sd.iter().map(|s| (s[4] * s[4] + s[5] * s[5]) / (k * k * scale * scale)).sum::<f64>() / lv.sd.len().max(1) as f64;
-            if l == 0 {
-                base_energy = energy;
-            }
-            if lv.pts.len() >= 16 && (l == 0 || energy > 0.02 * base_energy.max(1e-9)) {
+            // halving a textured image raises its gradient per pixel; when a level's gradient
+            // falls instead, the blur is eating the pattern and coarser levels would alias it
+            let keep = lv.pts.len() >= 16 && (l == 0 || energy > 0.5 * prev_energy);
+            prev_energy = energy;
+            if keep {
                 levels.push(lv);
             } else if l > 0 {
                 break;
@@ -293,7 +294,7 @@ mod tests {
         assert_eq!(layers.layers.len(), 2);
         for f in 1..=6 {
             let ok = layers.track(&compose(f as f64));
-            assert!(ok.iter().all(|o| *o), "frame {f}");
+            assert!(ok.iter().all(|o| *o), "frame {f}: {ok:?} {:?}", layers.layers.iter().map(|l| l.error).collect::<Vec<_>>());
         }
         let back_h = layers.layers[1].homography();
         assert!((back_h[(1, 2)] - 6.0).abs() < 0.3 && back_h[(0, 2)].abs() < 0.3, "{back_h}");

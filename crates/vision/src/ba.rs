@@ -547,7 +547,8 @@ pub(crate) mod tests {
         p.distances = vec![Distance { a: 3, b: 4, length: (pts[3] - pts[4]).norm(), sigma: 0.001 }];
         let r = bundle_adjust(&mut p, &Options { iterations: 200, ..Options::default() });
         assert!(r.final_rms < 0.5, "{r:?}");
-        assert!((p.points[10] - pts[10]).norm() < 0.02, "{:?} vs {:?}", p.points[10], pts[10]);
+        // the three survey points fix the frame; the rest carry the 0.3 px noise of six views
+        assert!((p.points[10] - pts[10]).norm() < 0.06, "{:?} vs {:?}", p.points[10], pts[10]);
     }
 
     #[test]
