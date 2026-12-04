@@ -480,7 +480,8 @@ impl TwoWayLayer {
             self.self_attn.forward(queries.clone(), queries.clone(), queries)
         } else {
             let q = queries.clone() + query_pe.clone();
-            queries + self.self_attn.forward(q.clone(), q, queries.clone())
+            let attended = self.self_attn.forward(q.clone(), q, queries.clone());
+            queries + attended
         };
         let queries = self.layer_norm1.forward(queries);
         let q = queries.clone() + query_pe.clone();
