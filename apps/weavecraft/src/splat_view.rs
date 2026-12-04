@@ -14,7 +14,7 @@
 use std::path::Path;
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
-use weavecraft_splat::{Command, Mode, OrbitView, SELECTED, Segment, Session, Shape, ViewSettings};
+use weavecraft_splat::{Command, Mode, OrbitView, Segment, Session, Shape, ViewSettings};
 
 use crate::app::WeaveApp;
 
@@ -249,7 +249,7 @@ fn mode_of(m: egui::Modifiers) -> Mode {
 pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     // a file dropped on the window opens
-    let dropped = ui.ctx().input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+    let dropped = ui.ctx().input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
     if let Some(path) = dropped {
         app.status = match app.splat.open(&path) {
             Ok(()) => tlf!("Opened {file}", file = path.display()),
@@ -876,6 +876,7 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weavecraft_splat::SELECTED;
 
     #[test]
     fn dragging_orbits_and_the_wheel_zooms() {
