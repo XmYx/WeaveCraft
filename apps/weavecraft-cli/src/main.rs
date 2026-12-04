@@ -344,7 +344,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()).map_err(|e| e.to_string())?;
             craft_atomic::atomic_write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
             println!("wrote marker {id} to {}", out.display());
-            Ok(())
+            Ok(0)
         }
         Some("mcp") => {
             // House rule 18: an agent entry point names the folders it may read and write.
