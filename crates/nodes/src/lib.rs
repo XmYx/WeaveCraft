@@ -18,6 +18,7 @@ use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
 mod ai;
+pub mod analysis;
 mod audio;
 mod control;
 pub mod demos;

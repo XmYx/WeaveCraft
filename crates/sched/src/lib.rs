@@ -168,6 +168,10 @@ pub struct Runner {
     next: BTreeMap<Clock, f64>,
     capture: Vec<f32>,
     capturing: bool,
+    /// What a viewer asked to listen to: one node's first audio output, or (`None` inside) the
+    /// mix every audio output plays. `None` outside means no probe.
+    probe: Option<Option<NodeId>>,
+    probed: Vec<f32>,
     last_block: Vec<f32>,
     frame: Option<Arc<Image>>,
     frames: u64,
@@ -223,6 +227,8 @@ impl Runner {
             next: BTreeMap::new(),
             capture: Vec::new(),
             capturing: true,
+            probe: None,
+            probed: Vec::new(),
             last_block: Vec::new(),
             frame: None,
             frames: 0,
@@ -465,6 +471,21 @@ impl Runner {
         }
     }
 
+    /// Starts (or with `None` stops) keeping the audio a viewer watches: `Some(Some(id))` is the
+    /// first output of node `id` when it carries audio, `Some(None)` the mix of every audio
+    /// output. Read it with [`Runner::take_probe`]; at most [`MAX_CAPTURE`] samples are kept.
+    pub fn set_probe(&mut self, probe: Option<Option<NodeId>>) {
+        self.probe = probe;
+        if probe.is_none() {
+            self.probed.clear();
+        }
+    }
+
+    /// The probed audio since the last call (nothing when no probe is set).
+    pub fn take_probe(&mut self) -> Vec<f32> {
+        std::mem::take(&mut self.probed)
+    }
+
     /// The audio played since the last call.
     pub fn take_audio(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.capture)
@@ -666,6 +687,18 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        if let Some(watch) = self.probe {
+            let room = MAX_CAPTURE.saturating_sub(self.probed.len());
+            match watch {
+                None => self.probed.extend(self.last_block.iter().take(room)),
+                Some(id) => {
+                    let block = self.index.get(&id).and_then(|k| self.slots.get(*k)).and_then(|s| s.outputs.first()).and_then(Value::audio);
+                    if let Some(a) = block {
+                        self.probed.extend(a.iter().take(room).map(|s| if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 }));
+                    }
+                }
+            }
+        }
         if self.capturing {
             let room = MAX_CAPTURE.saturating_sub(self.capture.len());
             self.capture.extend(self.last_block.iter().take(room));
@@ -765,6 +798,28 @@ mod tests {
         let r = render(&d, 1.0);
         assert_eq!(r.audio.len(), 48_000);
         assert!((rms(&r.audio) - 0.5 / 2f32.sqrt()).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_probe_keeps_one_nodes_audio_and_the_mix_on_request() {
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 0.5)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.set_probe(Some(Some(osc)));
+        r.run_for(0.5);
+        let node = r.take_probe();
+        assert!((24_000..24_000 + 128).contains(&node.len()), "{}", node.len());
+        assert!(rms(&node) > 0.3);
+        assert!(r.take_probe().is_empty(), "taking empties it");
+        r.set_probe(Some(None));
+        r.run_for(0.25);
+        let mixed = r.take_probe().len();
+        assert!((12_000..12_000 + 128).contains(&mixed), "{mixed}");
+        r.set_probe(None);
+        r.run_for(0.25);
+        assert!(r.take_probe().is_empty(), "no probe, nothing kept");
     }
 
     #[test]
