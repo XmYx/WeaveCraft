@@ -479,9 +479,9 @@ fn next_job(worker: &Worker) -> Option<(Arc<LaneShared>, Pending)> {
     let mut next = lock(&worker.next);
     for k in 0..n {
         let i = (*next + k) % n;
-        if let Some(lane) = lanes.get(i).and_then(Weak::upgrade)
-            && let Some(p) = lock(&lane.pending).take()
-        {
+        let Some(lane) = lanes.get(i).and_then(Weak::upgrade) else { continue };
+        let pending = lock(&lane.pending).take();
+        if let Some(p) = pending {
             *next = (i + 1) % n;
             return Some((lane, p));
         }
