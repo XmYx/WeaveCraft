@@ -26,6 +26,7 @@ mod foley;
 mod fx;
 mod geometry;
 mod physics;
+mod separation;
 mod spectral;
 mod splat;
 mod texture;
@@ -300,6 +301,7 @@ pub fn registry() -> &'static [NodeDef] {
         geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
+        separation::defs(&mut v);
         track::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);

@@ -17,6 +17,7 @@
 //! weavecraft-cli foley match <recording> [--top N] the Foley patches that sound most like a recording, as JSON
 //! weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
 //!                                                 find a Foley model's parameters from a recording
+//! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
 //!                                                 simplify with similarity checks, mix spatial audio
@@ -37,6 +38,8 @@ use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
+mod spectral;
+
 /// The longest offline render, in seconds.
 const MAX_RENDER_SECONDS: f64 = 600.0;
 
@@ -53,6 +56,7 @@ const USAGE: &str = "usage:
   weavecraft-cli models remove <id>
   weavecraft-cli foley match <recording> [--top N]
   weavecraft-cli foley fit <recording> [--start NAME] [--out file.weave]
+  weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
@@ -150,6 +154,13 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         Some("models") => models(&args[1..]),
         Some("foley") => foley(&args[1..]),
+        Some("spectral") => match args.get(1).map(String::as_str) {
+            None | Some("help" | "--help") => {
+                print!("{}", spectral::USAGE);
+                Ok(())
+            }
+            _ => spectral::run(args.get(1..).unwrap_or_default()),
+        },
         Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
