@@ -27,12 +27,14 @@ pub mod document;
 pub mod error;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+pub mod licence;
 pub mod media;
 pub mod runtime;
 pub mod store;
 
-pub use card::{ModelCard, ModelFile, Terms, catalog, licence_allowed};
+pub use card::{Family, ModelCard, ModelFile, Terms, catalog, licence_allowed};
 pub use error::AiError;
+pub use licence::LicenceBook;
 pub use media::{Field, Input, Output, Picture, Prompt, Request, Sound};
 pub use runtime::{Frame, Lane, LaneState, Loaded, ModelStatus, RunCx, Runner, Runtime, runtime};
 pub use store::{Download, ModelStore};

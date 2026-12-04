@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::card::{ModelCard, ModelFile};
 use crate::consent;
 use crate::error::AiError;
+use crate::licence::LicenceBook;
 
 /// The file the agreements are kept in.
 const CONSENT_FILE: &str = "consent.json";
@@ -44,11 +45,31 @@ pub enum Download {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelStore {
     dir: PathBuf,
+    /// The settings file with the user's licence acceptances (restricted weights only).
+    licences: Option<PathBuf>,
 }
 
 impl ModelStore {
+    /// A store in `dir`, with licence acceptances in the app settings
+    /// ([`LicenceBook::default_path`]).
     pub fn new(dir: impl Into<PathBuf>) -> ModelStore {
-        ModelStore { dir: dir.into() }
+        ModelStore { dir: dir.into(), licences: LicenceBook::default_path() }
+    }
+
+    /// The same store with licence acceptances read from `path` (tests, portable installs).
+    pub fn with_licences(mut self, path: impl Into<PathBuf>) -> ModelStore {
+        self.licences = Some(path.into());
+        self
+    }
+
+    /// The user's licence acceptances (none without a settings folder).
+    pub fn licences(&self) -> LicenceBook {
+        self.licences.as_deref().map(LicenceBook::load).unwrap_or_default()
+    }
+
+    /// Where acceptances are saved, for the app's consent dialog.
+    pub fn licences_path(&self) -> Option<&Path> {
+        self.licences.as_deref()
     }
 
     /// `$WEAVECRAFT_MODELS`, else `<data dir>/WeaveCraft/models`; `None` on a system without a
@@ -137,6 +158,9 @@ impl ModelStore {
     /// later call resumes.
     pub fn download(&self, card: &'static ModelCard, on: &dyn Fn(Download), keep_going: &dyn Fn() -> bool) -> Result<Vec<PathBuf>, AiError> {
         card.check()?;
+        if !self.licences().allows(card) {
+            return Err(AiError::LicenceNotAccepted { label: card.label.into(), licence: card.licence_label() });
+        }
         if self.needs_consent(card) {
             return Err(AiError::NeedsConsent { label: card.label.into(), mb: card.megabytes(), licence: card.licence.into() });
         }
@@ -231,12 +255,30 @@ mod tests {
     }
 
     #[test]
-    fn a_restricted_model_cannot_be_agreed_to() {
-        static NC: ModelCard = ModelCard { terms: Terms::NonCommercial, ..DEPTH_SMALL };
+    fn a_restricted_model_downloads_only_after_its_licence_is_accepted() {
+        static NC: ModelCard = ModelCard {
+            id: "nc-test",
+            licence: "CC-BY-NC-4.0",
+            licence_url: "https://creativecommons.org/licenses/by-nc/4.0/",
+            terms: Terms::NonCommercial,
+            restrictions: "non-commercial use only",
+            ..DEPTH_SMALL
+        };
         let dir = tempfile::tempdir().unwrap();
-        let store = ModelStore::new(dir.path());
-        assert!(store.agree(&NC).is_err());
-        assert!(store.download(&NC, &|_| {}, &|| true).is_err());
+        let book = dir.path().join("settings").join("licences.json");
+        let store = ModelStore::new(dir.path().join("models")).with_licences(&book);
+        // Agreeing to the download is not accepting the licence.
+        store.agree(&NC).unwrap();
+        let r = store.download(&NC, &|_| {}, &|| true);
+        assert!(matches!(r, Err(AiError::LicenceNotAccepted { .. })), "{r:?}");
+        assert!(!store.folder(&NC).exists(), "nothing was written");
+        let mut b = store.licences();
+        b.accept(&NC, "tester");
+        b.save(&book).unwrap();
+        assert!(store.licences().allows(&NC));
+        // A gated card is never offered at all.
+        static GATED: ModelCard = ModelCard { terms: Terms::Gated, ..NC };
+        assert!(store.agree(&GATED).is_err());
     }
 
     #[test]

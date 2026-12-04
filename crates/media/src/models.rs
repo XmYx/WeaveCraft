@@ -89,6 +89,7 @@ pub fn status_text(status: &ModelStatus) -> &'static str {
         ModelStatus::Missing { consented: false } => "needs agreement",
         ModelStatus::Missing { consented: true } => "not downloaded",
         ModelStatus::NoStore => "no model folder",
+        ModelStatus::NeedsLicence => "licence not accepted",
         ModelStatus::NoEngine => "no engine in this build",
         ModelStatus::Refused(_) => "not offered",
     }
