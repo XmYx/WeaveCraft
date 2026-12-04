@@ -381,8 +381,9 @@ impl PointTracker {
     }
 
     /// [`PointTracker::step`] within a time budget, for live input: once `deadline` passes,
-    /// the points not yet matched coast on their motion this frame (their state and score are
-    /// kept), so a busy frame costs accuracy, never the frame rate.
+    /// the points not yet matched coast on their motion this frame as hidden (without counting
+    /// towards being dropped) and are found again by their template on the next frame, so a
+    /// busy frame costs accuracy, never the frame rate.
     pub fn step_within(&mut self, frame: &Gray, deadline: Option<std::time::Instant>) {
         let p = self.params;
         let next = Pyramid::build(frame, p.levels);
@@ -401,6 +402,10 @@ impl PointTracker {
             if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
                 t.x += t.vx;
                 t.y += t.vy;
+                if t.state == State::Tracked {
+                    t.state = State::Occluded;
+                    t.score = 0.0;
+                }
                 continue;
             }
             let predicted = flow.as_ref().and_then(|f| f.at(t.x, t.y)).map(|(dx, dy)| (t.x + dx, t.y + dy)).unwrap_or((t.x + t.vx, t.y + t.vy));
@@ -431,7 +436,7 @@ impl PointTracker {
                     t.hidden += 1;
                     t.state = State::Occluded;
                     t.score = 0.0;
-                    let radius = (4.0 + 2.0 * f64::from(t.hidden)).min(48.0);
+                    let radius = (8.0 + 2.0 * f64::from(t.hidden)).min(48.0);
                     if let Some((x, y, ncc)) = search(frame, &t.template, p.template, t.x, t.y, radius)
                         && ncc >= p.reacquire
                     {
@@ -597,14 +602,16 @@ mod tests {
         t.step(&texture(200, 120, 2.0, 0.0));
         let matched = t.tracks()[0].clone();
         assert!((matched.x - 62.0).abs() < 0.1);
-        // no time left: the point moves by its velocity and keeps its state
+        // no time left: the point moves by its velocity and waits, hidden but not counted
         t.step_within(&texture(200, 120, 9.0, 0.0), Some(std::time::Instant::now()));
         let coasted = &t.tracks()[0];
-        assert_eq!(coasted.state, State::Tracked);
+        assert_eq!((coasted.state, coasted.hidden), (State::Occluded, 0));
         assert!((coasted.x - (matched.x + matched.vx)).abs() < 1e-9);
-        // the next frame with time matches again
+        // the next frame with time finds it again where it really is
         t.step(&texture(200, 120, 10.0, 0.0));
-        assert!((t.tracks()[0].x - 70.0).abs() < 0.2, "{:?}", t.tracks()[0]);
+        let back = &t.tracks()[0];
+        assert_eq!(back.state, State::Tracked);
+        assert!((back.x - 70.0).abs() < 0.5, "{back:?}");
     }
 
     struct Fixed(f32, f32);
