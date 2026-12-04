@@ -17,26 +17,35 @@
 //!   device. Edits arrive as messages and are applied between blocks, so a new compiled plan is
 //!   swapped in at a block boundary and the device never waits for a compile. The control and
 //!   physics plans tick inside each audio block, sample-accurately, as the scheduler defines.
-//! - **Paced clocks** ([`ClockThread`]): a thread per further clock (the render clock's sources,
-//!   such as cameras) that ticks at a fixed rate and counts ticks it ran late.
+//! - **Paced clocks** ([`ClockThread`]): a thread per further clock that ticks at a fixed rate
+//!   and counts ticks it ran late.
+//! - **Cameras** ([`CameraFeed`]): a capture thread per camera that converts frames to textures
+//!   and hands the newest to the render clock through a lock-free ring.
 //!
 //! The scheduler's step still allocates (node outputs are fresh buffers each block, and the
 //! runner builds small lists per tick), which is why it runs on the audio clock thread behind the
 //! ring and never inside a device callback. Making the step itself allocation-free, so the ring
 //! can shrink to one block, is follow-up work in `weavecraft-sched` and the node families.
 //!
+//! A [`DeviceWatch`] lists devices on its own thread, so hot-plugged devices appear and a lost
+//! one can be reopened with [`AudioClock::reattach_output`] without stopping the graph.
+//!
 //! The latency the performer hears is the device buffer plus the output ring
 //! ([`AudioClock::latency_frames`]).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod camera;
 mod clock;
 mod device;
 mod ring;
+mod watch;
 
+pub use camera::{CameraFeed, CameraInfo, CameraMode, PixelFormat, camera_modes, cameras, to_image};
 pub use clock::{AudioClock, ClockConfig, ClockThread, InputTap};
 pub use device::{DeviceInfo, InputStream, OutputStream, StreamInfo, devices, open_input, open_output};
 pub use ring::{InputSide, OutputSide, Stats, StatsSnapshot};
+pub use watch::{DeviceList, DeviceWatch};
 
 /// The largest channel count the host opens on one device.
 pub const MAX_CHANNELS: usize = 64;
@@ -57,4 +66,6 @@ pub enum RtError {
     Device(String),
     #[error("the audio clock thread could not start: {0}")]
     Thread(String),
+    #[error("the camera failed: {0}")]
+    Camera(String),
 }

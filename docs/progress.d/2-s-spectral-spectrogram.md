@@ -1,0 +1,1 @@
+- 2026-12-04: Spectral workspace: the Spectrogram now records an audio node's output (or the mix) and scrolls it with linear, log, ERB, mel and MIDI scales, transform sizes, brightness, contrast and range controls, and a Loudness panel reads the take to EBU R128, ATSC A/85, streaming and podcast targets on craft-audio-dsp's meter.

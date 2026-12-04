@@ -1,4 +1,5 @@
-//! Live input nodes: audio an interface or microphone delivers, as a source on the audio clock.
+//! Live input nodes: audio an interface or microphone delivers, as a source on the audio clock,
+//! and pictures a camera delivers, as a texture source on the render clock.
 //!
 //! The scheduler hands a live input node every input channel of the current block as its
 //! inputs, one [`Value::Audio`] per channel (`weavecraft_sched::Runner::set_live_input`); the
@@ -16,6 +17,12 @@ pub const AUDIO_INPUT: &str = "audio.input";
 /// The most channels one live input node reads.
 pub const MAX_LIVE_CHANNELS: usize = 64;
 
+/// The live camera node's kind; the scheduler hands it the live video sources.
+pub const CAMERA_INPUT: &str = "texture.camera";
+
+/// The most live video sources (cameras, capture cards, streams) one document reads.
+pub const MAX_LIVE_VIDEO: usize = 8;
+
 pub(crate) fn defs(v: &mut Vec<NodeDef>) {
     v.push(
         NodeDef::new(
@@ -31,6 +38,55 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("gain", "Gain (dB)", 0.0, -60.0, 24.0)
         .c("monitor", "Monitor", 0, &["Off", "On"]),
     );
+    v.push(
+        NodeDef::new(
+            CAMERA_INPUT,
+            "Live Camera In",
+            Place { family: Family::Texture, workspace: Workspace::Live, clock: Clock::Render },
+            "Pictures from a webcam or USB camera as a texture, newest frame each tick; the last frame holds when none arrived. Pick the camera for each source in the Devices pane.",
+            make_camera,
+        )
+        .o("out", K::Texture)
+        .p("source", "Source", 1.0, 1.0, MAX_LIVE_VIDEO as f64)
+        .c("mirror", "Mirror", 0, &["Off", "On"]),
+    );
+}
+
+fn make_camera(_: &Setup) -> Box<dyn Processor> {
+    Box::new(CameraIn { last: None, mirrored: false })
+}
+
+struct CameraIn {
+    /// The last frame shown, by identity, so a held frame is not mirrored again each tick.
+    last: Option<std::sync::Arc<crate::value::Image>>,
+    mirrored: bool,
+}
+
+impl Processor for CameraIn {
+    fn process(&mut self, _: &Cx, p: &[f64], inputs: &[&Value], o: &mut [Value]) {
+        let source = (pv(p, 0).round().max(1.0) as usize).saturating_sub(1).min(MAX_LIVE_VIDEO - 1);
+        let mirror = pv(p, 1) >= 0.5;
+        let Some(Value::Texture(frame)) = inputs.get(source).copied() else { return };
+        let same = self.last.as_ref().is_some_and(|l| std::sync::Arc::ptr_eq(l, frame)) && self.mirrored == mirror;
+        if same {
+            return;
+        }
+        self.last = Some(frame.clone());
+        self.mirrored = mirror;
+        let shown = if mirror {
+            let mut m = (**frame).clone();
+            let w = m.width as usize;
+            if w > 0 {
+                for row in m.px.chunks_exact_mut(w) {
+                    row.reverse();
+                }
+            }
+            std::sync::Arc::new(m)
+        } else {
+            frame.clone()
+        };
+        crate::set(o, 0, Value::Texture(shown));
+    }
 }
 
 fn make(_: &Setup) -> Box<dyn Processor> {
@@ -115,6 +171,24 @@ mod tests {
         assert!(pair.iter().chain(&mix).all(|s| (*s - 0.4).abs() < 1e-5));
         let (louder, _) = run(&[1.0, 0.0, 6.0, 0.0], &chans);
         assert!(louder[0] > 0.4);
+    }
+
+    #[test]
+    fn a_camera_source_shows_its_frame_holds_it_and_mirrors_it() {
+        let mut p = make_camera(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        let mut img = crate::value::Image::new(2, 1);
+        img.px[0] = [1.0, 0.0, 0.0, 1.0];
+        let frame = Value::Texture(std::sync::Arc::new(img));
+        let none = Value::None;
+        let mut out = vec![Value::None];
+        let cx = Cx::at(0.0, 1.0 / 60.0, 0);
+        p.process(&cx, &[2.0, 0.0], &[&none, &frame], &mut out);
+        assert_eq!(out[0].texture().map(|t| t.px[0][0]), Some(1.0), "source 2 is the second input");
+        p.process(&cx, &[2.0, 0.0], &[&none, &none], &mut out);
+        assert!(out[0].texture().is_some(), "the last frame holds");
+        p.process(&cx, &[2.0, 1.0], &[&none, &frame], &mut out);
+        assert_eq!(out[0].texture().map(|t| t.px[1][0]), Some(1.0), "mirrored left to right");
+        p.process(&cx, &[f64::NAN, f64::NAN], &[], &mut out);
     }
 
     #[test]

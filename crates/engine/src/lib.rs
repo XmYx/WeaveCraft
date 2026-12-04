@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Workspace, clean_name, limits};
 use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
-use weavecraft_graph::{Bookmark, Document, Edge, Extras, GraphError, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot, Transport};
+use weavecraft_graph::{
+    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot, Transport,
+};
 
 pub use weavecraft_format::FormatError;
 
@@ -102,6 +104,10 @@ pub enum Command {
     RemoveMedia {
         name: String,
     },
+    /// Sets the devices the show plays on (audio output and input, buffer, cameras per source).
+    SetDevices {
+        devices: DeviceSettings,
+    },
 }
 
 impl Command {
@@ -130,6 +136,7 @@ impl Command {
             Command::ToggleFavourite { .. } => "Toggle Favourite",
             Command::AddMedia { .. } => "Add Media",
             Command::RemoveMedia { .. } => "Remove Media",
+            Command::SetDevices { .. } => "Change Devices",
         }
     }
 }
@@ -506,6 +513,9 @@ impl Session {
                     ex.media.push(m);
                 }
             }
+            Command::SetDevices { devices } => {
+                self.doc.extras.devices = devices.clone();
+            }
             Command::RemoveMedia { name } => {
                 let name = named(name)?;
                 let ex = &mut self.doc.extras;
@@ -681,6 +691,17 @@ mod tests {
         s.apply(Command::RemoveNode { id: a }).unwrap();
         s.apply(Command::SetMacroValue { name: "Energy".into(), value: 1.0 }).unwrap();
         assert!(s.apply(Command::SetMacroValue { name: "none".into(), value: 1.0 }).is_err());
+    }
+
+    #[test]
+    fn device_settings_are_one_undo_step_and_held_to_the_host() {
+        let mut s = Session::new("Show");
+        let devices = DeviceSettings { audio_output: "hw:2".into(), use_input: true, input_channels: 500, buffer: 128, ..Default::default() };
+        s.apply(Command::SetDevices { devices }).unwrap();
+        assert_eq!(s.document().extras.devices.audio_output, "hw:2");
+        assert!(s.document().extras.devices.input_channels <= 64);
+        s.undo().unwrap();
+        assert!(s.document().extras.devices.is_empty());
     }
 
     #[test]
