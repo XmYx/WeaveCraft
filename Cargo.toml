@@ -15,6 +15,8 @@ repository = "https://github.com/XmYx/WeaveCraft"
 weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
+weavecraft-vision = { path = "crates/vision" }
+weavecraft-sfm = { path = "crates/sfm" }
 weavecraft-ai = { path = "crates/ai" }
 weavecraft-ai-burn = { path = "crates/ai-burn" }
 weavecraft-spectral = { path = "crates/spectral" }
@@ -25,6 +27,7 @@ weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
 weavecraft-splat4d = { path = "crates/splat4d" }
+weavecraft-rt-io = { path = "crates/rt-io" }
 
 # shared Craft libraries (storytold/craft-libs), pinned by commit at ToonCraft's pin
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -52,12 +55,19 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
+# linear algebra for the tracker and camera solver (Apache-2.0)
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 
 # model execution (weavecraft-ai-burn): the same Burn pin as the suite's AI engines
 burn = { version = "=0.22.1", default-features = false, features = ["std", "ndarray", "wgpu", "rayon", "simd"] }
 burn-store = "=0.22.1"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+
+# real time: only weavecraft-rt-io may depend on these (AGENTS.md §0)
+cpal = { version = "0.18", default-features = false }
+rtrb = "0.4"
+allocation-counter = "0.8"
 
 # ui
 egui = "0.37"
