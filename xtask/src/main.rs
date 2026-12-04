@@ -3,8 +3,8 @@
 //! - `ci`: everything a pull request must pass: `fmt --check`, clippy with `-D warnings`, the
 //!   tests, the layering check, the asset check, the progress fragments, the parity table and the
 //!   licences.
-//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-nodes`, `-sched`,
-//!   `-engine`, `-mcp`)
+//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-ai`, `-ai-burn`, `-vision`,
+//!   `-nodes`, `-sched`, `-engine`, `-mcp`)
 //!   must not depend on any UI crate (egui, eframe, winit, rfd, wgpu front ends), and each layer
 //!   only on the layers below it (docs/SPEC.md §7).
 //! - `assets`: every file under `assets/`, `docs/images/` and `docs/brand/` is listed in
@@ -28,28 +28,114 @@ const CORE: &[&str] = &[
     "weavecraft-core",
     "weavecraft-graph",
     "weavecraft-format",
+    "weavecraft-ai",
+    "weavecraft-ai-burn",
+    "weavecraft-vision",
+    "weavecraft-sfm",
+    "weavecraft-spectral",
     "weavecraft-splat-gpu",
     "weavecraft-splat4d",
     "weavecraft-nodes",
     "weavecraft-sched",
+    "weavecraft-rt-io",
+    "weavecraft-media",
     "weavecraft-engine",
     "weavecraft-mcp",
 ];
+
+/// Crates with `unsafe` inside that only `weavecraft-rt-io` may pull in (AGENTS.md §0).
+const RT_ONLY: &[&str] = &["cpal", "rtrb"];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-core", &[]),
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
+    // The model runtime: cards, consent, downloads, jobs. Engines (Burn) sit beside it and only
+    // the apps register them, so the node families stay free of any engine.
+    ("weavecraft-ai", &["weavecraft-core", "weavecraft-graph"]),
+    ("weavecraft-ai-burn", &["weavecraft-core", "weavecraft-graph", "weavecraft-ai"]),
     // leaf crates below the nodes, with no internal dependency of their own
     ("weavecraft-splat-gpu", &[]),
     ("weavecraft-splat4d", &[]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"]),
+    ("weavecraft-spectral", &["weavecraft-core"]),
+    ("weavecraft-vision", &["weavecraft-core"]),
+    // structure from motion for photos: features and matching over the vision solve
+    ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
+    (
+        "weavecraft-nodes",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"],
+    ),
+    (
+        "weavecraft-sched",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+        ],
+    ),
+    (
+        "weavecraft-rt-io",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
+    ),
+    (
+        "weavecraft-media",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
+    ),
+    (
+        "weavecraft-engine",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
+    ),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+            "weavecraft-media",
+            "weavecraft-engine",
+        ],
     ),
 ];
 
@@ -90,6 +176,13 @@ fn layers() -> Result<(), String> {
             .collect();
         if !upward.is_empty() {
             return Err(format!("{krate} depends on a crate at or above its own layer: {}", upward.join(", ")));
+        }
+        let names: Vec<&str> = text.lines().filter_map(|l| l.split_whitespace().next()).collect();
+        if *krate != "weavecraft-rt-io" && !names.contains(&"weavecraft-rt-io") {
+            let rt: Vec<&str> = names.iter().copied().filter(|n| RT_ONLY.contains(n)).collect();
+            if !rt.is_empty() {
+                return Err(format!("{krate} depends on {} outside weavecraft-rt-io (AGENTS.md §0)", rt.join(", ")));
+            }
         }
     }
     println!("layers: the engine crates have no UI dependency and depend only downwards");

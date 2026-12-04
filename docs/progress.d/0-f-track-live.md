@@ -1,0 +1,1 @@
+- 2026-12-04: Live tracking: the trackers run per frame on any texture within a frame budget at a working resolution, find a lost plane or face again, and expose position, motion, angle, scale, size and turn as control values; a Face Tracker node.

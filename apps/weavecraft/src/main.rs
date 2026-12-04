@@ -9,12 +9,23 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_io;
+mod clip;
+mod dialogs;
 mod dock;
+mod foley_panels;
+mod footage;
 mod framework;
 mod graph_view;
+mod live_panels;
+mod notes_view;
 mod panels;
+#[cfg(test)]
+mod spectral_ui_tests;
 mod spectral;
 mod spectral_ui;
+mod state;
+mod stems_view;
 mod store;
 mod theme;
 #[cfg(test)]
@@ -32,6 +43,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --clip <FILE>        open an audio file as the Spectral workspace's clip
   --help               this text
 ";
 
@@ -47,6 +59,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// An audio file for the Spectral workspace.
+    pub clip: Option<PathBuf>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
@@ -64,6 +78,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => cli.file = Some(PathBuf::from(a)),
         }
@@ -83,6 +98,14 @@ fn main() -> eframe::Result {
             std::process::exit(2);
         }
     };
+    // Model engines and the model folder; AI nodes say what is missing when either is absent.
+    let rt = weavecraft_ai::runtime();
+    if let Err(e) = weavecraft_ai_burn::install(rt) {
+        log::warn!("AI engines: {e}");
+    }
+    if let Some(dir) = weavecraft_ai::ModelStore::default_dir() {
+        rt.set_store(weavecraft_ai::ModelStore::new(dir));
+    }
     let size = if cli.screenshot.is_some() { [1600.0, 1000.0] } else { [1500.0, 940.0] };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("WeaveCraft").with_app_id(APP_ID).with_inner_size(size).with_min_inner_size([900.0, 600.0]),
