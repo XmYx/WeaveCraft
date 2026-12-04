@@ -242,9 +242,10 @@ fn run(args: &[String]) -> Result<u8, String> {
                 distortion: args.iter().any(|a| a == "--distortion"),
                 max_error: num("--max-error").map_or(3.0, |v| v.clamp(0.3, 50.0)),
             };
+            // an unsolved shot is an error above; reaching here means the camera solved
             let summary = track::run(&o)?;
             println!("{summary}");
-            Ok(())
+            Ok(0)
         }
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {
