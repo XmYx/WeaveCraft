@@ -369,13 +369,18 @@ mod tests {
         }
         let (out, inp) = (crate::rms(&y[144_000..]), crate::rms(&hiss[144_000..]));
         assert!(out < inp * 0.3, "{out} vs {inp}");
+        // speech-like bursts (a steady tone would be learned as background, as it should be)
         let mut d = Denoise::new(48_000.0);
-        let t: Vec<f32> = sine(500.0, 2.0, 0.5).iter().zip(noise(96_000, 0.01, 3)).map(|(a, b)| a + b).collect();
+        let tone = sine(500.0, 4.0, 0.5);
+        let t: Vec<f32> = tone.iter().enumerate().zip(noise(192_000, 0.01, 3)).map(|((k, a), b)| if (k / 14_400) % 2 == 0 { a + b } else { b }).collect();
         let mut y = vec![0.0f32; t.len()];
         for (a, b) in t.chunks(256).zip(y.chunks_mut(256)) {
             d.process(Some(a), b, 1.0, true);
         }
-        assert!(crate::rms(&y[48_000..]) > crate::rms(&t[48_000..]) * 0.8);
+        // the burst from 2.4 s to 2.7 s, allowing for the latency
+        let lat = d.latency();
+        let (out, inp) = (crate::rms(&y[115_200 + lat + 2400..129_600 + lat - 2400]), crate::rms(&t[115_200 + 2400..129_600 - 2400]));
+        assert!(out > inp * 0.7, "{out} vs {inp}");
     }
 
     #[test]

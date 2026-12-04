@@ -175,7 +175,7 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
             let (a, b) = (x_of(*s as f64 / fps), x_of(*t as f64 / fps));
             painter.rect_filled(Rect::from_min_max(pos2(a, rect.bottom() - 6.0), pos2(b, rect.bottom() - 2.0)), 1.0, pal.weak);
         }
-        let id = egui::Id::new(("weavecraft-note", n.id));
+        let id = ui.make_persistent_id(("note", n.id));
         let nr = ui.interact(r, id, Sense::click());
         let label = format!("{} {}, {:.2} s", tl!("Note"), note_name(n.pitch + e.pitch), start);
         nr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, n.active, label.clone()));
@@ -191,6 +191,9 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
         resp.request_focus();
     }
     if resp.has_focus() {
+        // the arrows edit notes here instead of moving focus to the next control
+        let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, filter));
         keys(app, ui, notes);
     }
 }
