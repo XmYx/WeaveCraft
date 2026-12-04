@@ -45,6 +45,12 @@ pub const TEMPLATES: &[Template] = &[
         about: "A point tracker follows a moving circle, and its position plays an oscillator.",
     },
     Template {
+        id: "solve",
+        title: "Camera Solve",
+        workspace: Workspace::Track,
+        about: "A bumpy sheet of points turns in front of the camera; Auto Track follows it and the Camera Solve recovers the camera and draws the solve over the picture.",
+    },
+    Template {
         id: "spectral",
         title: "Spectral Clean-up",
         workspace: Workspace::Spectral,
@@ -205,6 +211,32 @@ fn build(t: &Template) -> Result<Document, GraphError> {
             b.wire(follow, "tracks", overlay, "tracks")?;
             b.wire(overlay, "out", view, "in")?;
             b.wire(follow, "x", pitch, "in")?;
+            b.wire(pitch, "out", osc, "freq")?;
+            b.wire(osc, "out", out, "in")?;
+        }
+        "solve" => {
+            let sheet = b.add("geometry.grid", 0.0, 0.0, &[("cols", 14.0), ("rows", 10.0), ("size", 3.0)])?;
+            let face = b.add("geometry.transform", 1.0, 0.0, &[("rx", 90.0), ("tz", 1.5)])?;
+            let bumps = b.add("geometry.noise", 2.0, 0.0, &[("amount", 0.6), ("scale", 1.5), ("speed", 0.0)])?;
+            let swing = b.add("control.lfo", 2.0, 1.0, &[("rate", 0.5), ("depth", 20.0), ("offset", 0.0)])?;
+            let turn = b.add("geometry.transform", 3.0, 0.0, &[])?;
+            let render = b.add("geometry.render", 4.0, 0.0, &[("distance", 4.0), ("fov", 50.0), ("size", 3.0)])?;
+            let auto = b.add("track.auto", 5.0, 0.0, &[("count", 120.0), ("spacing", 8.0), ("budget", 0.0)])?;
+            let solve = b.add("track.solve", 6.0, 0.0, &[("frames", 90.0), ("fov", 79.0)])?;
+            let view = b.add("texture.out", 7.0, 0.0, &[])?;
+            let pitch = b.add("control.map", 6.0, 1.0, &[("in_min", 0.0), ("in_max", 120.0), ("out_min", 180.0), ("out_max", 360.0)])?;
+            let osc = b.add("audio.osc", 7.0, 1.0, &[("wave", 0.0), ("amp", 0.1)])?;
+            let out = b.add("audio.out", 8.0, 1.0, &[])?;
+            b.wire(sheet, "points", face, "points")?;
+            b.wire(face, "points", bumps, "points")?;
+            b.wire(bumps, "points", turn, "points")?;
+            b.wire(swing, "value", turn, "spin")?;
+            b.wire(turn, "points", render, "points")?;
+            b.wire(render, "out", auto, "in")?;
+            b.wire(auto, "tracks", solve, "tracks")?;
+            b.wire(render, "out", solve, "in")?;
+            b.wire(solve, "overlay", view, "in")?;
+            b.wire(auto, "count", pitch, "in")?;
             b.wire(pitch, "out", osc, "freq")?;
             b.wire(osc, "out", out, "in")?;
         }
