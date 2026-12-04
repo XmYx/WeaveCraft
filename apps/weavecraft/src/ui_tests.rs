@@ -36,13 +36,13 @@ fn the_workspace_keys_switch_workspaces() {
 fn a_segment_is_a_radio_button_picked_with_space() {
     let mut h = harness(Cli::default());
     let seg = h.get_by_label("Track workspace");
-    assert!(!seg.accesskit_node().is_selected().unwrap_or(false));
+    assert_eq!(seg.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False), "an unchosen segment reads as not chosen");
     seg.focus();
     h.run();
     h.key_press(Key::Space);
     h.run();
     assert_eq!(h.state().workspace, Workspace::Track);
-    assert!(h.get_by_label("Track workspace").accesskit_node().is_selected().unwrap_or(false));
+    assert_eq!(h.get_by_label("Track workspace").accesskit_node().toggled(), Some(egui::accesskit::Toggled::True), "the chosen segment reads as chosen");
 }
 
 #[test]
