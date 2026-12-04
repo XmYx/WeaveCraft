@@ -137,6 +137,11 @@ The engine's home: patch, perform and map outputs.
 | Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
 | Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |
 | Device manager: hot-plug, reconnect without stopping the show, per-device settings saved with the set | RES, TD | M | M | P0 (user request, 2026-12-04) |
+| Multi-display output: many outputs on one or several GPUs, spanned or per display, with frame lock and swap-group sync | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| GPU-to-GPU texture sharing over NVLink and peer-to-peer copies, so one graph renders across several GPUs | TD | M | L | P2 (user request: later stage, 2026-12-04) |
+| DMX output: Art-Net 4, sACN (E1.31) and USB DMX interfaces, with a fixture patch, GDTF fixture library and RDM discovery | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Show-control and lighting protocols: MIDI Show Control, MIDI timecode and LTC, PosiStageNet tracking data, KiNET, and MVR scene import | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Projector and display control (PJLink) and video-over-IP outputs (SMPTE ST 2110 and an open network-video standard) | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
 
 ## Spectral
 
@@ -286,5 +291,5 @@ Procedural and physically modelled sound.
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
 | 2026-12-04 | minor | v0.1: 31 rows found by running CUI, SS and VV and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
 | 2026-12-04 | minor | v0.2: 70 rows from the targets' public feature pages, manuals and release notes (online research); versions brought up to date; SPT identified |
-| 2026-12-04 | minor | v0.4: 7 rows for live audio and video input, devices and live tracking (user request) |
+| 2026-12-04 | minor | v0.4: 7 rows for live audio and video input, devices and live tracking, and 5 later-stage rows for multi-display and multi-GPU output, DMX and show-control protocols (user requests) |
 | 2026-12-04 | minor | v0.3: engine core, first pass: 14 rows partial, each checked in the running app or its tests |
