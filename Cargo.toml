@@ -16,6 +16,7 @@ weavecraft-core = { path = "crates/core" }
 weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
 weavecraft-vision = { path = "crates/vision" }
+weavecraft-sfm = { path = "crates/sfm" }
 weavecraft-ai = { path = "crates/ai" }
 weavecraft-ai-burn = { path = "crates/ai-burn" }
 weavecraft-spectral = { path = "crates/spectral" }

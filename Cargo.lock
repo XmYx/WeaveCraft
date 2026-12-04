@@ -10209,6 +10209,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "weavecraft-sfm"
+version = "0.1.0"
+dependencies = [
+ "nalgebra",
+ "weavecraft-vision",
+]
+
+[[package]]
 name = "weavecraft-spectral"
 version = "0.1.0"
 dependencies = [
