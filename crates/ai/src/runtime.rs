@@ -308,12 +308,15 @@ struct Worker {
     next: Mutex<usize>,
 }
 
+/// One model's place in memory: empty until a job loads it.
+type Slot = Arc<Mutex<Option<Box<dyn Loaded>>>>;
+
 /// The process's model runtime.
 pub struct Runtime {
     runners: RwLock<BTreeMap<&'static str, Arc<dyn Runner>>>,
     store: RwLock<Option<ModelStore>>,
     workers: Mutex<BTreeMap<&'static str, Arc<Worker>>>,
-    loaded: Mutex<BTreeMap<&'static str, Arc<Mutex<Option<Box<dyn Loaded>>>>>>,
+    loaded: Mutex<BTreeMap<&'static str, Slot>>,
     statuses: Mutex<BTreeMap<&'static str, (Instant, ModelStatus)>>,
     offline: AtomicBool,
     /// Bumped by [`Runtime::unload_all`] so workers drop what they hold.
@@ -459,7 +462,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn slot(&self, card: &'static ModelCard) -> Arc<Mutex<Option<Box<dyn Loaded>>>> {
+    fn slot(&self, card: &'static ModelCard) -> Slot {
         lock(&self.loaded).entry(card.id).or_default().clone()
     }
 
