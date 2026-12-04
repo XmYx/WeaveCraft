@@ -217,7 +217,7 @@ Gaussian splat training, editing and rendering.
 | Local training from photos or video, with live preview | PS | M | XL | P0 (wgpu compute first) |
 | Camera import from photogrammetry tools and from our own Track solves | PS | M | M | P0 |
 | Selection tools (eight kinds), transform gizmos, crop and floater removal | SS | P | L | P0; P: box crop, floater removal and transform as nodes; no interactive selection or gizmos (2026-12-04) |
-| GPU sort and render of tens of millions of splats | SS | M | L | P0 |
+| GPU sort and render of tens of millions of splats | SS | P | L | P0; P: wgpu projection, stable GPU radix sort and instanced drawing that match the CPU reference, up to four binding-sized chunks (tens of millions on desktop GPUs); one node wire still carries at most 1M splats (2026-12-04) |
 | Colour adjustment on a selection; centres and rings views | SS | M | M | P1 |
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
 | Time-aware editing of 4D (dynamic) splats | SPT | M | XL | P2 |
@@ -237,7 +237,7 @@ Gaussian splat training, editing and rendering.
 | Spatial audio stored with a 4D clip and played on the shared timeline | SPT | M | M | P2 (online research, 2026-12-04) |
 | Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
 | Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | M | L | P1 (online research, 2026-12-04) |
-| Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | M | M | P1 (online research, 2026-12-04) |
+| Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | P | M | P1 (online research, 2026-12-04); P: stochastic mode averaged over samples, automatic switch on scene size and view motion, opacity-compensated anti-aliasing, all on `splat.render`; not yet checked in the running app (2026-12-04) |
 | Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | M | L | P1 (online research, 2026-12-04) |
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
 | Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
