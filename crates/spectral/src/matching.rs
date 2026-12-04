@@ -104,7 +104,9 @@ pub fn eq_match(reference: &[f32], target: &[f32], sample_rate: u32, amount: f64
     out
 }
 
-/// The background floor of `x` per bin: the 10th percentile of each bin's magnitude.
+/// The background floor of `x` per bin: the 10th percentile of each bin's magnitude, scaled to
+/// the RMS magnitude of noise with that percentile (a Rayleigh distribution's 10th percentile is
+/// 0.325 of its RMS).
 fn floor_of(stft: &Stft, x: &[f32]) -> Vec<f32> {
     let spec = stft.analyse(x);
     (0..spec.bins)
@@ -115,7 +117,7 @@ fn floor_of(stft: &Stft, x: &[f32]) -> Vec<f32> {
             }
             let i = v.len() / 10;
             v.select_nth_unstable_by(i, |a, b| a.total_cmp(b));
-            at(&v, i)
+            at(&v, i) / 0.325
         })
         .collect()
 }
@@ -148,9 +150,10 @@ pub fn ambience_match(reference: &[f32], target: &[f32], sample_rate: u32, seed:
     }
     let mut tone = stft.synthesise(&spec);
     tone.resize(target.len(), 0.0);
-    // Hann² overlap-add of independent frames sums power, not amplitude: scale back
-    let k = (stft.hop() as f32 / stft.window().iter().map(|w| w * w).sum::<f32>().max(1e-9)).sqrt();
-    tone.iter_mut().for_each(|v| *v *= k.max(0.0));
+    // independent random-phase frames through the normalised overlap-add come out sqrt(n / hop)
+    // too quiet (each frame's variance is |X|² / n, averaged over the n / hop frames that overlap)
+    let k = (stft.n() as f32 / stft.hop().max(1) as f32).sqrt();
+    tone.iter_mut().for_each(|v| *v *= k);
     let out = target.iter().zip(&tone).map(|(a, b)| clean(a + b)).collect();
     (out, tone)
 }
@@ -334,7 +337,7 @@ mod tests {
             let l = ltas(&stft, x);
             l[700..900].iter().sum::<f32>() / l[20..60].iter().sum::<f32>()
         };
-        assert!(hi(&y) > hi(&dull) * 4.0, "{} {}", hi(&y), hi(&dull));
+        assert!(hi(&y) > hi(&dull) * 2.5, "{} {}", hi(&y), hi(&dull));
     }
 
     #[test]

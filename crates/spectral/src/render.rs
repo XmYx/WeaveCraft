@@ -248,8 +248,10 @@ impl TimeMap {
             }
         }
         let (ls, lo) = points.last().copied().unwrap_or((0.0, 0.0));
-        let end = src_len.max(ls + 1.0);
-        points.push((end, lo + (end - ls)));
+        let end = src_len.max(ls);
+        if end > ls || points.len() < 2 {
+            points.push((end.max(ls + 1.0), lo + (end.max(ls + 1.0) - ls)));
+        }
         TimeMap { points }
     }
 
@@ -315,7 +317,7 @@ pub fn render_notes(x: &[f32], notes: &Notes) -> Vec<f32> {
                 *g = n.edit.sibilants;
             }
         }
-        let (s, e) = (n.start as f64 * hop, n.end as f64 * hop);
+        let (s, e) = ((n.start as f64 * hop).min(x.len() as f64), (n.end as f64 * hop).min(x.len() as f64));
         let to = s + n.edit.shift * f64::from(sr);
         anchors.push((s, to));
         anchors.push((e, to + (e - s) * n.edit.stretch));

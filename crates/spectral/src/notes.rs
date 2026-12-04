@@ -429,9 +429,8 @@ fn segment(tr: &Track) -> Vec<(usize, usize)> {
         let s = t;
         let mut e = t;
         while e < tr.len() {
-            if voiced(e) {
-                e += 1;
-            } else if (e..(e + bridge + 1).min(tr.len())).any(voiced) && (e..e + bridge).all(|k| k < tr.len()) {
+            // a voiced frame, or a short unvoiced gap with voicing right after it
+            if voiced(e) || ((e..(e + bridge + 1).min(tr.len())).any(voiced) && e + bridge <= tr.len()) {
                 e += 1;
             } else {
                 break;

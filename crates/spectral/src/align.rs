@@ -187,16 +187,14 @@ pub fn align(guide: &[f32], dub: &[f32], sample_rate: u32, opts: &Options) -> Ve
     let tight = if opts.tightness.is_finite() { opts.tightness.clamp(0.0, 1.0) } else { 1.0 };
     let hop = f64::from(sr) / FPS;
     let protected = |dub_s: f64| opts.protect.iter().any(|(a, b)| dub_s >= *a && dub_s <= *b);
-    // anchors every 50 ms of guide time: (dub source, guide output), blended toward the straight
-    // line by (1 - tightness), held straight through protected regions
-    let ratio = df.len() as f64 / gf.len() as f64;
+    // anchors every 50 ms of guide time: (dub source, guide output), blended toward the dub's own
+    // timing by (1 - tightness), held at a fixed offset through protected regions
     let mut anchors = Vec::new();
     let mut last_dub = -1.0f64;
     let mut offset: Option<f64> = None;
     for (g, d) in path.iter().copied().step_by(5) {
         let (gs, ds) = (g as f64 * hop, d as f64 * hop);
-        let straight = gs * ratio;
-        let mut src = ds * tight + straight * (1.0 - tight);
+        let mut src = ds * tight + gs * (1.0 - tight);
         if protected(src / f64::from(sr)) {
             let off = *offset.get_or_insert(src - gs);
             src = gs + off;

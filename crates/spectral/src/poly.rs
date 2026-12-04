@@ -93,8 +93,8 @@ fn multipitch(spec: &Spec, sr: u32) -> Vec<Vec<(f64, f32)>> {
     let mut env = vec![0.0f32; bins];
     for t in 0..spec.frames {
         // whiten: divide by a wide moving average so every register competes fairly
-        for k in 0..bins {
-            row[k] = at(&mags, t * bins + k);
+        for (k, r) in row.iter_mut().enumerate() {
+            *r = at(&mags, t * bins + k);
         }
         let w = 24usize;
         for (k, e) in env.iter_mut().enumerate() {

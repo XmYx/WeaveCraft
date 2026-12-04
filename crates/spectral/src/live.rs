@@ -126,6 +126,7 @@ struct Floor {
     slot: usize,
     count: usize,
     floor: Vec<f32>,
+    started: bool,
 }
 
 const U: usize = 8;
@@ -133,7 +134,15 @@ const V: usize = 12;
 
 impl Floor {
     fn new(bins: usize) -> Floor {
-        Floor { smooth: vec![0.0; bins], sub_min: vec![f32::MAX; bins], mins: vec![f32::MAX; U * bins], slot: 0, count: 0, floor: vec![1e-12; bins] }
+        Floor {
+            smooth: vec![0.0; bins],
+            sub_min: vec![f32::MAX; bins],
+            mins: vec![f32::MAX; U * bins],
+            slot: 0,
+            count: 0,
+            floor: vec![1e-12; bins],
+            started: false,
+        }
     }
 
     fn update(&mut self, power: impl Fn(usize) -> f32) {
@@ -141,9 +150,10 @@ impl Floor {
         for k in 0..bins {
             let p = power(k);
             let s = &mut self.smooth[k];
-            *s = 0.85 * *s + 0.15 * p;
+            *s = if self.started { 0.85 * *s + 0.15 * p } else { p };
             self.sub_min[k] = self.sub_min[k].min(*s);
         }
+        self.started = true;
         self.count += 1;
         if self.count >= V {
             self.count = 0;
@@ -290,7 +300,7 @@ impl Split {
                     *h = (at(re, k).powi(2) + at(im, k).powi(2)).sqrt();
                 }
             }
-            for k in 0..bins {
+            for (k, mk) in mask.iter_mut().enumerate().take(bins) {
                 scratch.clear();
                 for u in 0..H {
                     scratch.push(at(hist, u * bins + k));
@@ -302,7 +312,7 @@ impl Split {
                 }
                 let pm = crate::median(scratch);
                 let m = if hm * hm + pm * pm > 1e-20 { hm * hm / (hm * hm + pm * pm) } else { 0.5 };
-                mask[k] = m;
+                *mk = m;
                 if let (Some(a), Some(b)) = (re.get_mut(k), im.get_mut(k)) {
                     *a *= m;
                     *b *= m;

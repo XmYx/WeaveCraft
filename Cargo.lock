@@ -864,6 +864,8 @@ version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
 dependencies = [
  "craft-media",
+ "craft-xml",
+ "log",
  "thiserror 2.0.21",
 ]
 
@@ -1043,6 +1045,9 @@ dependencies = [
 name = "craft-media"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "craft-metadata"
@@ -5380,6 +5385,8 @@ dependencies = [
 name = "weavecraft"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
+ "craft-audio",
  "craft-behavior",
  "craft-fonts-build",
  "craft-host",
@@ -5399,16 +5406,20 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-spectral",
 ]
 
 [[package]]
 name = "weavecraft-cli"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
+ "craft-audio",
  "serde_json",
  "weavecraft-engine",
  "weavecraft-mcp",
  "weavecraft-nodes",
+ "weavecraft-spectral",
 ]
 
 [[package]]
@@ -5475,6 +5486,7 @@ dependencies = [
  "serde",
  "weavecraft-core",
  "weavecraft-graph",
+ "weavecraft-spectral",
 ]
 
 [[package]]
@@ -5484,6 +5496,16 @@ dependencies = [
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-nodes",
+]
+
+[[package]]
+name = "weavecraft-spectral"
+version = "0.1.0"
+dependencies = [
+ "craft-audio-dsp",
+ "serde",
+ "serde_json",
+ "weavecraft-core",
 ]
 
 [[package]]

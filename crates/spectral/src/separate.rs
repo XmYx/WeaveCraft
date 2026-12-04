@@ -240,7 +240,7 @@ fn wiener(a: f32, b: f32) -> f32 {
 }
 
 /// The predominant pitch of each frame by harmonic summation over `mags`, with its salience
-/// (0..1, the share of the frame's energy under 5 kHz its harmonics hold).
+/// (0..1, the share of the frame's energy between `fmin` and 5 kHz its harmonics hold).
 pub fn predominant(spec: &Spec, mags: &[f32], sr: u32, fmin: f64, fmax: f64) -> Vec<(f64, f32)> {
     let bins = spec.bins;
     let top = spec.bin(5000.0, sr).max(2);
@@ -248,7 +248,8 @@ pub fn predominant(spec: &Spec, mags: &[f32], sr: u32, fmin: f64, fmax: f64) -> 
     let mut out = Vec::with_capacity(spec.frames);
     for t in 0..spec.frames {
         let row = mags.get(t * bins..(t + 1) * bins).unwrap_or_default();
-        let total: f32 = row.iter().take(top).map(|m| m * m).sum();
+        let floor_bin = spec.bin(fmin * 0.9, sr);
+        let total: f32 = row.iter().take(top).skip(floor_bin).map(|m| m * m).sum();
         let mut best = (0.0f64, 0.0f32);
         for s in 0..=steps {
             let f0 = fmin * 2f64.powf(s as f64 / 36.0);
@@ -288,7 +289,8 @@ pub fn comb(spec: &Spec, sr: u32, f0: f64, lo: f64, hi: f64, row: &mut [f32]) {
         return;
     }
     let bin_hz = f64::from(sr) / spec.n.max(1) as f64;
-    let sigma = (f0 * 0.02 / bin_hz).max(0.7);
+    // at least the Hann window's main lobe, so a partial's whole peak is taken
+    let sigma = (f0 * 0.02 / bin_hz).max(1.2);
     for (k, v) in row.iter_mut().enumerate() {
         let f = k as f64 * bin_hz;
         if f < lo || f > hi {

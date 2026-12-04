@@ -123,7 +123,7 @@ pub fn isolate(
     let x = crate::clip(x, sr);
     let dialogue = match model {
         Some(m) => {
-            let out = m.run(&[x.clone()], sr, cancel)?;
+            let out = m.run(std::slice::from_ref(&x), sr, cancel)?;
             let s = out.into_iter().next().ok_or("the model gave no output")?;
             let k = if strength.is_finite() { strength.clamp(0.0, 1.0) } else { 1.0 };
             x.iter().enumerate().map(|(i, v)| clean(k * at(&s, i) + (1.0 - k) * v)).collect::<Vec<f32>>()

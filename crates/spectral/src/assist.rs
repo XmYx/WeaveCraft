@@ -221,7 +221,7 @@ pub fn diagnose(x: &[f32], sample_rate: u32) -> Vec<Finding> {
             fix: step("fx.deesser", &[("frequency", 6500.0), ("threshold", -24.0), ("reduction", 8.0)]),
         });
     }
-    let lufs = crate::matching::integrated(&[x.clone()], sr, crate::matching::Layout::Mono);
+    let lufs = crate::matching::integrated(std::slice::from_ref(&x), sr, crate::matching::Layout::Mono);
     if lufs.is_finite() && lufs < -30.0 {
         out.push(Finding {
             problem: Problem::Quiet,
@@ -267,11 +267,12 @@ fn ar_fit(x: &[f32], p: usize) -> Option<Vec<f64>> {
         if d.abs() < 1e-15 {
             return None;
         }
-        for r2 in 0..p {
+        let pivot = m[c].clone();
+        for (r2, row) in m.iter_mut().enumerate() {
             if r2 != c {
-                let f = m[r2][c] / d;
-                for k in c..=p {
-                    m[r2][k] -= f * m[c][k];
+                let f = row[c] / d;
+                for (v, pv) in row.iter_mut().zip(&pivot).skip(c) {
+                    *v -= f * pv;
                 }
             }
         }
@@ -302,11 +303,21 @@ pub fn declip(x: &[f32]) -> Vec<f32> {
             bwd.push(q.clamp(-4.0, 4.0) as f32);
         }
         let sign = at(&y, s).signum();
+        // a cubic through the run's edges with the slopes the signal enters and leaves with: on
+        // heavy clipping the prediction sees too much plateau, the cubic still finds the crest
+        let (y0, y1) = (at(&y, s.wrapping_sub(1)), at(&y, e));
+        let m0 = y0 - at(&y, s.wrapping_sub(2));
+        let m1 = at(&y, e + 1) - y1;
+        let h = (len + 1) as f32;
         for i in 0..len {
             let w = (i as f32 + 0.5) / len as f32;
             let f = at(&fwd, before.len() + i);
             let b = at(&bwd, after.len() + (len - 1 - i));
-            let mut v = f * (1.0 - w) + b * w;
+            let ar = f * (1.0 - w) + b * w;
+            let t = (i + 1) as f32 / h;
+            let (t2, t3) = (t * t, t * t * t);
+            let cubic = (2.0 * t3 - 3.0 * t2 + 1.0) * y0 + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * y1 + (t3 - t2) * h * m1;
+            let mut v = if (cubic * sign).abs() > (ar * sign).abs() && cubic * sign > 0.0 { cubic } else { ar };
             // the true signal was at least as loud as the clip level
             if v * sign < peak {
                 v = sign * peak;

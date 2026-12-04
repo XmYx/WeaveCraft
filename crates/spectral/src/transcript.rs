@@ -117,7 +117,8 @@ mod tests {
         assert_eq!(t.search("turn"), [(3, 3)]);
         assert_eq!(t.search("tu"), [(3, 3)]);
         assert!(t.search("  ").is_empty());
-        assert_eq!(t.span(0, 2), Some((1.0, 1.9)));
+        let (a, b) = t.span(0, 2).unwrap();
+        assert!((a - 1.0).abs() < 1e-9 && (b - 1.9).abs() < 1e-9);
         assert_eq!(t.text_in(2.4, 3.0), "then take");
         assert_eq!(t.word_at(1.95), Some(3));
     }

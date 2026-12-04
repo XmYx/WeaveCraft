@@ -38,7 +38,7 @@ fn notes_are_detected_selected_and_corrected_by_keys() {
     let mut h = harness();
     h.get_by_label("Notes").click();
     h.run();
-    h.get_by_label("Demo clip").click();
+    h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
     h.run();
     h.get_by_label("Detect notes").click();
     settle(&mut h);
@@ -69,7 +69,7 @@ fn notes_are_detected_selected_and_corrected_by_keys() {
 #[test]
 fn stems_separate_and_mute() {
     let mut h = harness();
-    h.get_by_label("Demo clip").click();
+    h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
     h.run();
     h.get_by_label("Separate").click();
     settle(&mut h);
