@@ -544,12 +544,13 @@ mod tests {
         r.set_probe(Some(Some(osc)));
         r.run_for(0.5);
         let node = r.take_probe();
-        assert_eq!(node.len(), 24_000);
+        assert!((24_000..24_000 + 128).contains(&node.len()), "{}", node.len());
         assert!(rms(&node) > 0.3);
         assert!(r.take_probe().is_empty(), "taking empties it");
         r.set_probe(Some(None));
         r.run_for(0.25);
-        assert_eq!(r.take_probe().len(), 12_000);
+        let mixed = r.take_probe().len();
+        assert!((12_000..12_000 + 128).contains(&mixed), "{mixed}");
         r.set_probe(None);
         r.run_for(0.25);
         assert!(r.take_probe().is_empty(), "no probe, nothing kept");

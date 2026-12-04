@@ -84,6 +84,7 @@ impl SpectralView {
         &self.clip
     }
 
+    #[cfg(test)]
     pub fn columns(&self) -> &[Column] {
         &self.cols
     }

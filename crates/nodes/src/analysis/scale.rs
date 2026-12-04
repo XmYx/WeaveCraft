@@ -53,7 +53,7 @@ impl FreqScale {
     pub fn unwarp(self, v: f64) -> f64 {
         let raw = if v.is_finite() { v } else { 0.0 };
         // held to what every scale can exponentiate without overflowing
-        let v = raw.clamp(-1000.0, 1000.0);
+        let v = raw.clamp(-5000.0, 5000.0);
         match self {
             FreqScale::Linear => raw.clamp(0.0, 1.0e6),
             FreqScale::Log => v.min(20.0).exp(),

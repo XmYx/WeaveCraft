@@ -121,7 +121,13 @@ fn playing_runs_the_engine_and_fills_the_preview() {
 }
 
 fn spectral_playing(light: bool) -> Harness<'static, WeaveApp> {
-    harness(Cli { workspace: Some(Workspace::Spectral), template: Some("spectral".into()), play: true, light, ..Cli::default() })
+    // a playing graph repaints every frame, so this steps instead of running to a rest
+    let cli = Cli { workspace: Some(Workspace::Spectral), template: Some("spectral".into()), play: true, light, ..Cli::default() };
+    let app = WeaveApp::with_context(&egui::Context::default(), cli);
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.step();
+    h
 }
 
 #[test]

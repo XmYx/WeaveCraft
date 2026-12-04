@@ -37,6 +37,8 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
     let mut source = app.spectral.source;
     let mut follow = app.spectral.follow;
     let mut clear = false;
+    let full = app.spectral.is_full();
+    let pal = app.theme.palette(app.light);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().slider_width = 84.0;
         let shown = match source {
@@ -69,6 +71,9 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::Slider::new(&mut window, 1.0..=60.0).logarithmic(true).suffix(" s").text(tl!("Window")));
         ui.checkbox(&mut follow, tl!("Follow")).on_hover_text(tl!("Keep the newest sound at the right edge"));
         clear = ui.button(tl!("Clear")).on_hover_text(tl!("Forget the recording and start a new one")).clicked();
+        if full {
+            ui.label(egui::RichText::new(tl!("Recording stopped at two minutes")).color(pal.weak));
+        }
     });
     if display != app.spectral.display {
         app.spectral.set_display(display);
@@ -218,12 +223,12 @@ pub fn loudness_panel(app: &mut WeaveApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(unit).color(pal.weak));
             ui.end_row();
         };
-        row(&tl!("Momentary"), loudness::text(r.momentary), "LUFS");
-        row(&tl!("Short-term"), loudness::text(r.short_term), "LUFS");
-        row(&tl!("Integrated"), loudness::text(r.integrated), "LUFS");
-        row(&tl!("Loudness range"), format!("{:.1}", r.range), "LU");
-        row(&tl!("True peak"), loudness::text(r.true_peak), "dBTP");
-        row(&tl!("Sample peak"), loudness::text(r.sample_peak), "dBFS");
+        row(tl!("Momentary"), loudness::text(r.momentary), "LUFS");
+        row(tl!("Short-term"), loudness::text(r.short_term), "LUFS");
+        row(tl!("Integrated"), loudness::text(r.integrated), "LUFS");
+        row(tl!("Loudness range"), format!("{:.1}", r.range), "LU");
+        row(tl!("True peak"), loudness::text(r.true_peak), "dBTP");
+        row(tl!("Sample peak"), loudness::text(r.sample_peak), "dBFS");
     });
     ui.add_space(6.0);
     bar(ui, &pal, r.momentary, target.lufs);
