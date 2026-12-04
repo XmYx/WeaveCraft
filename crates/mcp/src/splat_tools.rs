@@ -113,6 +113,36 @@ pub fn list() -> Vec<Value> {
             Effect::Files,
         ),
         tool(
+            "splat_measure",
+            "Measure in the splat scene",
+            "Distance, path length and (for three points) the angle at the middle point, for points you give, in scene units and in metres once the scene has been scaled.",
+            object(
+                json!({"points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "minItems": 2, "maxItems": 64, "description": "Two or more points [x, y, z]"}}),
+                &["points"],
+            ),
+            Effect::ReadOnly,
+        ),
+        tool(
+            "splat_collision",
+            "Export collision voxels",
+            "Voxelize the drawn splats and write a .wcvx file with the solid cells and the walkable columns (a standable surface with head room), for walkable published scenes.",
+            object(
+                json!({"path": string("Where to write (.wcvx)"), "cell": n("Cell size in scene units (metres once scaled), default 0.1"), "agent_height": n("Head room needed, default 1.7"), "min_splats": n("Splats a cell needs to be solid, default 2")}),
+                &["path"],
+            ),
+            Effect::Files,
+        ),
+        tool(
+            "splat_web",
+            "Export web viewer",
+            "Write a standalone HTML page that views the scene in a browser: orbit, turntable, a tour through the saved cameras, notes as labels, and three levels of detail that load one after the other.",
+            object(
+                json!({"path": string("Where to write (.html)"), "title": string("The page title"), "max_splats": n("Most splats in the page, default 1000000")}),
+                &["path"],
+            ),
+            Effect::Files,
+        ),
+        tool(
             "splat_render",
             "Render splat scene",
             "Render the scene to a PNG from an orbit camera framed on the scene (or at the given angles).",
@@ -209,8 +239,67 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
             }
         }
         "splat_render" => render(s, args),
+        "splat_measure" => measure(s, args),
+        "splat_collision" => collision(s, args),
+        "splat_web" => web(s, args),
         _ => return None,
     })
+}
+
+fn point(v: &Value) -> Option<[f32; 3]> {
+    let a = v.as_array()?;
+    let p: Vec<f32> = a.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).map(|x| x as f32).collect();
+    (a.len() == 3 && p.len() == 3).then(|| [p[0], p[1], p[2]])
+}
+
+fn measure(s: &mut SplatState, args: &Value) -> Value {
+    let points: Option<Vec<[f32; 3]>> =
+        args.get("points").and_then(Value::as_array).filter(|a| (2..=64).contains(&a.len())).and_then(|a| a.iter().map(point).collect());
+    let Some(points) = points else { return err("`points` needs 2 to 64 points, each [x, y, z]") };
+    let metres = s.session.scene.in_metres;
+    let total = weavecraft_splat::measure::path_length(&points);
+    let angle = (points.len() == 3).then(|| weavecraft_splat::measure::angle_deg(points[0], points[1], points[2])).flatten();
+    ok(json!({
+        "length": total,
+        "text": weavecraft_splat::measure::format_length(total, metres),
+        "in_metres": metres,
+        "segments": points.windows(2).map(|w| weavecraft_splat::measure::distance(w[0], w[1])).collect::<Vec<_>>(),
+        "angle_deg": angle,
+    }))
+}
+
+fn collision(s: &mut SplatState, args: &Value) -> Value {
+    let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` is required") };
+    let num = |k: &str| args.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+    let mut o = weavecraft_splat::voxel::Options::default();
+    if let Some(v) = num("cell") {
+        o.cell = v as f32;
+    }
+    if let Some(v) = num("agent_height") {
+        o.agent_height = v as f32;
+    }
+    if let Some(v) = num("min_splats") {
+        o.min_splats = v.clamp(1.0, 255.0) as u32;
+    }
+    match weavecraft_splat::voxel::export(&s.session.scene, &o, Path::new(path)) {
+        Ok(d) => ok(json!({"written": path, "dims": d.dims, "solid_cells": d.solid, "walkable_columns": d.walkable, "cell": o.cell})),
+        Err(e) => err(e),
+    }
+}
+
+fn web(s: &mut SplatState, args: &Value) -> Value {
+    let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` is required") };
+    let mut o = weavecraft_splat::web::WebOptions::default();
+    if let Some(t) = args.get("title").and_then(Value::as_str) {
+        o.title = t.chars().take(120).collect();
+    }
+    if let Some(n) = args.get("max_splats").and_then(Value::as_u64) {
+        o.max_splats = n as usize;
+    }
+    match weavecraft_splat::web::export(&s.session.scene, &o, Path::new(path)) {
+        Ok(bytes) => ok(json!({"written": path, "bytes": bytes})),
+        Err(e) => err(e),
+    }
 }
 
 fn render(s: &mut SplatState, args: &Value) -> Value {
@@ -308,6 +397,29 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_measures_aligns_and_publishes() {
+        let mut s = state();
+        let r = parsed(&call(&mut s, "splat_measure", &json!({"points": [[0, 0, 0], [3, 4, 0]]})).unwrap());
+        assert_eq!((r["length"].as_f64(), r["in_metres"].as_bool()), (Some(5.0), Some(false)));
+        let r = parsed(&call(&mut s, "splat_measure", &json!({"points": [[1, 0, 0], [0, 0, 0], [0, 1, 0]]})).unwrap());
+        assert!((r["angle_deg"].as_f64().unwrap() - 90.0).abs() < 1e-3);
+        call(&mut s, "splat_apply", &json!({"command": {"cmd": "set_scale", "from": [0, 0, 0], "to": [1, 0, 0], "length": 2.5}})).unwrap();
+        call(&mut s, "splat_apply", &json!({"command": {"cmd": "add_note", "pos": [1, 1, 0], "text": "Window"}})).unwrap();
+        let r = parsed(&call(&mut s, "splat_measure", &json!({"points": [[0, 0, 0], [1, 0, 0]]})).unwrap());
+        assert_eq!(r["text"], "1.00 m");
+        let dir = std::env::temp_dir();
+        let html = dir.join(format!("weavecraft-mcp-web-{}.html", std::process::id()));
+        let r = call(&mut s, "splat_web", &json!({"path": html.display().to_string(), "title": "Hall"})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert!(std::fs::read_to_string(&html).unwrap().contains("<title>Hall</title>"));
+        let vox = dir.join(format!("weavecraft-mcp-vox-{}.wcvx", std::process::id()));
+        let r = call(&mut s, "splat_collision", &json!({"path": vox.display().to_string(), "cell": 0.5, "min_splats": 1})).unwrap();
+        assert!(parsed(&r)["solid_cells"].as_u64().unwrap() > 0, "{r}");
+        std::fs::remove_file(&html).unwrap();
+        std::fs::remove_file(&vox).unwrap();
+    }
+
+    #[test]
     fn an_agent_renders_the_scene_and_bad_input_is_an_error() {
         let mut s = state();
         let png = std::env::temp_dir().join(format!("weavecraft-mcp-splat-{}.png", std::process::id()));
@@ -325,6 +437,11 @@ mod tests {
             ("splat_export", json!({"path": "/nonexistent-dir/x.ply"})),
             ("splat_open", json!({"path": "/nonexistent.ply"})),
             ("splat_undo", json!({})),
+            ("splat_measure", json!({"points": [[0, 0, 0]]})),
+            ("splat_measure", json!({"points": [[0, 0, 0], [1, "x", 0]]})),
+            ("splat_collision", json!({"path": "/nonexistent-dir/x.wcvx"})),
+            ("splat_collision", json!({"path": "/tmp/x.wcvx", "cell": 0})),
+            ("splat_web", json!({"path": "/nonexistent-dir/x.html"})),
         ] {
             assert!(failed(&call(&mut s, tool, &args).unwrap()), "{tool} {args}");
         }

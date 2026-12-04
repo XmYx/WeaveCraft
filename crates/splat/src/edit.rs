@@ -163,6 +163,13 @@ impl Command {
             Command::SetOpacity { .. } => "Change Opacity",
             Command::AddCamera { .. } => "Add Camera",
             Command::RemoveCamera { .. } => "Remove Camera",
+            Command::AddNote { .. } => "Add Note",
+            Command::RemoveNote { .. } => "Remove Note",
+            Command::SetScale { .. } => "Set Scale",
+            Command::LevelGround { .. } => "Level Ground",
+            Command::SetOrigin { .. } => "Set Origin",
+            Command::SetLocation { .. } => "Set Location",
+            Command::ClearLocation => "Clear Location",
         }
     }
 
@@ -287,7 +294,84 @@ impl Command {
                 s.cameras.remove(*index);
                 Ok(applied(1))
             }
+            Command::AddNote { pos, text } => {
+                if s.annotations.len() >= crate::scene::MAX_NOTES {
+                    return Err(SplatError::Invalid("too many notes"));
+                }
+                let text: String = text.chars().filter(|c| !c.is_control() || *c == '\n').take(500).collect();
+                if text.trim().is_empty() {
+                    return Err(SplatError::Invalid("a note needs some text"));
+                }
+                s.annotations.push(crate::scene::Annotation { pos: math::fin3(*pos), text });
+                Ok(applied(1))
+            }
+            Command::RemoveNote { index } => {
+                if *index >= s.annotations.len() {
+                    return Err(SplatError::Invalid("no such note"));
+                }
+                s.annotations.remove(*index);
+                Ok(applied(1))
+            }
+            Command::SetScale { from, to, length } => {
+                let d = math::len(math::sub(*to, *from));
+                if !(d.is_finite() && d > 1e-9) || !(length.is_finite() && *length > 0.0) {
+                    return Err(SplatError::Invalid("pick two different points and give a length above zero"));
+                }
+                let k = length / d;
+                if !(1e-6..=1e6).contains(&k) {
+                    return Err(SplatError::Invalid("that scale is out of range"));
+                }
+                map_scene(s, math::IDENTITY, k, [0.0; 3]);
+                s.in_metres = true;
+                Ok(applied(s.splat_count()))
+            }
+            Command::LevelGround { points } => {
+                let n = math::unit(math::cross(math::sub(points[1], points[0]), math::sub(points[2], points[0])))
+                    .ok_or(SplatError::Invalid("the three points lie in a line"))?;
+                let up = if n[1] < 0.0 { math::scale(n, -1.0) } else { n };
+                let r = math::between(up, [0.0, 1.0, 0.0]);
+                let t = math::scale(math::mul_vec(r, points[0]), -1.0);
+                map_scene(s, r, 1.0, t);
+                Ok(applied(s.splat_count()))
+            }
+            Command::SetOrigin { pos } => {
+                if pos.iter().any(|v| !v.is_finite()) {
+                    return Err(SplatError::Invalid("the point must be finite"));
+                }
+                map_scene(s, math::IDENTITY, 1.0, math::scale(*pos, -1.0));
+                Ok(applied(s.splat_count()))
+            }
+            Command::SetLocation { lat, lon, alt } => {
+                if !(lat.is_finite() && lon.is_finite() && alt.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0) {
+                    return Err(SplatError::Invalid("latitude is within 90°, longitude within 180°"));
+                }
+                s.geo = Some(crate::scene::GeoAnchor { lat: *lat, lon: *lon, alt: *alt });
+                Ok(applied(1))
+            }
+            Command::ClearLocation => {
+                s.geo = None;
+                Ok(applied(1))
+            }
         }
+    }
+}
+
+/// Moves everything in the scene — splats, notes and cameras: `p' = k·R·p + t`.
+fn map_scene(s: &mut Scene, r: M3, k: f32, t: V3) {
+    for i in 0..s.objects.len() {
+        if let Ok(o) = s.object_mut(i) {
+            let all: Vec<usize> = (0..o.len()).collect();
+            similarity(o, &all, [0.0; 3], r, k, t);
+        }
+    }
+    let q = math::mat_to_quat(r);
+    let go = |p: V3| math::add(math::scale(math::mul_vec(r, p), k), t);
+    for a in &mut s.annotations {
+        a.pos = go(a.pos);
+    }
+    for c in &mut s.cameras {
+        c.pos = go(c.pos);
+        c.rot = normalize(math::quat_mul(q, c.rot));
     }
 }
 
@@ -637,6 +721,49 @@ mod tests {
         assert_eq!((at, s.scene.objects.len()), (1, 2));
         assert_eq!(s.undo(), Some("Add Object"));
         assert_eq!(s.scene.objects.len(), 1);
+    }
+
+    #[test]
+    fn scale_ground_and_origin_place_the_scene_in_the_world() {
+        let mut s = session();
+        s.apply(&Command::AddNote { pos: [3.0, 0.0, 0.0], text: "Door".into() }).unwrap();
+        s.apply(&Command::AddCamera { name: "A".into(), pos: [0.0, 0.0, 3.0], rot: [1.0, 0.0, 0.0, 0.0], fov_deg: 50.0 }).unwrap();
+        // a known 1.5 unit step is really 3 m: everything doubles
+        s.apply(&Command::SetScale { from: [0.0; 3], to: [1.5, 0.0, 0.0], length: 3.0 }).unwrap();
+        assert!(s.scene.in_metres);
+        assert_eq!(s.scene.objects[0].cloud.pos[63], [6.0, 6.0, 6.0]);
+        assert!((s.scene.objects[0].cloud.scale[0][0] - 0.2).abs() < 1e-6);
+        assert_eq!((s.scene.annotations[0].pos, s.scene.cameras[0].pos), ([6.0, 0.0, 0.0], [0.0, 0.0, 6.0]));
+        assert!(s.apply(&Command::SetScale { from: [1.0; 3], to: [1.0; 3], length: 1.0 }).is_err());
+        assert!(s.apply(&Command::SetScale { from: [0.0; 3], to: [1.0; 3], length: -1.0 }).is_err());
+        // a tilted floor made level: tip the scene, then level it from three points that were on the floor
+        let mut tilted = session();
+        tilted.apply(&Command::Select { object: 0, shape: Shape::All, mode: Mode::Replace }).unwrap();
+        tilted.apply(&Command::Transform { object: 0, translate: [0.0, 5.0, 0.0], rotate_deg: [30.0, 0.0, 12.0], scale: 1.0 }).unwrap();
+        let on_floor: Vec<V3> = [0usize, 3 * 16, 3].iter().map(|i| tilted.scene.objects[0].cloud.pos[*i]).collect();
+        tilted.apply(&Command::LevelGround { points: [on_floor[0], on_floor[1], on_floor[2]] }).unwrap();
+        let pos = &tilted.scene.objects[0].cloud.pos;
+        assert!(pos[0].iter().all(|v| v.abs() < 1e-4), "the first point is the origin: {:?}", pos[0]);
+        assert!(pos[3 * 16][1].abs() < 1e-3 && pos[3][1].abs() < 1e-3, "the floor is level: {:?} {:?}", pos[3 * 16], pos[3]);
+        assert!(tilted.apply(&Command::LevelGround { points: [[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]] }).is_err());
+        // origin and location
+        tilted.apply(&Command::SetOrigin { pos: [1.0, 0.0, 0.0] }).unwrap();
+        assert!((pos_x(&tilted) + 1.0).abs() < 1e-3);
+        tilted.apply(&Command::SetLocation { lat: 47.5, lon: 19.0, alt: 100.0 }).unwrap();
+        assert!(tilted.scene.geo.is_some());
+        assert!(tilted.apply(&Command::SetLocation { lat: 99.0, lon: 0.0, alt: 0.0 }).is_err());
+        tilted.apply(&Command::ClearLocation).unwrap();
+        assert!(tilted.scene.geo.is_none());
+        // notes
+        assert!(s.apply(&Command::AddNote { pos: [0.0; 3], text: " \n".into() }).is_err());
+        assert!(s.apply(&Command::RemoveNote { index: 3 }).is_err());
+        s.apply(&Command::RemoveNote { index: 0 }).unwrap();
+        assert!(s.scene.annotations.is_empty());
+        assert_eq!(s.undo(), Some("Remove Note"));
+    }
+
+    fn pos_x(s: &Session) -> f32 {
+        s.scene.objects[0].cloud.pos[0][0]
     }
 
     #[test]

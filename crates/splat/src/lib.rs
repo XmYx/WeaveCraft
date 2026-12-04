@@ -11,8 +11,11 @@
 pub mod demo;
 pub mod edit;
 pub mod math;
+pub mod measure;
 pub mod scene;
 pub mod view;
+pub mod voxel;
+pub mod web;
 
 use std::path::Path;
 
@@ -37,17 +40,36 @@ pub enum SplatError {
     Io(String),
 }
 
-/// Opens a PLY, compressed PLY or SPZ file as a scene of one object named after the file.
+/// Opens a PLY, compressed PLY or SPZ file as a scene of one object named after the file, with
+/// the notes, cameras and location saved beside it (see [`export`]) when there are any.
 pub fn open(path: &Path) -> Result<Scene, SplatError> {
     let cloud = weavecraft_splat_format::read_file(path)?;
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Scene");
-    Ok(Scene::from_cloud(name, cloud))
+    let mut scene = Scene::from_cloud(name, cloud);
+    if let Ok(text) = std::fs::read_to_string(measure::sidecar_path(path)) {
+        // a notes file that cannot be read is left alone: the scene still opens
+        if measure::apply_sidecar(&mut scene, &text).is_err() {
+            scene.annotations.clear();
+        }
+    }
+    Ok(scene)
 }
 
 /// Writes the scene's drawn splats (visible objects, hidden splats left out) in the format the
 /// file name asks for (`.ply`, `.compressed.ply`, `.spz`).
+///
+/// Notes, cameras and the real-world location are saved beside it as `<file>.notes.json`, in the
+/// same (aligned) coordinates as the exported splats, and read back by [`open`].
 pub fn export(scene: &Scene, path: &Path) -> Result<Format, SplatError> {
-    Ok(weavecraft_splat_format::write_file(&scene.to_cloud(), path)?)
+    let format = weavecraft_splat_format::write_file(&scene.to_cloud(), path)?;
+    let notes = measure::sidecar_path(path);
+    if scene.annotations.is_empty() && scene.cameras.is_empty() && scene.geo.is_none() && !scene.in_metres {
+        // nothing to keep: an old notes file for this name would now be wrong
+        let _ = std::fs::remove_file(&notes);
+    } else {
+        std::fs::write(&notes, measure::sidecar_json(scene)).map_err(|e| SplatError::Io(format!("{}: {e}", notes.display())))?;
+    }
+    Ok(format)
 }
 
 /// Writes only the selected splats.
@@ -80,6 +102,18 @@ mod tests {
             assert_eq!(back.splat_count(), 75, "{file}: the hidden splats stay out");
             std::fs::remove_file(&path).unwrap();
         }
+        // notes, cameras and the scale go beside the file and come back with it
+        let mut noted = Session::new(Scene::from_cloud("t", scene::testing::grid(2)));
+        noted.apply(&Command::AddNote { pos: [1.0, 1.0, 1.0], text: "Corner".into() }).unwrap();
+        noted.apply(&Command::SetScale { from: [0.0; 3], to: [1.0, 0.0, 0.0], length: 2.0 }).unwrap();
+        let path = temp("noted.spz");
+        export(&noted.scene, &path).unwrap();
+        let back = open(&path).unwrap();
+        assert_eq!((back.annotations.len(), back.in_metres), (1, true));
+        assert_eq!(back.annotations[0].pos, [2.0, 2.0, 2.0]);
+        export(&Scene::from_cloud("t", scene::testing::grid(2)), &path).unwrap();
+        assert!(open(&path).unwrap().annotations.is_empty(), "the stale notes file is gone");
+        std::fs::remove_file(&path).unwrap();
         assert!(open(&temp("missing.ply")).is_err());
         assert!(export_selection(&s.scene, &temp("none.ply")).is_err());
     }
