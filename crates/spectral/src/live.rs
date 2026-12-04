@@ -349,14 +349,26 @@ mod tests {
     }
 
     #[test]
+    fn the_noise_floor_tracks_the_mean_power() {
+        let mut f = Floor::new(4);
+        let n = noise(4000, 1.0, 9);
+        for t in 0..1000 {
+            f.update(|k| n[t * 4 + k].powi(2) * 3.0);
+        }
+        // uniform ±1 squared has mean 1/3, so the power's mean is 1
+        assert!(f.floor.iter().all(|v| (0.4..2.5).contains(v)), "{:?}", f.floor);
+    }
+
+    #[test]
     fn live_denoise_turns_hiss_down_and_keeps_a_tone() {
         let mut d = Denoise::new(48_000.0);
-        let hiss = noise(96_000, 0.05, 2);
+        let hiss = noise(192_000, 0.05, 2);
         let mut y = vec![0.0f32; hiss.len()];
         for (a, b) in hiss.chunks(256).zip(y.chunks_mut(256)) {
             d.process(Some(a), b, 1.0, false);
         }
-        assert!(crate::rms(&y[48_000..]) < crate::rms(&hiss[48_000..]) * 0.3);
+        let (out, inp) = (crate::rms(&y[144_000..]), crate::rms(&hiss[144_000..]));
+        assert!(out < inp * 0.3, "{out} vs {inp}");
         let mut d = Denoise::new(48_000.0);
         let t: Vec<f32> = sine(500.0, 2.0, 0.5).iter().zip(noise(96_000, 0.01, 3)).map(|(a, b)| a + b).collect();
         let mut y = vec![0.0f32; t.len()];

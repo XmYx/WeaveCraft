@@ -22,8 +22,9 @@ fn harness() -> Harness<'static, WeaveApp> {
 
 /// Runs frames until the clip job is done.
 fn settle(h: &mut Harness<'static, WeaveApp>) {
+    // the spinner repaints while a job runs, so step frame by frame until it is done
     for _ in 0..3000 {
-        h.run();
+        h.step();
         if h.state().clip.busy().is_none() {
             h.run();
             return;
@@ -71,7 +72,7 @@ fn stems_separate_and_mute() {
     let mut h = harness();
     h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
     h.run();
-    h.get_by_label("Separate").click();
+    h.query_all_by_label("Separate").next().expect("the separate button").click();
     settle(&mut h);
     assert_eq!(h.state().clip.stems.as_ref().map(|s| s.stems.len()), Some(4));
     assert!(h.query_all_by_label("Vocals lane").next().is_some());

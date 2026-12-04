@@ -29,9 +29,10 @@ pub fn clip_bar(app: &mut WeaveApp, ui: &mut Ui) {
     if busy {
         ui.ctx().request_repaint();
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let l = ui.label(tl!("Clip file")).id;
-        ui.add(egui::TextEdit::singleline(&mut app.clip.path).hint_text(tl!("Path to an audio file")).desired_width(240.0)).labelled_by(l);
+        let w = (ui.available_width() - 60.0).clamp(80.0, 240.0);
+        ui.add(egui::TextEdit::singleline(&mut app.clip.path).hint_text(tl!("Path to an audio file")).desired_width(w)).labelled_by(l);
         if ui.button(tl!("Open clip")).clicked() && !app.clip.path.trim().is_empty() {
             let p = std::path::PathBuf::from(app.clip.path.trim());
             app.clip.open(&p);
@@ -174,7 +175,7 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
             let (a, b) = (x_of(*s as f64 / fps), x_of(*t as f64 / fps));
             painter.rect_filled(Rect::from_min_max(pos2(a, rect.bottom() - 6.0), pos2(b, rect.bottom() - 2.0)), 1.0, pal.weak);
         }
-        let id = ui.id().with(("note", n.id));
+        let id = egui::Id::new(("weavecraft-note", n.id));
         let nr = ui.interact(r, id, Sense::click());
         let label = format!("{} {}, {:.2} s", tl!("Note"), note_name(n.pitch + e.pitch), start);
         nr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, n.active, label.clone()));
