@@ -60,7 +60,16 @@ const LAYERS: &[(&str, &[&str])] = &[
     ),
     (
         "weavecraft-media",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
     ),
     (
         "weavecraft-engine",
