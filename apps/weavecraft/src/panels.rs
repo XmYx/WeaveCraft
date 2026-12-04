@@ -97,7 +97,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             // The text being typed lives in egui's memory until focus leaves the field; then it
             // becomes one undo step.
             let current = node.texts.get(&t.key).cloned().unwrap_or_else(|| t.default.to_string());
-            let mem = egui::Id::new(("weavecraft-text-param", id.0, t.key.as_str()));
+            let mem = ui.id().with(("weavecraft-text-param", id.0, t.key.as_str()));
             let mut buf = ui.data_mut(|d| d.get_temp::<String>(mem)).unwrap_or_else(|| current.clone());
             let label = ui.label(tl!(t.label.as_str()));
             let edit = if t.multiline { egui::TextEdit::multiline(&mut buf).desired_rows(3) } else { egui::TextEdit::singleline(&mut buf) };
