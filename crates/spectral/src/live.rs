@@ -209,11 +209,14 @@ impl Denoise {
         self.stream.process(input, output, |re, im| {
             floor.update(|k| at(re, k).powi(2) + at(im, k).powi(2));
             let (lo, hi) = ((300.0 / bin_hz) as usize, ((3400.0 / bin_hz) as usize).max(1));
-            let mut snr = 0.0f32;
+            // speech is present when the voice band holds clearly more power than its floor (a
+            // power ratio, so a few strong partials count as much as broadband energy)
+            let (mut power, mut noise) = (0.0f32, 0.0f32);
             for k in lo..hi.min(bins) {
-                snr += (at(re, k).powi(2) + at(im, k).powi(2)) / floor.floor[k];
+                power += at(re, k).powi(2) + at(im, k).powi(2);
+                noise += floor.floor[k];
             }
-            let speech = snr / (hi.min(bins).saturating_sub(lo)).max(1) as f32 > 3.0;
+            let speech = power > noise * 2.0;
             for k in 0..bins {
                 let p = at(re, k).powi(2) + at(im, k).powi(2);
                 let gamma = (p / floor.floor[k]).min(1e6);

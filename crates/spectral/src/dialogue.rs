@@ -41,8 +41,10 @@ pub fn mask(spec: &Spec, sr: u32, strength: f32) -> Vec<f32> {
         } else {
             row.iter_mut().for_each(|v| *v = 0.0);
         }
-        let band_snr: f32 = (lo..hi).map(|k| at(&power, t * bins + k) / at(&noise, t * bins + k).max(1e-20)).sum::<f32>() / (hi - lo).max(1) as f32;
-        let speech = voiced || band_snr > 3.0;
+        // band power against band floor, so a few strong partials count as much as broadband energy
+        let band_p: f32 = (lo..hi).map(|k| at(&power, t * bins + k)).sum();
+        let band_n: f32 = (lo..hi).map(|k| at(&noise, t * bins + k)).sum();
+        let speech = voiced || band_p > band_n.max(1e-20) * 2.0;
         for k in 0..bins {
             let i = t * bins + k;
             let gamma = (at(&power, i) / at(&noise, i).max(1e-20)).min(1e6);
