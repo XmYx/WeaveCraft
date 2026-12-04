@@ -292,7 +292,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             _ => spectral::run(args.get(1..).unwrap_or_default()).map(|()| 0),
         },
         Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])).map(|()| 0),
-        Some("splat-train") => splat::train(args.get(1..).unwrap_or(&[])),
+        Some("splat-train") => splat::train(args.get(1..).unwrap_or(&[])).map(|()| 0),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(0)

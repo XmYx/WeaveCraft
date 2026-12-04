@@ -197,7 +197,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                     ui.radio_value(&mut c.preset, p, name);
                 }
             });
-            labelled_value(ui, &tl!("Iterations"), &mut c.iterations, 100..=200_000);
+            labelled_value(ui, tl!("Iterations"), &mut c.iterations, 100..=200_000);
             ui.horizontal(|ui| {
                 ui.label(tl!("Background"));
                 for (k, name) in [tl!("Black"), tl!("White"), tl!("Learned"), tl!("Sky")].into_iter().enumerate() {
@@ -219,7 +219,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 ctl.set_strategy(c.strategy);
             }
         });
-        if labelled_value(ui, &tl!("Splat budget"), &mut c.budget, 1000..=30_000_000).changed()
+        if labelled_value(ui, tl!("Splat budget"), &mut c.budget, 1000..=30_000_000).changed()
             && let Some(ctl) = &control
         {
             ctl.set_budget(c.budget);
