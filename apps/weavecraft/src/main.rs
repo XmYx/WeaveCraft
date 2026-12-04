@@ -9,14 +9,20 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod clip;
 mod dialogs;
 mod dock;
 mod foley_panels;
 mod framework;
 mod graph_view;
 mod live_panels;
+mod notes_view;
 mod panels;
+mod panels;
+#[cfg(test)]
+mod spectral_ui_tests;
 mod state;
+mod stems_view;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
@@ -33,6 +39,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --clip <FILE>        open an audio file as the Spectral workspace's clip
   --help               this text
 ";
 
@@ -48,6 +55,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// An audio file for the Spectral workspace.
+    pub clip: Option<PathBuf>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
@@ -65,6 +74,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => cli.file = Some(PathBuf::from(a)),
         }

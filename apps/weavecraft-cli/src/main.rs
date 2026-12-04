@@ -24,6 +24,7 @@
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
+//! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
 //! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
 //!                                                 4D splat clips: inspect, render a time, bake edits,
 //!                                                 simplify with similarity checks, mix spatial audio
@@ -40,6 +41,8 @@ use std::process::ExitCode;
 use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
+
+mod spectral;
 
 /// The longest offline render, in seconds.
 const MAX_RENDER_SECONDS: f64 = 600.0;
@@ -60,6 +63,7 @@ const USAGE: &str = "usage:
                             [--stop-file F] [--wav out.wav] [--png out.png]
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
+  weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
   weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
@@ -224,6 +228,13 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
+        Some("spectral") => match args.get(1).map(String::as_str) {
+            None | Some("help" | "--help") => {
+                print!("{}", spectral::USAGE);
+                Ok(0)
+            }
+            _ => spectral::run(args.get(1..).unwrap_or_default()).map(|()| 0),
+        },
         Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])).map(|()| 0),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
