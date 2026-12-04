@@ -311,10 +311,8 @@ pub fn to_image(format: PixelFormat, width: u32, height: u32, bytes: &[u8]) -> O
             }
             let mut img = Image::new(dw, dh);
             let rgba = decoded.to_rgba8();
-            for (d, s) in img.px.iter_mut().zip(rgba.chunks_exact(4)) {
-                if let [r, g, b, a] = s {
-                    *d = [lin[usize::from(*r)], lin[usize::from(*g)], lin[usize::from(*b)], f32::from(*a) / 255.0];
-                }
+            for (d, [r, g, b, a]) in img.px.iter_mut().zip(rgba.as_chunks::<4>().0) {
+                *d = [lin[usize::from(*r)], lin[usize::from(*g)], lin[usize::from(*b)], f32::from(*a) / 255.0];
             }
             Some(img)
         }
@@ -323,11 +321,9 @@ pub fn to_image(format: PixelFormat, width: u32, height: u32, bytes: &[u8]) -> O
                 return None;
             }
             let mut img = Image::new(width, height);
-            for (out, quad) in img.px.chunks_exact_mut(2).zip(bytes.chunks_exact(4)) {
-                if let ([a, b], [y0, u, y1, v]) = (out, quad) {
-                    *a = px8(yuv(*y0, *u, *v));
-                    *b = px8(yuv(*y1, *u, *v));
-                }
+            for ([a, b], [y0, u, y1, v]) in img.px.as_chunks_mut::<2>().0.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                *a = px8(yuv(*y0, *u, *v));
+                *b = px8(yuv(*y1, *u, *v));
             }
             Some(img)
         }
@@ -361,10 +357,8 @@ pub fn to_image(format: PixelFormat, width: u32, height: u32, bytes: &[u8]) -> O
             }
             let bgr = format == PixelFormat::Bgr;
             let mut img = Image::new(width, height);
-            for (d, s) in img.px.iter_mut().zip(bytes.chunks_exact(3)) {
-                if let [r, g, b] = s {
-                    *d = if bgr { px8([*b, *g, *r]) } else { px8([*r, *g, *b]) };
-                }
+            for (d, [r, g, b]) in img.px.iter_mut().zip(bytes.as_chunks::<3>().0) {
+                *d = if bgr { px8([*b, *g, *r]) } else { px8([*r, *g, *b]) };
             }
             Some(img)
         }
