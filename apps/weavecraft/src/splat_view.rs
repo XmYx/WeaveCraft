@@ -291,7 +291,9 @@ fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.add_enabled(app.splat.has_scene(), egui::Button::new(tl!("Frame All"))).on_hover_text("F").clicked() {
             app.splat.frame();
         }
-        ui.menu_button(tl!("Display"), |ui| display_menu(app, ui));
+        // stays open while settings are changed; a click outside closes it
+        let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::menu::MenuButton::new(tl!("Display")).config(config).ui(ui, |ui| display_menu(app, ui));
     });
 }
 
@@ -442,7 +444,7 @@ fn save_notes_hint(app: &mut WeaveApp) {
 
 /// The viewer's keys; they do nothing while a text field is being typed in.
 fn keys(app: &mut WeaveApp, ui: &Ui) {
-    if ui.ctx().egui_wants_keyboard_input() {
+    if ui.ctx().text_edit_focused() {
         return;
     }
     use egui::Key;
