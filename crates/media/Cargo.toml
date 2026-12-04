@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 weavecraft-core = { workspace = true }
+weavecraft-ai = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-format = { workspace = true }
 weavecraft-nodes = { workspace = true }

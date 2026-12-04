@@ -10,8 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use weavecraft_nodes::spectral_models::Models;
 use weavecraft_spectral::notes::{Notes, Op};
-use weavecraft_spectral::separate::{Method, Preset, Stem, Stems, separate};
+use weavecraft_spectral::separate::{Preset, Stem, Stems};
 
 /// The largest clip file read, in bytes.
 const MAX_FILE: u64 = 1 << 30;
@@ -207,7 +208,7 @@ impl ClipState {
                         self.rendered = None;
                     }
                     Done::Stems(Ok(s)) => {
-                        self.message = tlf!("{count} stems", count = s.stems.len());
+                        self.message = tlf!("{count} stems by {method}", count = s.stems.len(), method = method_name(&s.method));
                         self.mute = vec![false; s.stems.len()];
                         self.solo = vec![false; s.stems.len()];
                         self.stems = Some(s);
@@ -235,12 +236,13 @@ impl ClipState {
         self.start(tl!("Detecting notes…").to_string(), move |_| Some(Done::Notes(Box::new(Notes::detect(&c.samples, c.sample_rate)))));
     }
 
-    /// Separates the clip with the chosen preset in the background.
+    /// Separates the clip with the chosen preset in the background: by its AI model when one is
+    /// installed and agreed, otherwise by signal processing (the status line says which).
     pub fn separate(&mut self) {
         let Some(c) = self.clip.clone() else { return };
         let preset = self.preset;
         self.start(tl!("Separating…").to_string(), move |flag| {
-            Some(Done::Stems(separate(&c.samples, c.sample_rate, preset, Method::Dsp, &|| flag.load(Ordering::Relaxed))))
+            Some(Done::Stems(Models::installed().separate(&c.samples, c.sample_rate, preset, &|| flag.load(Ordering::Relaxed))))
         });
     }
 
@@ -249,10 +251,10 @@ impl ClipState {
         let Some(c) = self.clip.clone() else { return };
         let k = self.strength;
         self.start(tl!("Isolating dialogue…").to_string(), move |flag| {
-            let r = weavecraft_spectral::dialogue::isolate(&c.samples, c.sample_rate, k, None, &|| flag.load(Ordering::Relaxed)).map(|(d, b)| Stems {
+            let r = Models::installed().isolate(&c.samples, c.sample_rate, k, &|| flag.load(Ordering::Relaxed)).map(|i| Stems {
                 sample_rate: c.sample_rate,
-                stems: vec![Stem { id: "dialogue".into(), samples: d }, Stem { id: "background".into(), samples: b }],
-                method: "dsp".into(),
+                stems: vec![Stem { id: "dialogue".into(), samples: i.dialogue }, Stem { id: "background".into(), samples: i.background }],
+                method: i.model.unwrap_or("dsp").into(),
             });
             Some(Done::Stems(r))
         });
@@ -327,6 +329,11 @@ impl ClipState {
             Err(e) => tlf!("Could not write {file}: {error}", file = path.display(), error = e),
         };
     }
+}
+
+/// The words for how stems were made: the model's "AI …" name, or signal processing.
+fn method_name(method: &str) -> String {
+    weavecraft_ai::card::card(method).map_or_else(|| tl!("signal processing").to_string(), |c| tl!(c.label).to_string())
 }
 
 #[cfg(test)]

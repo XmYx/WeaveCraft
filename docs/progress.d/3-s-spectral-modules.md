@@ -1,0 +1,1 @@
+- 2026-12-04: Spectral edit modules: gain, loudness normalise and silence and breath shortening run on a selection with preview, bypass, listen to what is removed, a looping playhead, apply with undo and presets (Alt+1..9 load, Alt+Shift+1..9 load and apply); selections get fades, names, saving and select-similar; a Delta node plays what any process removed.

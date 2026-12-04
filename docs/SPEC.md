@@ -179,8 +179,8 @@ from a newer build loses nothing.
 | Texture | render | solid, gradient, fractal noise, circle, blend (five modes), transform, levels and hue, feedback, scope, spectrum view, texture out |
 | Geometry | render | grid, sphere, 3D transform, noise displace, point renderer |
 | Splat | render | splat cloud, points to splats, transform (turns each Gaussian), crop box, floater removal, EWA renderer with depth sort |
-| Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect |
-| Track | render | Harris features, template point tracker, track overlay |
+| Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect, delta (what a process removed) |
+| Track | render | Harris features, template point tracker, track overlay; Auto Track (pyramidal KLT through occlusion), Plane Tracker (layered), Mesh Warp Tracker, Corner Pin, Camera Solve (background solve, overlay, dense depth, COLMAP model), Matte to Shapes, Prompted Cut-out, Stabilise, Clean Plate, Head Tracker, Face Tracker; every tracker runs within a frame budget at a working resolution and exposes control values, for live input |
 | Physics | physics | bouncing ball with contact events, particle emitter |
 | Foley | audio | modal impact (four materials), footsteps (four surfaces), wind, rain |
 | Data | control | value to text |
@@ -212,13 +212,14 @@ CPU splat renderer stays as the reference the GPU one must match.
 | L0 | `weavecraft-core` | clocks, data kinds, workspaces, limits, name cleaning | built |
 | L1 | `weavecraft-graph` | `Document`, `Graph`, `Node`, `Port`, `Edge`, `Transport`, checked edits | built |
 | L2 | `weavecraft-format` | `.weave` read/write, bounded and atomic | built |
+| L3 | `weavecraft-vision` | tracking, planar and mesh warps, camera model on the shared lens, bundle adjustment, camera solve, COLMAP text, depth, stabilise, roto shapes, head and chain solves (nalgebra) | built (first pass) |
 | L2 | `weavecraft-ai` | model cards and licence checks, consent and downloads, lanes, timestamped frames, missing-model check ([models.md](models.md)) | built (first pass) |
 | L2 | `weavecraft-ai-burn` | model architectures on Burn (wgpu, processor fallback); registered by the apps only | built (AI Depth) |
 | L3 | `weavecraft-nodes` | node registry, values on wires, processors, templates | built (first families) |
 | L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
 | L4 | `weavecraft-media` | renders that carry their graph (PNG `iTXt`, WAV `wvcf` chunk), sound-effect names and metadata (UCS-shaped names, `LIST`/`INFO`, BWF `bext`), batch variations, project packages (craft-zip), the model check and the headless runner | built |
 | L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
-| L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
+| L4 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved): device listing, output and input streams, the audio clock thread with plan swaps at block boundaries, paced clock threads, xrun counters; `cargo xtask layers` keeps cpal and rtrb inside it | built (audio; MIDI later) |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
 | L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): document, describe, node types, add, set, connect, move, remove, apply, commands, templates, render, probe, profile, variations, package, check_models, open_file | built |
 | L7 | `apps/weavecraft` | egui shell: theme, docking, workspaces; node editor, library, inspector, live preview | built (first editor) |
@@ -270,8 +271,8 @@ proposed back to craft-libs under house rule 16.
 
 GPU work below the UI layer goes through craft-gpu (wgpu), never egui-wgpu. The node families
 depend on core and graph only; the scheduler on the node families; neither knows the engine's
-`Session` or the apps. The layer order is core → graph → format → nodes → sched → engine → mcp →
-apps.
+`Session` or the apps. The layer order is core → graph → format → vision → nodes → sched → engine →
+mcp → apps.
 
 ## 8. AI and model policy
 
@@ -368,7 +369,11 @@ apps.
   - `info <file>` prints its summary as JSON;
   - `run <file> <commands.jsonl> [--out]` applies commands, stops at the first refused one with
     its line number, and saves nothing then;
-  - `mcp [file]` serves the MCP tools on stdio.
+  - `mcp --automation-read-root R --automation-write-root W [file]` serves the MCP tools on
+    stdio; it refuses to start without both folders, and every file tool (open, save, render,
+    variations, package) refuses paths outside them, after resolving `..` and links (house rule 18).
+  - `track <frames-dir> --out <dir>` tracks and solves a folder of frames and writes the
+    cameras as a COLMAP text model (exit code 0 when the camera solved).
 - **MCP** (built, stub): the `document`, `apply`, `undo`, `redo`, `history` and `save` tools over
   craft-mcp-server; edits go through the same commands and history as the GUI. Phase 2 adds:
   - node-family discovery;

@@ -59,8 +59,29 @@ fn creates_edits_and_reads_a_document() {
 }
 
 #[test]
+fn mcp_refuses_to_start_without_its_roots() {
+    let out = cli().arg("mcp").output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--automation-read-root"));
+    let d = scratch("mcp-roots");
+    let out =
+        cli().args(["mcp", "--automation-read-root", d.to_str().unwrap(), "--automation-write-root", d.join("missing").to_str().unwrap()]).output().unwrap();
+    assert!(!out.status.success(), "a write root that does not exist is refused");
+    let elsewhere = scratch("mcp-elsewhere").join("x.weave");
+    cli().args(["new", elsewhere.to_str().unwrap()]).output().unwrap();
+    let out = cli()
+        .args(["mcp", "--automation-read-root", d.to_str().unwrap(), "--automation-write-root", d.to_str().unwrap(), elsewhere.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "a document outside the read root is not opened");
+}
+
+#[test]
 fn serves_mcp_on_stdio() {
-    let mut child = cli().arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let d = scratch("mcp");
+    let root = d.to_str().unwrap();
+    let mut child =
+        cli().args(["mcp", "--automation-read-root", root, "--automation-write-root", root]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     {
         let mut stdin = child.stdin.take().unwrap();
         writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"t","version":"1"}}}}}}"#).unwrap();

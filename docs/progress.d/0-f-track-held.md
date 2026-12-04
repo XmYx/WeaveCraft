@@ -1,0 +1,1 @@
+- 2026-12-04: Trackers skip a frame a live source holds (the same image again), so a held camera frame neither costs frame budget nor reads as stillness.

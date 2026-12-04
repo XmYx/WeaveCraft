@@ -4,8 +4,9 @@
 //!
 //! The app owns a [`Runner`] over the document. While playing it advances by the time each frame
 //! took, so the preview, the scope and the inspector's output values are live; every applied,
-//! undone or redone command recompiles it, keeping running nodes' state. Sound goes to the
-//! device once the real-time host lands (docs/ROADMAP.md, M2); until then it is drawn, not heard.
+//! undone or redone command recompiles it, keeping running nodes' state. With audio on (the
+//! Devices pane, `audio_io`), the real-time host plays the document on the output device and
+//! every edit reaches it as a plan swap at a block boundary; otherwise sound is drawn, not heard.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -37,14 +38,24 @@ pub struct WeaveApp {
     pub playing: bool,
     pub selected: Option<NodeId>,
     pub graph: crate::graph_view::GraphView,
+    /// The Spectral workspace's recording and spectrogram.
+    pub spectral: crate::spectral::SpectralView,
     /// The node library's search text.
     pub lib_filter: String,
+    /// The Capture panel: photos to splats.
+    pub capture: crate::capture_panel::Capture,
+    /// Whether the Footage view draws the tracks.
+    pub footage_overlay: bool,
     /// What the console, monitor, dashboard, morph pad and Foley panels keep.
     pub ui: crate::state::UiState,
     /// The Spectral workspace's clip, notes and stems.
     pub clip: crate::clip::ClipState,
     /// The Stems pane's spectrogram texture and what it shows.
     pub clip_spec: Option<((usize, usize, bool), egui::TextureHandle)>,
+    /// The audio devices and, while audio is on, the real-time host.
+    pub audio: crate::audio_io::AudioIo,
+    /// The cameras feeding the live video sources.
+    pub video: crate::audio_io::VideoIo,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -82,9 +93,18 @@ impl WeaveApp {
         let workspace = cli.workspace.unwrap_or(session.document().workspace);
         let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
         runner.set_capture(false);
+        let mut spectral = crate::spectral::SpectralView::new();
+        if !isolated {
+            spectral.set_store(crate::store::dir());
+        }
         if cli.play {
             // a screenshot shows the graph already running
+            let record = workspace == Workspace::Spectral;
+            runner.set_probe(record.then_some(None));
             runner.run_for(1.5);
+            if record {
+                spectral.ingest(&runner.take_probe(), runner.sample_rate());
+            }
         }
         let mut app = WeaveApp {
             session,
@@ -97,10 +117,15 @@ impl WeaveApp {
             playing: cli.play,
             selected: None,
             graph: crate::graph_view::GraphView::default(),
+            spectral,
             lib_filter: String::new(),
+            capture: crate::capture_panel::Capture::default(),
+            footage_overlay: true,
             ui: crate::state::UiState::default(),
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
             clip_spec: None,
+            audio: crate::audio_io::AudioIo::default(),
+            video: crate::audio_io::VideoIo::default(),
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
@@ -164,6 +189,7 @@ impl WeaveApp {
     /// Brings the engine up to date with the document.
     fn sync(&mut self) {
         self.runner.update(self.session.document());
+        self.audio_sync();
         if self.selected.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
             self.selected = None;
         }
@@ -215,16 +241,30 @@ impl WeaveApp {
         self.runner = Runner::new(self.session.document(), weavecraft_sched::DEFAULT_BLOCK);
         self.runner.set_capture(false);
         self.preview_frame = u64::MAX;
+        // a new run is a new take
+        self.spectral.clear();
+        self.audio_sync();
     }
 
     /// Advances the engine by the time the last frame took (at most a tenth of a second, so a
     /// stall never makes it race to catch up).
     fn advance(&mut self, ctx: &egui::Context) {
+        self.check_audio();
+        self.feed_cameras();
         if !self.playing {
             return;
         }
         let dt = f64::from(ctx.input(|i| i.stable_dt)).clamp(0.0, 0.1);
-        self.runner.run_for(dt);
+        let record = self.workspace == Workspace::Spectral;
+        if self.spectral.source.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
+            self.spectral.source = None;
+        }
+        self.runner.set_probe(record.then_some(self.spectral.source));
+        self.advance_runner(dt);
+        if record {
+            let heard = self.runner.take_probe();
+            self.spectral.ingest(&heard, self.runner.sample_rate());
+        }
         ctx.request_repaint();
     }
 
