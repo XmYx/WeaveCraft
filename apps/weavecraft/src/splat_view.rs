@@ -28,6 +28,10 @@ pub enum Tool {
     Orbit,
     /// Click or box-select splats.
     Select,
+    /// Click points to measure distances and angles.
+    Measure,
+    /// Click to pin a note.
+    Note,
 }
 
 /// What the picture on the texture was drawn from.
@@ -57,6 +61,15 @@ pub struct SplatUi {
     pub translate: [f32; 3],
     pub rotate: [f32; 3],
     pub scale: f32,
+    /// The points picked with the Measure tool.
+    pub measure: Vec<[f32; 3]>,
+    pub note_text: String,
+    pub known_length: f32,
+    pub geo: [f64; 3],
+    pub collision_path: String,
+    pub web_path: String,
+    pub cell: f32,
+    pub agent_height: f32,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -79,6 +92,14 @@ impl Default for SplatUi {
             translate: [0.0; 3],
             rotate: [0.0; 3],
             scale: 1.0,
+            measure: Vec::new(),
+            note_text: "Note".to_string(),
+            known_length: 1.0,
+            geo: [0.0; 3],
+            collision_path: "collision.wcvx".to_string(),
+            web_path: "viewer.html".to_string(),
+            cell: 0.1,
+            agent_height: 1.7,
             texture: None,
             shown: None,
             marquee: None,
@@ -104,6 +125,7 @@ impl SplatUi {
         self.view = weavecraft_splat::frame(scene.bounds(), self.settings.fov_deg);
         self.session.replace(scene);
         self.active = 0;
+        self.measure.clear();
         self.revision += 1;
     }
 
@@ -257,6 +279,8 @@ fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
         for (t, label, tip) in [
             (Tool::Orbit, tl!("Orbit Tool"), tl!("Drag to orbit, right-drag to pan, scroll to zoom")),
             (Tool::Select, tl!("Select Tool"), tl!("Click to pick a splat, drag to box-select; Shift adds, Ctrl removes")),
+            (Tool::Measure, tl!("Measure Tool"), tl!("Click points to measure the distance between them, and the angle at three")),
+            (Tool::Note, tl!("Note Tool"), tl!("Click to pin the note text to a point")),
         ] {
             if ui.selectable_label(tool == t, label).on_hover_text(tip).clicked() {
                 tool = t;
@@ -341,7 +365,7 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
     if pan {
         let d = resp.drag_delta() * k;
         app.splat.view.pan(d.x, d.y, h);
-    } else if primary && (app.splat.tool == Tool::Orbit || mods.alt) {
+    } else if primary && (app.splat.tool != Tool::Select || mods.alt) {
         orbit_by(&mut app.splat.view, resp.drag_delta());
     } else if primary && resp.drag_started() {
         app.splat.marquee = resp.interact_pointer_pos();
@@ -370,7 +394,50 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
         }
         select_lists(app, lists, mode_of(mods));
     }
+    if resp.clicked_by(egui::PointerButton::Primary)
+        && matches!(app.splat.tool, Tool::Measure | Tool::Note)
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let mut view = app.splat.view.sanitized();
+        view.fov_deg = app.splat.settings.fov_deg;
+        let px = to_px(p);
+        if let Some(hit) = weavecraft_splat::pick(&app.splat.session.scene, &app.splat.settings, &view, w, h, [px.x, px.y]) {
+            if app.splat.tool == Tool::Measure {
+                if app.splat.measure.len() >= 8 {
+                    app.splat.measure.clear();
+                }
+                app.splat.measure.push(hit.pos);
+                app.splat.revision += 1;
+                app.status = measurement_text(app);
+            } else {
+                let text = app.splat.note_text.clone();
+                run(app, Command::AddNote { pos: hit.pos, text });
+                save_notes_hint(app);
+            }
+        } else {
+            app.status = tl!("Nothing there to pick: click on a splat").to_string();
+        }
+    }
     keys(app, ui);
+}
+
+/// The measurement so far, as a sentence for the status bar.
+fn measurement_text(app: &WeaveApp) -> String {
+    let m = &app.splat.measure;
+    let metres = app.splat.session.scene.in_metres;
+    let total = weavecraft_splat::measure::format_length(weavecraft_splat::measure::path_length(m), metres);
+    match m.as_slice() {
+        [_] => tl!("Click a second point").to_string(),
+        [a, b, c] => match weavecraft_splat::measure::angle_deg(*a, *b, *c) {
+            Some(deg) => tlf!("Length {length}, angle {angle}°", length = total, angle = format!("{deg:.1}")),
+            None => tlf!("Length {length}", length = total),
+        },
+        _ => tlf!("Length {length}", length = total),
+    }
+}
+
+fn save_notes_hint(app: &mut WeaveApp) {
+    app.status = tl!("Note added; it is saved beside the file when you export").to_string();
 }
 
 /// The viewer's keys; they do nothing while a text field is being typed in.
@@ -391,6 +458,10 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
     }
     if pressed(Key::Escape) {
         select_all_objects(app, Shape::None);
+    }
+    if pressed(Key::Escape) && !app.splat.measure.is_empty() {
+        app.splat.measure.clear();
+        app.splat.revision += 1;
     }
     if selected(app) > 0 {
         if pressed(Key::H) {
@@ -471,6 +542,26 @@ fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
             lines(weavecraft_splat::camera_segments(c, size), Stroke::new(1.5, pal.accent));
         }
     }
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    for n in &scene.annotations {
+        if let Some(p) = to_screen(n.pos) {
+            painter.circle_filled(p, 4.0, pal.accent);
+            painter.circle_stroke(p, 4.0, Stroke::new(1.0, pal.text));
+            painter.text(p + vec2(7.0, -2.0), egui::Align2::LEFT_BOTTOM, &n.text, font.clone(), pal.text);
+        }
+    }
+    let m = &app.splat.measure;
+    let metres = scene.in_metres;
+    for pair in m.windows(2) {
+        if let (Some(a), Some(b)) = (to_screen(pair[0]), to_screen(pair[1])) {
+            painter.line_segment([a, b], Stroke::new(2.0, pal.accent));
+            let text = weavecraft_splat::measure::format_length(weavecraft_splat::measure::distance(pair[0], pair[1]), metres);
+            painter.text(a.lerp(b, 0.5) + vec2(0.0, -6.0), egui::Align2::CENTER_BOTTOM, text, font.clone(), pal.text);
+        }
+    }
+    for p in m.iter().filter_map(|p| to_screen(*p)) {
+        painter.circle_filled(p, 4.0, pal.accent);
+    }
     if let (Some(start), Some(now)) = (app.splat.marquee, ui.input(|i| i.pointer.hover_pos())) {
         let r = Rect::from_two_pos(start, now);
         painter.rect_filled(r, 0.0, pal.accent.gamma_multiply(0.15));
@@ -492,6 +583,8 @@ pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
         egui::CollapsingHeader::new(tl!("Select")).default_open(true).show(ui, |ui| select_section(app, ui));
         egui::CollapsingHeader::new(tl!("Edit Selection")).default_open(true).show(ui, |ui| edit_section(app, ui));
         egui::CollapsingHeader::new(tl!("Transform")).default_open(false).show(ui, |ui| transform_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Measure and Notes")).default_open(false).show(ui, |ui| measure_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Place in the World")).default_open(false).show(ui, |ui| world_section(app, ui));
         egui::CollapsingHeader::new(tl!("Export")).default_open(false).show(ui, |ui| export_section(app, ui));
     });
 }
@@ -615,6 +708,118 @@ fn transform_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
+fn measure_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    ui.label(egui::RichText::new(tl!("With the Measure tool, click points in the scene.")).color(pal.weak));
+    if app.splat.measure.is_empty() {
+        ui.label(egui::RichText::new(tl!("No points picked.")).color(pal.weak));
+    } else {
+        ui.label(measurement_text(app));
+    }
+    if ui.add_enabled(!app.splat.measure.is_empty(), egui::Button::new(tl!("Clear Measurement"))).on_hover_text("Esc").clicked() {
+        app.splat.measure.clear();
+        app.splat.revision += 1;
+    }
+    ui.separator();
+    let l = ui.label(tl!("Note text")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.splat.note_text).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.label(egui::RichText::new(tl!("With the Note tool, click a point to pin the note.")).color(pal.weak));
+    let mut remove = None;
+    for (i, n) in app.splat.session.scene.annotations.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(&n.text);
+            if ui.small_button(tlf!("Remove note {n}", n = i + 1)).clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        run(app, Command::RemoveNote { index });
+    }
+    if ui
+        .button(tl!("Add Camera at View"))
+        .on_hover_text(tl!("Keep the current view as a camera pose; poses show in the scene and in the web viewer's tour"))
+        .clicked()
+    {
+        let mut view = app.splat.view.sanitized();
+        view.fov_deg = app.splat.settings.fov_deg;
+        // the camera looks along +Z, turned by the orbit and tilt
+        let q = {
+            let (so, co) = (view.orbit * 0.5).sin_cos();
+            let (st, ct) = (view.tilt * 0.5).sin_cos();
+            // R = Ry(orbit) * Rx(tilt), then the camera is the inverse (world from view)
+            let qy = [co, 0.0, so, 0.0];
+            let qx = [ct, st, 0.0, 0.0];
+            let r = weavecraft_splat::math::quat_mul(qy, qx);
+            [r[0], -r[1], -r[2], -r[3]]
+        };
+        let name = tlf!("Camera {n}", n = app.splat.session.scene.cameras.len() + 1);
+        run(app, Command::AddCamera { name, pos: view.eye(), rot: q, fov_deg: view.fov_deg });
+    }
+}
+
+fn world_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let metres = app.splat.session.scene.in_metres;
+    ui.label(egui::RichText::new(if metres { tl!("The scene is in metres.") } else { tl!("The scene is in its own units.") }).color(pal.weak));
+    let points = app.splat.measure.clone();
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Known length (m)")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.known_length).speed(0.01).range(0.001..=100_000.0)).labelled_by(l);
+    });
+    if ui
+        .add_enabled(points.len() >= 2, egui::Button::new(tl!("Set Scale from First Two Points")))
+        .on_hover_text(tl!("Measure something of known size, then give its length"))
+        .clicked()
+        && let [a, b, ..] = points.as_slice()
+    {
+        let length = app.splat.known_length;
+        if run(app, Command::SetScale { from: *a, to: *b, length }) {
+            app.splat.measure.clear();
+        }
+    }
+    if ui
+        .add_enabled(points.len() >= 3, egui::Button::new(tl!("Level Ground from First Three Points")))
+        .on_hover_text(tl!("Pick three points on the floor"))
+        .clicked()
+        && let [a, b, c, ..] = points.as_slice()
+    {
+        if run(app, Command::LevelGround { points: [*a, *b, *c] }) {
+            app.splat.measure.clear();
+        }
+        app.splat.frame();
+    }
+    if ui.add_enabled(!points.is_empty(), egui::Button::new(tl!("Set Origin to Last Point"))).clicked()
+        && let Some(p) = points.last()
+    {
+        if run(app, Command::SetOrigin { pos: *p }) {
+            app.splat.measure.clear();
+        }
+        app.splat.frame();
+    }
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Where the origin is on Earth")).color(pal.weak));
+    for (k, name) in [tl!("Latitude (°)"), tl!("Longitude (°)"), tl!("Height (m)")].into_iter().enumerate() {
+        ui.horizontal(|ui| {
+            let l = ui.label(name).id;
+            ui.add(egui::DragValue::new(&mut app.splat.geo[k]).speed(0.0001)).labelled_by(l);
+        });
+    }
+    ui.horizontal(|ui| {
+        if ui.button(tl!("Set Location")).clicked() {
+            let [lat, lon, alt] = app.splat.geo;
+            run(app, Command::SetLocation { lat, lon, alt });
+        }
+        if ui.add_enabled(app.splat.session.scene.geo.is_some(), egui::Button::new(tl!("Clear Location"))).clicked() {
+            run(app, Command::ClearLocation);
+        }
+    });
+    if let (Some(anchor), Some(p)) = (app.splat.session.scene.geo, points.last()) {
+        let (lat, lon, alt) = weavecraft_splat::measure::geo_from_scene(&anchor, *p);
+        ui.label(tlf!("Last point: {lat}, {lon}, {alt} m", lat = format!("{lat:.6}"), lon = format!("{lon:.6}"), alt = format!("{alt:.1}")));
+    }
+}
+
 fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     let l = ui.label(tl!("Write to")).id;
     ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(f32::INFINITY)).labelled_by(l);
@@ -626,6 +831,43 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
         let r = if app.splat.selected_only { weavecraft_splat::export_selection(scene, &path) } else { weavecraft_splat::export(scene, &path) };
         app.status = match r {
             Ok(f) => tlf!("Wrote {file} as {format}", file = path.display(), format = f.label()),
+            Err(e) => tlf!("Not exported: {error}", error = e),
+        };
+    }
+    ui.separator();
+    let l = ui.label(tl!("Collision file")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.splat.collision_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Cell size")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.cell).speed(0.01).range(0.01..=10.0)).labelled_by(l);
+        let l = ui.label(tl!("Head room")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.agent_height).speed(0.05).range(0.1..=10.0)).labelled_by(l);
+    });
+    if ui
+        .add_enabled(!app.splat.collision_path.trim().is_empty(), egui::Button::new(tl!("Export Collision Voxels")))
+        .on_hover_text(tl!("Solid cells and the columns a person can walk on"))
+        .clicked()
+    {
+        let path = std::path::PathBuf::from(app.splat.collision_path.trim());
+        let o = weavecraft_splat::voxel::Options { cell: app.splat.cell, agent_height: app.splat.agent_height, ..Default::default() };
+        app.status = match weavecraft_splat::voxel::export(&app.splat.session.scene, &o, &path) {
+            Ok(d) => tlf!("Wrote {file}: {solid} solid cells, {walkable} walkable columns", file = path.display(), solid = d.solid, walkable = d.walkable),
+            Err(e) => tlf!("Not exported: {error}", error = e),
+        };
+    }
+    ui.separator();
+    let l = ui.label(tl!("Web page")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.splat.web_path).desired_width(f32::INFINITY)).labelled_by(l);
+    if ui
+        .add_enabled(!app.splat.web_path.trim().is_empty(), egui::Button::new(tl!("Export Web Viewer")))
+        .on_hover_text(tl!("One HTML file that shows the scene in a browser"))
+        .clicked()
+    {
+        let path = std::path::PathBuf::from(app.splat.web_path.trim());
+        let o =
+            weavecraft_splat::web::WebOptions { title: path.file_stem().and_then(|s| s.to_str()).unwrap_or("Splat scene").to_string(), ..Default::default() };
+        app.status = match weavecraft_splat::web::export(&app.splat.session.scene, &o, &path) {
+            Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
             Err(e) => tlf!("Not exported: {error}", error = e),
         };
     }
