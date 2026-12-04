@@ -131,6 +131,17 @@ The engine's home: patch, perform and map outputs.
 | Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
 | Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
 | Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
+| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | M | M | P0 (user request, 2026-12-04) |
+| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | M | L | P0 (user request, 2026-12-04) |
+| Live video input from webcams and USB (UVC) cameras: device, format, resolution and frame-rate choice | TD, RES, VV | M | M | P0 (user request, 2026-12-04) |
+| Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
+| Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |
+| Device manager: hot-plug, reconnect without stopping the show, per-device settings saved with the set | RES, TD | M | M | P0 (user request, 2026-12-04) |
+| Multi-display output: many outputs on one or several GPUs, spanned or per display, with frame lock and swap-group sync | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| GPU-to-GPU texture sharing over NVLink and peer-to-peer copies, so one graph renders across several GPUs | TD | M | L | P2 (user request: later stage, 2026-12-04) |
+| DMX output: Art-Net 4, sACN (E1.31) and USB DMX interfaces, with a fixture patch, GDTF fixture library and RDM discovery | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Show-control and lighting protocols: MIDI Show Control, MIDI timecode and LTC, PosiStageNet tracking data, KiNET, and MVR scene import | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
+| Projector and display control (PJLink) and video-over-IP outputs (SMPTE ST 2110 and an open network-video standard) | TD, RES | M | L | P2 (user request: later stage, 2026-12-04) |
 
 ## Spectral
 
@@ -205,6 +216,7 @@ Planar and point tracking, segmentation and camera solving.
 | Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | P | L | P2 (online research, 2026-12-04); P: views from several cameras, each with its own intrinsics, solve together in the library; no app or CLI way to add witness footage yet (2026-12-04) |
 | Face and head detection into tracked layers, and a deforming head mesh | MO, SE | P | L | P2 (online research, 2026-12-04); P: Head Tracker node (head pose from six landmark tracks, a generic head mesh deformed by the landmarks) and face-to-layer association; face detection waits for an AI detector on the shared runtime (2026-12-04) |
 | Articulated-object solving (kinematic chains) with live preview while editing | SE | P | L | P2 (online research, 2026-12-04); P: per-frame Levenberg-Marquardt over a chain's root and joint angles, warm-started so a frame re-solves at once; no chain editor in the app yet (2026-12-04) |
+| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | M | L | P1 (user request, 2026-12-04) |
 
 ## Splat
 
@@ -279,4 +291,5 @@ Procedural and physically modelled sound.
 | 2026-12-03 | major | v0: the design doc's rows, plus research rows marked in the notes; every row missing |
 | 2026-12-04 | minor | v0.1: 31 rows found by running CUI, SS and VV and reading the shipped manuals of TD, MAX, RES and VV; every row still missing |
 | 2026-12-04 | minor | v0.2: 70 rows from the targets' public feature pages, manuals and release notes (online research); versions brought up to date; SPT identified |
+| 2026-12-04 | minor | v0.4: 7 rows for live audio and video input, devices and live tracking, and 5 later-stage rows for multi-display and multi-GPU output, DMX and show-control protocols (user requests) |
 | 2026-12-04 | minor | v0.3: engine core, first pass: 14 rows partial, each checked in the running app or its tests |
