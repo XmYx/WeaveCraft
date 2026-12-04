@@ -123,7 +123,8 @@ pub fn track(x: &[f32], sample_rate: u32, s: Settings) -> Track {
     let min_lag = ((srf / fmax).floor() as usize).max(2);
     // the integration window: two periods of the lowest pitch
     let w = (2 * max_lag).max(256);
-    let fft = Fft::new((w + max_lag + 2) * 2);
+    // a circular correlation of this length has no wrap-around for lags up to max_lag
+    let fft = Fft::new(w + max_lag + 2);
     let n = fft.len();
     let frames = x.len() / hop + 1;
     let prior = beta_prior();

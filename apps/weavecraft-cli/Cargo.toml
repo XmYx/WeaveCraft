@@ -18,4 +18,7 @@ workspace = true
 weavecraft-engine = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-spectral = { workspace = true }
+craft-audio = { workspace = true, features = ["decode-native"] }
+craft-atomic = { workspace = true }
 serde_json = { workspace = true }
