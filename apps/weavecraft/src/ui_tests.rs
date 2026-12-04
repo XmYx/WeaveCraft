@@ -108,6 +108,33 @@ fn delete_removes_the_selected_node() {
 }
 
 #[test]
+fn a_text_typed_in_the_inspector_is_one_undo_step() {
+    let mut h = harness(Cli::default());
+    let spec = weavecraft_nodes::spec("data.note", [0.0, 0.0]).unwrap();
+    h.state_mut().apply(Command::AddNode { node: spec });
+    let id = h.state().session.document().graph.nodes().next().map(|n| n.id).unwrap();
+    h.state_mut().selected = Some(id);
+    h.run();
+    // The node is also titled "Text": the inspector's field is the text input of that name.
+    fn text_input<'a>(h: &'a Harness<'static, WeaveApp>) -> egui_kittest::Node<'a> {
+        use egui::accesskit::Role;
+        let found = h.query_all_by_label("Text").find(|n| matches!(n.accesskit_node().role(), Role::MultilineTextInput | Role::TextInput));
+        found.unwrap()
+    }
+    text_input(&h).focus();
+    h.run();
+    text_input(&h).type_text("a red fox");
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "nothing is applied while typing");
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(h.state().session.document().graph.node(id).unwrap().texts.get("text").map(String::as_str), Some("a red fox"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(h.state().session.document().graph.node(id).unwrap().texts.is_empty(), "undo takes the text back");
+}
+
+#[test]
 fn playing_runs_the_engine_and_fills_the_preview() {
     let app = WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("visuals".into()), play: true, ..Cli::default() });
     let mut h =
@@ -541,8 +568,7 @@ fn the_open_dialog_opens_a_render_by_path() {
 #[test]
 fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
-    app.audio.output = "no such device".into();
-    app.audio.use_input = false;
+    app.set_devices(weavecraft_graph::DeviceSettings { audio_output: "no such device".into(), ..Default::default() });
     let mut h = panel(app, crate::audio_io::devices_pane);
     assert!(h.query_all_by_label_contains("Output device").next().is_some());
     assert!(h.query_all_by_label_contains("Buffer (frames)").next().is_some());
@@ -560,4 +586,120 @@ fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
     assert!(app.selected.is_some());
     app.runner.run_for(0.1);
     assert!(app.runner.last_block().iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn the_capture_panel_reports_a_missing_folder() {
+    let mut h = harness(Cli { workspace: Some(Workspace::Splat), ..Cli::default() });
+    h.get_by_label("Capture").click();
+    h.run();
+    // nothing to start from yet: the start button waits for a folder
+    assert!(h.query_all_by_label("Pose and train").next().is_some());
+    h.state_mut().capture.folder = "/no/such/capture/folder".into();
+    h.run();
+    let start = h.get_by_label("Pose and train");
+    start.focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    for _ in 0..200 {
+        if matches!(h.state().capture.stage(), crate::capture_panel::Stage::Failed(_)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.run();
+    }
+    assert!(matches!(h.state().capture.stage(), crate::capture_panel::Stage::Failed(_)), "{:?}", h.state().capture.stage());
+    // the panel shows the reason and is ready to start again
+    h.run();
+    assert!(h.query_all_by_label("Pose and train").next().is_some());
+}
+
+#[test]
+fn a_camera_source_without_a_camera_says_so_and_a_fed_frame_is_shown() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::CAMERA_INPUT);
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Camera").next().is_some());
+    h.get_by_label("Start camera").click();
+    h.run();
+    assert!(h.state().status.contains("Pick a camera first"), "{}", h.state().status);
+    assert!(h.state().video.sources.iter().all(|s| s.feed.is_none()));
+}
+
+#[test]
+fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let d = weavecraft_graph::DeviceSettings {
+        audio_output: "interface-a".into(),
+        use_input: true,
+        input_channels: 8,
+        buffer: 128,
+        cameras: vec![weavecraft_graph::CameraSetting { source: 2, camera: "0".into(), width: 1280, height: 720, fps: 30, format: "MJPEG".into() }],
+        ..Default::default()
+    };
+    app.set_devices(d.clone());
+    let bytes = weavecraft_format::to_bytes(app.session.document()).unwrap();
+    let back = weavecraft_format::from_bytes(&bytes).unwrap();
+    assert_eq!(back.extras.devices, d, "the devices survive a save and an open");
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(crate::audio_io::device_name(&[], "interface-a").contains("not connected"), "a saved device that is not plugged in says so");
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
+    assert!(h.query_all_by_label_contains("Input channels").next().is_some());
+    h.state_mut().undo();
+    assert!(h.state().session.document().extras.devices.is_empty());
+}
+
+#[test]
+fn a_host_opens_a_file_at_a_position_gets_the_edit_back_and_is_told_over_a_socket() {
+    use std::io::{BufRead, BufReader};
+    use weavecraft_nodes::analysis::select::Selection;
+    let dir = std::env::temp_dir().join(format!("weavecraft-host-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("take.wav");
+    let tone: Vec<f32> = (0..48_000 * 3).map(|k| 0.5 * (std::f32::consts::TAU * 440.0 * k as f32 / 48_000.0).sin()).collect();
+    crate::bridge::save(&file, &tone, 48_000).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let heard = std::thread::spawn(move || {
+        (0..2)
+            .map(|_| {
+                let (s, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(s).read_line(&mut line).unwrap();
+                serde_json::from_str::<serde_json::Value>(line.trim()).unwrap()
+            })
+            .collect::<Vec<_>>()
+    });
+    let out = dir.join("edited.wav");
+    let req = crate::bridge::Request { file: file.clone(), at: 1.5, notify: Some(addr), result: Some(out.clone()) };
+    let mut h = harness(Cli { edit: Some(req), ..Cli::default() });
+    assert_eq!(h.state().workspace, Workspace::Spectral, "a host opens the Spectral workspace");
+    let view = &h.state().spectral;
+    assert!((view.duration() - 3.0).abs() < 1e-6 && view.loaded && !view.follow);
+    assert_eq!(view.marker, Some(1.5));
+    let (left, right) = view.visible();
+    assert!(left <= 1.5 && 1.5 <= right, "the view shows the position asked for");
+    assert!(h.query_all_by_label("Send Back").next().is_some());
+    h.state_mut().spectral.select(Selection::new(0.0, 3.0, 0.0, 24_000.0));
+    h.state_mut().spectral.mods.choose("gain");
+    h.state_mut().spectral.mods.values.insert("gain".into(), -20.0);
+    h.state_mut().spectral.apply().unwrap();
+    h.state_mut().send_back();
+    let back = crate::bridge::load(&out, 10.0).unwrap();
+    assert_eq!(back.samples.len(), tone.len());
+    assert!(back.samples.iter().fold(0.0f32, |m, s| m.max(s.abs())) < 0.06, "the edited sound came back");
+    assert_eq!(crate::bridge::load(&file, 10.0).unwrap().samples.len(), tone.len(), "the host's file is left alone");
+    let events = heard.join().unwrap();
+    assert_eq!((events[0]["event"].as_str(), events[1]["event"].as_str()), (Some("opened"), Some("saved")));
+    assert_eq!(events[1]["result"].as_str(), Some(out.display().to_string().as_str()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_says_why_and_the_app_still_starts() {
+    let req = crate::bridge::Request { file: "/no/such/take.wav".into(), ..Default::default() };
+    let h = harness(Cli { edit: Some(req), ..Cli::default() });
+    assert!(h.state().status.contains("take.wav"), "{}", h.state().status);
+    assert!(h.state().spectral.clip().is_empty());
 }

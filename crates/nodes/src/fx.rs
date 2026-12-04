@@ -61,6 +61,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             inputs: vec![("in", K::Audio)],
             outputs: vec![("out", K::Audio)],
             params,
+            texts: Vec::new(),
             about: "A shared Craft audio effect.",
             maker: Maker::Effect(e.id),
         });

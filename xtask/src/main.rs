@@ -32,6 +32,7 @@ const CORE: &[&str] = &[
     "weavecraft-ai-burn",
     "weavecraft-vision",
     "weavecraft-sfm",
+    "weavecraft-capture",
     "weavecraft-spectral",
     "weavecraft-splat-gpu",
     "weavecraft-splat4d",
@@ -39,12 +40,13 @@ const CORE: &[&str] = &[
     "weavecraft-sched",
     "weavecraft-rt-io",
     "weavecraft-media",
+    "weavecraft-foley-match",
     "weavecraft-engine",
     "weavecraft-mcp",
 ];
 
 /// Crates with `unsafe` inside that only `weavecraft-rt-io` may pull in (AGENTS.md §0).
-const RT_ONLY: &[&str] = &["cpal", "rtrb"];
+const RT_ONLY: &[&str] = &["cpal", "rtrb", "nokhwa"];
 
 /// Each engine crate and the internal crates it may depend on (its layers below).
 const LAYERS: &[(&str, &[&str])] = &[
@@ -62,6 +64,8 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-vision", &["weavecraft-core"]),
     // structure from motion for photos: features and matching over the vision solve
     ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
+    // photos to splats: frame selection and posing, then training
+    ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu"]),
     (
         "weavecraft-nodes",
         &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"],
@@ -105,6 +109,19 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-vision",
             "weavecraft-nodes",
             "weavecraft-sched",
+        ],
+    ),
+    (
+        "weavecraft-foley-match",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
         ],
     ),
     (

@@ -136,19 +136,30 @@ impl Queue {
     }
 }
 
+/// Which live input a slot reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Live {
+    No,
+    Audio,
+    Video,
+}
+
 struct Slot {
     id: NodeId,
     kind: String,
     clock: Clock,
     proc: Option<Box<dyn Processor>>,
     params: Vec<f64>,
+    /// The text parameters last handed to the processor.
+    texts: Vec<String>,
     inputs: Vec<Src>,
     outputs: Vec<Value>,
     /// Ticks this slot ran, for the inspector.
     ticks: u64,
     cook: Cook,
-    /// A live input node: the scheduler hands it the live input channels as its inputs.
-    live: bool,
+    /// A live input node: the scheduler hands it the live audio channels or video sources as
+    /// its inputs.
+    live: Live,
     /// Whether this node's processor said what stops it (a missing model, a failed job); its
     /// problem mark goes when the processor stops saying so.
     proc_problem: bool,
@@ -184,6 +195,8 @@ pub struct Runner {
     monitor: Monitor,
     /// The current block of live input, one audio value per device channel.
     live: Vec<Value>,
+    /// The newest frame of each live video source (a texture, or none yet).
+    video: Vec<Value>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -239,6 +252,7 @@ impl Runner {
             probes: BTreeMap::new(),
             monitor: Monitor::default(),
             live: Vec::new(),
+            video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
         };
         r.update(doc);
         r
@@ -259,19 +273,27 @@ impl Runner {
         for node in doc.graph.nodes() {
             let def = weavecraft_nodes::def(&node.kind);
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
-            let (proc, outputs, ticks) = match (kept, def) {
-                (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks),
+            let (mut proc, outputs, ticks, last_texts) = match (kept, def) {
+                (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks, Some(s.texts)),
                 (_, Some(d)) => (
                     Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0.wrapping_add(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) })),
                     vec![Value::None; d.outputs.len()],
                     0,
+                    None,
                 ),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
                     self.problems.insert(node.id, Problem { error: true, text: format!("unknown node type `{}`; it does nothing", node.kind) });
-                    (None, vec![Value::None; node.outputs.len()], 0)
+                    (None, vec![Value::None; node.outputs.len()], 0, None)
                 }
             };
+            // Texts reach the processor when it is new or when one of them changed.
+            let texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            if last_texts.as_ref() != Some(&texts)
+                && let Some(p) = proc.as_mut()
+            {
+                p.set_texts(&texts);
+            }
             let params = def.map(|d| d.resolve(&node.params)).unwrap_or_default();
             let n_in = def.map_or(node.inputs.len(), |d| d.inputs.len());
             // the definition's clock wins over what a file says
@@ -284,11 +306,16 @@ impl Runner {
                 clock,
                 proc,
                 params,
+                texts,
                 inputs: vec![Src::None; n_in],
                 outputs,
                 ticks,
                 cook,
-                live: node.kind == weavecraft_nodes::live::AUDIO_INPUT,
+                live: match node.kind.as_str() {
+                    weavecraft_nodes::live::AUDIO_INPUT => Live::Audio,
+                    weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
+                    _ => Live::No,
+                },
                 proc_problem: false,
             });
         }
@@ -515,6 +542,15 @@ impl Runner {
         }
     }
 
+    /// Hands a new frame of live video source `source` (0-based, below
+    /// [`weavecraft_nodes::live::MAX_LIVE_VIDEO`]) to the camera nodes reading it; `None` clears
+    /// the source. Cheap: the frame is shared, not copied.
+    pub fn set_live_video(&mut self, source: usize, frame: Option<Arc<Image>>) {
+        if let Some(v) = self.video.get_mut(source) {
+            *v = frame.map_or(Value::None, Value::Texture);
+        }
+    }
+
     /// Removes the live input: live input nodes go silent.
     pub fn clear_live_input(&mut self) {
         self.live.clear();
@@ -618,7 +654,12 @@ impl Runner {
             }
         }
         if let Some(slot) = self.slots.get(k) {
-            let (slots, queues, live) = (&self.slots, &self.queues, &self.live);
+            let (slots, queues) = (&self.slots, &self.queues);
+            let live: &[Value] = match slot.live {
+                Live::Audio => &self.live,
+                Live::Video => &self.video,
+                Live::No => &[],
+            };
             let mut inputs: Vec<&Value> = slot
                 .inputs
                 .iter()
@@ -628,9 +669,7 @@ impl Runner {
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
                 })
                 .collect();
-            if slot.live {
-                inputs.extend(live.iter());
-            }
+            inputs.extend(live.iter());
             let t = Instant::now();
             proc.process(cx, &slot.params, &inputs, &mut outputs);
             cost = t.elapsed().as_secs_f32() * 1.0e6;
@@ -900,6 +939,21 @@ mod tests {
         r.clear_live_input();
         r.step();
         assert!(r.last_block().iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn a_live_camera_frame_reaches_the_render_output() {
+        let mut d = Document::new("t");
+        let cam = add(&mut d, weavecraft_nodes::live::CAMERA_INPUT, &[("source", 3.0)]);
+        let out = add(&mut d, "texture.out", &[]);
+        wire(&mut d, cam, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.05);
+        assert!(r.frame().is_none(), "no camera: nothing shown");
+        r.set_live_video(2, Some(Arc::new(Image::filled(8, 4, [0.5, 0.25, 0.1, 1.0]))));
+        r.set_live_video(99, None);
+        r.run_for(0.05);
+        assert_eq!(r.frame().map(|f| (f.width, f.height)), Some((8, 4)), "source 3 is shown");
     }
 
     #[test]

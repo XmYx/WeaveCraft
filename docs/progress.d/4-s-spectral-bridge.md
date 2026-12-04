@@ -1,0 +1,1 @@
+- 2026-12-04: Spectral external-editor round trip: weavecraft --edit FILE --at SECONDS opens a file in the Spectral workspace for a host, Send Back writes the edited result, and the host is told over a loopback socket when the file is up and when the result is sent.

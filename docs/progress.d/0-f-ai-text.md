@@ -1,0 +1,1 @@
+- 2026-12-04: Text parameters: nodes keep named texts (prompts, labels) in the document, bounded and cleaned on every path in, changed through an undoable `set_text` command and edited in the inspector (one undo step when the field loses focus); node types declare them and processors receive them when they change, never per tick; a Text node sends typed text on a Data wire.

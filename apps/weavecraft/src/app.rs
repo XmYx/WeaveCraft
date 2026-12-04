@@ -42,6 +42,8 @@ pub struct WeaveApp {
     pub spectral: crate::spectral::SpectralView,
     /// The node library's search text.
     pub lib_filter: String,
+    /// The Capture panel: photos to splats.
+    pub capture: crate::capture_panel::Capture,
     /// Whether the Footage view draws the tracks.
     pub footage_overlay: bool,
     /// What the console, monitor, dashboard, morph pad and Foley panels keep.
@@ -52,6 +54,8 @@ pub struct WeaveApp {
     pub clip_spec: Option<((usize, usize, bool), egui::TextureHandle)>,
     /// The audio devices and, while audio is on, the real-time host.
     pub audio: crate::audio_io::AudioIo,
+    /// The cameras feeding the live video sources.
+    pub video: crate::audio_io::VideoIo,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -75,7 +79,7 @@ impl WeaveApp {
         let theme = Theme::load(isolated, cli.theme.as_deref());
         let light = cli.light || (!isolated && theme.start_light);
         theme.apply(ctx, light);
-        let (session, status) = match (&cli.file, &cli.template) {
+        let (session, mut status) = match (&cli.file, &cli.template) {
             (Some(p), _) => match Session::open(p) {
                 Ok(s) => (s, tlf!("Opened {file}", file = p.display())),
                 Err(e) => (Session::new(tl!("Untitled")), tlf!("Could not open {file}: {error}", file = p.display(), error = e)),
@@ -86,12 +90,15 @@ impl WeaveApp {
             },
             (None, None) => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
         };
-        let workspace = cli.workspace.unwrap_or(session.document().workspace);
+        let workspace = if cli.edit.is_some() { Workspace::Spectral } else { cli.workspace.unwrap_or(session.document().workspace) };
         let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
         runner.set_capture(false);
         let mut spectral = crate::spectral::SpectralView::new();
         if !isolated {
             spectral.set_store(crate::store::dir());
+        }
+        if let Some(req) = &cli.edit {
+            status = Self::open_for_host(&mut spectral, req);
         }
         if cli.play {
             // a screenshot shows the graph already running
@@ -115,11 +122,13 @@ impl WeaveApp {
             graph: crate::graph_view::GraphView::default(),
             spectral,
             lib_filter: String::new(),
+            capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,
             ui: crate::state::UiState::default(),
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
             clip_spec: None,
             audio: crate::audio_io::AudioIo::default(),
+            video: crate::audio_io::VideoIo::default(),
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
@@ -128,6 +137,47 @@ impl WeaveApp {
         };
         app.check_models();
         app
+    }
+
+    /// Opens a host's file in the view at its position and tells the host; the text for the
+    /// status bar.
+    fn open_for_host(spectral: &mut crate::spectral::SpectralView, req: &crate::bridge::Request) -> String {
+        let loaded = match crate::bridge::load(&req.file, crate::spectral::MAX_SECS) {
+            Ok(l) => l,
+            Err(e) => return e,
+        };
+        spectral.load(loaded.samples, loaded.sample_rate);
+        spectral.host = Some(req.clone());
+        let at = req.at.min(spectral.duration());
+        spectral.marker = Some(at);
+        spectral.start = (at - spectral.window / 2.0).max(0.0);
+        spectral.mods.pos = at;
+        let told = req.notify.as_deref().map(|a| crate::bridge::notify(a, &crate::bridge::event("opened", &req.file, serde_json::json!({"at": at}))));
+        match told {
+            Some(Err(e)) => tlf!("Opened {file}, but the host could not be told: {error}", file = req.file.display(), error = e),
+            _ => tlf!("Opened {file} at {seconds} s", file = req.file.display(), seconds = format!("{at:.2}")),
+        }
+    }
+
+    /// Writes the edited audio where the host asked and tells it.
+    pub fn send_back(&mut self) {
+        let Some(req) = self.spectral.host.clone() else {
+            self.status = tl!("No host opened this file").to_string();
+            return;
+        };
+        let path = req.result_path();
+        if let Err(e) = crate::bridge::save(&path, self.spectral.clip(), self.spectral.sample_rate) {
+            self.status = tlf!("Not sent back: {error}", error = e);
+            return;
+        }
+        let seconds = self.spectral.duration();
+        let told = req.notify.as_deref().map(|a| {
+            crate::bridge::notify(a, &crate::bridge::event("saved", &req.file, serde_json::json!({"result": path.display().to_string(), "seconds": seconds})))
+        });
+        self.status = match told {
+            Some(Err(e)) => tlf!("Wrote {file}, but the host could not be told: {error}", file = path.display(), error = e),
+            _ => tlf!("Sent back {file}", file = path.display()),
+        };
     }
 
     /// Unsaved work would hold the window open while a prompt asks (phase 2); screenshots close.
@@ -244,6 +294,7 @@ impl WeaveApp {
     /// stall never makes it race to catch up).
     fn advance(&mut self, ctx: &egui::Context) {
         self.check_audio();
+        self.feed_cameras();
         if !self.playing {
             return;
         }
@@ -387,6 +438,10 @@ impl WeaveApp {
             }
             if ui.button(tl!("Check Models…")).clicked() {
                 self.ui.dialog = crate::state::Dialog::Models;
+                ui.close();
+            }
+            if ui.add_enabled(self.spectral.host.is_some(), egui::Button::new(tl!("Send Back to Host"))).clicked() {
+                self.send_back();
                 ui.close();
             }
         });
