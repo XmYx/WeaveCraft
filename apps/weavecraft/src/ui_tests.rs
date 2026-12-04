@@ -190,6 +190,9 @@ fn the_modules_panel_previews_a_module_on_the_selection_and_applies_it() {
     for control in ["Search", "Bypass", "Listen to removed", "Loop", "Apply", "Undo Edit", "Preset", "Save Preset"] {
         assert!(h.query_all_by_label(control).next().is_some(), "{control} is offered");
     }
+    // stop the engine so the recording holds still while it is edited
+    h.state_mut().playing = false;
+    h.step();
     let dur = h.state().spectral.duration();
     h.state_mut().spectral.select(Selection::new(0.0, dur, 0.0, 24_000.0));
     h.state_mut().spectral.mods.choose("gain");
