@@ -112,20 +112,20 @@ pub(crate) fn prepared(src: &Image, radius: usize, contrast: f32, gamma: f32, mo
     if radius > 0 {
         let blur = box_blur(&out, radius.min(out.width.max(out.height) as usize));
         for (p, b) in out.px.iter_mut().zip(&blur) {
-            for c in 0..3 {
-                p[c] = (p[c] - b[c]) * contrast + 0.5;
+            for (v, bv) in p.iter_mut().zip(b) {
+                *v = (*v - bv) * contrast + 0.5;
             }
         }
     } else {
         for p in &mut out.px {
-            for c in 0..3 {
-                p[c] = (p[c] - 0.5) * contrast + 0.5;
+            for v in p.iter_mut().take(3) {
+                *v = (*v - 0.5) * contrast + 0.5;
             }
         }
     }
     for p in &mut out.px {
-        for c in 0..3 {
-            p[c] = p[c].clamp(0.0, 1.0);
+        for v in p.iter_mut().take(3) {
+            *v = v.clamp(0.0, 1.0);
         }
     }
     out

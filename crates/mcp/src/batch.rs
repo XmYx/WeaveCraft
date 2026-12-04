@@ -177,14 +177,12 @@ mod tests {
         doc.graph.connect(Edge { from: Socket { node: a, port: ap }, to: Socket { node: b, port: bp } }).unwrap();
     }
 
-    /// A moving noise frame: corner features, then the error browser.
+    /// The tracker demo with an error browser on the follower's track.
     fn tracking_doc() -> Document {
-        let mut d = Document::new("t");
-        let noise = add(&mut d, "texture.noise", &[("width", 96.0), ("height", 96.0)]);
-        let feat = add(&mut d, "track.features", &[("count", 8.0)]);
+        let mut d = weavecraft_nodes::demos::template("track").unwrap();
+        let follow = d.graph.nodes().find(|n| n.kind == "track.follow").map(|n| n.id).unwrap();
         let err = add(&mut d, "track.errors", &[("limit", 400.0)]);
-        wire(&mut d, noise, 0, feat, 0);
-        wire(&mut d, feat, 0, err, 0);
+        wire(&mut d, follow, 0, err, 0);
         d
     }
 
