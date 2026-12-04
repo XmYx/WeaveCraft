@@ -11,6 +11,7 @@ mod i18n;
 mod app;
 mod audio_io;
 mod bridge;
+mod capture_panel;
 mod clip;
 mod dialogs;
 mod dock;
