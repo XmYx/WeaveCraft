@@ -18,7 +18,6 @@ mod graph_view;
 mod live_panels;
 mod notes_view;
 mod panels;
-mod panels;
 #[cfg(test)]
 mod spectral_ui_tests;
 mod state;
