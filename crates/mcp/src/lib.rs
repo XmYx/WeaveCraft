@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+pub mod batch;
+
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};

@@ -14,6 +14,7 @@ mod framework;
 mod graph_view;
 mod panels;
 mod theme;
+mod track_errors;
 #[cfg(test)]
 mod ui_tests;
 

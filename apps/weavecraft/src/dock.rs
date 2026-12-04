@@ -97,7 +97,7 @@ impl Pane {
             Pane::Spectrogram => tl!("Spectral layers and note objects arrive in phase 4; meanwhile this shows the live output."),
             Pane::Layers => tl!("Separated stems and spectral layers (phase 4)."),
             Pane::Footage => tl!("The shot with tracks, mattes and the 3D overlay arrives in phase 5; meanwhile this shows the live output."),
-            Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
+            Pane::Tracks => tl!("The error browser: tracks ranked by how badly they jump; planar tracks, shapes and solves follow (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
             Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
@@ -223,6 +223,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Tracks => crate::track_errors::show(self.app, ui),
                     Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));

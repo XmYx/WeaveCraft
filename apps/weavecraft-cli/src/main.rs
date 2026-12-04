@@ -10,6 +10,9 @@
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
+//! weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
+//!                                                 track headless; exit 0 ok, 1 error, 3 bad tracks, 4 nothing tracked, 5 warnings
+//! weavecraft-cli marker <id> <out.png>            write printable marker `id` (0..31) for the Marker Finder
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -33,6 +36,8 @@ const USAGE: &str = "usage:
   weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
   weavecraft-cli info <file.weave>
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
+  weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
+  weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp [file.weave]
 ";
 
@@ -43,6 +48,15 @@ const MAX_COMMANDS: usize = 1_000_000;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("track") {
+        return match track(&args) {
+            Ok(code) => ExitCode::from(code),
+            Err(e) => {
+                eprintln!("weavecraft-cli: {e}");
+                ExitCode::from(weavecraft_mcp::batch::EXIT_FAILED)
+            }
+        };
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -50,6 +64,59 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The files named after `track`: everything up to the first `--` option.
+fn track_files(args: &[String]) -> Vec<PathBuf> {
+    args.iter().skip(1).take_while(|a| !a.starts_with("--")).map(PathBuf::from).collect()
+}
+
+/// `track`: runs every named document headless and returns the highest exit code.
+fn track(args: &[String]) -> Result<u8, String> {
+    use weavecraft_mcp::batch::{self, Options};
+    let files = track_files(args);
+    if files.is_empty() {
+        return Err(USAGE.to_string());
+    }
+    let mut opts = Options::default();
+    if let Some(v) = flag(args, "--seconds") {
+        opts.seconds = v.parse::<f64>().map_err(|_| "--seconds takes a number".to_string())?;
+    }
+    if let Some(v) = flag(args, "--max-bad") {
+        opts.max_bad = v.parse::<usize>().map_err(|_| "--max-bad takes a whole number".to_string())?;
+    }
+    opts.strict = args.iter().any(|a| a == "--strict");
+    opts.exr = flag(args, "--exr").map(PathBuf::from);
+    opts.stmap = flag(args, "--stmap").map(PathBuf::from);
+    if (opts.exr.is_some() || opts.stmap.is_some()) && files.len() > 1 {
+        return Err("--exr and --stmap write one file: give one document".into());
+    }
+    let mut worst = batch::EXIT_OK;
+    let mut reports = Vec::new();
+    for f in &files {
+        // a document that cannot be read or run counts as a failure, and the batch carries on
+        let result = Session::open(f).map_err(|e| e.to_string()).and_then(|s| batch::run(s.document(), &f.display().to_string(), &opts));
+        match result {
+            Ok(o) => {
+                worst = worst.max(o.code);
+                reports.push(o.summary);
+            }
+            Err(e) => {
+                worst = worst.max(batch::EXIT_FAILED);
+                reports.push(json!({"file": f.display().to_string(), "error": e, "exit": batch::EXIT_FAILED}));
+            }
+        }
+    }
+    let out = json!({"documents": reports, "exit": worst});
+    println!("{out}");
+    if let Some(p) = flag(args, "--report").map(PathBuf::from) {
+        write_file(&p, out.to_string().as_bytes())?;
+    }
+    Ok(worst)
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    craft_atomic::atomic_write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -115,6 +182,20 @@ fn run(args: &[String]) -> Result<(), String> {
             let out = flag(args, "--out").map(PathBuf::from).unwrap_or(file);
             s.save(Some(&out)).map_err(|e| e.to_string())?;
             println!("applied {n} commands, saved {}", out.display());
+            Ok(())
+        }
+        Some("marker") => {
+            let id: usize = args
+                .get(1)
+                .and_then(|v| v.parse().ok())
+                .filter(|v| *v < weavecraft_nodes::fiducial::MARKERS)
+                .ok_or("marker: the id is a number from 0 to 31")?;
+            let out = path(2)?;
+            let img = weavecraft_nodes::fiducial::marker_image(id, 24);
+            let mut bytes = Vec::new();
+            craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()).map_err(|e| e.to_string())?;
+            craft_atomic::atomic_write(&out, &bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+            println!("wrote marker {id} to {}", out.display());
             Ok(())
         }
         Some("mcp") => {

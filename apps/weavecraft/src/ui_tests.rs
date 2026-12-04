@@ -119,3 +119,13 @@ fn playing_runs_the_engine_and_fills_the_preview() {
     assert!(h.state().runner.frame().is_some(), "the texture output has a frame");
     assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
 }
+
+#[test]
+fn the_tracks_panel_adds_an_error_browser_and_lists_tracks_once_playing() {
+    let mut h = harness(Cli { workspace: Some(Workspace::Track), template: Some("track".into()), ..Cli::default() });
+    h.get_by_label("Add Track Error Browser").click();
+    h.run();
+    assert!(h.state().session.document().graph.nodes().any(|n| n.kind == "track.errors"));
+    // with nothing wired in, the panel says there is nothing to rank yet
+    assert!(h.query_all_by_label("No tracks yet. Press Play to run the graph.").next().is_some());
+}
