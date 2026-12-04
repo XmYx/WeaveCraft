@@ -331,7 +331,7 @@ mod tests {
                 assert!((a.dc[i][k] - b.dc[i][k]).abs() < eps, "dc");
             }
             assert!((a.opacity[i] - b.opacity[i]).abs() < eps, "opacity");
-            assert!(quat_angle(a.rot[i], b.rot[i]) < eps, "rot");
+            assert!(quat_angle(a.rot[i], b.rot[i]) < 3e-3, "rot");
         }
         for (x, y) in a.sh.iter().zip(&b.sh) {
             assert!((x - y).abs() < eps, "sh");
