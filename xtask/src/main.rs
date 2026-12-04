@@ -29,6 +29,7 @@ const CORE: &[&str] = &[
     "weavecraft-graph",
     "weavecraft-format",
     "weavecraft-vision",
+    "weavecraft-sfm",
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-engine",
@@ -41,6 +42,8 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
     ("weavecraft-vision", &["weavecraft-core"]),
+    // structure from motion for photos: features and matching over the vision solve
+    ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes"]),
     ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"]),

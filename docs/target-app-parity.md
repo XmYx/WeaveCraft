@@ -235,7 +235,7 @@ Gaussian splat training, editing and rendering.
 | Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | M | L | P2 (online research, 2026-12-04) |
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | M | M | P2 (online research, 2026-12-04) |
 | Spatial audio stored with a 4D clip and played on the shared timeline | SPT | M | M | P2 (online research, 2026-12-04) |
-| Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
+| Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | P | L | P0 (online research, 2026-12-04); P: features, matching, tracks, best-image selection and presets feed the Track solver (`weavecraft-sfm`); posing photos for training in the app follows with the capture panel (2026-12-04) |
 | Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | M | L | P1 (online research, 2026-12-04) |
 | Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | M | M | P1 (online research, 2026-12-04) |
 | Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | M | L | P1 (online research, 2026-12-04) |
