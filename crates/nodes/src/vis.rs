@@ -71,3 +71,20 @@ pub(crate) fn pixels(t: &Tracks, w: usize, h: usize) -> Vec<(u32, f64, f64, f32)
         .map(|p| (p.id, f64::from(p.x) * w as f64 - 0.5, f64::from(p.y) * h as f64 - 0.5, p.score))
         .collect()
 }
+
+/// The luminance of a frame at most `max_width` pixels wide (halved until it fits), for
+/// trackers that must keep up with live input; positions they report are normalised, so the
+/// working size does not show outside.
+pub(crate) fn work_gray(img: &Image, max_width: f64) -> Gray {
+    let mut g = gray(img);
+    let max = if max_width.is_finite() { max_width.clamp(32.0, 16_384.0) as usize } else { 640 };
+    while g.width > max && g.width > 32 {
+        g = g.half();
+    }
+    g
+}
+
+/// The moment a tracker's frame budget (milliseconds) runs out; `None` for no limit.
+pub(crate) fn deadline(ms: f64) -> Option<std::time::Instant> {
+    (ms.is_finite() && ms > 0.0).then(|| std::time::Instant::now() + std::time::Duration::from_secs_f64(ms.min(10_000.0) / 1000.0))
+}

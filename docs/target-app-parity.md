@@ -216,7 +216,7 @@ Planar and point tracking, segmentation and camera solving.
 | Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | P | L | P2 (online research, 2026-12-04); P: views from several cameras, each with its own intrinsics, solve together in the library; no app or CLI way to add witness footage yet (2026-12-04) |
 | Face and head detection into tracked layers, and a deforming head mesh | MO, SE | P | L | P2 (online research, 2026-12-04); P: Head Tracker node (head pose from six landmark tracks, a generic head mesh deformed by the landmarks) and face-to-layer association; face detection waits for an AI detector on the shared runtime (2026-12-04) |
 | Articulated-object solving (kinematic chains) with live preview while editing | SE | P | L | P2 (online research, 2026-12-04); P: per-frame Levenberg-Marquardt over a chain's root and joint angles, warm-started so a frame re-solves at once; no chain editor in the app yet (2026-12-04) |
-| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | M | L | P1 (user request, 2026-12-04) |
+| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | P | L | P1 (user request, 2026-12-04); P: Auto Track, Plane Tracker, Mesh Warp Tracker and a new Face Tracker run per frame on any texture within a frame budget at a working resolution, find a lost plane or face again, and expose position, motion, angle, scale, size and turn as control values; the live camera source itself is in progress, and faces are boxed by hand until an AI face detector lands (2026-12-04) |
 
 ## Splat
 
