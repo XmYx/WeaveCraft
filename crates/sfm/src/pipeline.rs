@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use weavecraft_vision::Intrinsics;
-use weavecraft_vision::solve::{Input, Solution, SolveOptions, solve};
+use weavecraft_vision::solve::{Input, Solution, SolveError, SolveOptions, solve_with};
 
 use crate::features::{self, FeatureOptions, Features, MAX_FEATURES};
 use crate::image::{GrayImage, MAX_SIDE};
@@ -258,7 +258,11 @@ pub fn reconstruct(images: &[GrayImage], opts: &Options, progress: &mut dyn FnMu
         survey: Vec::new(),
         distances: Vec::new(),
     };
-    let solution = solve(&input).map_err(|e| SfmError::Solve(format!("{e:?}")))?;
+    // the solve's own steps (start, growing, refining, resecting) report as one Solving stage
+    let solution = solve_with(&input, &mut |_, done, total| progress(Progress { stage: Stage::Solving, done, total })).map_err(|e| match e {
+        SolveError::Cancelled => SfmError::Cancelled,
+        e => SfmError::Solve(format!("{e:?}")),
+    })?;
     step(progress, Stage::Done, 1, 1)?;
     Ok(Reconstruction { solution, image_sizes: images.iter().map(|i| (i.width, i.height)).collect(), tracks: track_count, observations: obs.len() })
 }
