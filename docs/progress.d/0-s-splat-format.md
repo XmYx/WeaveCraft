@@ -1,0 +1,1 @@
+- 2026-12-04: Splat files: the weavecraft-splat-format crate reads and writes PLY, compressed PLY and SPZ (bounded, sanitised) and holds the spherical-harmonic maths (colour by view direction, rotation of coefficients); it depends on nothing in WeaveCraft so it can move to craft-libs.

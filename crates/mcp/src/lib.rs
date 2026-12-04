@@ -14,6 +14,7 @@ pub mod roots;
 pub use roots::Roots;
 
 pub mod batch;
+mod splat_tools;
 
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
@@ -32,6 +33,8 @@ pub const MAX_AGENT_RENDER: f64 = 60.0;
 /// The tool set over one session.
 pub struct WeaveTools {
     pub session: Session,
+    /// The splat scene the splat tools work on.
+    pub splat: splat_tools::SplatState,
     /// The folders file tools may read and write.
     pub roots: Roots,
 }
@@ -397,6 +400,9 @@ impl Tools for WeaveTools {
                 Effect::Files,
             ),
         ]
+        .into_iter()
+        .chain(splat_tools::list())
+        .collect()
     }
 
     fn call(&mut self, name: &str, args: &Value) -> Value {
@@ -507,12 +513,36 @@ impl Tools for WeaveTools {
                     Err(e) => err(e),
                 }
             }
-            other => err(format!("no tool `{other}`")),
+            other => {
+                // the splat tools read and write files, so their paths are checked against the roots first
+                let args = match self.splat_paths(other, args) {
+                    Ok(a) => a,
+                    Err(e) => return err(e),
+                };
+                splat_tools::call(&mut self.splat, other, &args).unwrap_or_else(|| err(format!("no tool `{other}`")))
+            }
         }
     }
 }
 
 impl WeaveTools {
+    /// `args` with the file path a splat tool names resolved against the automation roots: read
+    /// for `splat_open`, write for the exports and the picture.
+    fn splat_paths(&self, tool: &str, args: &Value) -> Result<Value, String> {
+        let (key, write) = match tool {
+            "splat_open" => ("path", false),
+            "splat_export" | "splat_collision" | "splat_web" => ("path", true),
+            "splat_render" => ("png", true),
+            _ => return Ok(args.clone()),
+        };
+        let mut out = args.clone();
+        if let Some(p) = args.get(key).and_then(Value::as_str) {
+            let r = if write { self.roots.writable(Path::new(p))? } else { self.roots.readable(Path::new(p))? };
+            out[key] = Value::String(r.display().to_string());
+        }
+        Ok(out)
+    }
+
     fn variations(&mut self, args: &Value) -> Value {
         let Some(dir) = args.get("dir").and_then(Value::as_str) else { return err("`dir` must be a folder") };
         let dir = match self.roots.writable(Path::new(dir)) {
@@ -618,7 +648,10 @@ impl WeaveTools {
 
 /// A server over `session` whose file tools stay inside `roots`.
 pub fn server(session: Session, roots: Roots) -> Server<WeaveTools> {
-    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session, roots })
+    Server::new(
+        Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE },
+        WeaveTools { session, roots, splat: splat_tools::SplatState::default() },
+    )
 }
 
 #[cfg(test)]

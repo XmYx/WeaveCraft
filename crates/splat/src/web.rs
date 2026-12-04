@@ -1,0 +1,200 @@
+//! A standalone web viewer: one HTML file with the scene inside it and a small WebGL 2 viewer
+//! (orbit, pan and zoom with the mouse, a turntable, and a tour through the scene's camera
+//! poses). Nothing is fetched, so the page works from disk or any static host.
+//!
+//! The splats are ordered by how much they matter (opacity times size) and cut into three levels
+//! of detail: the page draws the first level as soon as it is decoded and adds the next two as it
+//! goes, so a large scene appears at once and sharpens. Each splat is 32 bytes: centre and
+//! scale as floats, orientation as four bytes, colour and opacity as four bytes. Spherical
+//! harmonics are left out (the page shows each splat's base colour).
+//!
+//! The viewer script in `web/viewer.html` is an export template, original to this project, not
+//! part of the app's interface; it is written to match the app's orbit view and the reference
+//! renderer's splatting maths.
+
+use crate::SplatError;
+use crate::math;
+use crate::scene::Scene;
+
+const TEMPLATE: &str = include_str!("web/viewer.html");
+
+/// Splats per level of detail, as fractions of the total (cumulative).
+const LEVELS: [f32; 3] = [0.15, 0.6, 1.0];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebOptions {
+    pub title: String,
+    /// The most splats put in the page (the least important are left out).
+    pub max_splats: usize,
+    /// Start with the turntable running.
+    pub turntable: bool,
+}
+
+impl Default for WebOptions {
+    fn default() -> Self {
+        WebOptions { title: "Splat scene".to_string(), max_splats: 1_000_000, turntable: true }
+    }
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(c.get(1).copied().unwrap_or(0)) << 8) | u32::from(c.get(2).copied().unwrap_or(0));
+        for k in 0..4 {
+            if k <= c.len() {
+                out.push(char::from(B64[((n >> (18 - 6 * k)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn escape_html(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect::<String>().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The JSON as text safe to put inside a script element.
+fn json_for_script(v: &serde_json::Value) -> String {
+    v.to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
+
+/// The page for the drawn splats of `scene`.
+pub fn export_html(scene: &Scene, o: &WebOptions) -> Result<String, SplatError> {
+    let mut order: Vec<(f32, usize, usize)> = Vec::new();
+    for (oi, obj) in scene.objects.iter().enumerate().filter(|(_, obj)| obj.visible) {
+        for i in obj.shown() {
+            let (Some(s), Some(a)) = (obj.cloud.scale.get(i), obj.cloud.opacity.get(i)) else { continue };
+            let size = (s[0] * s[1] * s[2]).abs().cbrt();
+            order.push((a * size, oi, i));
+        }
+    }
+    if order.is_empty() {
+        return Err(SplatError::Invalid("there are no splats to export"));
+    }
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    order.truncate(o.max_splats.clamp(1, 4_000_000));
+    let total = order.len();
+    let mut cuts: Vec<usize> = LEVELS.iter().map(|f| ((total as f32 * f).ceil() as usize).clamp(1, total)).collect();
+    cuts.dedup();
+    let mut chunks = Vec::new();
+    let mut counts = Vec::new();
+    let mut start = 0;
+    for end in cuts {
+        let mut bytes = Vec::with_capacity((end - start) * 32);
+        for &(_, oi, i) in order.get(start..end).unwrap_or(&[]) {
+            let Ok(obj) = scene.object(oi) else { continue };
+            let (Some(p), Some(s), Some(q), Some(a)) = (obj.cloud.pos.get(i), obj.cloud.scale.get(i), obj.cloud.rot.get(i), obj.cloud.opacity.get(i)) else {
+                continue;
+            };
+            p.iter().chain(s.iter()).for_each(|v| bytes.extend_from_slice(&v.to_le_bytes()));
+            bytes.extend(q.iter().map(|v| (v * 127.5 + 127.5).round().clamp(0.0, 255.0) as u8));
+            let c = obj.cloud.base_color(i);
+            bytes.extend(c.iter().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8));
+            bytes.push((a * 255.0).round().clamp(0.0, 255.0) as u8);
+        }
+        counts.push(bytes.len() / 32);
+        chunks.push(base64(&bytes));
+        start = end;
+    }
+    let bounds = scene.bounds();
+    let view = crate::view::frame(bounds, 50.0);
+    let data = serde_json::json!({
+        "count": counts.iter().sum::<usize>(),
+        "lods": counts,
+        "chunks": chunks,
+        "view": {"orbit": view.orbit, "tilt": view.tilt, "target": view.target, "distance": view.distance, "fov": view.fov_deg},
+        "annotations": scene.annotations.iter().map(|a| serde_json::json!({"pos": a.pos, "text": a.text})).collect::<Vec<_>>(),
+        "cameras": scene.cameras.iter().map(|c| serde_json::json!({"name": c.name, "pos": math::fin3(c.pos)})).collect::<Vec<_>>(),
+        "turntable": o.turntable,
+        "bg": 0.08,
+    });
+    // the text put in is never searched again for the other marker
+    let (head, rest) = TEMPLATE.split_once("__TITLE__").ok_or(SplatError::Invalid("the page template is damaged"))?;
+    let (middle, tail) = rest.split_once("__DATA__").ok_or(SplatError::Invalid("the page template is damaged"))?;
+    Ok(format!("{head}{}{middle}{}{tail}", escape_html(&o.title), json_for_script(&data)))
+}
+
+/// Writes the page to `path`; returns its size in bytes.
+pub fn export(scene: &Scene, o: &WebOptions, path: &std::path::Path) -> Result<usize, SplatError> {
+    let html = export_html(scene, o)?;
+    std::fs::write(path, &html).map_err(|e| SplatError::Io(format!("{}: {e}", path.display())))?;
+    Ok(html.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{Annotation, testing::grid};
+
+    fn unb64(s: &str) -> Vec<u8> {
+        let val = |c: u8| B64.iter().position(|b| *b == c).unwrap_or(0) as u32;
+        s.as_bytes()
+            .chunks(4)
+            .flat_map(|q| {
+                let n = (val(q[0]) << 18) | (val(q[1]) << 12) | (val(q[2]) << 6) | val(q[3]);
+                let keep = 3 - q.iter().filter(|c| **c == b'=').count();
+                [(n >> 16) as u8, (n >> 8) as u8, n as u8].into_iter().take(keep).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    fn data_of(html: &str) -> serde_json::Value {
+        let start = html.find("id=\"scene\">").unwrap() + "id=\"scene\">".len();
+        let end = html[start..].find("</script>").unwrap() + start;
+        serde_json::from_str(&html[start..end]).unwrap()
+    }
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(unb64(&base64(&(0..=255).collect::<Vec<u8>>())), (0..=255).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn the_page_holds_every_splat_in_three_levels_most_important_first() {
+        let mut scene = Scene::from_cloud("g", grid(10));
+        scene.annotations.push(Annotation { pos: [1.0, 2.0, 3.0], text: "</script><b>x".into() });
+        let html = export_html(&scene, &WebOptions { title: "A <b>\"room\"</b>".into(), ..WebOptions::default() }).unwrap();
+        assert!(html.contains("<title>A &lt;b&gt;&quot;room&quot;&lt;/b&gt;</title>"));
+        let tricky = export_html(&scene, &WebOptions { title: "__DATA__".into(), ..WebOptions::default() }).unwrap();
+        assert_eq!(data_of(&tricky)["count"], 1000, "a title cannot take the data's place");
+        assert!(!html.contains("__DATA__") && !html.contains("__TITLE__"));
+        assert_eq!(html.matches("</script>").count(), 2, "the data block and the viewer: a note cannot close the script");
+        let d = data_of(&html);
+        assert_eq!(d["count"], 1000);
+        let lods: Vec<u64> = d["lods"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+        assert_eq!(lods, vec![150, 450, 400]);
+        assert_eq!(d["annotations"][0]["text"], "</script><b>x");
+        // the first splat of the first level is the most important: the biggest opacity (all sizes tie)
+        let first = unb64(d["chunks"][0].as_str().unwrap());
+        assert_eq!(first.len(), 150 * 32);
+        let alpha = |k: usize| f32::from(first[k * 32 + 31]) / 255.0;
+        assert!(alpha(0) >= alpha(149), "{} {}", alpha(0), alpha(149));
+        assert!((alpha(0) - 0.95).abs() < 0.01);
+        let pos0 = [f32::from_le_bytes(first[0..4].try_into().unwrap()), f32::from_le_bytes(first[4..8].try_into().unwrap())];
+        assert!(pos0[0] >= 0.0 && pos0[0] <= 9.0 && pos0[1] >= 0.0);
+        assert!(d["view"]["distance"].as_f64().unwrap() > 1.0);
+    }
+
+    #[test]
+    fn limits_and_empty_scenes() {
+        let scene = Scene::from_cloud("g", grid(10));
+        let d = data_of(&export_html(&scene, &WebOptions { max_splats: 100, ..WebOptions::default() }).unwrap());
+        assert_eq!(d["count"], 100);
+        let mut hidden = scene.clone();
+        hidden.object_mut(0).unwrap().visible = false;
+        assert!(export_html(&hidden, &WebOptions::default()).is_err());
+        let one = Scene::from_cloud("one", grid(1));
+        assert_eq!(data_of(&export_html(&one, &WebOptions::default()).unwrap())["lods"], serde_json::json!([1]));
+        let path = std::env::temp_dir().join(format!("weavecraft-web-{}.html", std::process::id()));
+        assert!(export(&scene, &WebOptions::default(), &path).unwrap() > 1000);
+        std::fs::remove_file(&path).unwrap();
+    }
+}

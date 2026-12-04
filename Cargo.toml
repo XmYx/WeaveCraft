@@ -27,6 +27,8 @@ weavecraft-media = { path = "crates/media" }
 weavecraft-foley-match = { path = "crates/foley-match" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }
+weavecraft-splat-format = { path = "crates/splat-format" }
+weavecraft-splat = { path = "crates/splat" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
 weavecraft-splat4d = { path = "crates/splat4d" }
 weavecraft-rt-io = { path = "crates/rt-io" }

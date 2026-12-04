@@ -22,6 +22,7 @@ weavecraft-capture = { workspace = true }
 weavecraft-sfm = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
 weavecraft-sched = { workspace = true }
+weavecraft-splat = { workspace = true }
 weavecraft-rt-io = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-ai-burn = { workspace = true }

@@ -15,6 +15,7 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-splat = { workspace = true }
 weavecraft-sched = { workspace = true }
 craft-audio = { workspace = true }
 craft-png = { workspace = true }
