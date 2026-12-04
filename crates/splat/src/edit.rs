@@ -130,6 +130,36 @@ pub enum Command {
     RemoveCamera {
         index: usize,
     },
+    /// Pins a note to a point.
+    AddNote {
+        pos: V3,
+        text: String,
+    },
+    RemoveNote {
+        index: usize,
+    },
+    /// Scales the whole scene so the distance between `from` and `to` becomes `length` metres.
+    SetScale {
+        from: V3,
+        to: V3,
+        length: f32,
+    },
+    /// Turns and moves the whole scene so the plane through three points becomes the ground
+    /// (+Y up), with the first point at the origin.
+    LevelGround {
+        points: [V3; 3],
+    },
+    /// Moves the whole scene so `pos` becomes the origin.
+    SetOrigin {
+        pos: V3,
+    },
+    /// Says where the scene's origin is on Earth (degrees, metres).
+    SetLocation {
+        lat: f64,
+        lon: f64,
+        alt: f64,
+    },
+    ClearLocation,
 }
 
 /// What a command did.
