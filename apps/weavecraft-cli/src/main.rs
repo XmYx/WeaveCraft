@@ -240,7 +240,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
-        Some("models") => models(&args[1..]),
+        Some("models") => models(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {
                 print!("{}", spectral::USAGE);
