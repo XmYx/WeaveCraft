@@ -1,0 +1,1 @@
+- 2026-12-04: Live input, part two, planned (`docs/live-input-plan.md`): capture cards with embedded audio and timecode, RTSP, SRT, WebRTC and an open network-video standard, screen and window capture, and files as live sources, each with its licence checked; NDI and DeckLink stay out (proprietary SDKs).
