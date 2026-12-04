@@ -31,12 +31,15 @@ fn style(kind: &str, port: &str) -> Style {
     }
 }
 
+/// One track output to draw: its label, how to draw it and its points `(id, x, y, score)`.
+type Layer = (String, Style, Vec<(u32, f32, f32, f32)>);
+
 /// The footage with the tracks over it.
 pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
     crate::panels::transport(app, ui);
     let pal = app.theme.palette(app.light);
     // every track output in the graph, as a layer
-    let layers: Vec<(String, Style, Vec<(u32, f32, f32, f32)>)> = app
+    let layers: Vec<Layer> = app
         .session
         .document()
         .graph

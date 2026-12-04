@@ -278,8 +278,7 @@ mod tests {
         let base = texture(240, 200, 0.0, 0.0);
         let front_quad = [(100.0, 60.0), (150.0, 60.0), (150.0, 140.0), (100.0, 140.0)];
         // a bright panel in front, moving right, over the textured back plane moving down
-        let panel =
-            Gray::from_fn(240, 200, |x, y| (0.5 + 0.3 * (x as f32 * 0.31).sin() * (y as f32 * 0.23).cos() + 0.15 * ((x as f32 - y as f32) * 0.13).sin()));
+        let panel = Gray::from_fn(240, 200, |x, y| 0.5 + 0.3 * (x as f32 * 0.31).sin() * (y as f32 * 0.23).cos() + 0.15 * ((x as f32 - y as f32) * 0.13).sin());
         let compose = |f: f64| {
             let back = warped(&base, &Matrix3::new(1.0, 0.0, 0.0, 0.0, 1.0, 1.0 * f, 0.0, 0.0, 1.0), None);
             let q = front_quad.map(|p| (p.0 + 3.0 * f, p.1));
