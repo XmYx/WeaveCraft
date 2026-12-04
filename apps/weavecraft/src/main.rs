@@ -9,10 +9,12 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod audio_io;
 mod clip;
 mod dialogs;
 mod dock;
 mod foley_panels;
+mod footage;
 mod framework;
 mod graph_view;
 mod live_panels;
