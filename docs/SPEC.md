@@ -359,7 +359,9 @@ mcp → apps.
   - `info <file>` prints its summary as JSON;
   - `run <file> <commands.jsonl> [--out]` applies commands, stops at the first refused one with
     its line number, and saves nothing then;
-  - `mcp [file]` serves the MCP tools on stdio.
+  - `mcp --automation-read-root R --automation-write-root W [file]` serves the MCP tools on
+    stdio; it refuses to start without both folders, and every file tool (open, save, render,
+    variations, package) refuses paths outside them, after resolving `..` and links (house rule 18).
   - `track <frames-dir> --out <dir>` tracks and solves a folder of frames and writes the
     cameras as a COLMAP text model (exit code 0 when the camera solved).
 - **MCP** (built, stub): the `document`, `apply`, `undo`, `redo`, `history` and `save` tools over
