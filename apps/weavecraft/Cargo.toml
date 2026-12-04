@@ -30,7 +30,6 @@ eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "
 log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-craft-atomic = { workspace = true }
 craft-i18n = { workspace = true }
 craft-fonts-build = { workspace = true }
 craft-image-codecs = { workspace = true }
