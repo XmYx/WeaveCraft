@@ -73,7 +73,7 @@ impl WeaveApp {
 
     /// The models the document needs and the machine lacks (nothing is fetched here).
     pub fn missing_models(&self) -> Vec<models::Needed> {
-        models::missing(self.session.document(), &models::FolderStore { root: models::default_root() })
+        models::missing(self.session.document(), weavecraft_ai::runtime())
     }
 
     /// Opens the models window once per document when something is missing.
@@ -110,6 +110,22 @@ pub fn poll_render(app: &mut WeaveApp, ctx: &Context) {
     }
 }
 
+/// Polls the model download; call every frame.
+pub fn poll_models(app: &mut WeaveApp, ctx: &Context) {
+    let Some(job) = app.ui.models_job.as_mut() else { return };
+    match job.poll() {
+        Some(Ok(got)) => {
+            app.status = tlf!("Downloaded {count} models", count = got.len());
+            app.ui.models_job = None;
+        }
+        Some(Err(e)) => {
+            app.status = tlf!("Models not downloaded: {error}", error = e);
+            app.ui.models_job = None;
+        }
+        None => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+    }
+}
+
 fn path_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
     ui.horizontal(|ui| {
         let l = ui.label(label).id;
@@ -125,6 +141,7 @@ fn home() -> PathBuf {
 pub fn show(app: &mut WeaveApp, ctx: &Context) {
     app.handle_drops(ctx);
     poll_render(app, ctx);
+    poll_models(app, ctx);
     crate::foley_panels::poll_batch(app, ctx);
     let mut dialog = app.ui.dialog;
     let mut open = dialog != Dialog::None;
@@ -198,25 +215,52 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
             }
             Dialog::Models => {
                 let missing = app.missing_models();
-                if missing.is_empty() {
+                let busy = app.ui.models_job.is_some();
+                if missing.is_empty() && !busy {
                     ui.label(tl!("Every model this document needs is installed."));
                 } else {
-                    ui.label(tl!("This document uses models that are not on this machine:"));
+                    ui.label(tl!("This document uses models that are not ready on this machine:"));
                     let mut total = 0u64;
                     for n in &missing {
-                        total += n.model.bytes;
-                        ui.label(format!("• {} ({} MB)", tl!(n.model.label), n.model.bytes / 1_000_000));
-                    }
-                    ui.label(tl!("Nothing is downloaded until you say so."));
-                    ui.horizontal(|ui| {
-                        if ui.button(tlf!("Download ({size} MB)", size = total / 1_000_000)).clicked() {
-                            let mut store = models::FolderStore { root: models::default_root() };
-                            app.status = match models::fetch_missing(app.session.document(), &mut store, Some(models::Consent::granted_by_user())) {
-                                Ok(got) => tlf!("Downloaded {count} models", count = got.len()),
-                                Err(e) => tlf!("Models not downloaded: {error}", error = e),
-                            };
+                        if n.downloadable() {
+                            total += n.card.bytes();
                         }
-                        if ui.button(tl!("Not Now")).clicked() {
+                        let line = match &n.status {
+                            weavecraft_ai::ModelStatus::Missing { .. } => tlf!("{size} MB", size = n.card.megabytes()),
+                            weavecraft_ai::ModelStatus::NoStore => tl!("no model folder").to_string(),
+                            weavecraft_ai::ModelStatus::NoEngine => tl!("no engine in this build").to_string(),
+                            weavecraft_ai::ModelStatus::Refused(why) => tlf!("not offered: {why}", why = why),
+                            weavecraft_ai::ModelStatus::Ready => tl!("ready").to_string(),
+                        };
+                        ui.label(format!("• {} ({line}, {}, {})", tl!(n.card.label), n.card.licence, n.card.source));
+                    }
+                    if total > 0 {
+                        ui.label(tl!("Nothing is downloaded until you say so."));
+                    }
+                    ui.horizontal(|ui| {
+                        if total > 0 && ui.add_enabled(!busy, egui::Button::new(tlf!("Download ({size} MB)", size = total / 1_000_000))).clicked() {
+                            let doc = app.session.document().clone();
+                            let count = missing.iter().filter(|n| n.downloadable()).count();
+                            app.ui.models_cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+                            let cancel = app.ui.models_cancel.clone();
+                            app.ui.models_job = Some(Job::spawn(count, move |progress| {
+                                let on = |_: &weavecraft_ai::ModelCard, d: weavecraft_ai::Download| {
+                                    if matches!(d, weavecraft_ai::Download::Done) {
+                                        progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                };
+                                models::fetch_missing(&doc, weavecraft_ai::runtime(), Some(models::Consent::granted_by_user()), &on, &|| {
+                                    !cancel.load(std::sync::atomic::Ordering::Relaxed)
+                                })
+                            }));
+                            app.status = tl!("Downloading models").to_string();
+                        }
+                        if busy {
+                            ui.spinner();
+                            if ui.button(tl!("Cancel")).clicked() {
+                                app.ui.models_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                        } else if ui.button(tl!("Not Now")).clicked() {
                             dialog = Dialog::None;
                         }
                     });

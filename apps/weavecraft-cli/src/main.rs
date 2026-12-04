@@ -222,8 +222,8 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("check-models") => {
             let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
-            let store = weavecraft_media::models::FolderStore { root: weavecraft_media::models::default_root() };
-            println!("{}", weavecraft_media::models::report(s.document(), &store));
+
+            println!("{}", weavecraft_media::models::report(s.document()));
             Ok(0)
         }
         Some("headless") => {
