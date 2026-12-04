@@ -31,8 +31,8 @@ use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
-mod track;
 mod spectral;
+mod track;
 
 /// The longest offline render, in seconds.
 const MAX_RENDER_SECONDS: f64 = 600.0;
