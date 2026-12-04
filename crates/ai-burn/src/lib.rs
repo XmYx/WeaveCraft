@@ -13,8 +13,13 @@
 
 pub mod depth;
 pub mod device;
+pub mod image;
 pub mod nn;
+pub mod segment;
 mod weights;
+
+#[cfg(test)]
+mod testutil;
 
 use std::sync::Arc;
 
@@ -23,5 +28,8 @@ use weavecraft_ai::{AiError, Runtime};
 /// Registers every Burn model with `rt`.
 pub fn install(rt: &Runtime) -> Result<(), AiError> {
     rt.register(Arc::new(depth::DepthRunner))?;
+    rt.register(Arc::new(segment::SelectRunner::fast()))?;
+    rt.register(Arc::new(segment::SelectRunner::base()))?;
+    rt.register(Arc::new(image::ImageRunner))?;
     Ok(())
 }

@@ -36,16 +36,17 @@ pub trait SpeechModel: Send {
 /// The model ids this crate asks for, and what each is for (the app shows these when it asks to
 /// download one).
 pub const WANTED: &[(&str, &str)] = &[
-    ("sep.song4", "AI stem separation: vocals, drums, bass and other"),
-    ("sep.drums7", "AI drum separation into seven stems"),
-    ("sep.dme3", "AI dialogue, music and effects separation"),
-    ("speech.denoise", "AI dialogue isolation and denoise"),
-    ("speech.asr", "AI speech transcript with word timings"),
-    ("audio.inpaint", "AI reconstruction of long missing regions"),
+    ("sep-song4", "AI stem separation: vocals, drums, bass and other"),
+    ("sep-drums7", "AI drum separation into seven stems"),
+    ("sep-dme3", "AI dialogue, music and effects separation"),
+    ("speech-denoise", "AI dialogue isolation and denoise"),
+    ("speech-asr", "AI speech transcript with word timings"),
+    ("audio-inpaint", "AI reconstruction of long missing regions"),
 ];
 
-/// Where installed models come from. The shared runtime implements this; until it is wired in,
-/// [`Catalog::none`] answers that nothing is installed and every tool uses its DSP method.
+/// Where installed models come from. `weavecraft_nodes::spectral_models::Models` implements it
+/// over the shared model runtime; [`Catalog::none`] answers that nothing is installed, so every
+/// tool uses its DSP method.
 pub trait Catalog {
     fn audio(&self, id: &str) -> Option<Box<dyn AudioModel>>;
     fn speech(&self, id: &str) -> Option<Box<dyn SpeechModel>>;
@@ -101,7 +102,7 @@ pub(crate) mod tests {
         assert!(s.residual(&x) < 1e-5);
         let mut short = Gains(vec![]);
         assert!(crate::separate::separate(&x, 48_000, crate::separate::Preset::Song, crate::separate::Method::Model(&mut short), &|| false).is_err());
-        assert!(<dyn Catalog>::none().audio("sep.song4").is_none());
+        assert!(<dyn Catalog>::none().audio("sep-song4").is_none());
     }
 
     #[test]
