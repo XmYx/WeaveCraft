@@ -3,8 +3,8 @@
 //! - `ci`: everything a pull request must pass: `fmt --check`, clippy with `-D warnings`, the
 //!   tests, the layering check, the asset check, the progress fragments, the parity table and the
 //!   licences.
-//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-vision`, `-nodes`, `-sched`,
-//!   `-engine`, `-mcp`)
+//! - `layers`: the engine crates (`weavecraft-core`, `-graph`, `-format`, `-ai`, `-ai-burn`, `-vision`,
+//!   `-nodes`, `-sched`, `-engine`, `-mcp`)
 //!   must not depend on any UI crate (egui, eframe, winit, rfd, wgpu front ends), and each layer
 //!   only on the layers below it (docs/SPEC.md §7).
 //! - `assets`: every file under `assets/`, `docs/images/` and `docs/brand/` is listed in
@@ -28,6 +28,8 @@ const CORE: &[&str] = &[
     "weavecraft-core",
     "weavecraft-graph",
     "weavecraft-format",
+    "weavecraft-ai",
+    "weavecraft-ai-burn",
     "weavecraft-vision",
     "weavecraft-spectral",
     "weavecraft-splat-gpu",
@@ -44,15 +46,31 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-core", &[]),
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
+    // The model runtime: cards, consent, downloads, jobs. Engines (Burn) sit beside it and only
+    // the apps register them, so the node families stay free of any engine.
+    ("weavecraft-ai", &["weavecraft-core", "weavecraft-graph"]),
+    ("weavecraft-ai-burn", &["weavecraft-core", "weavecraft-graph", "weavecraft-ai"]),
     // leaf crates below the nodes, with no internal dependency of their own
     ("weavecraft-splat-gpu", &[]),
     ("weavecraft-splat4d", &[]),
     ("weavecraft-spectral", &["weavecraft-core"]),
     ("weavecraft-vision", &["weavecraft-core"]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"]),
+    (
+        "weavecraft-nodes",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"],
+    ),
     (
         "weavecraft-sched",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+        ],
     ),
     (
         "weavecraft-media",
@@ -60,6 +78,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-core",
             "weavecraft-graph",
             "weavecraft-format",
+            "weavecraft-ai",
             "weavecraft-spectral",
             "weavecraft-splat-gpu",
             "weavecraft-vision",
@@ -73,6 +92,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-core",
             "weavecraft-graph",
             "weavecraft-format",
+            "weavecraft-ai",
             "weavecraft-spectral",
             "weavecraft-splat-gpu",
             "weavecraft-vision",
@@ -86,6 +106,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-core",
             "weavecraft-graph",
             "weavecraft-format",
+            "weavecraft-ai",
             "weavecraft-spectral",
             "weavecraft-splat-gpu",
             "weavecraft-vision",
