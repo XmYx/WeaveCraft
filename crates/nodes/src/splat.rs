@@ -371,6 +371,91 @@ pub(crate) fn rasterize(splats: &Splats, w: u32, h: u32, view: &Xform, cam: &Cam
     img
 }
 
+// --- orbit view (the viewer's camera) ---
+
+/// A camera orbiting a target point: what the Splat workspace's viewer looks through. Angles are
+/// in radians: `orbit` turns about the vertical axis, `tilt` looks down (positive) or up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitView {
+    pub orbit: f32,
+    pub tilt: f32,
+    pub target: [f32; 3],
+    pub distance: f32,
+    pub fov_deg: f32,
+}
+
+impl Default for OrbitView {
+    fn default() -> Self {
+        OrbitView { orbit: 0.5, tilt: 0.3, target: [0.0; 3], distance: 4.0, fov_deg: 50.0 }
+    }
+}
+
+impl OrbitView {
+    /// The view with every number made usable: finite, tilt short of straight up or down.
+    pub fn sanitized(mut self) -> OrbitView {
+        let fin = |v: f32, d: f32| if v.is_finite() { v } else { d };
+        self.orbit = fin(self.orbit, 0.0);
+        self.tilt = fin(self.tilt, 0.0).clamp(-1.55, 1.55);
+        self.target = self.target.map(|v| fin(v, 0.0));
+        self.distance = fin(self.distance, 4.0).clamp(1e-3, 1.0e6);
+        self.fov_deg = fin(self.fov_deg, 50.0).clamp(5.0, 150.0);
+        self
+    }
+
+    fn xform(&self) -> Xform {
+        let v = self.sanitized();
+        let r = Xform::new([v.tilt, v.orbit, 0.0], 1.0, [0.0; 3]);
+        let t = r.rotate(v.target).map(|c| -c);
+        Xform { m: r.m, t }
+    }
+
+    fn camera(&self, w: u32, h: u32) -> Camera {
+        let v = self.sanitized();
+        Camera::new(w, h, f64::from(v.distance), f64::from(v.fov_deg))
+    }
+
+    /// Where the eye is, in world space.
+    pub fn eye(&self) -> [f32; 3] {
+        let v = self.sanitized();
+        let m = Xform::new([v.tilt, v.orbit, 0.0], 1.0, [0.0; 3]).m;
+        [v.target[0] - v.distance * m[2][0], v.target[1] - v.distance * m[2][1], v.target[2] - v.distance * m[2][2]]
+    }
+
+    /// The pixel a world point lands on in a `w`×`h` picture, and its depth, or `None` behind the eye.
+    pub fn project(&self, w: u32, h: u32, p: [f32; 3]) -> Option<([f32; 2], f32)> {
+        let (x, y, z) = self.camera(w, h).project(self.xform().apply(p))?;
+        Some(([x, y], z))
+    }
+
+    /// The eye and the unit direction of the ray through pixel `px` of a `w`×`h` picture.
+    pub fn ray(&self, w: u32, h: u32, px: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+        let cam = self.camera(w, h);
+        let m = self.xform().m;
+        let c = [(px[0] - cam.cx) / cam.focal, -(px[1] - cam.cy) / cam.focal, 1.0];
+        let n = (c[0] * c[0] + c[1] * c[1] + 1.0).sqrt();
+        let c = c.map(|v| v / n);
+        // world direction = Rᵀ c
+        (self.eye(), std::array::from_fn(|i| m[0][i] * c[0] + m[1][i] * c[1] + m[2][i] * c[2]))
+    }
+
+    /// Pans the target by `dx`, `dy` picture pixels (as if dragging the scene) in a `h`-pixel-high picture.
+    pub fn pan(&mut self, dx: f32, dy: f32, h: u32) {
+        let v = self.sanitized();
+        let cam = Camera::new(1, h.max(1), f64::from(v.distance), f64::from(v.fov_deg));
+        let per_px = v.distance / cam.focal.max(1e-3);
+        let m = Xform::new([v.tilt, v.orbit, 0.0], 1.0, [0.0; 3]).m;
+        // the screen's right and up axes in world space are the first two rows of the rotation
+        self.target = std::array::from_fn(|i| v.target[i] - (m[0][i] * dx - m[1][i] * dy) * per_px);
+    }
+}
+
+/// Draws `splats` as seen from `view` into a `w`×`h` picture on a grey background (the CPU
+/// reference renderer).
+pub fn render_orbit(splats: &Splats, view: &OrbitView, w: u32, h: u32, bg: f32) -> Image {
+    let (w, h) = (w.clamp(1, 4096), h.clamp(1, 4096));
+    rasterize(splats, w, h, &view.xform(), &view.camera(w, h), bg, false)
+}
+
 /// The GPU form of a splat.
 pub(crate) fn gaussian(s: &Splat) -> Gaussian {
     Gaussian { pos: s.pos, scale: s.scale, rot: s.rot, color: s.color, opacity: s.opacity }
@@ -479,6 +564,26 @@ mod tests {
         // pixels 26 and 37 have their centres 5.5 px either side of the splat at x = 32
         let (l, r) = (img.get(26, 32)[0], img.get(37, 32)[0]);
         assert!((l - r).abs() < 0.02, "{l} {r}");
+    }
+
+    #[test]
+    fn the_orbit_view_projects_and_picks_consistently() {
+        let v = OrbitView { orbit: 0.7, tilt: -0.4, target: [0.5, -0.2, 1.0], distance: 5.0, fov_deg: 60.0 };
+        // the target is at the middle of the picture, at the orbit distance
+        let ([x, y], z) = v.project(200, 100, v.target).unwrap();
+        assert!((x - 100.0).abs() < 1e-3 && (y - 50.0).abs() < 1e-3 && (z - 5.0).abs() < 1e-3);
+        // a ray through the pixel of a point passes through that point
+        let p = [1.0, 0.3, -0.5];
+        let ([px, py], _) = v.project(200, 100, p).unwrap();
+        let (o, d) = v.ray(200, 100, [px, py]);
+        let t = (0..3).map(|i| (p[i] - o[i]) * d[i]).sum::<f32>();
+        let miss: f32 = (0..3).map(|i| (o[i] + d[i] * t - p[i]).powi(2)).sum::<f32>().sqrt();
+        assert!(miss < 1e-3, "{miss}");
+        // dragging the scene by (30, -10) pixels moves what was at the target there
+        let mut moved = v;
+        moved.pan(30.0, -10.0, 100);
+        let ([qx, qy], _) = moved.project(200, 100, v.target).unwrap();
+        assert!((qx - 130.0).abs() < 0.5 && (qy - 40.0).abs() < 0.5, "{qx} {qy}");
     }
 
     #[test]

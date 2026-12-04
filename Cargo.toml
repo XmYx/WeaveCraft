@@ -17,6 +17,7 @@ weavecraft-graph = { path = "crates/graph" }
 weavecraft-format = { path = "crates/format" }
 weavecraft-splat-format = { path = "crates/splat-format" }
 weavecraft-nodes = { path = "crates/nodes" }
+weavecraft-splat = { path = "crates/splat" }
 weavecraft-sched = { path = "crates/sched" }
 weavecraft-engine = { path = "crates/engine" }
 weavecraft-mcp = { path = "crates/mcp" }

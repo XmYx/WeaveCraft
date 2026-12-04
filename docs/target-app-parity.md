@@ -222,7 +222,7 @@ Gaussian splat training, editing and rendering.
 | Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
 | Time-aware editing of 4D (dynamic) splats | SPT | P | XL | P2; P: trim, retime, reverse, selections that follow splats through time, range deletes, hide, transform and bake to `.4dgs` (`weavecraft-splat4d`, `weavecraft-cli splat4d edit`); not yet in the app (2026-12-04) |
 | PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
-| Agent tools to select, edit, transform and export | SS | M | S | P0 (MCP) |
+| Agent tools to select, edit, transform and export | SS | P | S | P0 (MCP); P: splat_open, splat_info, splat_select, splat_transform, splat_apply (hide, lock, split, duplicate, delete), undo, export to PLY, compressed PLY or SPZ, and render to PNG, on the same commands as the viewer (2026-12-04) |
 | Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
 | Measure and annotate in a splat scene | SS | M | S | P2 (research row) |
 | Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | M | S | P1 (UI capture, 2026-12-04) |

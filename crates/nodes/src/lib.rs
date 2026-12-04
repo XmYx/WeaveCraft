@@ -31,6 +31,7 @@ mod texture;
 mod track;
 pub mod value;
 
+pub use splat::{OrbitView, render_orbit};
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
 
 /// What a processor knows about the tick it runs in.

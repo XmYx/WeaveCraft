@@ -32,6 +32,7 @@ const CORE: &[&str] = &[
     "weavecraft-splat-format",
     "weavecraft-splat4d",
     "weavecraft-nodes",
+    "weavecraft-splat",
     "weavecraft-sched",
     "weavecraft-engine",
     "weavecraft-mcp",
@@ -47,11 +48,12 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-splat4d", &[]),
     ("weavecraft-splat-format", &[]),
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu"]),
+    ("weavecraft-splat", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-format", "weavecraft-nodes"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes"]),
     ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched"]),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-splat-format", "weavecraft-splat", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
     ),
 ];
 

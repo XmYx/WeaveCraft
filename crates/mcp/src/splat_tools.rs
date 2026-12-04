@@ -1,0 +1,334 @@
+//! The splat tools an agent has: open a scene, look at it, select, edit, transform, export and
+//! render it. They drive the same `weavecraft-splat` commands and undo history as the viewer.
+
+use std::path::{Path, PathBuf};
+
+use craft_mcp_server::{Effect, object, string, text_result, tool};
+use serde_json::{Value, json};
+use weavecraft_splat::{Command, Mode, OrbitView, Scene, Session, Shape, ToneMap, ViewSettings};
+
+/// The splat scene an agent is working on, with the view it renders through.
+#[derive(Debug, Default)]
+pub struct SplatState {
+    pub session: Session,
+    pub settings: ViewSettings,
+    pub path: Option<PathBuf>,
+}
+
+/// The largest picture `splat_render` makes, per side.
+const MAX_SIDE: u64 = 2048;
+
+fn ok(v: Value) -> Value {
+    text_result(v.to_string(), false)
+}
+
+fn err(e: impl std::fmt::Display) -> Value {
+    text_result(e.to_string(), true)
+}
+
+fn summary(s: &SplatState) -> Value {
+    let scene = &s.session.scene;
+    let objects: Vec<Value> = scene
+        .objects
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            json!({
+                "index": i,
+                "name": o.name,
+                "splats": o.len(),
+                "sh_degree": o.cloud.sh_degree,
+                "visible": o.visible,
+                "hidden": o.count(weavecraft_splat::HIDDEN),
+                "locked": o.count(weavecraft_splat::LOCKED),
+                "selected": o.selected().len(),
+            })
+        })
+        .collect();
+    json!({
+        "path": s.path.as_ref().map(|p| p.display().to_string()),
+        "splats": scene.splat_count(),
+        "selected": scene.selected_count(),
+        "objects": objects,
+        "bounds": scene.bounds().map(|(lo, hi)| json!({"min": lo, "max": hi})),
+        "cameras": scene.cameras.len(),
+        "history": s.session.history(),
+    })
+}
+
+pub fn list() -> Vec<Value> {
+    let shape = json!({
+        "type": "object",
+        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}"
+    });
+    let n = |d: &str| json!({"type": "number", "description": d});
+    let obj = json!({"type": "integer", "description": "Object index (see splat_info)"});
+    let vec3 = |d: &str| json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": d});
+    vec![
+        tool(
+            "splat_open",
+            "Open splat scene",
+            "Open a PLY, compressed PLY or SPZ file as the working splat scene (unsaved edits are lost).",
+            object(json!({"path": string("The file")}), &["path"]),
+            Effect::Replaces,
+        ),
+        tool(
+            "splat_info",
+            "Splat scene info",
+            "The scene's objects (splats, hidden, locked, selected), bounds, cameras and edit history.",
+            object(json!({}), &[]),
+            Effect::ReadOnly,
+        ),
+        tool(
+            "splat_select",
+            "Select splats",
+            "Select splats of one object by shape; mode replace (default), add or remove. Hidden and locked splats are never selected. Returns how many are selected.",
+            object(json!({"object": obj, "shape": shape, "mode": string("replace, add or remove")}), &["object", "shape"]),
+            Effect::Edits,
+        ),
+        tool(
+            "splat_transform",
+            "Transform selected splats",
+            "Rotate (degrees, X then Y then Z), scale and move the selected splats about their centre; Gaussians and their view-dependent colour turn with them.",
+            object(json!({"object": obj, "translate": vec3("Move"), "rotate_deg": vec3("Euler angles"), "scale": n("Uniform scale, default 1")}), &["object"]),
+            Effect::Edits,
+        ),
+        tool(
+            "splat_apply",
+            "Apply splat command",
+            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, add_camera, remove_camera. One undo step each (selecting is not).",
+            object(json!({"command": {"type": "object", "description": "The command"}}), &["command"]),
+            Effect::Edits,
+        ),
+        tool("splat_undo", "Undo splat edit", "Take back the last splat edit.", object(json!({}), &[]), Effect::Edits),
+        tool("splat_redo", "Redo splat edit", "Apply the last undone splat edit again.", object(json!({}), &[]), Effect::Edits),
+        tool(
+            "splat_export",
+            "Export splats",
+            "Write the drawn splats (visible objects, hidden splats left out), or only the selection, to a .ply, .compressed.ply or .spz file.",
+            object(
+                json!({"path": string("Where to write; the extension picks the format"), "selection": {"type": "boolean", "description": "Only the selected splats"}}),
+                &["path"],
+            ),
+            Effect::Files,
+        ),
+        tool(
+            "splat_render",
+            "Render splat scene",
+            "Render the scene to a PNG from an orbit camera framed on the scene (or at the given angles).",
+            object(
+                json!({
+                    "png": string("Where to write the picture"),
+                    "width": n("Pixels, default 640, at most 2048"),
+                    "height": n("Pixels, default 400, at most 2048"),
+                    "orbit_deg": n("Turn about the vertical axis"),
+                    "tilt_deg": n("Look down (positive) or up"),
+                    "distance": n("Distance from the target; default fits the scene"),
+                    "fov_deg": n("Vertical field of view"),
+                    "sh_degree": n("Highest spherical-harmonic band, 0 to 3"),
+                    "tone": string("linear, reinhard or filmic"),
+                    "exposure": n("Stops")
+                }),
+                &["png"],
+            ),
+            Effect::Files,
+        ),
+    ]
+}
+
+fn index(args: &Value) -> Result<usize, String> {
+    args.get("object").and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| "`object` must be a whole number".to_string())
+}
+
+fn run(s: &mut SplatState, cmd: Command) -> Value {
+    match s.session.apply(&cmd) {
+        Ok(a) => ok(json!({"changed": a.changed, "object": a.object})),
+        Err(e) => err(e),
+    }
+}
+
+/// Handles a splat tool call, or `None` when `name` is not one of them.
+pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
+    Some(match name {
+        "splat_open" => {
+            let path = Path::new(args.get("path").and_then(Value::as_str).unwrap_or_default());
+            match weavecraft_splat::open(path) {
+                Ok(scene) => {
+                    s.session.replace(scene);
+                    s.path = Some(path.to_path_buf());
+                    ok(summary(s))
+                }
+                Err(e) => err(e),
+            }
+        }
+        "splat_info" => ok(summary(s)),
+        "splat_select" => {
+            let object = match index(args) {
+                Ok(o) => o,
+                Err(e) => return Some(err(e)),
+            };
+            let shape: Shape = match serde_json::from_value(args.get("shape").cloned().unwrap_or(Value::Null)) {
+                Ok(v) => v,
+                Err(e) => return Some(err(format!("not a shape: {e}"))),
+            };
+            let mode: Mode = match args.get("mode") {
+                None | Some(Value::Null) => Mode::Replace,
+                Some(v) => match serde_json::from_value(v.clone()) {
+                    Ok(m) => m,
+                    Err(_) => return Some(err("mode is replace, add or remove")),
+                },
+            };
+            run(s, Command::Select { object, shape, mode })
+        }
+        "splat_transform" => {
+            let mut c = args.clone();
+            if let Some(o) = c.as_object_mut() {
+                o.insert("cmd".into(), json!("transform"));
+            }
+            match serde_json::from_value::<Command>(c) {
+                Ok(cmd) => run(s, cmd),
+                Err(e) => err(format!("not a transform: {e}")),
+            }
+        }
+        "splat_apply" => match serde_json::from_value::<Command>(args.get("command").cloned().unwrap_or(Value::Null)) {
+            Ok(cmd) => run(s, cmd),
+            Err(e) => err(format!("not a splat command: {e}")),
+        },
+        "splat_undo" => s.session.undo().map_or_else(|| err("nothing to undo"), |l| ok(json!({"undone": l}))),
+        "splat_redo" => s.session.redo().map_or_else(|| err("nothing to redo"), |l| ok(json!({"redone": l}))),
+        "splat_export" => {
+            let path = Path::new(args.get("path").and_then(Value::as_str).unwrap_or_default());
+            let r = if args.get("selection").and_then(Value::as_bool).unwrap_or(false) {
+                weavecraft_splat::export_selection(&s.session.scene, path)
+            } else {
+                weavecraft_splat::export(&s.session.scene, path)
+            };
+            match r {
+                Ok(f) => ok(json!({"written": path.display().to_string(), "format": f.label()})),
+                Err(e) => err(e),
+            }
+        }
+        "splat_render" => render(s, args),
+        _ => return None,
+    })
+}
+
+fn render(s: &mut SplatState, args: &Value) -> Value {
+    let Some(png) = args.get("png").and_then(Value::as_str) else { return err("`png` is required") };
+    let num = |k: &str| args.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+    let side = |k: &str, d: u64| num(k).map_or(d, |v| (v as u64).clamp(1, MAX_SIDE));
+    let (w, h) = (side("width", 640) as u32, side("height", 400) as u32);
+    let mut settings = s.settings.clone();
+    if let Some(v) = num("fov_deg") {
+        settings.fov_deg = v as f32;
+    }
+    if let Some(v) = num("sh_degree") {
+        settings.sh_degree = v.clamp(0.0, 3.0) as u8;
+    }
+    if let Some(v) = num("exposure") {
+        settings.exposure = v as f32;
+    }
+    if let Some(t) = args.get("tone").and_then(Value::as_str) {
+        settings.tone = match t {
+            "linear" => ToneMap::Linear,
+            "reinhard" => ToneMap::Reinhard,
+            "filmic" => ToneMap::Filmic,
+            _ => return err("tone is linear, reinhard or filmic"),
+        };
+    }
+    let scene: &Scene = &s.session.scene;
+    let mut view: OrbitView = weavecraft_splat::frame(scene.bounds(), settings.fov_deg);
+    if let Some(v) = num("orbit_deg") {
+        view.orbit = (v as f32).to_radians();
+    }
+    if let Some(v) = num("tilt_deg") {
+        view.tilt = (v as f32).to_radians();
+    }
+    if let Some(v) = num("distance") {
+        view.distance = v as f32;
+    }
+    let img = weavecraft_splat::render(scene, &settings, &view, w, h, [1.0, 0.7, 0.2]);
+    let mut bytes = Vec::new();
+    if let Err(e) = craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()) {
+        return err(e);
+    }
+    let path = Path::new(png);
+    if let Err(e) = craft_atomic::atomic_write(path, &bytes) {
+        return err(format!("{}: {e}", path.display()));
+    }
+    let mean = img.mean();
+    ok(json!({"png": png, "width": img.width, "height": img.height, "mean_rgb": &mean[..3]}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weavecraft_splat::Cloud;
+
+    fn state() -> SplatState {
+        let mut cloud = Cloud::new(0);
+        for x in 0..4 {
+            for y in 0..4 {
+                cloud.push([x as f32, y as f32, 0.0], [0.2; 3], [1.0, 0.0, 0.0, 0.0], 0.9, [0.5, 0.2, -0.3], &[]);
+            }
+        }
+        SplatState { session: Session::new(Scene::from_cloud("grid", cloud)), ..SplatState::default() }
+    }
+
+    fn parsed(v: &Value) -> Value {
+        serde_json::from_str(v["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null)
+    }
+
+    fn failed(v: &Value) -> bool {
+        v["isError"].as_bool().unwrap_or(false)
+    }
+
+    #[test]
+    fn an_agent_selects_edits_undoes_and_exports() {
+        let mut s = state();
+        let r = call(&mut s, "splat_select", &json!({"object": 0, "shape": {"kind": "box", "min": [0, 0, -1], "max": [1, 3, 1]}})).unwrap();
+        assert_eq!(parsed(&r)["changed"], 8, "{r}");
+        let r = call(&mut s, "splat_transform", &json!({"object": 0, "translate": [0, 0, 5]})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert_eq!(s.session.scene.objects[0].cloud.pos[0][2], 5.0);
+        let info = parsed(&call(&mut s, "splat_info", &json!({})).unwrap());
+        assert_eq!(info["splats"], 16);
+        assert_eq!(info["objects"][0]["selected"], 8);
+        assert_eq!(info["history"], json!(["Transform Splats"]));
+        let r = call(&mut s, "splat_apply", &json!({"command": {"cmd": "split", "object": 0, "name": "Wall"}})).unwrap();
+        assert_eq!(parsed(&r)["object"], 1);
+        assert!(!failed(&call(&mut s, "splat_undo", &json!({})).unwrap()));
+        assert_eq!(s.session.scene.objects.len(), 1);
+        let path = std::env::temp_dir().join(format!("weavecraft-mcp-splat-{}.spz", std::process::id()));
+        let r = call(&mut s, "splat_export", &json!({"path": path.display().to_string()})).unwrap();
+        assert_eq!(parsed(&r)["format"], "SPZ", "{r}");
+        let r = call(&mut s, "splat_open", &json!({"path": path.display().to_string()})).unwrap();
+        assert_eq!(parsed(&r)["splats"], 16, "{r}");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn an_agent_renders_the_scene_and_bad_input_is_an_error() {
+        let mut s = state();
+        let png = std::env::temp_dir().join(format!("weavecraft-mcp-splat-{}.png", std::process::id()));
+        let r = call(&mut s, "splat_render", &json!({"png": png.display().to_string(), "width": 96, "height": 64, "tone": "filmic"})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert!(std::fs::metadata(&png).unwrap().len() > 100);
+        std::fs::remove_file(&png).unwrap();
+        for (tool, args) in [
+            ("splat_select", json!({"object": 9, "shape": {"kind": "all"}})),
+            ("splat_select", json!({"object": 0, "shape": {"kind": "blob"}})),
+            ("splat_select", json!({"shape": {"kind": "all"}})),
+            ("splat_transform", json!({"object": 0, "scale": 0})),
+            ("splat_apply", json!({"command": {"cmd": "explode"}})),
+            ("splat_render", json!({"png": "/nonexistent-dir/x.png", "tone": "sepia"})),
+            ("splat_export", json!({"path": "/nonexistent-dir/x.ply"})),
+            ("splat_open", json!({"path": "/nonexistent.ply"})),
+            ("splat_undo", json!({})),
+        ] {
+            assert!(failed(&call(&mut s, tool, &args).unwrap()), "{tool} {args}");
+        }
+        assert!(call(&mut s, "nope", &json!({})).is_none());
+        assert!(list().len() >= 9);
+    }
+}

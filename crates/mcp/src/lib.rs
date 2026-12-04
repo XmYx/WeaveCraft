@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+mod splat_tools;
+
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};
@@ -22,6 +24,8 @@ pub const MAX_AGENT_RENDER: f64 = 60.0;
 /// The tool set over one session.
 pub struct WeaveTools {
     pub session: Session,
+    /// The splat scene the splat tools work on.
+    pub splat: splat_tools::SplatState,
 }
 
 fn ok(v: Value) -> Value {
@@ -169,6 +173,9 @@ impl Tools for WeaveTools {
                 Effect::Files,
             ),
         ]
+        .into_iter()
+        .chain(splat_tools::list())
+        .collect()
     }
 
     fn call(&mut self, name: &str, args: &Value) -> Value {
@@ -219,7 +226,7 @@ impl Tools for WeaveTools {
                     Err(e) => err(e),
                 }
             }
-            other => err(format!("no tool `{other}`")),
+            other => splat_tools::call(&mut self.splat, other, args).unwrap_or_else(|| err(format!("no tool `{other}`"))),
         }
     }
 }
@@ -251,7 +258,10 @@ impl WeaveTools {
 
 /// A server over `session`.
 pub fn server(session: Session) -> Server<WeaveTools> {
-    Server::new(Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE }, WeaveTools { session })
+    Server::new(
+        Info { name: "weavecraft", title: "WeaveCraft", version: env!("CARGO_PKG_VERSION"), max_line: MAX_LINE },
+        WeaveTools { session, splat: splat_tools::SplatState::default() },
+    )
 }
 
 #[cfg(test)]
