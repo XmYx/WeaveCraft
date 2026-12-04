@@ -18,6 +18,8 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-sched = { workspace = true }
+weavecraft-ai = { workspace = true }
+weavecraft-ai-burn = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11"] }
 log = { workspace = true }

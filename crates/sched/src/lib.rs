@@ -211,10 +211,6 @@ impl Runner {
             if members.is_empty() {
                 continue;
             }
-            if clock == Clock::Ai {
-                self.warnings.push("AI nodes wait for the model runtime (roadmap phase 3)".into());
-                continue;
-            }
             let (order, stuck) = topo(&self.slots, &members);
             if stuck > 0 {
                 self.warnings.push(format!("{stuck} {} nodes are in a loop and were skipped; break the loop with a node on another clock", clock.label()));
@@ -245,6 +241,12 @@ impl Runner {
     /// Seconds since the start.
     pub fn time(&self) -> f64 {
         self.pos as f64 / f64::from(self.transport.sample_rate)
+    }
+
+    /// Nodes that cannot do their work right now and why (a missing model, a failed job), for
+    /// their error marks.
+    pub fn problems(&self) -> Vec<(NodeId, String)> {
+        self.slots.iter().filter_map(|s| Some((s.id, s.proc.as_ref()?.problem()?))).collect()
     }
 
     /// Why parts of the graph do not run (unknown types, loops).
@@ -320,6 +322,9 @@ impl Runner {
         let mut at = self.next.get(&Clock::Render).copied().unwrap_or(start);
         let mut guard = 0;
         while at < end && guard < 1000 {
+            // AI nodes never block: they submit jobs and pick up finished frames, once per
+            // displayed frame and before the render clock so a result shows the frame it lands.
+            self.run_clock(Clock::Ai, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.run_clock(Clock::Render, at / sr, 1.0 / self.transport.frame_rate, 0);
             self.collect_frame();
             self.frames += 1;
@@ -499,6 +504,24 @@ mod tests {
         let r = render(&d, 1.0);
         assert_eq!(r.audio.len(), 48_000);
         assert!((rms(&r.audio) - 0.5 / 2f32.sqrt()).abs() < 0.01);
+    }
+
+    #[test]
+    fn ai_nodes_tick_per_frame_and_report_what_is_missing() {
+        // No engine for the depth model is registered in this test process: the node runs on
+        // the AI clock, says why it has no result, and outputs nothing rather than a fallback.
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("width", 32.0), ("height", 16.0)]);
+        let depth = add(&mut d, "ai.depth", &[]);
+        wire(&mut d, solid, 0, depth, 0);
+        let mut r = Runner::new(&d, 128);
+        assert!(r.warnings().is_empty(), "{:?}", r.warnings());
+        r.run_for(0.5);
+        assert_eq!(r.ticks(depth), 30);
+        let problems = r.problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].0, depth);
+        assert!(problems[0].1.contains("AI Depth"), "{}", problems[0].1);
     }
 
     #[test]

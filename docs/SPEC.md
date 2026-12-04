@@ -54,7 +54,7 @@ each clock on its own thread and moves values between clocks through buffered, t
 | Control | 1 kHz | control thread | LFOs, envelopes, MIDI and OSC handling, parameter smoothing |
 | Physics | fixed 120 Hz | simulation thread | rigid bodies, contacts, particles feeding Foley |
 | Render | display rate (default 60 fps) | render thread (wgpu) | shaders, compositing, splat rendering, outputs |
-| AI | its own: results arrive when ready | job pool (craft-host background jobs) | diffusion, segmentation, depth, separation |
+| AI | its own: results arrive when ready; AI nodes tick once per displayed frame and never wait | one worker thread per model (`weavecraft-ai`) | diffusion, segmentation, depth, separation |
 | Event | none: runs when an input changes | caller's thread | file loaders, parameters, triggers |
 
 ### 2.2 Crossings (phase 2)
@@ -202,6 +202,8 @@ CPU splat renderer stays as the reference the GPU one must match.
 | L0 | `weavecraft-core` | clocks, data kinds, workspaces, limits, name cleaning | built |
 | L1 | `weavecraft-graph` | `Document`, `Graph`, `Node`, `Port`, `Edge`, `Transport`, checked edits | built |
 | L2 | `weavecraft-format` | `.weave` read/write, bounded and atomic | built |
+| L2 | `weavecraft-ai` | model cards and licence checks, consent and downloads, lanes, timestamped frames, missing-model check ([models.md](models.md)) | built (first pass) |
+| L2 | `weavecraft-ai-burn` | model architectures on Burn (wgpu, processor fallback); registered by the apps only | built (AI Depth) |
 | L3 | `weavecraft-nodes` | node registry, values on wires, processors, templates | built (first families) |
 | L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
 | L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
@@ -263,13 +265,19 @@ apps.
 ## 8. AI and model policy
 
 - **No weights in the repo or the installers.** A model is downloaded on demand, after the user's
-  consent through craft-ai-core's consent ledger, from a source pinned by URL and hash.
+  consent through craft-ai-core's consent ledger (one agreement per model), from a source pinned by
+  URL and SHA-256, with craft-ai's resumable fetch.
 - **Licences are checked per model** against the house-rules allowlist plus the model's own terms
   (for example research-only or non-commercial). A model whose terms do not allow the user's use
-  is not offered. The model list lives in `docs/models.md` (phase 3), one row per model with its
-  licence and source.
-- **Execution.**
-  - Local first: ONNX models through a Rust runtime on wgpu compute where the operators allow.
+  is not offered. The model list lives in [models.md](models.md), one row per model with its
+  licence, source and hash; a test keeps it in step with the compiled catalog.
+- **Execution** (built: `weavecraft-ai`, `weavecraft-ai-burn`; the choice and its reasons are in
+  [models.md](models.md)).
+  - Local first: architectures written from their papers on Burn, on any graphics card through wgpu
+    and on the processor when none answers, reading the publishers' `.safetensors` files by key.
+  - Jobs run on one worker thread per model; a node submits and returns, a newer request replaces
+    one still waiting, and each result is a frame stamped with its input's transport time. Offline
+    renders wait for each result, so they are complete.
   - Optional CUDA or ROCm providers through craft-gpu-providers for training-heavy jobs (splats,
     separation).
   - A local ComfyUI server can serve diffusion nodes through craft-ai's ComfyUI provider when the

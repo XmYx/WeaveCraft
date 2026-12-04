@@ -18,4 +18,6 @@ workspace = true
 weavecraft-engine = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-ai = { workspace = true }
+weavecraft-ai-burn = { workspace = true }
 serde_json = { workspace = true }

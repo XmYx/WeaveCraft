@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
+mod ai;
 mod audio;
 mod control;
 pub mod demos;
@@ -68,6 +69,12 @@ pub trait Processor: Send {
     fn tap(&self) -> Option<&Value> {
         None
     }
+
+    /// What stops this node from doing its work, in words for the user: a missing model, a
+    /// failed job. `None` while it works. The scheduler collects these for the node's error mark.
+    fn problem(&self) -> Option<String> {
+        None
+    }
 }
 
 /// How a node type is grouped in the node library.
@@ -87,10 +94,11 @@ pub enum Family {
     Physics,
     Foley,
     Data,
+    Ai,
 }
 
 impl Family {
-    pub const ALL: [Family; 13] = [
+    pub const ALL: [Family; 14] = [
         Family::Audio,
         Family::Effects,
         Family::Control,
@@ -104,6 +112,7 @@ impl Family {
         Family::Physics,
         Family::Foley,
         Family::Data,
+        Family::Ai,
     ];
 
     pub fn label(self) -> &'static str {
@@ -121,6 +130,7 @@ impl Family {
             Family::Physics => "Physics",
             Family::Foley => "Foley",
             Family::Data => "Data",
+            Family::Ai => "AI",
         }
     }
 }
@@ -293,6 +303,7 @@ pub fn registry() -> &'static [NodeDef] {
         track::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
+        ai::defs(&mut v);
         fx::defs(&mut v);
         v
     })
