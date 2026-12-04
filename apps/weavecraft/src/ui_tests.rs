@@ -120,6 +120,32 @@ fn playing_runs_the_engine_and_fills_the_preview() {
     assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
 }
 
+#[test]
+fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
+    let app = WeaveApp::with_context(
+        &egui::Context::default(),
+        Cli { template: Some("solve".into()), workspace: Some(Workspace::Track), play: true, ..Cli::default() },
+    );
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    for _ in 0..4 {
+        h.step();
+    }
+    let footage = h.query_all_by_label_contains("tracked points").next().map(|n| n.accesskit_node().label().unwrap_or_default());
+    let label = footage.unwrap_or_default();
+    assert!(label.starts_with("Footage with") && !label.starts_with("Footage with 0 "), "{label}");
+    // the export waits for the solve; the overlay toggles from the keyboard
+    assert!(h.query_all_by_label("Export cameras").next().is_some());
+    // the graph plays, so the harness steps instead of waiting to settle
+    let toggle = h.get_by_label("Show tracks");
+    toggle.focus();
+    h.step();
+    h.key_press(Key::Space);
+    h.step();
+    h.step();
+    assert!(!h.state().footage_overlay);
+}
+
 // --- slice 3: navigation, probes, monitor, dashboard, morph, Foley, files ---
 
 /// A harness that shows one panel body over an app, with the accessibility check on.
@@ -403,4 +429,30 @@ fn the_open_dialog_opens_a_render_by_path() {
     assert_eq!(h.state().session.document().graph, doc.graph);
     assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// --- live input: the Devices pane ---
+
+#[test]
+fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.audio.output = "no such device".into();
+    app.audio.use_input = false;
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Output device").next().is_some());
+    assert!(h.query_all_by_label_contains("Buffer (frames)").next().is_some());
+    h.get_by_label("Start audio").click();
+    h.run();
+    assert!(h.state().audio.live.is_none());
+    assert!(h.state().status.contains("Audio could not start"), "the reason is in the status bar: {}", h.state().status);
+    assert!(h.query_all_by_label("Start audio").next().is_some(), "still off, and can be tried again");
+}
+
+#[test]
+fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::live::AUDIO_INPUT);
+    assert!(app.selected.is_some());
+    app.runner.run_for(0.1);
+    assert!(app.runner.last_block().iter().all(|s| *s == 0.0));
 }

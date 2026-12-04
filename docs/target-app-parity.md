@@ -131,8 +131,8 @@ The engine's home: patch, perform and map outputs.
 | Embed the engine in other hosts (game engines, media servers) as a library or plugin | TD | M | L | P2 (online research, 2026-12-04) |
 | Web page rendered as a live texture source | MAX, VV | M | M | P2 (online research, 2026-12-04) |
 | Optional cloud-model nodes behind one key, plus a single switch that turns off all network access | CUI | M | M | P2 (online research, 2026-12-04) |
-| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | M | M | P0 (user request, 2026-12-04) |
-| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | M | L | P0 (user request, 2026-12-04) |
+| Live audio input from interfaces and microphones: device and channel choice, input monitoring, latency readout | RES, TD, MAX | P | M | P0 (user request, 2026-12-04); P: the Devices pane picks devices, input channels and buffer size and shows latency, dropouts and meters; a Live Audio In node takes a channel, a pair or a mix, with gain and monitoring; also `weavecraft-cli live`; not yet checked across interfaces (2026-12-04) |
+| Live audio processing: any audio node chain runs on live input at low latency (effects, repair, analysis) | MAX, RX | P | L | P0 (user request, 2026-12-04); P: every audio node runs on live input on the audio clock thread, a ring of two blocks ahead of the device; `weavecraft-cli live-bench` measures each node against its block time (docs/performance.md) (2026-12-04) |
 | Live video input from webcams and USB (UVC) cameras: device, format, resolution and frame-rate choice | TD, RES, VV | M | M | P0 (user request, 2026-12-04) |
 | Capture-card input (SDI and HDMI) with embedded audio and timecode | TD, RES | M | L | P1 (user request, 2026-12-04) |
 | Stream sources: network video over open protocols (SRT, RTSP, WebRTC and an open network-video standard), screen and window capture, and files played as live sources | TD, RES, VV | M | L | P1 (user request, 2026-12-04) |
@@ -190,17 +190,17 @@ Planar and point tracking, segmentation and camera solving.
 
 | Feature | Refs | Status | Size | Notes |
 |---|---|---|---|---|
-| Planar tracking with layers, and mesh-warp tracking of deforming surfaces | MO | M | XL | P0 |
-| Automatic 2D feature tracking with learned motion estimation, through occlusion | SE | P | L | P0; P: corner features and a block-matching point tracker; no occlusion handling or learned motion (2026-12-04) |
-| Prompted segmentation and matte refinement into editable roto shapes | MO | M | L | P0 |
-| 3D camera solve, moving-object solve and solve refinement | MO, SE, PF, 3DE | M | XL | P0 |
-| Lens distortion models, anamorphic, rolling shutter, lens-aware export | SE, 3DE | M | L | P1 |
-| Stabilise, object removal and clean plates | MO, SE | M | L | P1 |
+| Planar tracking with layers, and mesh-warp tracking of deforming surfaces | MO | P | XL | P0; P: inverse-compositional homography tracker over a pyramid with robust weights, layers by wiring a front plane's corners, mesh-warp tracker with Laplacian smoothness, corner pin; corners are set in the inspector, not yet dragged on the footage (2026-12-04) |
+| Automatic 2D feature tracking with learned motion estimation, through occlusion | SE | P | L | P0; P: Auto Track (pyramidal KLT, forward-backward check, coasting and template re-acquisition through occlusion) with a motion-model seam for a learned flow model; the model itself waits for the shared runtime (2026-12-04) |
+| Prompted segmentation and matte refinement into editable roto shapes | MO | P | L | P0; P: guided-filter matte refinement, traced and simplified Bézier shapes that follow a plane track, a model-free prompted cut-out; the AI prompt mask comes from the shared segmentation node, and shapes are not yet editable on the footage (2026-12-04) |
+| 3D camera solve, moving-object solve and solve refinement | MO, SE, PF, 3DE | P | XL | P0; P: incremental solve (essential matrix, resection, Levenberg-Marquardt bundle adjustment with a Schur complement) as a node that solves in the background and draws the solve over the footage, `weavecraft-cli track` and COLMAP export; object solve and refinement are in the library and CLI, not yet in the app (2026-12-04) |
+| Lens distortion models, anamorphic, rolling shutter, lens-aware export | SE, 3DE | P | L | P1; P: the shared Brown-Conrady and division models solved in bundle adjustment, anamorphic squeeze, rolling shutter from per-frame motion, COLMAP export as PINHOLE, OPENCV or a FULL_OPENCV fit (2026-12-04) |
+| Stabilise, object removal and clean plates | MO, SE | P | L | P1; P: Stabilise (smooth or lock, three motion models) and Clean Plate (aligned median, object removal under a matte) nodes; offline two-sided smoothing in the library (2026-12-04) |
 | 360° and stereo shots | SE | M | L | P2 |
 | One export dialog with presets for 3D and compositing apps, USD, Alembic and FBX | MO | M | M | P0 (Blender and USD first) |
 | Curve editor for tracks and shapes | MO | M | M | P1 |
-| Survey and known-geometry constraints in the solve | PF, 3DE | M | L | P1 (research row) |
-| Dense depth and point cloud from a solved shot | PF, SE | M | L | P1 (research row) |
+| Survey and known-geometry constraints in the solve | PF, 3DE | P | L | P1 (research row); P: surveyed points align the solve (similarity) and constrain bundle adjustment, measured distances set the scale; no survey editor in the app yet (2026-12-04) |
+| Dense depth and point cloud from a solved shot | PF, SE | P | L | P1 (research row); P: plane-sweep stereo against solved neighbours with occlusion-robust costs, as the Camera Solve node's Dense depth option and PLY output in the library (2026-12-04) |
 | Image sequences, ProRes and camera raw input | SE, PF | M | M | P0 (research row; via craft-video and craft-exr) |
 | Per-point error browser and error graphs over time to find bad tracks | 3DE, PF | M | S | P0 (online research, 2026-12-04) |
 | Lens distortion as a live node using the exact solver model, plus ST-map export for other apps | SE, PF, 3DE | M | S | P0 (online research, 2026-12-04) |
@@ -213,10 +213,10 @@ Planar and point tracking, segmentation and camera solving.
 | Fiducial marker detection for automatic scale and orientation | SE, PS | M | S | P1 (online research, 2026-12-04) |
 | Matte output as multi-layer EXR or one colour per layer | MO | M | S | P1 (online research, 2026-12-04) |
 | Headless batch tracking and solving with exit codes and scripts | 3DE, PF, MO | M | S | P1 (online research, 2026-12-04) |
-| Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | M | L | P2 (online research, 2026-12-04) |
-| Face and head detection into tracked layers, and a deforming head mesh | MO, SE | M | L | P2 (online research, 2026-12-04) |
-| Articulated-object solving (kinematic chains) with live preview while editing | SE | M | L | P2 (online research, 2026-12-04) |
-| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | M | L | P1 (user request, 2026-12-04) |
+| Witness, reference and piggyback cameras solved together with the main camera | 3DE, PF | P | L | P2 (online research, 2026-12-04); P: views from several cameras, each with its own intrinsics, solve together in the library; no app or CLI way to add witness footage yet (2026-12-04) |
+| Face and head detection into tracked layers, and a deforming head mesh | MO, SE | P | L | P2 (online research, 2026-12-04); P: Head Tracker node (head pose from six landmark tracks, a generic head mesh deformed by the landmarks) and face-to-layer association; face detection waits for an AI detector on the shared runtime (2026-12-04) |
+| Articulated-object solving (kinematic chains) with live preview while editing | SE | P | L | P2 (online research, 2026-12-04); P: per-frame Levenberg-Marquardt over a chain's root and joint angles, warm-started so a frame re-solves at once; no chain editor in the app yet (2026-12-04) |
+| Live tracking: point, planar and face tracking on a live camera feed in real time, driving any parameter | TD, MO | P | L | P1 (user request, 2026-12-04); P: Auto Track, Plane Tracker, Mesh Warp Tracker and a new Face Tracker run per frame on any texture within a frame budget at a working resolution, find a lost plane or face again, and expose position, motion, angle, scale, size and turn as control values; the live camera source itself is in progress, and faces are boxed by hand until an AI face detector lands (2026-12-04) |
 
 ## Splat
 
@@ -247,7 +247,7 @@ Gaussian splat training, editing and rendering.
 | Build a 4D clip from per-frame splats with correspondence and temporal smoothing | SPT | P | L | P2 (online research, 2026-12-04); P: `build_clip` (nearest-neighbour correspondence with colour, births and deaths with fades, temporal smoothing); reading PLY frame folders follows with the splat format crate (2026-12-04) |
 | 4D simplify in sections, with A/B/difference views and similarity checks over time | SPT | P | M | P2 (online research, 2026-12-04); P: sections simplified and stitched with ids kept, A/B/difference images and SSIM over time (`splat4d simplify` reports it); no compare view in the app yet (2026-12-04) |
 | Spatial audio stored with a 4D clip and played on the shared timeline | SPT | P | M | P2 (online research, 2026-12-04); P: audio sources saved in the `.4dgs` file with fixed or keyed positions, mixed for a listener with distance and equal-power panning (`splat4d mix`); not yet on the app's audio clock (2026-12-04) |
-| Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | M | L | P0 (online research, 2026-12-04) |
+| Structure-from-motion for unposed photos and video, with pose-quality presets and best-image selection | PS, PF | P | L | P0 (online research, 2026-12-04); P: features, matching, tracks, best-image selection and presets feed the Track solver (`weavecraft-sfm`); posing photos for training in the app follows with the capture panel (2026-12-04) |
 | Training controls: densification strategy choice, splat budget changeable mid-training, sky model, per-image exposure and vignetting compensation, occluder and background masks | PS | P | L | P1 (online research, 2026-12-04); P: all in the trainer (masks through the photo's alpha); not yet in the app (2026-12-04) |
 | Sort-free stochastic transparency mode with automatic switching, and anti-aliased splats | SS | P | M | P1 (online research, 2026-12-04); P: stochastic mode averaged over samples, automatic switch on scene size and view motion, opacity-compensated anti-aliasing, all on `splat.render`; not yet checked in the running app (2026-12-04) |
 | Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | P | L | P1 (online research, 2026-12-04); P: cells with three levels of detail in memory or a disk cache, a per-frame plan within a GPU splat budget writing only changed cells, a full refill after a lost device (`weavecraft-splat-gpu::stream`); not yet used by the viewer (2026-12-04) |
