@@ -191,6 +191,11 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
                 Err(e) => err(e),
             }
         }
+        "splat_sample" => {
+            s.session.replace(weavecraft_splat::demo::scene());
+            s.path = None;
+            ok(summary(s))
+        }
         "splat_info" => ok(summary(s)),
         "splat_select" => {
             let object = match index(args) {
@@ -394,6 +399,14 @@ mod tests {
         let r = call(&mut s, "splat_open", &json!({"path": path.display().to_string()})).unwrap();
         assert_eq!(parsed(&r)["splats"], 16, "{r}");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_sample_scene_loads_without_a_file() {
+        let mut s = SplatState::default();
+        let r = parsed(&call(&mut s, "splat_sample", &json!({})).unwrap());
+        assert!(r["splats"].as_u64().unwrap() > 9000);
+        assert!(r["path"].is_null());
     }
 
     #[test]
