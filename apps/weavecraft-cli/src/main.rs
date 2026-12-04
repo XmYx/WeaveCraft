@@ -224,7 +224,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
-        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
+        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])).map(|()| 0),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(0)
