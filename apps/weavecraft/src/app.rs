@@ -40,6 +40,8 @@ pub struct WeaveApp {
     pub graph: crate::graph_view::GraphView,
     /// The node library's search text.
     pub lib_filter: String,
+    /// Whether the Footage view draws the tracks.
+    pub footage_overlay: bool,
     /// What the console, monitor, dashboard, morph pad and Foley panels keep.
     pub ui: crate::state::UiState,
     /// The Spectral workspace's clip, notes and stems.
@@ -103,6 +105,7 @@ impl WeaveApp {
             selected: None,
             graph: crate::graph_view::GraphView::default(),
             lib_filter: String::new(),
+            footage_overlay: true,
             ui: crate::state::UiState::default(),
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
             clip_spec: None,

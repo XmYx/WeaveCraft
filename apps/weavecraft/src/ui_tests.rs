@@ -120,6 +120,32 @@ fn playing_runs_the_engine_and_fills_the_preview() {
     assert!(h.state().runner.warnings().is_empty(), "{:?}", h.state().runner.warnings());
 }
 
+#[test]
+fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
+    let app = WeaveApp::with_context(
+        &egui::Context::default(),
+        Cli { template: Some("solve".into()), workspace: Some(Workspace::Track), play: true, ..Cli::default() },
+    );
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    for _ in 0..4 {
+        h.step();
+    }
+    let footage = h.query_all_by_label_contains("tracked points").next().map(|n| n.accesskit_node().label().unwrap_or_default());
+    let label = footage.unwrap_or_default();
+    assert!(label.starts_with("Footage with") && !label.starts_with("Footage with 0 "), "{label}");
+    // the export waits for the solve; the overlay toggles from the keyboard
+    assert!(h.query_all_by_label("Export cameras").next().is_some());
+    // the graph plays, so the harness steps instead of waiting to settle
+    let toggle = h.get_by_label("Show tracks");
+    toggle.focus();
+    h.step();
+    h.key_press(Key::Space);
+    h.step();
+    h.step();
+    assert!(!h.state().footage_overlay);
+}
+
 // --- slice 3: navigation, probes, monitor, dashboard, morph, Foley, files ---
 
 /// A harness that shows one panel body over an app, with the accessibility check on.
