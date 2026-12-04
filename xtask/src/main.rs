@@ -29,6 +29,7 @@ const CORE: &[&str] = &[
     "weavecraft-graph",
     "weavecraft-format",
     "weavecraft-vision",
+    "weavecraft-splat-gpu",
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-engine",
@@ -40,13 +41,27 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-core", &[]),
     ("weavecraft-graph", &["weavecraft-core"]),
     ("weavecraft-format", &["weavecraft-core", "weavecraft-graph"]),
+    // leaf crates below the nodes, with no internal dependency of their own
+    ("weavecraft-splat-gpu", &[]),
     ("weavecraft-vision", &["weavecraft-core"]),
-    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision"]),
-    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes"]),
-    ("weavecraft-engine", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"]),
+    ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision"]),
+    ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes"]),
+    (
+        "weavecraft-engine",
+        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-splat-gpu", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched"],
+    ),
     (
         "weavecraft-mcp",
-        &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-nodes", "weavecraft-sched", "weavecraft-engine"],
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+            "weavecraft-engine",
+        ],
     ),
 ];
 
