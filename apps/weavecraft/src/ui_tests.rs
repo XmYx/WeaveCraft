@@ -145,3 +145,30 @@ fn the_footage_view_draws_tracks_and_offers_the_camera_export() {
     h.step();
     assert!(!h.state().footage_overlay);
 }
+
+#[test]
+fn the_capture_panel_reports_a_missing_folder() {
+    let mut h = harness(Cli { workspace: Some(Workspace::Splat), ..Cli::default() });
+    h.get_by_label("Capture").click();
+    h.run();
+    // nothing to start from yet: the start button waits for a folder
+    assert!(h.query_all_by_label("Pose and train").next().is_some());
+    h.state_mut().capture.folder = "/no/such/capture/folder".into();
+    h.run();
+    let start = h.get_by_label("Pose and train");
+    start.focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    for _ in 0..200 {
+        if matches!(h.state().capture.stage(), crate::capture_panel::Stage::Failed(_)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.run();
+    }
+    assert!(matches!(h.state().capture.stage(), crate::capture_panel::Stage::Failed(_)), "{:?}", h.state().capture.stage());
+    // the panel shows the reason and is ready to start again
+    h.run();
+    assert!(h.query_all_by_label("Pose and train").next().is_some());
+}

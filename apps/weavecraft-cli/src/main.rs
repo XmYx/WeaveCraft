@@ -11,6 +11,10 @@
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
+//! weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
+//!     [--budget N] [--strategy adaptive|relocate] [--background black|white|learned|sky]
+//!     [--exposure] [--vignette] [--max-side N] [--cpu] [--png check.png]
+//!                                                 pose photos or video frames and train splats on them
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 //!                                                 track and solve a shot; write a COLMAP text model
 //! ```
@@ -25,6 +29,7 @@ use serde_json::json;
 use weavecraft_engine::{Command, Session};
 use weavecraft_nodes::demos::{TEMPLATES, template};
 
+mod splat;
 mod track;
 
 /// The longest offline render, in seconds.
@@ -38,6 +43,9 @@ const USAGE: &str = "usage:
   weavecraft-cli info <file.weave>
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
+  weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
+      [--budget N] [--strategy adaptive|relocate] [--background black|white|learned|sky]
+      [--exposure] [--vignette] [--max-side N] [--cpu] [--png check.png]
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
 ";
 
@@ -144,6 +152,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{summary}");
             Ok(())
         }
+        Some("splat-train") => splat::train(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(())

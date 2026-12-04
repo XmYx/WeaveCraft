@@ -31,6 +31,7 @@ const CORE: &[&str] = &[
     "weavecraft-vision",
     "weavecraft-sfm",
     "weavecraft-splat-gpu",
+    "weavecraft-capture",
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-engine",
@@ -47,6 +48,8 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
     // leaf crates below the nodes, with no internal dependency of their own
     ("weavecraft-splat-gpu", &[]),
+    // photos to splats: frame selection and posing, then training
+    ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu"]),
     ("weavecraft-nodes", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-splat-gpu"]),
     ("weavecraft-sched", &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-vision", "weavecraft-splat-gpu", "weavecraft-nodes"]),
     (

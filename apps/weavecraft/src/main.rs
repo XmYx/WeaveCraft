@@ -9,6 +9,7 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod capture_panel;
 mod dock;
 mod footage;
 mod framework;

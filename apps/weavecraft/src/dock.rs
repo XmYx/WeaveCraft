@@ -42,10 +42,11 @@ pub enum Pane {
     Variations,
     SplatView,
     Selection,
+    Capture,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 15] = [
+    pub const ALL: [Pane; 16] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -61,6 +62,7 @@ impl Pane {
         Pane::Variations,
         Pane::SplatView,
         Pane::Selection,
+        Pane::Capture,
     ];
 
     pub fn label(self) -> String {
@@ -80,6 +82,7 @@ impl Pane {
             Pane::Variations => tl!("Variations"),
             Pane::SplatView => tl!("Splat View"),
             Pane::Selection => tl!("Selection"),
+            Pane::Capture => tl!("Capture"),
         }
         .to_string()
     }
@@ -102,6 +105,7 @@ impl Pane {
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
             Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
             Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::Capture => tl!("Photos or video frames to trained splats."),
         }
         .to_string()
     }
@@ -146,7 +150,9 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live { tabs(&[Pane::Timeline, Pane::Perform]) } else { tabs(&[Pane::Graph, Pane::Timeline]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), tabs(&[main]), bottom);
-    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&[side_view(ws)]), tabs(&[Pane::Inspector, Pane::History]));
+    // the Splat workspace keeps its Capture panel beside its own
+    let side = if ws == Workspace::Splat { tabs(&[side_view(ws), Pane::Capture]) } else { tabs(&[side_view(ws)]) };
+    let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), side, tabs(&[Pane::Inspector, Pane::History]));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
     Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
 }
@@ -223,6 +229,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Capture => crate::capture_panel::show(self.app, ui),
                     Pane::Footage => crate::footage::footage(self.app, ui),
                     Pane::Spectrogram | Pane::SplatView => {
                         crate::panels::transport(self.app, ui);

@@ -39,6 +39,8 @@ pub struct WeaveApp {
     pub graph: crate::graph_view::GraphView,
     /// The node library's search text.
     pub lib_filter: String,
+    /// The Capture panel: photos to splats.
+    pub capture: crate::capture_panel::Capture,
     /// Whether the Footage view draws the tracks.
     pub footage_overlay: bool,
     preview: Option<egui::TextureHandle>,
@@ -94,6 +96,7 @@ impl WeaveApp {
             selected: None,
             graph: crate::graph_view::GraphView::default(),
             lib_filter: String::new(),
+            capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,
             preview: None,
             preview_frame: u64::MAX,

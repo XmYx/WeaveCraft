@@ -5556,11 +5556,26 @@ dependencies = [
  "egui_kittest",
  "log",
  "serde",
+ "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-sfm",
+ "weavecraft-splat-gpu",
+]
+
+[[package]]
+name = "weavecraft-capture"
+version = "0.1.0"
+dependencies = [
+ "craft-image-codecs",
+ "nalgebra",
+ "thiserror 2.0.21",
+ "weavecraft-sfm",
+ "weavecraft-splat-gpu",
+ "weavecraft-vision",
 ]
 
 [[package]]
@@ -5570,9 +5585,12 @@ dependencies = [
  "craft-atomic",
  "craft-image-codecs",
  "serde_json",
+ "weavecraft-capture",
  "weavecraft-engine",
  "weavecraft-mcp",
  "weavecraft-nodes",
+ "weavecraft-sfm",
+ "weavecraft-splat-gpu",
  "weavecraft-vision",
 ]
 
