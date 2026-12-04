@@ -52,6 +52,25 @@ impl Picture {
         self.rgba.get(y * self.width as usize + x).copied().unwrap_or([0.0; 4])
     }
 
+    /// A cheap fingerprint: the size and a strided sample of the pixels. Engines use it to keep
+    /// work for a picture they have already seen (an image embedding).
+    pub fn fingerprint(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |v: u64| {
+            h ^= v;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        mix(u64::from(self.width));
+        mix(u64::from(self.height));
+        let step = (self.rgba.len() / 4096).max(1);
+        for p in self.rgba.iter().step_by(step) {
+            for c in p {
+                mix(u64::from(c.to_bits()));
+            }
+        }
+        h
+    }
+
     /// Bilinear sample at continuous pixel coordinates (pixel centres at `.5`).
     pub fn sample(&self, x: f32, y: f32) -> [f32; 4] {
         let (fx, fy) = (x - 0.5, y - 0.5);

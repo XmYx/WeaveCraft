@@ -78,7 +78,7 @@ The engine's home: patch, perform and map outputs.
 | Video I/O: network video, shared GPU textures, capture cards, SMPTE timecode | RES, TD | M | L | P1 |
 | MIDI and OSC learn, DMX, Art-Net, sACN, lasers | TD, RES | M | L | P1 |
 | Perform mode: custom control panels over a running graph | TD, MAX | M | M | P0 |
-| Diffusion, segmentation and depth nodes on local models | CUI, RES | M | L | P1 |
+| Diffusion, segmentation and depth nodes on local models | CUI, RES | P | L | P1; P: AI Depth, AI Select (clicks or tracked points to a soft mask and cut-out) and AI Image (diffusion from noise or repainting a texture) run on local models through the Burn engine, after a consented, hash-checked download; text-prompted diffusion through a local image server is next (2026-12-04) |
 | Export a graph to a plugin, a web page or a small device | MAX | M | XL | P2 |
 | Scripting inside the graph | TD, MAX | M | M | P1 (Rhai, as ToonCraft) |
 | Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: typed tools to set, connect, move and remove, describe, probe, profile, variations, package, open_file and a command catalogue, over one undo history; control of an open window is next (2026-12-04) |
@@ -92,7 +92,7 @@ The engine's home: patch, perform and map outputs.
 | Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | M | M | P0 (UI capture, 2026-12-04) |
 | Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | D | S | P0 (UI capture, 2026-12-04); D: the library searches by name, family and description and keeps starred favourites; the editor zooms, fits (F), shows a minimap, keeps named bookmarks and hides wires (2026-12-04) |
 | Signal probes, a value console and per-node error marks while patching | MAX, CUI | D | S | P0 (UI capture, 2026-12-04); D: right-click an output to probe it; the Console lists every output's value with sparklines; nodes the engine cannot run wear a mark that names the problem (2026-12-04) |
-| Missing-model check per document, with a one-step consented download | CUI | P | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04); P: opening a document that needs models shows what is missing and its size and downloads only after the button; the download itself waits for the model runtime (2026-12-04) |
+| Missing-model check per document, with a one-step consented download | CUI | D | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04); D: opening a document that needs models lists each one with its size, licence and source, and downloads and checks the files through the model runtime only after the Download button, with cancel; the command line and agent tools report the same list and never download (2026-12-04) |
 | A/B crossfader and clip transitions with transition effects | RES | M | M | P1 (UI capture, 2026-12-04) |
 | Clip follow actions (autopilot), cue points and a beat looper | RES | M | M | P1 (UI capture, 2026-12-04) |
 | Dashboard: a few macro controls, each driving many parameters | RES | D | S | P1 (UI capture, 2026-12-04); D: the Dashboard panel makes macros, adds parameters from the selected node, and moves them live with one undo step per gesture (2026-12-04) |

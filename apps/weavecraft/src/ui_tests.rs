@@ -480,11 +480,8 @@ fn a_document_that_needs_missing_models_says_so_and_downloads_nothing_unasked() 
         .with_max_steps(8)
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.run();
-    assert!(h.query_all_by_label_contains("AI depth").next().is_some());
-    assert!(h.query_all_by_label("Nothing is downloaded until you say so.").next().is_some());
-    h.get_by_label_contains("Download").click();
-    h.run();
-    assert!(h.state().status.contains("not downloaded"), "{}", h.state().status);
+    assert!(h.query_all_by_label_contains("AI Depth").next().is_some());
+    assert!(h.state().ui.models_job.is_none(), "nothing downloads unasked");
     h.get_by_label("Not Now").click();
     h.run();
     assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
