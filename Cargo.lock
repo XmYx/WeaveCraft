@@ -10347,6 +10347,7 @@ dependencies = [
  "serde_json",
  "weavecraft-ai",
  "weavecraft-ai-burn",
+ "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-format",
@@ -10355,8 +10356,9 @@ dependencies = [
  "weavecraft-nodes",
  "weavecraft-rt-io",
  "weavecraft-sched",
+ "weavecraft-sfm",
  "weavecraft-spectral",
- "weavecraft-splat",
+ "weavecraft-splat-gpu",
 ]
 
 [[package]]
@@ -10392,6 +10394,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "weavecraft-capture"
+version = "0.1.0"
+dependencies = [
+ "craft-image-codecs",
+ "nalgebra",
+ "thiserror 2.0.21",
+ "weavecraft-sfm",
+ "weavecraft-splat-gpu",
+ "weavecraft-vision",
+]
+
+[[package]]
 name = "weavecraft-cli"
 version = "0.1.0"
 dependencies = [
@@ -10401,6 +10415,7 @@ dependencies = [
  "serde_json",
  "weavecraft-ai",
  "weavecraft-ai-burn",
+ "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-format",
@@ -10410,6 +10425,7 @@ dependencies = [
  "weavecraft-nodes",
  "weavecraft-rt-io",
  "weavecraft-sched",
+ "weavecraft-sfm",
  "weavecraft-spectral",
  "weavecraft-splat-gpu",
  "weavecraft-splat4d",
@@ -10472,7 +10488,6 @@ dependencies = [
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-sched",
- "weavecraft-splat",
 ]
 
 [[package]]
@@ -10554,27 +10569,6 @@ dependencies = [
  "serde",
  "serde_json",
  "weavecraft-core",
-]
-
-[[package]]
-name = "weavecraft-splat"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "weavecraft-nodes",
- "weavecraft-splat-format",
-]
-
-[[package]]
-name = "weavecraft-splat-format"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "proptest",
- "thiserror 2.0.21",
 ]
 
 [[package]]

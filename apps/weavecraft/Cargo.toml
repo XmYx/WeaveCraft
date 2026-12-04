@@ -18,6 +18,9 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-capture = { workspace = true }
+weavecraft-sfm = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
 weavecraft-sched = { workspace = true }
 weavecraft-splat = { workspace = true }
 weavecraft-rt-io = { workspace = true }

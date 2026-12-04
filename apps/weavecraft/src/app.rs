@@ -44,6 +44,8 @@ pub struct WeaveApp {
     pub spectral: crate::spectral::SpectralView,
     /// The node library's search text.
     pub lib_filter: String,
+    /// The Capture panel: photos to splats.
+    pub capture: crate::capture_panel::Capture,
     /// Whether the Footage view draws the tracks.
     pub footage_overlay: bool,
     /// What the console, monitor, dashboard, morph pad and Foley panels keep.
@@ -131,6 +133,7 @@ impl WeaveApp {
             splat,
             spectral,
             lib_filter: String::new(),
+            capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,
             ui: crate::state::UiState::default(),
             clip: crate::clip::ClipState::new(cli.clip.as_deref()),
