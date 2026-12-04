@@ -75,7 +75,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let summary = tlf!("{n} tracks, {bad} above the limit of {limit} ‰", n = report.rows.len(), bad = bad, limit = format!("{:.1}", report.limit));
     ui.label(egui::RichText::new(summary).color(pal.text));
     ui.add_space(4.0);
-    let pick_id = ui.id().with("track-pick");
+    let pick_id = ui.scope_id().with("track-pick");
     let mut pick: Option<u32> = ui.data(|d| d.get_temp(pick_id));
     let chosen = report.rows.iter().find(|r| Some(r.id) == pick).or_else(|| report.rows.first()).cloned();
     let list_h = (ui.available_height() - 150.0).max(60.0);
