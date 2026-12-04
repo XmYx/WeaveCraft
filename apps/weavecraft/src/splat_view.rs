@@ -458,15 +458,6 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
     if pressed(Key::I) {
         select_all_objects(app, Shape::Invert);
     }
-    // the dock may take Escape for itself, so look at the raw events
-    let escape = ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Escape, pressed: true, repeat: false, .. })));
-    if escape {
-        select_all_objects(app, Shape::None);
-    }
-    if escape && !app.splat.measure.is_empty() {
-        app.splat.measure.clear();
-        app.splat.revision += 1;
-    }
     if selected(app) > 0 {
         if pressed(Key::H) {
             hide_selected(app);
@@ -477,6 +468,17 @@ fn keys(app: &mut WeaveApp, ui: &Ui) {
         if pressed(Key::Delete) {
             delete_selected(app);
         }
+    }
+}
+
+/// Escape in the Splat workspace: drops the measurement, then the selection. (The app takes the
+/// key before the dock can, see `WeaveApp::shortcuts`.)
+pub fn escape(app: &mut WeaveApp) {
+    if app.splat.measure.is_empty() {
+        select_all_objects(app, Shape::None);
+    } else {
+        app.splat.measure.clear();
+        app.splat.revision += 1;
     }
 }
 
