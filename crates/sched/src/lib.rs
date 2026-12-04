@@ -73,6 +73,8 @@ struct Slot {
     clock: Clock,
     proc: Option<Box<dyn Processor>>,
     params: Vec<f64>,
+    /// The text parameters last handed to the processor.
+    texts: Vec<String>,
     inputs: Vec<Src>,
     outputs: Vec<Value>,
     /// Ticks this slot ran, for the inspector.
@@ -158,20 +160,27 @@ impl Runner {
         for node in doc.graph.nodes() {
             let def = weavecraft_nodes::def(&node.kind);
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
-            let (proc, outputs, ticks) = match (kept, def) {
-                (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks),
-                (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0),
+            let (mut proc, outputs, ticks, last_texts) = match (kept, def) {
+                (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks, Some(s.texts)),
+                (_, Some(d)) => (Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0 })), vec![Value::None; d.outputs.len()], 0, None),
                 (_, None) => {
                     self.warnings.push(format!("{} ({}): unknown node type `{}`; it does nothing", node.name, node.id, node.kind));
-                    (None, vec![Value::None; node.outputs.len()], 0)
+                    (None, vec![Value::None; node.outputs.len()], 0, None)
                 }
             };
+            // Texts reach the processor when it is new or when one of them changed.
+            let texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            if last_texts.as_ref() != Some(&texts)
+                && let Some(p) = proc.as_mut()
+            {
+                p.set_texts(&texts);
+            }
             let params = def.map(|d| d.resolve(&node.params)).unwrap_or_default();
             let n_in = def.map_or(node.inputs.len(), |d| d.inputs.len());
             // the definition's clock wins over what a file says
             let clock = def.map_or(node.clock, |d| d.clock);
             self.index.insert(node.id, self.slots.len());
-            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, inputs: vec![Src::None; n_in], outputs, ticks });
+            self.slots.push(Slot { id: node.id, kind: node.kind.clone(), clock, proc, params, texts, inputs: vec![Src::None; n_in], outputs, ticks });
         }
         self.wire(doc);
         self.plan();

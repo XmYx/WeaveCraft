@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use weavecraft_core::{Clock, DataKind, Workspace, clean_name, limits};
+use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -52,6 +52,9 @@ pub struct Node {
     pub outputs: Vec<Port>,
     #[serde(default)]
     pub params: BTreeMap<String, f64>,
+    /// Text parameters by name (prompts, labels); absent ones read their type's default.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub texts: BTreeMap<String, String>,
     /// Where the node sits in the node editor, in editor units.
     #[serde(default)]
     pub pos: [f32; 2],
@@ -154,8 +157,17 @@ impl Graph {
     /// Adds a node and returns its new id.
     pub fn add_node(&mut self, spec: NodeSpec) -> Result<NodeId, GraphError> {
         let id = NodeId(self.next_id);
-        let node =
-            Node { id, kind: spec.kind, name: spec.name, clock: spec.clock, inputs: spec.inputs, outputs: spec.outputs, params: spec.params, pos: spec.pos };
+        let node = Node {
+            id,
+            kind: spec.kind,
+            name: spec.name,
+            clock: spec.clock,
+            inputs: spec.inputs,
+            outputs: spec.outputs,
+            params: spec.params,
+            texts: BTreeMap::new(),
+            pos: spec.pos,
+        };
         self.insert(node)?;
         Ok(id)
     }
@@ -229,6 +241,26 @@ impl Graph {
         }
     }
 
+    /// Sets (or with `None` removes) a text parameter and returns the previous text. Control
+    /// characters other than line breaks and tabs are dropped and the text is cut to
+    /// [`limits::MAX_TEXT`] characters.
+    pub fn set_text(&mut self, id: NodeId, key: &str, value: Option<&str>) -> Result<Option<String>, GraphError> {
+        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let key = clean_name(key);
+        if key.is_empty() {
+            return Err(GraphError::Invalid("text name"));
+        }
+        match value {
+            Some(v) => {
+                if !node.texts.contains_key(&key) && node.texts.len() >= limits::MAX_TEXTS {
+                    return Err(GraphError::Full("texts"));
+                }
+                Ok(node.texts.insert(key, clean_text(v)))
+            }
+            None => Ok(node.texts.remove(&key)),
+        }
+    }
+
     /// Moves a node in the editor and returns where it was.
     pub fn move_node(&mut self, id: NodeId, pos: [f32; 2]) -> Result<[f32; 2], GraphError> {
         let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
@@ -284,6 +316,10 @@ fn checked(mut node: Node) -> Result<Node, GraphError> {
     if node.params.values().any(|v| !v.is_finite()) {
         return Err(GraphError::Invalid("parameter value"));
     }
+    if node.texts.len() > limits::MAX_TEXTS {
+        return Err(GraphError::Full("texts"));
+    }
+    node.texts = node.texts.into_iter().map(|(k, v)| (clean_name(&k), clean_text(&v))).filter(|(k, _)| !k.is_empty()).collect();
     for p in node.inputs.iter_mut().chain(node.outputs.iter_mut()) {
         p.name = clean_name(&p.name);
     }
@@ -344,6 +380,31 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texts_are_bounded_cleaned_and_kept_on_save() {
+        let mut g = Graph::new();
+        let a = g.add_node(osc()).unwrap();
+        assert_eq!(g.set_text(a, "prompt", Some("a red\u{7}\nfox")).unwrap(), None);
+        assert_eq!(g.node(a).unwrap().texts["prompt"], "a red\nfox", "line breaks stay, bells go");
+        let long = "x".repeat(limits::MAX_TEXT * 2);
+        g.set_text(a, "long", Some(&long)).unwrap();
+        assert!(g.node(a).unwrap().texts["long"].chars().count() <= limits::MAX_TEXT);
+        assert!(g.set_text(a, "", Some("x")).is_err());
+        assert!(g.set_text(NodeId(99), "k", Some("x")).is_err());
+        for k in 0..limits::MAX_TEXTS {
+            let _ = g.set_text(a, &format!("t{k}"), Some("x"));
+        }
+        assert!(g.set_text(a, "one-too-many", Some("x")).is_err());
+        assert_eq!(g.set_text(a, "prompt", None).unwrap().as_deref(), Some("a red\nfox"));
+        // A node read from a file with hostile texts is cleaned on the way in.
+        let mut n = g.node(a).unwrap().clone();
+        n.texts = [("bad\u{0}".to_string(), "\u{1b}[31mx".to_string())].into_iter().collect();
+        n.id = NodeId(500);
+        let mut h = Graph::new();
+        h.insert(n).unwrap();
+        assert_eq!(h.node(NodeId(500)).unwrap().texts.get("bad").map(String::as_str), Some("[31mx"));
+    }
 
     fn osc() -> NodeSpec {
         NodeSpec {

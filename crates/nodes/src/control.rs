@@ -117,6 +117,30 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .o("text", K::Data)
             .p("digits", "Digits", 3.0, 0.0, 8.0),
     );
+    v.push(
+        NodeDef::new("data.note", "Text", place(Family::Data), "Sends the text typed into it: a prompt, a label, a line of lyrics.", note)
+            .o("text", K::Data)
+            .t("text", "Text", "", true),
+    );
+}
+
+/// A text the user typed, sent on every tick (shared, so sending it allocates nothing).
+struct Note {
+    text: Arc<str>,
+}
+
+fn note(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Note { text: Arc::from("") })
+}
+
+impl Processor for Note {
+    fn process(&mut self, _: &Cx, _: &[f64], _: &[&Value], o: &mut [Value]) {
+        set(o, 0, Value::Data(self.text.clone()));
+    }
+
+    fn set_texts(&mut self, texts: &[String]) {
+        self.text = Arc::from(texts.first().map_or("", String::as_str));
+    }
 }
 
 const STEP_KEYS: [&str; 8] = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"];
@@ -478,6 +502,20 @@ impl Processor for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_node_sends_what_was_typed() {
+        let d = crate::def("data.note").unwrap();
+        let mut p = d.make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        let texts = d.resolve_texts(&[("text".to_string(), "a red fox".to_string())].into_iter().collect());
+        p.set_texts(&texts);
+        let mut o = vec![Value::None];
+        p.process(&Cx::at(0.0, 0.001, 0), &[], &[], &mut o);
+        assert_eq!(o[0], Value::Data(Arc::from("a red fox")));
+        // Absent texts read the default; hostile ones are cleaned.
+        assert_eq!(d.resolve_texts(&Default::default()), vec![String::new()]);
+        assert_eq!(d.resolve_texts(&[("text".to_string(), "x\u{7}y".to_string())].into_iter().collect()), vec!["xy".to_string()]);
+    }
 
     fn setup() -> Setup {
         Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 3 }

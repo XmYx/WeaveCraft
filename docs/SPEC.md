@@ -101,8 +101,9 @@ match or one side is `any`. An input takes one wire; an output feeds many.
 - One file, `.weave`: UTF-8 JSON, `{"format": "weavecraft", "version": 1, "document": {…}}`.
 - `document` holds `title`, `transport` (`sample_rate`, `frame_rate`, `bpm`), `workspace` (the one
   last shown) and `graph` (`nodes` by id, `edges`, `next_id`). A node holds `id`, `kind`
-  (`<family>.<name>`), `name`, `clock`, `inputs`, `outputs`, `params` (finite numbers by name) and
-  `pos`.
+  (`<family>.<name>`), `name`, `clock`, `inputs`, `outputs`, `params` (finite numbers by name),
+  `texts` (text parameters such as prompts, by name; at most 64 of up to 16,384 characters each,
+  control characters other than line breaks and tabs dropped; left out when empty) and `pos`.
 - **Reading is hostile-input safe.** At most 256 MiB is read. Every node, wire and value goes
   through the same checks as an edit (`Document::sanitized`), and the bounds live in
   `weavecraft_core::limits`. Property tests feed random and mutated bytes.
@@ -124,7 +125,7 @@ match or one side is `any`. An input takes one wire; an output feeds many.
 - **Phase-1 commands:**
   - `add_node` and `remove_node` (a removal takes its wires along, and undo puts them back);
   - `connect` and `disconnect`;
-  - `set_param` and `move_node`;
+  - `set_param`, `set_text` and `move_node`;
   - `rename`, `set_transport` and `set_workspace`.
 - **A refused command changes nothing.** Undo and redo are exact: tests walk every command back and
   forward again and compare whole documents. Node ids are never reused, so a redone `add_node` gets

@@ -93,6 +93,24 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 });
             }
         }
+        for t in def.map(|d| d.texts.as_slice()).unwrap_or(&[]) {
+            // The text being typed lives in egui's memory until focus leaves the field; then it
+            // becomes one undo step.
+            let current = node.texts.get(&t.key).cloned().unwrap_or_else(|| t.default.to_string());
+            let mem = egui::Id::new(("weavecraft-text-param", id.0, t.key.as_str()));
+            let mut buf = ui.data_mut(|d| d.get_temp::<String>(mem)).unwrap_or_else(|| current.clone());
+            let label = ui.label(tl!(t.label.as_str()));
+            let edit = if t.multiline { egui::TextEdit::multiline(&mut buf).desired_rows(3) } else { egui::TextEdit::singleline(&mut buf) };
+            let resp = ui.add(edit.desired_width(f32::INFINITY)).labelled_by(label.id);
+            if resp.lost_focus() {
+                ui.data_mut(|d| d.remove::<String>(mem));
+                if buf != current {
+                    cmds.push(Command::SetText { id, key: t.key.clone(), value: Some(buf) });
+                }
+            } else if resp.has_focus() || resp.changed() {
+                ui.data_mut(|d| d.insert_temp(mem, buf));
+            }
+        }
         if !node.outputs.is_empty() {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(tl!("Outputs")).strong().color(pal.text));

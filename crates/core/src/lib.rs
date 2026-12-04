@@ -172,6 +172,10 @@ pub mod limits {
     pub const MAX_PARAMS: usize = 1024;
     /// Characters in a name, a node type id or a parameter key.
     pub const MAX_NAME: usize = 256;
+    /// Text parameters on one node (prompts, labels).
+    pub const MAX_TEXTS: usize = 64;
+    /// Characters in one text parameter.
+    pub const MAX_TEXT: usize = 16_384;
     /// Bytes of one document file.
     pub const MAX_FILE_BYTES: usize = 256 << 20;
     /// Undo steps kept.
@@ -180,6 +184,12 @@ pub mod limits {
     pub const SAMPLE_RATES: std::ops::RangeInclusive<u32> = 8_000..=384_000;
     /// Lowest and highest frame rate.
     pub const FRAME_RATES: std::ops::RangeInclusive<f64> = 1.0..=480.0;
+}
+
+/// A text parameter cut to [`limits::MAX_TEXT`] characters, keeping line breaks and tabs but no
+/// other control characters.
+pub fn clean_text(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').take(limits::MAX_TEXT).collect()
 }
 
 /// A name cut to [`limits::MAX_NAME`] characters, with control characters removed.
