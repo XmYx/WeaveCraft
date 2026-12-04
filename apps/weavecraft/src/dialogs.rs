@@ -228,6 +228,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                         let line = match &n.status {
                             weavecraft_ai::ModelStatus::Missing { .. } => tlf!("{size} MB", size = n.card.megabytes()),
                             weavecraft_ai::ModelStatus::NoStore => tl!("no model folder").to_string(),
+                            weavecraft_ai::ModelStatus::NeedsLicence => tl!("licence not accepted").to_string(),
                             weavecraft_ai::ModelStatus::NoEngine => tl!("no engine in this build").to_string(),
                             weavecraft_ai::ModelStatus::Refused(why) => tlf!("not offered: {why}", why = why),
                             weavecraft_ai::ModelStatus::Ready => tl!("ready").to_string(),
