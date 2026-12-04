@@ -40,6 +40,10 @@ pub struct Palette {
     pub focus: Color32,
     /// Ports and wires by clock, in [`Clock::ALL`] order.
     pub clocks: [Color32; 6],
+    /// Errors and marks on a node the engine cannot run (`status.bad`).
+    pub bad: Color32,
+    /// Cautions (`status.warn`).
+    pub warn: Color32,
 }
 
 impl Palette {
@@ -64,6 +68,8 @@ impl Palette {
             accent: c32(c.accent.solid),
             focus: c32(c.line.focus),
             clocks: [mark(s[0]), mark(s[1]), mark(s[2]), mark(s[3]), mark(s[4]), mark(c.text.faint)],
+            bad: mark(c.status.bad.solid),
+            warn: mark(c.status.warn.solid),
         }
     }
 }
@@ -187,6 +193,8 @@ fn fallback(light: bool) -> Palette {
         accent,
         focus: accent,
         clocks: [accent; 6],
+        bad: v.error_fg_color,
+        warn: v.warn_fg_color,
     }
 }
 

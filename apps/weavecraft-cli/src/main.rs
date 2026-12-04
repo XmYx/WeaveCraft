@@ -7,7 +7,20 @@
 //! weavecraft-cli nodes [family]                   list the node types as JSON
 //! weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
 //!                                                 run the graph offline; write its sound and last frame
+//!                                                 (both carry the graph; --no-graph leaves it out)
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
+//! weavecraft-cli extract <render.png|wav> <out.weave>
+//!                                                 restore the graph a render carries
+//! weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X]
+//!                           [--name N] [--plain] [--category C --subcategory S] [--creator C]
+//!                           [--source S] [--peak P]   batch-render named, tagged variations
+//! weavecraft-cli package <file.weave> <out.zip>   a project and its media in one zip
+//! weavecraft-cli unpackage <package.zip> <dir>    unpack a package; prints the project path
+//! weavecraft-cli check-models <file.weave>        which models the document needs and lacks
+//! weavecraft-cli headless <file.weave> [--seconds S] [--realtime] [--status-every S] [--strict]
+//!                           [--reload] [--stop-file F] [--wav out.wav] [--png out.png]
+//!                                                 run with no window; JSON status lines; exit
+//!                                                 codes 0 ok, 2 bad input, 3 problems, 4 overrun
 //! weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
@@ -44,8 +57,16 @@ const USAGE: &str = "usage:
   weavecraft-cli new <file.weave> [--title T] [--template ID]
   weavecraft-cli templates
   weavecraft-cli nodes [family]
-  weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
+  weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png] [--no-graph]
   weavecraft-cli info <file.weave>
+  weavecraft-cli extract <render.png|wav> <out.weave>
+  weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X] [--name N] [--plain]
+                            [--category C --subcategory S] [--creator C] [--source S] [--peak P]
+  weavecraft-cli package <file.weave> <out.zip>
+  weavecraft-cli unpackage <package.zip> <dir>
+  weavecraft-cli check-models <file.weave>
+  weavecraft-cli headless <file.weave> [--seconds S] [--realtime] [--status-every S] [--strict] [--reload]
+                            [--stop-file F] [--wav out.wav] [--png out.png]
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
   weavecraft-cli models [file.weave]
@@ -64,7 +85,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     start_ai();
     match run(&args) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(0) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(e) => {
             eprintln!("weavecraft-cli: {e}");
             ExitCode::FAILURE
@@ -76,7 +98,7 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
-fn run(args: &[String]) -> Result<(), String> {
+fn run(args: &[String]) -> Result<u8, String> {
     let path = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| USAGE.to_string());
     match args.first().map(String::as_str) {
         Some("new") => {
@@ -94,17 +116,17 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             s.save(Some(&p)).map_err(|e| e.to_string())?;
             println!("created {}", p.display());
-            Ok(())
+            Ok(0)
         }
         Some("templates") => {
             let list: Vec<_> = TEMPLATES.iter().map(|t| json!({"id": t.id, "title": t.title, "workspace": t.workspace.id(), "about": t.about})).collect();
             println!("{}", json!(list));
-            Ok(())
+            Ok(0)
         }
         Some("nodes") => {
             let family = args.get(1).map(String::as_str);
             println!("{}", weavecraft_mcp::node_types(family));
-            Ok(())
+            Ok(0)
         }
         Some("render") => {
             let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
@@ -120,14 +142,15 @@ fn run(args: &[String]) -> Result<(), String> {
             let png = flag(args, "--png").map(PathBuf::from);
             // An offline render waits for each AI result, so the output is complete.
             weavecraft_ai::runtime().set_offline(true);
-            let report = weavecraft_mcp::render_to(s.document(), seconds, wav.as_deref(), png.as_deref())?;
+            let embed = !args.iter().any(|a| a == "--no-graph");
+            let report = weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?;
             println!("{report}");
-            Ok(())
+            Ok(0)
         }
         Some("info") => {
             let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
             println!("{}", summary(&s));
-            Ok(())
+            Ok(0)
         }
         Some("run") => {
             let file = path(1)?;
@@ -137,7 +160,77 @@ fn run(args: &[String]) -> Result<(), String> {
             let out = flag(args, "--out").map(PathBuf::from).unwrap_or(file);
             s.save(Some(&out)).map_err(|e| e.to_string())?;
             println!("applied {n} commands, saved {}", out.display());
-            Ok(())
+            Ok(0)
+        }
+        Some("extract") => {
+            let bytes = std::fs::read(path(1)?).map_err(|e| e.to_string())?;
+            let doc = weavecraft_media::carry::extract_document(&bytes).map_err(|e| e.to_string())?;
+            let out = path(2)?;
+            weavecraft_format::save(&doc, &out).map_err(|e| e.to_string())?;
+            println!("restored {} nodes to {}", doc.graph.node_count(), out.display());
+            Ok(0)
+        }
+        Some("variations") => {
+            let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
+            let dir = flag(args, "--dir").map(PathBuf::from).ok_or("variations needs --dir <folder>")?;
+            let num = |name: &str| -> Result<Option<f64>, String> {
+                flag(args, name).map(|v| v.parse::<f64>().map_err(|_| format!("{name} takes a number"))).transpose()
+            };
+            let mut plan = weavecraft_media::variations::Plan::default();
+            if let Some(v) = num("--count")? {
+                plan.count = v as usize;
+            }
+            if let Some(v) = num("--seconds")? {
+                plan.seconds = v;
+            }
+            if let Some(v) = num("--seed")? {
+                plan.seed = v as u64;
+            }
+            if let Some(v) = num("--spread")? {
+                plan.spread = v;
+            }
+            if let Some(v) = num("--peak")? {
+                plan.peak_limit = v as f32;
+            }
+            plan.name = flag(args, "--name").unwrap_or_else(|| s.document().title.clone());
+            plan.ucs = !args.iter().any(|a| a == "--plain");
+            if let Some(c) = flag(args, "--creator") {
+                plan.creator = c;
+            }
+            if let Some(c) = flag(args, "--source") {
+                plan.source = c;
+            }
+            if let Some(c) = flag(args, "--category") {
+                plan.category = Some(weavecraft_media::sfx::Category::new(&c, &flag(args, "--subcategory").unwrap_or_default()));
+            }
+            let takes = weavecraft_media::variations::render_batch(s.document(), &plan, &dir)?;
+            println!("{}", weavecraft_media::variations::takes_json(&takes));
+            Ok(0)
+        }
+        Some("package") => {
+            let file = path(1)?;
+            let s = Session::open(&file).map_err(|e| e.to_string())?;
+            let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+            let report = weavecraft_media::package::package(s.document(), &base, &path(2)?)?;
+            println!("{}", json!({"files": report.files, "bytes": report.bytes, "missing_media": report.missing}));
+            Ok(0)
+        }
+        Some("unpackage") => {
+            let project = weavecraft_media::package::unpackage(&path(1)?, &path(2)?)?;
+            println!("{}", project.display());
+            Ok(0)
+        }
+        Some("check-models") => {
+            let s = Session::open(&path(1)?).map_err(|e| e.to_string())?;
+            let store = weavecraft_media::models::FolderStore { root: weavecraft_media::models::default_root() };
+            println!("{}", weavecraft_media::models::report(s.document(), &store));
+            Ok(0)
+        }
+        Some("headless") => {
+            let file = path(1)?;
+            let opt = headless_options(args)?;
+            let code = weavecraft_media::headless::run(&file, &opt, |line| println!("{line}"));
+            Ok(u8::try_from(code).unwrap_or(1))
         }
         Some("mcp") => {
             let session = match args.get(1) {
@@ -145,20 +238,20 @@ fn run(args: &[String]) -> Result<(), String> {
                 None => Session::new("Untitled"),
             };
             let mut server = weavecraft_mcp::server(session);
-            server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())
+            server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
         Some("models") => models(&args[1..]),
         Some("spectral") => match args.get(1).map(String::as_str) {
             None | Some("help" | "--help") => {
                 print!("{}", spectral::USAGE);
-                Ok(())
+                Ok(0)
             }
-            _ => spectral::run(args.get(1..).unwrap_or_default()),
+            _ => spectral::run(args.get(1..).unwrap_or_default()).map(|()| 0),
         },
-        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
+        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])).map(|()| 0),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
-            Ok(())
+            Ok(0)
         }
         _ => Err(USAGE.to_string()),
     }
@@ -305,4 +398,25 @@ fn apply_file(s: &mut Session, path: &Path) -> Result<usize, String> {
         n += 1;
     }
     Ok(n)
+}
+
+fn headless_options(args: &[String]) -> Result<weavecraft_media::headless::Options, String> {
+    let has = |name: &str| args.iter().any(|a| a == name);
+    let num =
+        |name: &str| -> Result<Option<f64>, String> { flag(args, name).map(|v| v.parse::<f64>().map_err(|_| format!("{name} takes a number"))).transpose() };
+    let mut opt = weavecraft_media::headless::Options { seconds: None, ..Default::default() };
+    opt.seconds = num("--seconds")?;
+    if opt.seconds.is_none() && flag(args, "--stop-file").is_none() && !has("--realtime") {
+        opt.seconds = Some(10.0);
+    }
+    opt.realtime = has("--realtime");
+    if let Some(v) = num("--status-every")? {
+        opt.status_every = v;
+    }
+    opt.strict = has("--strict");
+    opt.reload = has("--reload");
+    opt.stop_file = flag(args, "--stop-file").map(PathBuf::from);
+    opt.wav = flag(args, "--wav").map(PathBuf::from);
+    opt.png = flag(args, "--png").map(PathBuf::from);
+    Ok(opt)
 }
