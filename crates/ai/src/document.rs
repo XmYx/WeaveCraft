@@ -41,5 +41,5 @@ pub fn missing(doc: &Document, rt: &Runtime) -> Vec<(&'static ModelCard, ModelSt
 
 /// The total download, in bytes, of the missing models whose files are absent.
 pub fn download_bytes(missing: &[(&'static ModelCard, ModelStatus)]) -> u64 {
-    missing.iter().filter(|(_, s)| matches!(s, ModelStatus::Missing { .. })).map(|(c, _)| c.bytes()).sum()
+    missing.iter().filter(|(_, s)| matches!(s, ModelStatus::Missing { .. } | ModelStatus::NeedsLicence)).map(|(c, _)| c.bytes()).sum()
 }

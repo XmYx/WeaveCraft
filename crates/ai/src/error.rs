@@ -12,6 +12,9 @@ pub enum AiError {
     /// The user has not agreed to download the model yet.
     #[error("{label} needs your agreement to download ({mb} MB, {licence}); open AI Models")]
     NeedsConsent { label: String, mb: u64, licence: String },
+    /// The model's weight licence is restricted and the user has not accepted it yet.
+    #[error("{label} has a restricted licence ({licence}); accept it in AI Models before it can download")]
+    LicenceNotAccepted { label: String, licence: String },
     /// The model's files are not on this computer.
     #[error("{label} is not downloaded yet; open AI Models to fetch it")]
     Missing { label: String },

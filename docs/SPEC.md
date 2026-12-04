@@ -280,8 +280,18 @@ mcp → apps.
   consent through craft-ai-core's consent ledger (one agreement per model), from a source pinned by
   URL and SHA-256, with craft-ai's resumable fetch.
 - **Licences are checked per model** against the house-rules allowlist plus the model's own terms
-  (for example research-only or non-commercial). A model whose terms do not allow the user's use
-  is not offered. The model list lives in [models.md](models.md), one row per model with its
+  (for example research-only or non-commercial).
+  - **Restricted weights (approved by the maintainer on 2026-12-04: restricted weight licences
+    downloadable after per-model acceptance).** A model whose weight licence is outside the
+    allowlist or restricts use (OpenRAIL, non-commercial, research-only, community or custom
+    terms) is listed with a clear licence label, the licence link and its key restrictions. It
+    downloads only after the user accepts that licence for that model in the app. The
+    acceptance (model, licence and pinned revision, who, when) is kept in the app's settings
+    (`model-licences.json`), never in documents; a changed licence or revision asks again.
+  - Nothing accepts a licence on the user's behalf. The CLI and MCP may list restricted models
+    but refuse to download one whose licence was not accepted in the app. Weights are never
+    bundled or downloaded automatically. Gated weights (the host requires an account) are not
+    offered. Our own code and dependencies stay on the allowlist. The model list lives in [models.md](models.md), one row per model with its
   licence, source and hash; a test keeps it in step with the compiled catalog.
 - **Execution** (built: `weavecraft-ai`, `weavecraft-ai-burn`; the choice and its reasons are in
   [models.md](models.md)).
