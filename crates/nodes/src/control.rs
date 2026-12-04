@@ -125,15 +125,15 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 }
 
 /// A text the user typed, sent on every tick (shared, so sending it allocates nothing).
-struct Note {
+struct TypedText {
     text: Arc<str>,
 }
 
 fn note(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Note { text: Arc::from("") })
+    Box::new(TypedText { text: Arc::from("") })
 }
 
-impl Processor for Note {
+impl Processor for TypedText {
     fn process(&mut self, _: &Cx, _: &[f64], _: &[&Value], o: &mut [Value]) {
         set(o, 0, Value::Data(self.text.clone()));
     }
