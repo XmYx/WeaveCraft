@@ -180,7 +180,7 @@ from a newer build loses nothing.
 | Geometry | render | grid, sphere, 3D transform, noise displace, point renderer |
 | Splat | render | splat cloud, points to splats, transform (turns each Gaussian), crop box, floater removal, EWA renderer with depth sort |
 | Spectral | audio | analyse (spectrum and centroid), spectral gate, spectral freeze, YIN pitch detect |
-| Track | render | Harris features, template point tracker, track overlay; Auto Track (pyramidal KLT through occlusion), Plane Tracker (layered), Mesh Warp Tracker, Corner Pin, Camera Solve (background solve, overlay, dense depth, COLMAP model), Matte to Shapes, Prompted Cut-out, Stabilise, Clean Plate, Head Tracker |
+| Track | render | Harris features, template point tracker, track overlay; Auto Track (pyramidal KLT through occlusion), Plane Tracker (layered), Mesh Warp Tracker, Corner Pin, Camera Solve (background solve, overlay, dense depth, COLMAP model), Matte to Shapes, Prompted Cut-out, Stabilise, Clean Plate, Head Tracker, Face Tracker; every tracker runs within a frame budget at a working resolution and exposes control values, for live input |
 | Physics | physics | bouncing ball with contact events, particle emitter |
 | Foley | audio | modal impact (four materials), footsteps (four surfaces), wind, rain |
 | Data | control | value to text |
