@@ -5977,6 +5977,7 @@ dependencies = [
  "serde_json",
  "weavecraft-core",
  "weavecraft-engine",
+ "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-media",
  "weavecraft-nodes",

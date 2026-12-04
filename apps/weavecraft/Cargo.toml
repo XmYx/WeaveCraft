@@ -42,5 +42,6 @@ craft-window = { workspace = true }
 craft-fonts-build = { workspace = true }
 
 [dev-dependencies]
+weavecraft-format = { workspace = true }
 craft-png = { workspace = true }
 egui_kittest = { workspace = true }

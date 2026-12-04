@@ -224,3 +224,30 @@ fn a_missing_camera_is_an_error_not_a_crash() {
     let _ = weavecraft_rt_io::cameras();
     assert!(CameraFeed::open("no such camera", None).is_err());
 }
+
+// --- the device manager: reconnecting without stopping the show ---
+
+#[test]
+fn a_reattached_output_plays_on_without_restarting_the_graph() {
+    let (doc, _) = tone();
+    let (clock, side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
+    // The device goes away: its side is dropped with its stream.
+    drop(side);
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(clock.running(), "the clock waits for a device instead of ending");
+    let mut again = clock.reattach_output().unwrap();
+    assert!(play_until(&mut again, 5.0, |b| b.iter().any(|s| s.abs() > 0.1)), "the reopened device plays");
+    assert!(clock.reattach_input().is_none(), "no input was configured");
+}
+
+#[test]
+fn the_device_list_knows_defaults_and_ids() {
+    let list = weavecraft_rt_io::DeviceList {
+        generation: 1,
+        audio: vec![weavecraft_rt_io::DeviceInfo { id: "a".into(), default_output: true, outputs: 2, ..Default::default() }],
+        cameras: vec![weavecraft_rt_io::CameraInfo { id: "0".into(), name: "cam".into() }],
+    };
+    assert!(list.has_audio("", false) && !list.has_audio("", true));
+    assert!(list.has_audio("a", true) && !list.has_audio("b", false));
+    assert!(list.has_camera("0") && !list.has_camera("1"));
+}

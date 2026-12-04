@@ -27,6 +27,9 @@
 //! ring and never inside a device callback. Making the step itself allocation-free, so the ring
 //! can shrink to one block, is follow-up work in `weavecraft-sched` and the node families.
 //!
+//! A [`DeviceWatch`] lists devices on its own thread, so hot-plugged devices appear and a lost
+//! one can be reopened with [`AudioClock::reattach_output`] without stopping the graph.
+//!
 //! The latency the performer hears is the device buffer plus the output ring
 //! ([`AudioClock::latency_frames`]).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -36,11 +39,13 @@ mod camera;
 mod clock;
 mod device;
 mod ring;
+mod watch;
 
 pub use camera::{CameraFeed, CameraInfo, CameraMode, PixelFormat, camera_modes, cameras, to_image};
 pub use clock::{AudioClock, ClockConfig, ClockThread, InputTap};
 pub use device::{DeviceInfo, InputStream, OutputStream, StreamInfo, devices, open_input, open_output};
 pub use ring::{InputSide, OutputSide, Stats, StatsSnapshot};
+pub use watch::{DeviceList, DeviceWatch};
 
 /// The largest channel count the host opens on one device.
 pub const MAX_CHANNELS: usize = 64;
