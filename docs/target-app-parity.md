@@ -13,16 +13,16 @@ files or assets.
 | | Value | Kind |
 |---|---|---|
 | In-scope feature rows | 165 | counted |
-| Done / exceeds / partial / missing | 2 / 0 / 14 / 149 | counted |
+| Done / exceeds / partial / missing | 4 / 0 / 16 / 145 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **5.5 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **5.2 %** | counted |
-| Size-weighted parity over all rows, no area weights | 5.3 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **7.3 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **6.0 %** | counted |
+| Size-weighted parity over all rows, no area weights | 6.0 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
 | Live | 30 (30 %) | 61 | 0 | 0 | 8 | 53 | 0 | 7 % | 6 % |
-| Spectral | 25 (25 %) | 30 | 2 | 0 | 1 | 27 | 0 | 8 % | 4 % |
+| Spectral | 25 (25 %) | 30 | 4 | 0 | 3 | 23 | 0 | 18 % | 7 % |
 | Track | 20 (20 %) | 26 | 0 | 0 | 1 | 25 | 0 | 2 % | 3 % |
 | Splat | 15 (15 %) | 31 | 0 | 0 | 1 | 30 | 0 | 2 % | 2 % |
 | Foley | 10 (10 %) | 17 | 0 | 0 | 3 | 14 | 0 | 9 % | 15 % |

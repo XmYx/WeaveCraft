@@ -345,8 +345,8 @@ impl Presets {
             return Err("A preset needs a name".into());
         }
         let p = Preset { name: name.clone(), module: module_id.into(), values: clamped(m, values) };
-        match self.items.iter_mut().find(|i| i.name == name && i.module == module_id) {
-            Some(slot) => *slot = p,
+        match self.items.iter().position(|i| i.name == name && i.module == module_id) {
+            Some(at) => self.items[at] = p,
             None if self.items.len() >= MAX_PRESETS => return Err("Too many presets".into()),
             None => self.items.push(p),
         }

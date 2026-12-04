@@ -5380,6 +5380,7 @@ dependencies = [
 name = "weavecraft"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
  "craft-behavior",
  "craft-fonts-build",
  "craft-host",
@@ -5394,6 +5395,7 @@ dependencies = [
  "egui_kittest",
  "log",
  "serde",
+ "serde_json",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",

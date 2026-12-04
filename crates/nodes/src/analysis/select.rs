@@ -108,8 +108,8 @@ impl Book {
         }
         let mut s = sel.clone();
         s.name = name.clone();
-        match self.items.iter_mut().find(|i| i.name == name) {
-            Some(slot) => *slot = s,
+        match self.items.iter().position(|i| i.name == name) {
+            Some(at) => self.items[at] = s,
             None if self.items.len() >= MAX_SAVED => return Err("Too many saved selections".into()),
             None => self.items.push(s),
         }
