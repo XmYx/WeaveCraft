@@ -100,8 +100,8 @@ impl Pane {
             Pane::Tracks => tl!("Planar and point tracks, shapes and solves (phase 5)."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Generated variations for game use (phase 7)."),
-            Pane::SplatView => tl!("Splat training and selection arrive in phase 6; meanwhile this shows the live output."),
-            Pane::Selection => tl!("Splat selection tools and adjustments (phase 6)."),
+            Pane::SplatView => tl!("Open a splat scene to look around it: orbit, select and edit."),
+            Pane::Selection => tl!("Splat selection tools and edits."),
         }
         .to_string()
     }
@@ -215,6 +215,7 @@ impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
         match pane {
             Pane::Graph => crate::graph_view::show(self.app, ui),
+            Pane::SplatView => crate::splat_view::view(self.app, ui),
             other => {
                 egui::Frame::new().inner_margin(PANEL_MARGIN).show(ui, |ui| match other {
                     Pane::History => history_body(self.app, ui),
@@ -223,7 +224,8 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
                     Pane::Timeline => crate::panels::transport(self.app, ui),
-                    Pane::Spectrogram | Pane::Footage | Pane::SplatView => {
+                    Pane::Selection => crate::splat_view::selection_panel(self.app, ui),
+                    Pane::Spectrogram | Pane::Footage => {
                         crate::panels::transport(self.app, ui);
                         ui.label(egui::RichText::new(other.hint()).color(self.app.theme.palette(self.app.light).weak));
                         crate::panels::preview(self.app, ui);

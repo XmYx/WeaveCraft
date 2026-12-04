@@ -1,0 +1,663 @@
+//! The Splat workspace: a viewer with an orbit camera over a splat scene, and the Selection panel
+//! beside it.
+//!
+//! Mouse in the viewer: drag to orbit, right or middle drag to pan, wheel to zoom, double-click
+//! to frame the scene. With the Select tool a click picks the splat under the pointer (Shift adds,
+//! Ctrl removes) and a drag draws a box around the splats to select. Keys: F frames, A selects
+//! all, I inverts, Escape clears, H hides the selection, L locks it, Delete removes it, and Undo
+//! and Redo take back and redo scene edits. Every edit is a `weavecraft_splat::Command`, the same
+//! commands the MCP tools send.
+//!
+//! The picture comes from the CPU reference renderer, at most 720 pixels on its long side and
+//! only when something it shows has changed; the wgpu renderer replaces it later.
+
+use std::path::Path;
+
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use weavecraft_splat::{Command, Mode, OrbitView, SELECTED, Segment, Session, Shape, ViewSettings};
+
+use crate::app::WeaveApp;
+
+/// The longest side of the picture the viewer draws, in pixels.
+const MAX_PICTURE: f32 = 720.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// Drag to orbit.
+    #[default]
+    Orbit,
+    /// Click or box-select splats.
+    Select,
+}
+
+/// What the picture on the texture was drawn from.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    revision: u64,
+    view: OrbitView,
+    settings: ViewSettings,
+    size: [u32; 2],
+    accent: [u8; 3],
+}
+
+pub struct SplatUi {
+    pub session: Session,
+    pub settings: ViewSettings,
+    pub view: OrbitView,
+    pub tool: Tool,
+    /// Bumped by every change to the scene or its selection, so the picture is redrawn.
+    pub revision: u64,
+    /// The object the panel's commands work on.
+    pub active: usize,
+    pub open_path: String,
+    pub export_path: String,
+    pub selected_only: bool,
+    pub faint: f32,
+    pub large: f32,
+    pub translate: [f32; 3],
+    pub rotate: [f32; 3],
+    pub scale: f32,
+    texture: Option<egui::TextureHandle>,
+    shown: Option<Shown>,
+    marquee: Option<Pos2>,
+}
+
+impl Default for SplatUi {
+    fn default() -> Self {
+        SplatUi {
+            session: Session::default(),
+            settings: ViewSettings::default(),
+            view: OrbitView::default(),
+            tool: Tool::Orbit,
+            revision: 0,
+            active: 0,
+            open_path: String::new(),
+            export_path: "export.spz".to_string(),
+            selected_only: false,
+            faint: 0.1,
+            large: 0.5,
+            translate: [0.0; 3],
+            rotate: [0.0; 3],
+            scale: 1.0,
+            texture: None,
+            shown: None,
+            marquee: None,
+        }
+    }
+}
+
+impl SplatUi {
+    pub fn has_scene(&self) -> bool {
+        self.session.scene.splat_count() > 0
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.session.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.session.can_redo()
+    }
+
+    /// Shows `scene`, framed.
+    pub fn set_scene(&mut self, scene: weavecraft_splat::Scene) {
+        self.view = weavecraft_splat::frame(scene.bounds(), self.settings.fov_deg);
+        self.session.replace(scene);
+        self.active = 0;
+        self.revision += 1;
+    }
+
+    pub fn frame(&mut self) {
+        self.view = weavecraft_splat::frame(self.session.scene.bounds(), self.settings.fov_deg);
+        self.revision += 1;
+    }
+
+    /// Opens a PLY, compressed PLY or SPZ file.
+    pub fn open(&mut self, path: &Path) -> Result<(), String> {
+        let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
+        self.set_scene(scene);
+        Ok(())
+    }
+
+    pub fn load_sample(&mut self) {
+        self.set_scene(weavecraft_splat::demo::scene());
+    }
+
+    /// Applies a command; the picture is redrawn either way. Returns what it did, or why not.
+    pub fn run(&mut self, cmd: &Command) -> Result<weavecraft_splat::Applied, String> {
+        self.revision += 1;
+        self.session.apply(cmd).map_err(|e| e.to_string())
+    }
+
+    pub fn undo(&mut self) -> Option<&'static str> {
+        self.revision += 1;
+        self.session.undo()
+    }
+
+    pub fn redo(&mut self) -> Option<&'static str> {
+        self.revision += 1;
+        self.session.redo()
+    }
+}
+
+/// An orbit drag of `d` pixels: a full turn is about 600 pixels.
+pub fn orbit_by(v: &mut OrbitView, d: egui::Vec2) {
+    v.orbit -= d.x * 0.01;
+    v.tilt = (v.tilt + d.y * 0.01).clamp(-1.5, 1.5);
+}
+
+/// Dollying by `scroll` points: each 100 is about a fifth closer.
+pub fn zoom_by(v: &mut OrbitView, scroll: f32) {
+    v.distance = (v.distance * (-scroll * 0.002).exp()).clamp(1e-3, 1.0e6);
+}
+
+fn rgb(c: Color32) -> [f32; 3] {
+    [f32::from(c.r()) / 255.0, f32::from(c.g()) / 255.0, f32::from(c.b()) / 255.0]
+}
+
+/// Runs a command for the app: the status bar says what happened or why not.
+fn run(app: &mut WeaveApp, cmd: Command) -> bool {
+    let label = cmd.label();
+    match app.splat.run(&cmd) {
+        Ok(a) => {
+            app.status = match cmd {
+                Command::Select { .. } => tlf!("{count} splats selected", count = app.splat.session.scene.selected_count()),
+                _ => tlf!("{step}: {count} splats", step = tl!(label), count = a.changed),
+            };
+            true
+        }
+        Err(e) => {
+            app.status = tlf!("{step} refused: {error}", step = tl!(label), error = e);
+            false
+        }
+    }
+}
+
+fn selected(app: &WeaveApp) -> usize {
+    app.splat.session.scene.selected_count()
+}
+
+/// Selects `lists` (splat indices per object), replacing, adding or removing.
+fn select_lists(app: &mut WeaveApp, lists: Vec<Vec<usize>>, mode: Mode) {
+    for (object, list) in lists.into_iter().enumerate() {
+        if mode != Mode::Replace && list.is_empty() {
+            continue;
+        }
+        run(app, Command::Select { object, shape: Shape::Indices { list }, mode });
+    }
+}
+
+fn select_all_objects(app: &mut WeaveApp, shape: Shape) {
+    for object in 0..app.splat.session.scene.objects.len() {
+        run(app, Command::Select { object, shape: shape.clone(), mode: Mode::Replace });
+    }
+}
+
+/// The splats whose centres fall inside `r` (picture pixels), per object.
+fn inside(app: &WeaveApp, r: Rect, w: u32, h: u32) -> Vec<Vec<usize>> {
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    app.splat
+        .session
+        .scene
+        .objects
+        .iter()
+        .map(|o| {
+            if !o.visible {
+                return Vec::new();
+            }
+            o.shown()
+                .filter(|i| o.live(*i) && o.cloud.pos.get(*i).and_then(|p| view.project(w, h, *p)).is_some_and(|([x, y], _)| r.contains(pos2(x, y))))
+                .collect()
+        })
+        .collect()
+}
+
+fn mode_of(m: egui::Modifiers) -> Mode {
+    if m.shift {
+        Mode::Add
+    } else if m.command {
+        Mode::Remove
+    } else {
+        Mode::Replace
+    }
+}
+
+/// The viewer: the toolbar over the picture, or the empty state.
+pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    // a file dropped on the window opens
+    let dropped = ui.ctx().input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+    if let Some(path) = dropped {
+        app.status = match app.splat.open(&path) {
+            Ok(()) => tlf!("Opened {file}", file = path.display()),
+            Err(e) => tlf!("Could not open {file}: {error}", file = path.display(), error = e),
+        };
+    }
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| toolbar(app, ui));
+    if !app.splat.has_scene() {
+        empty_state(app, ui);
+        return;
+    }
+    let rect = ui.available_rect_before_wrap();
+    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Splat viewport")));
+    ui.painter().rect_filled(rect, 0.0, Color32::from_gray((app.splat.settings.background * 255.0) as u8));
+    let k = (MAX_PICTURE / rect.width().max(rect.height()).max(1.0)).min(1.0);
+    let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
+    input(app, ui, &resp, rect, k, w, h);
+    draw(app, ui, rect, k, w, h);
+    let text = tlf!("{count} splats · {selected} selected", count = app.splat.session.scene.splat_count(), selected = selected(app));
+    ui.painter().text(rect.left_bottom() + vec2(10.0, -8.0), egui::Align2::LEFT_BOTTOM, text, egui::TextStyle::Small.resolve(ui.style()), pal.weak);
+}
+
+fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        let mut tool = app.splat.tool;
+        for (t, label, tip) in [
+            (Tool::Orbit, tl!("Orbit Tool"), tl!("Drag to orbit, right-drag to pan, scroll to zoom")),
+            (Tool::Select, tl!("Select Tool"), tl!("Click to pick a splat, drag to box-select; Shift adds, Ctrl removes")),
+        ] {
+            if ui.selectable_label(tool == t, label).on_hover_text(tip).clicked() {
+                tool = t;
+            }
+        }
+        app.splat.tool = tool;
+        ui.separator();
+        if ui.add_enabled(app.splat.has_scene(), egui::Button::new(tl!("Frame All"))).on_hover_text("F").clicked() {
+            app.splat.frame();
+        }
+        ui.menu_button(tl!("Display"), |ui| display_menu(app, ui));
+    });
+}
+
+fn display_menu(app: &mut WeaveApp, ui: &mut Ui) {
+    let mut s = app.splat.settings.clone();
+    let mut changed = false;
+    let bands = [tl!("Colour only"), tl!("Up to band 1"), tl!("Up to band 2"), tl!("Up to band 3")];
+    egui::ComboBox::from_label(tl!("Spherical harmonics")).selected_text(bands[usize::from(s.sh_degree.min(3))].to_string()).show_ui(ui, |ui| {
+        for (d, name) in bands.iter().enumerate() {
+            changed |= ui.selectable_value(&mut s.sh_degree, d as u8, name.to_string()).changed();
+        }
+    });
+    egui::ComboBox::from_label(tl!("Tone mapping")).selected_text(tl!(s.tone.label())).show_ui(ui, |ui| {
+        for t in weavecraft_splat::ToneMap::ALL {
+            changed |= ui.selectable_value(&mut s.tone, t, tl!(t.label())).changed();
+        }
+    });
+    changed |= ui.add(egui::Slider::new(&mut s.exposure, -4.0..=4.0).text(tl!("Exposure (stops)"))).changed();
+    changed |= ui.add(egui::Slider::new(&mut s.fov_deg, 10.0..=120.0).text(tl!("Field of view (°)"))).changed();
+    changed |= ui.add(egui::Slider::new(&mut s.background, 0.0..=1.0).text(tl!("Background"))).changed();
+    ui.separator();
+    changed |= ui.checkbox(&mut s.show_grid, tl!("Grid")).changed();
+    egui::ComboBox::from_label(tl!("Grid plane")).selected_text(tl!(s.grid_plane.label())).show_ui(ui, |ui| {
+        for p in weavecraft_splat::GridPlane::ALL {
+            changed |= ui.selectable_value(&mut s.grid_plane, p, tl!(p.label())).changed();
+        }
+    });
+    changed |= ui.checkbox(&mut s.show_bounds, tl!("Bounding box")).changed();
+    changed |= ui.checkbox(&mut s.show_cameras, tl!("Camera poses")).changed();
+    changed |= ui.checkbox(&mut s.show_selection, tl!("Tint selection")).changed();
+    if changed {
+        app.splat.settings = s;
+    }
+}
+
+fn empty_state(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+        ui.label(egui::RichText::new(tl!("Open a splat scene to look around it.")).strong().color(pal.text));
+        ui.label(egui::RichText::new(tl!("Drop a .ply, .compressed.ply or .spz file on the window, or type its path.")).color(pal.weak));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let label = ui.label(tl!("File path")).id;
+            let edit = ui.add(egui::TextEdit::singleline(&mut app.splat.open_path).desired_width(360.0)).labelled_by(label);
+            let go = ui.add_enabled(!app.splat.open_path.trim().is_empty(), egui::Button::new(tl!("Open Splat File"))).clicked();
+            if go || (edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !app.splat.open_path.trim().is_empty()) {
+                let path = std::path::PathBuf::from(app.splat.open_path.trim());
+                app.status = match app.splat.open(&path) {
+                    Ok(()) => tlf!("Opened {file}", file = path.display()),
+                    Err(e) => tlf!("Could not open {file}: {error}", file = path.display(), error = e),
+                };
+            }
+        });
+        ui.add_space(4.0);
+        if ui.button(tl!("Use Sample Scene")).on_hover_text(tl!("A small made-up scene to try the viewer")).clicked() {
+            app.splat.load_sample();
+            app.status = tl!("Sample scene").to_string();
+        }
+    });
+}
+
+/// Mouse and keys over the picture.
+fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: f32, w: u32, h: u32) {
+    let to_px = |p: Pos2| pos2((p.x - rect.left()) * k, (p.y - rect.top()) * k);
+    let (mods, scroll) = ui.input(|i| (i.modifiers, i.smooth_scroll_delta.y));
+    if resp.hovered() && scroll != 0.0 {
+        zoom_by(&mut app.splat.view, scroll);
+    }
+    let pan = resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle);
+    let primary = resp.dragged_by(egui::PointerButton::Primary);
+    if pan {
+        let d = resp.drag_delta() * k;
+        app.splat.view.pan(d.x, d.y, h);
+    } else if primary && (app.splat.tool == Tool::Orbit || mods.alt) {
+        orbit_by(&mut app.splat.view, resp.drag_delta());
+    } else if primary && resp.drag_started() {
+        app.splat.marquee = resp.interact_pointer_pos();
+    }
+    if resp.drag_stopped()
+        && let (Some(start), Some(end)) = (app.splat.marquee.take(), resp.interact_pointer_pos())
+    {
+        let lists = inside(app, Rect::from_two_pos(to_px(start), to_px(end)), w, h);
+        select_lists(app, lists, mode_of(mods));
+    }
+    if resp.double_clicked() {
+        app.splat.frame();
+    } else if resp.clicked_by(egui::PointerButton::Primary)
+        && app.splat.tool == Tool::Select
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let mut view = app.splat.view.sanitized();
+        view.fov_deg = app.splat.settings.fov_deg;
+        let px = to_px(p);
+        let hit = weavecraft_splat::pick(&app.splat.session.scene, &app.splat.settings, &view, w, h, [px.x, px.y]);
+        let mut lists = vec![Vec::new(); app.splat.session.scene.objects.len()];
+        if let Some(hit) = hit
+            && let Some(l) = lists.get_mut(hit.object)
+        {
+            l.push(hit.index);
+        }
+        select_lists(app, lists, mode_of(mods));
+    }
+    keys(app, ui);
+}
+
+/// The viewer's keys; they do nothing while a text field is being typed in.
+fn keys(app: &mut WeaveApp, ui: &Ui) {
+    if ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    use egui::Key;
+    let pressed = |key: Key| ui.input(|i| i.key_pressed(key) && !i.modifiers.command);
+    if pressed(Key::F) {
+        app.splat.frame();
+    }
+    if pressed(Key::A) {
+        select_all_objects(app, Shape::All);
+    }
+    if pressed(Key::I) {
+        select_all_objects(app, Shape::Invert);
+    }
+    if pressed(Key::Escape) {
+        select_all_objects(app, Shape::None);
+    }
+    if selected(app) > 0 {
+        if pressed(Key::H) {
+            hide_selected(app);
+        }
+        if pressed(Key::L) {
+            lock_selected(app);
+        }
+        if pressed(Key::Delete) {
+            delete_selected(app);
+        }
+    }
+}
+
+/// Runs `make` on every object that has a selection.
+fn each_selected(app: &mut WeaveApp, make: impl Fn(usize) -> Command) {
+    let with: Vec<usize> = app.splat.session.scene.objects.iter().enumerate().filter(|(_, o)| !o.selected().is_empty()).map(|(i, _)| i).collect();
+    // from the last object down, so a split or duplicate never shifts one still to come
+    for i in with.into_iter().rev() {
+        run(app, make(i));
+    }
+}
+
+fn hide_selected(app: &mut WeaveApp) {
+    each_selected(app, |object| Command::Hide { object, hidden: true });
+}
+
+fn lock_selected(app: &mut WeaveApp) {
+    each_selected(app, |object| Command::Lock { object, locked: true });
+}
+
+fn delete_selected(app: &mut WeaveApp) {
+    each_selected(app, |object| Command::Delete { object });
+}
+
+/// Draws the picture and the overlays.
+fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
+    let pal = app.theme.palette(app.light);
+    let accent = [pal.accent.r(), pal.accent.g(), pal.accent.b()];
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    let now = Shown { revision: app.splat.revision, view, settings: app.splat.settings.clone(), size: [w, h], accent };
+    if app.splat.shown.as_ref() != Some(&now) || app.splat.texture.is_none() {
+        let img = weavecraft_splat::render(&app.splat.session.scene, &app.splat.settings, &view, w, h, rgb(pal.accent));
+        let color = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_rgba8());
+        match app.splat.texture.as_mut() {
+            Some(t) => t.set(color, egui::TextureOptions::LINEAR),
+            None => app.splat.texture = Some(ui.ctx().load_texture("weavecraft-splat-view", color, egui::TextureOptions::LINEAR)),
+        }
+        app.splat.shown = Some(now);
+    }
+    let painter = ui.painter_at(rect);
+    if let Some(t) = &app.splat.texture {
+        painter.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    let scene = &app.splat.session.scene;
+    let s = &app.splat.settings;
+    let bounds = scene.bounds();
+    let to_screen = |p: [f32; 3]| view.project(w, h, p).map(|([x, y], _)| pos2(rect.left() + x / k, rect.top() + y / k));
+    let lines = |segs: Vec<Segment>, stroke: Stroke| {
+        for (a, b) in segs {
+            if let (Some(a), Some(b)) = (to_screen(a), to_screen(b)) {
+                painter.line_segment([a, b], stroke);
+            }
+        }
+    };
+    if s.show_grid {
+        lines(weavecraft_splat::grid_segments(bounds, s.grid_plane), Stroke::new(1.0, pal.line.gamma_multiply(0.8)));
+    }
+    if s.show_bounds
+        && let Some((lo, hi)) = bounds
+    {
+        lines(weavecraft_splat::bounds_segments(lo, hi), Stroke::new(1.0, pal.weak));
+    }
+    if s.show_cameras {
+        let size = weavecraft_splat::camera_size(bounds);
+        for c in &scene.cameras {
+            lines(weavecraft_splat::camera_segments(c, size), Stroke::new(1.5, pal.accent));
+        }
+    }
+    if let (Some(start), Some(now)) = (app.splat.marquee, ui.input(|i| i.pointer.hover_pos())) {
+        let r = Rect::from_two_pos(start, now);
+        painter.rect_filled(r, 0.0, pal.accent.gamma_multiply(0.15));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, pal.accent), egui::StrokeKind::Inside);
+    }
+}
+
+/// The Selection panel: the scene's objects, selecting, editing the selection, transforming and
+/// exporting.
+pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    if !app.splat.has_scene() {
+        ui.label(egui::RichText::new(tl!("Open a splat scene to select and edit it.")).color(pal.weak));
+        return;
+    }
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        objects(app, ui);
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new(tl!("Select")).default_open(true).show(ui, |ui| select_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Edit Selection")).default_open(true).show(ui, |ui| edit_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Transform")).default_open(false).show(ui, |ui| transform_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Export")).default_open(false).show(ui, |ui| export_section(app, ui));
+    });
+}
+
+fn objects(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    ui.label(egui::RichText::new(tl!("Objects")).strong().color(pal.text));
+    let n = app.splat.session.scene.objects.len();
+    app.splat.active = app.splat.active.min(n.saturating_sub(1));
+    let mut cmds = Vec::new();
+    for i in 0..n {
+        let Some(o) = app.splat.session.scene.objects.get(i) else { continue };
+        let (name, len, visible, hidden, locked) = (o.name.clone(), o.len(), o.visible, o.count(weavecraft_splat::HIDDEN), o.count(weavecraft_splat::LOCKED));
+        ui.horizontal(|ui| {
+            let mut v = visible;
+            if ui.checkbox(&mut v, tlf!("Show {name}", name = name)).changed() {
+                cmds.push(Command::SetVisible { object: i, visible: v });
+            }
+            let extra = [(hidden > 0).then(|| tlf!("{count} hidden", count = hidden)), (locked > 0).then(|| tlf!("{count} locked", count = locked))]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let text = if extra.is_empty() { tlf!("{count} splats", count = len) } else { format!("{} · {extra}", tlf!("{count} splats", count = len)) };
+            if ui.selectable_label(app.splat.active == i, text).on_hover_text(tlf!("Work on {name}", name = name)).clicked() {
+                app.splat.active = i;
+            }
+        });
+    }
+    for c in cmds {
+        run(app, c);
+    }
+}
+
+fn select_section(app: &mut WeaveApp, ui: &mut Ui) {
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(tl!("Select All")).on_hover_text("A").clicked() {
+            select_all_objects(app, Shape::All);
+        }
+        if ui.button(tl!("Select None")).on_hover_text("Esc").clicked() {
+            select_all_objects(app, Shape::None);
+        }
+        if ui.button(tl!("Invert Selection")).on_hover_text("I").clicked() {
+            select_all_objects(app, Shape::Invert);
+        }
+    });
+    ui.add(egui::Slider::new(&mut app.splat.faint, 0.0..=1.0).text(tl!("Fainter than")));
+    if ui.button(tl!("Select Faint Splats")).on_hover_text(tl!("Floaters: splats more transparent than the slider")).clicked() {
+        select_all_objects(app, Shape::Opacity { below: app.splat.faint });
+    }
+    ui.add(egui::Slider::new(&mut app.splat.large, 0.01..=5.0).logarithmic(true).text(tl!("Larger than")));
+    if ui.button(tl!("Select Large Splats")).on_hover_text(tl!("Splats whose biggest axis is longer than the slider")).clicked() {
+        select_all_objects(app, Shape::Size { above: app.splat.large });
+    }
+}
+
+fn edit_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let any = selected(app) > 0;
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(any, egui::Button::new(tl!("Hide Selection"))).on_hover_text("H").clicked() {
+            hide_selected(app);
+        }
+        if ui.add_enabled(any, egui::Button::new(tl!("Lock Selection"))).on_hover_text("L").clicked() {
+            lock_selected(app);
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(tl!("Show All Hidden")).clicked() {
+            for object in 0..app.splat.session.scene.objects.len() {
+                run(app, Command::Hide { object, hidden: false });
+            }
+        }
+        if ui.button(tl!("Unlock All")).clicked() {
+            for object in 0..app.splat.session.scene.objects.len() {
+                run(app, Command::Lock { object, locked: false });
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(any, egui::Button::new(tl!("Split Selection"))).on_hover_text(tl!("Move the selection into its own object")).clicked() {
+            each_selected(app, |object| Command::Split { object, name: None });
+        }
+        if ui.add_enabled(any, egui::Button::new(tl!("Duplicate Selection"))).on_hover_text(tl!("Copy the selection into a new object")).clicked() {
+            each_selected(app, |object| Command::Duplicate { object, offset: [0.0; 3] });
+        }
+        if ui.add_enabled(any, egui::Button::new(tl!("Delete Selection"))).on_hover_text("Delete").clicked() {
+            delete_selected(app);
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.add_enabled(app.splat.can_undo(), egui::Button::new(tl!("Undo Edit"))).clicked() {
+            app.undo();
+        }
+        if ui.add_enabled(app.splat.can_redo(), egui::Button::new(tl!("Redo Edit"))).clicked() {
+            app.redo();
+        }
+    });
+}
+
+fn transform_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let any = selected(app) > 0;
+    let s = &mut app.splat;
+    for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+        ui.horizontal(|ui| {
+            let l = ui.label(tlf!("Move {axis}", axis = name)).id;
+            ui.add(egui::DragValue::new(&mut s.translate[axis]).speed(0.02)).labelled_by(l);
+            let l = ui.label(tlf!("Rotate {axis} (°)", axis = name)).id;
+            ui.add(egui::DragValue::new(&mut s.rotate[axis]).speed(0.5)).labelled_by(l);
+        });
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Scale")).id;
+        ui.add(egui::DragValue::new(&mut s.scale).speed(0.01).range(0.001..=1000.0)).labelled_by(l);
+    });
+    if ui.add_enabled(any, egui::Button::new(tl!("Apply Transform"))).on_hover_text(tl!("Turn, scale and move the selection about its centre")).clicked() {
+        let (t, r, sc) = (app.splat.translate, app.splat.rotate, app.splat.scale);
+        each_selected(app, |object| Command::Transform { object, translate: t, rotate_deg: r, scale: sc });
+        app.splat.translate = [0.0; 3];
+        app.splat.rotate = [0.0; 3];
+        app.splat.scale = 1.0;
+    }
+}
+
+fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let l = ui.label(tl!("Write to")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.checkbox(&mut app.splat.selected_only, tl!("Selected splats only"));
+    ui.label(egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply or .spz.")).color(app.theme.palette(app.light).weak));
+    if ui.add_enabled(!app.splat.export_path.trim().is_empty(), egui::Button::new(tl!("Export Scene"))).clicked() {
+        let path = std::path::PathBuf::from(app.splat.export_path.trim());
+        let scene = &app.splat.session.scene;
+        let r = if app.splat.selected_only { weavecraft_splat::export_selection(scene, &path) } else { weavecraft_splat::export(scene, &path) };
+        app.status = match r {
+            Ok(f) => tlf!("Wrote {file} as {format}", file = path.display(), format = f.label()),
+            Err(e) => tlf!("Not exported: {error}", error = e),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragging_orbits_and_the_wheel_zooms() {
+        let mut v = OrbitView::default();
+        let before = v;
+        orbit_by(&mut v, vec2(100.0, 50.0));
+        assert!(v.orbit < before.orbit && v.tilt > before.tilt);
+        orbit_by(&mut v, vec2(0.0, 1.0e6));
+        assert!(v.tilt <= 1.5, "looking straight down is held short");
+        let d = v.distance;
+        zoom_by(&mut v, 100.0);
+        assert!(v.distance < d);
+        zoom_by(&mut v, -1.0e9);
+        assert!(v.distance.is_finite() && v.distance <= 1.0e6);
+    }
+
+    #[test]
+    fn the_selected_flag_is_what_the_panel_counts() {
+        let mut s = SplatUi::default();
+        s.load_sample();
+        assert!(s.has_scene());
+        assert_eq!(s.session.scene.selected_count(), 0);
+        s.run(&Command::Select { object: 0, shape: Shape::All, mode: Mode::Replace }).unwrap();
+        assert_eq!(s.session.scene.selected_count(), s.session.scene.splat_count());
+        assert!(s.session.scene.objects[0].flag(0, SELECTED));
+    }
+}

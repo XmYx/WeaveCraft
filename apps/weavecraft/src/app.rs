@@ -37,6 +37,8 @@ pub struct WeaveApp {
     pub playing: bool,
     pub selected: Option<NodeId>,
     pub graph: crate::graph_view::GraphView,
+    /// The Splat workspace's scene, viewer and edit history.
+    pub splat: crate::splat_view::SplatUi,
     /// The node library's search text.
     pub lib_filter: String,
     preview: Option<egui::TextureHandle>,
@@ -73,7 +75,18 @@ impl WeaveApp {
             },
             (None, None) => (Session::new(tl!("Untitled")), tl!("Ready").to_string()),
         };
-        let workspace = cli.workspace.unwrap_or(session.document().workspace);
+        let mut splat = crate::splat_view::SplatUi::default();
+        let mut status = status;
+        let mut workspace = cli.workspace.unwrap_or(session.document().workspace);
+        if let Some(p) = &cli.splat {
+            workspace = cli.workspace.unwrap_or(Workspace::Splat);
+            match splat.open(p) {
+                Ok(()) => status = tlf!("Opened {file}", file = p.display()),
+                Err(e) => status = tlf!("Could not open {file}: {error}", file = p.display(), error = e),
+            }
+        } else if cli.template.as_deref() == Some("splat") {
+            splat.load_sample();
+        }
         let mut runner = Runner::new(session.document(), weavecraft_sched::DEFAULT_BLOCK);
         runner.set_capture(false);
         if cli.play {
@@ -91,6 +104,7 @@ impl WeaveApp {
             playing: cli.play,
             selected: None,
             graph: crate::graph_view::GraphView::default(),
+            splat,
             lib_filter: String::new(),
             preview: None,
             preview_frame: u64::MAX,
@@ -117,7 +131,23 @@ impl WeaveApp {
         self.theme.apply(ctx, light);
     }
 
+    /// Whether Undo has a step: the splat scene's when the Splat workspace is up, else the document's.
+    pub fn can_undo(&self) -> bool {
+        (self.workspace == Workspace::Splat && self.splat.can_undo()) || self.session.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        (self.workspace == Workspace::Splat && self.splat.can_redo()) || self.session.can_redo()
+    }
+
     pub fn undo(&mut self) {
+        if self.workspace == Workspace::Splat && self.splat.can_undo() {
+            self.status = match self.splat.undo() {
+                Some(l) => tlf!("Undid {step}", step = tl!(l)),
+                None => tl!("Nothing to undo").to_string(),
+            };
+            return;
+        }
         self.status = match self.session.undo() {
             Ok(l) => tlf!("Undid {step}", step = tl!(l)),
             Err(e) => e.to_string(),
@@ -126,6 +156,13 @@ impl WeaveApp {
     }
 
     pub fn redo(&mut self) {
+        if self.workspace == Workspace::Splat && self.splat.can_redo() {
+            self.status = match self.splat.redo() {
+                Some(l) => tlf!("Redid {step}", step = tl!(l)),
+                None => tl!("Nothing to redo").to_string(),
+            };
+            return;
+        }
         self.status = match self.session.redo() {
             Ok(l) => tlf!("Redid {step}", step = tl!(l)),
             Err(e) => e.to_string(),
@@ -327,11 +364,11 @@ impl WeaveApp {
             }
         });
         ui.menu_button(tl!("Edit"), |ui| {
-            if ui.add_enabled(self.session.can_undo(), egui::Button::new(tl!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
+            if ui.add_enabled(self.can_undo(), egui::Button::new(tl!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
                 self.undo();
                 ui.close();
             }
-            if ui.add_enabled(self.session.can_redo(), egui::Button::new(tl!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
+            if ui.add_enabled(self.can_redo(), egui::Button::new(tl!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
                 self.redo();
                 ui.close();
             }
@@ -416,11 +453,11 @@ impl WeaveApp {
 
     /// Undo and redo (laid out right to left: redo first).
     fn undo_redo(&mut self, ui: &mut egui::Ui) {
-        let redo = ui.add_enabled(self.session.can_redo(), egui::Button::new(tl!("Redo")).small()).on_hover_text("Ctrl+Shift+Z");
+        let redo = ui.add_enabled(self.can_redo(), egui::Button::new(tl!("Redo")).small()).on_hover_text("Ctrl+Shift+Z");
         if redo.clicked() {
             self.redo();
         }
-        let undo = ui.add_enabled(self.session.can_undo(), egui::Button::new(tl!("Undo")).small()).on_hover_text("Ctrl+Z");
+        let undo = ui.add_enabled(self.can_undo(), egui::Button::new(tl!("Undo")).small()).on_hover_text("Ctrl+Z");
         if undo.clicked() {
             self.undo();
         }

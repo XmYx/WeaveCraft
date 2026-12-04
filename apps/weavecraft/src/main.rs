@@ -13,6 +13,7 @@ mod dock;
 mod framework;
 mod graph_view;
 mod panels;
+mod splat_view;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
@@ -29,6 +30,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
   --help               this text
 ";
 
@@ -44,6 +46,8 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// A splat scene to open in the Splat workspace.
+    pub splat: Option<PathBuf>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
@@ -61,6 +65,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--splat" => cli.splat = Some(PathBuf::from(it.next().ok_or("--splat needs a file")?)),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => cli.file = Some(PathBuf::from(a)),
         }
@@ -102,6 +107,8 @@ mod tests {
         assert!(cli.light);
         assert_eq!(cli.workspace, Some(weavecraft_core::Workspace::Splat));
         assert_eq!(cli.file, Some(PathBuf::from("x.weave")));
+        assert_eq!(parse(args(&["--splat", "a.spz"])).unwrap().unwrap().splat, Some(PathBuf::from("a.spz")));
+        assert!(parse(args(&["--splat"])).is_err());
         assert!(parse(args(&["--workspace", "nope"])).is_err());
         assert!(parse(args(&["--bogus"])).is_err());
         assert!(parse(args(&["--help"])).unwrap().is_none());
