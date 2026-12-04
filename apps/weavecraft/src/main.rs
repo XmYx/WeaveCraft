@@ -9,10 +9,14 @@
 #[macro_use]
 mod i18n;
 mod app;
+mod dialogs;
 mod dock;
+mod foley_panels;
 mod framework;
 mod graph_view;
+mod live_panels;
 mod panels;
+mod state;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
