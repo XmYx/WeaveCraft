@@ -624,10 +624,8 @@ fn cpu_step(c: &mut CpuTrainer, image: &TrainImage, o: &TrainOptions, lr: &Lr, i
         adam(p, m, v, *g, lr.per_param.get(k % STRIDE).copied().unwrap_or(0.0), iteration);
     }
     if o.background == Background::Learned {
-        for ch in 0..3 {
-            if let (Some(p), Some(m), Some(v)) = (c.extras.get_mut(ch), c.extras_m.get_mut(ch), c.extras_v.get_mut(ch)) {
-                adam(p, m, v, back.background[ch], lr.background, iteration);
-            }
+        for ((p, (m, v)), g) in c.extras.iter_mut().zip(c.extras_m.iter_mut().zip(c.extras_v.iter_mut())).zip(back.background) {
+            adam(p, m, v, g, lr.background, iteration);
         }
     }
     loss

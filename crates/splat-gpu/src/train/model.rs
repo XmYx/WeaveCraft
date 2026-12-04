@@ -235,8 +235,8 @@ pub fn project_backward(p: &[f32], cam: &TrainCamera, proj: &Proj, cache: &ProjC
         }
     };
     // colour and opacity
-    for c in 0..3 {
-        add(P_COLOR + c, g.color[c]);
+    for (c, gc) in g.color.iter().enumerate() {
+        add(P_COLOR + c, *gc);
     }
     let op = proj.opacity;
     add(P_OPACITY, g.opacity * op * (1.0 - op));
