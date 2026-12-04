@@ -112,7 +112,8 @@ fn a_document_lists_its_missing_models_once() {
         pos: [0.0, 0.0],
     };
     doc.graph.add_node(spec(0.0)).unwrap();
-    doc.graph.add_node(spec(f64::NAN)).unwrap();
+    // An out-of-range choice still names a card (the first).
+    doc.graph.add_node(spec(99.0)).unwrap();
     let needs = document::needs(&doc, runtime());
     assert_eq!(needs.len(), 2);
     assert!(needs.iter().all(|n| n.card.id == DEPTH_SMALL.id));
