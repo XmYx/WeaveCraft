@@ -219,7 +219,7 @@ CPU splat renderer stays as the reference the GPU one must match.
 | L4 | `weavecraft-sched` | per-clock plan compiler, runner, cross-clock queues, offline render | built (deterministic runner); clock threads with slice 3 |
 | L4 | `weavecraft-media` | renders that carry their graph (PNG `iTXt`, WAV `wvcf` chunk), sound-effect names and metadata (UCS-shaped names, `LIST`/`INFO`, BWF `bext`), batch variations, project packages (craft-zip), the model check and the headless runner | built |
 | L5 | `weavecraft-engine` | `Command`, `Session`, undo history | built (editing side) |
-| L3 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved) | phase 2 |
+| L4 | `weavecraft-rt-io` | audio and MIDI devices (cpal and a lock-free ring); the named `unsafe`-containing dependency boundary (AGENTS.md §0, approved): device listing, output and input streams, the audio clock thread with plan swaps at block boundaries, paced clock threads, xrun counters; `cargo xtask layers` keeps cpal and rtrb inside it | built (audio; MIDI later) |
 | L3 | `weavecraft-gpu` | texture pipeline and render clock on craft-gpu / wgpu | phase 2 |
 | L6 | `weavecraft-mcp` | MCP tools over a `Session` (craft-mcp-server): document, describe, node types, add, set, connect, move, remove, apply, commands, templates, render, probe, profile, variations, package, check_models, open_file | built |
 | L7 | `apps/weavecraft` | egui shell: theme, docking, workspaces; node editor, library, inspector, live preview | built (first editor) |
