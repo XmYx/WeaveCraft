@@ -131,6 +131,8 @@ pub enum SolveError {
     NoStartingPair,
     /// More data than the solver takes.
     TooLarge,
+    /// The progress callback asked to stop.
+    Cancelled,
 }
 
 impl fmt::Display for SolveError {
@@ -140,6 +142,7 @@ impl fmt::Display for SolveError {
             SolveError::TooFewTracks => "too few tracks last over two or more frames; add or extend tracks",
             SolveError::NoStartingPair => "no two frames see enough of the same tracks with enough camera movement; the camera may only rotate (use a nodal solve) or the shot is too short",
             SolveError::TooLarge => "the shot has more tracks, frames or observations than one solve takes",
+            SolveError::Cancelled => "the solve was stopped",
         })
     }
 }
@@ -588,12 +591,34 @@ fn try_pair(st: &State, a: usize, b: usize) -> Option<(f64, Pose, Seeds)> {
     Some((score, pose, pts))
 }
 
+/// What a solve is doing, for progress reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// Picking the two views to start from.
+    Start,
+    /// Adding keyframes one by one (`done` of `total` keyframes registered).
+    Grow,
+    /// The final adjustment of the keyframes.
+    Refine,
+    /// Solving every other view (`done` of `total` views).
+    Resect,
+}
+
 /// Solves the cameras and points of a shot.
 pub fn solve(input: &Input) -> Result<Solution, SolveError> {
+    solve_with(input, &mut |_, _, _| true)
+}
+
+/// [`solve`] with a progress report: `progress(stage, done, total)` is called as the solve
+/// moves on; returning `false` stops it with [`SolveError::Cancelled`].
+pub fn solve_with(input: &Input, progress: &mut dyn FnMut(Stage, usize, usize) -> bool) -> Result<Solution, SolveError> {
     let mut st = state(input)?;
     let keys = pick_keyframes(&st);
     if keys.len() < 2 {
         return Err(SolveError::TooFewViews);
+    }
+    if !progress(Stage::Start, 0, keys.len()) {
+        return Err(SolveError::Cancelled);
     }
     // 2. the starting pair: for long lists only nearby keyframes are compared
     let mut best: Option<(f64, usize, usize, Pose, Seeds)> = None;
@@ -635,6 +660,9 @@ pub fn solve(input: &Input) -> Result<Solution, SolveError> {
             continue;
         }
         registered.push(k);
+        if !progress(Stage::Grow, registered.len(), keys.len()) {
+            return Err(SolveError::Cancelled);
+        }
         // a newly registered view may let a failed one in
         failed.clear();
         st.triangulate_new(1.0f64.to_radians());
@@ -648,6 +676,9 @@ pub fn solve(input: &Input) -> Result<Solution, SolveError> {
         }
     }
     registered.sort_unstable();
+    if !progress(Stage::Refine, registered.len(), keys.len()) {
+        return Err(SolveError::Cancelled);
+    }
     // 4. final keyframe adjustment with the free intrinsics, and rolling shutter
     st.adjust(&registered, true, 60, &[], &[], true);
     st.reject(1.0);
@@ -658,7 +689,13 @@ pub fn solve(input: &Input) -> Result<Solution, SolveError> {
         }
     }
     // 5. every other view, then the remaining tracks
+    if !progress(Stage::Resect, registered.len(), st.poses.len()) {
+        return Err(SolveError::Cancelled);
+    }
     resect_all(&mut st);
+    if !progress(Stage::Resect, st.poses.len(), st.poses.len()) {
+        return Err(SolveError::Cancelled);
+    }
     st.triangulate_new(0.5f64.to_radians());
     // 6. survey and measured distances
     apply_survey(&mut st, &registered, &input.survey, &input.distances);
@@ -981,6 +1018,23 @@ pub(crate) mod tests {
         let tighter = refine(&input, &sol, 1.0, 0.0).unwrap();
         assert!(tighter.rms <= sol.rms + 1e-9);
         assert!(tighter.rejected.len() >= sol.rejected.len());
+    }
+
+    #[test]
+    fn progress_is_reported_and_a_solve_can_be_stopped() {
+        let k = Intrinsics::pinhole(1280.0, 720.0, 1100.0);
+        let (mut input, _, _) = shot(k, 12, 150, 0.2, 12);
+        input.options.refine_focal = false;
+        let mut seen = Vec::new();
+        let sol = solve_with(&input, &mut |stage, done, total| {
+            seen.push((stage, done, total));
+            true
+        });
+        assert!(sol.is_ok());
+        assert_eq!(seen.first().map(|s| s.0), Some(Stage::Start));
+        assert!(seen.iter().any(|s| s.0 == Stage::Grow) && seen.last().map(|s| s.0) == Some(Stage::Resect));
+        let stopped = solve_with(&input, &mut |stage, _, _| stage != Stage::Grow);
+        assert_eq!(stopped, Err(SolveError::Cancelled));
     }
 
     #[test]
