@@ -6,6 +6,9 @@
 //! match it on the same scene.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use weavecraft_splat_gpu::{Gaussian, Mode as GpuMode, RenderOptions, View};
 
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
@@ -77,7 +80,10 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .p("orbit", "Orbit (°)", 0.0, -3600.0, 3600.0)
             .p("tilt", "Tilt (°)", 15.0, -89.0, 89.0)
             .p("bg", "Background", 0.0, 0.0, 1.0)
-            .size(),
+            .size()
+            .c("engine", "Draw on", 0, &["GPU (CPU when there is none)", "CPU"])
+            .c("transparency", "Transparency", 0, &["Sorted", "Stochastic (sort-free)", "Automatic"])
+            .c("antialias", "Anti-aliased splats", 0, &["Off", "On"]),
     );
 }
 
@@ -301,8 +307,9 @@ fn mul_bt(a: &M3, b: &M3) -> M3 {
     std::array::from_fn(|r| std::array::from_fn(|c| a[r][0] * b[c][0] + a[r][1] * b[c][1] + a[r][2] * b[c][2]))
 }
 
-/// Projects one splat seen through `view` (a camera rotation) and `cam`.
-fn project(s: &Splat, view: &Xform, cam: &Camera) -> Option<Projected> {
+/// Projects one splat seen through `view` (a camera rotation) and `cam`. With `antialias`, the
+/// low-pass that widens a splat lowers its opacity so its total weight stays the same.
+fn project(s: &Splat, view: &Xform, cam: &Camera, antialias: bool) -> Option<Projected> {
     let pv_ = view.apply(s.pos);
     let (x, y, z) = cam.project(pv_)?;
     // 3D covariance Σ = M Mᵀ with M = V R S
@@ -325,13 +332,18 @@ fn project(s: &Splat, view: &Xform, cam: &Camera) -> Option<Projected> {
     let mid = 0.5 * (a + c);
     let lambda = mid + (mid * mid - det).max(0.0).sqrt();
     let radius = (3.0 * lambda.sqrt()).min(128.0);
-    radius.is_finite().then_some(Projected { x, y, conic: [c / det, -b / det, a / det], radius, color: s.color, opacity: s.opacity.clamp(0.0, 1.0), depth: z })
+    let mut opacity = s.opacity.clamp(0.0, 1.0);
+    if antialias {
+        let (a0, b0, c0) = (c2(0, 0), c2(0, 1), c2(1, 1));
+        opacity *= ((a0 * c0 - b0 * b0).max(0.0) / det).sqrt();
+    }
+    radius.is_finite().then_some(Projected { x, y, conic: [c / det, -b / det, a / det], radius, color: s.color, opacity, depth: z })
 }
 
 /// Draws `splats` into a `w`×`h` image, back to front.
-pub(crate) fn rasterize(splats: &Splats, w: u32, h: u32, view: &Xform, cam: &Camera, bg: f32) -> Image {
+pub(crate) fn rasterize(splats: &Splats, w: u32, h: u32, view: &Xform, cam: &Camera, bg: f32, antialias: bool) -> Image {
     let mut img = Image::filled(w, h, [bg, bg, bg, 1.0]);
-    let mut list: Vec<Projected> = splats.items.iter().take(MAX_SPLATS).filter_map(|s| project(s, view, cam)).collect();
+    let mut list: Vec<Projected> = splats.items.iter().take(MAX_SPLATS).filter_map(|s| project(s, view, cam, antialias)).collect();
     list.sort_by(|a, b| b.depth.total_cmp(&a.depth));
     let (wi, hi) = (i64::from(w), i64::from(h));
     for s in &list {
@@ -359,10 +371,58 @@ pub(crate) fn rasterize(splats: &Splats, w: u32, h: u32, view: &Xform, cam: &Cam
     img
 }
 
-struct Render;
+/// The GPU form of a splat.
+pub(crate) fn gaussian(s: &Splat) -> Gaussian {
+    Gaussian { pos: s.pos, scale: s.scale, rot: s.rot, color: s.color, opacity: s.opacity }
+}
+
+/// The GPU view for the CPU reference's `view` and `cam`.
+fn gpu_view(view: &Xform, cam: &Camera) -> View {
+    View { m: view.m, t: view.t, focal: cam.focal, cx: cam.cx, cy: cam.cy, distance: cam.distance }
+}
+
+/// Draws `splats` on the GPU; `None` when there is no GPU (or it failed), so the caller draws
+/// on the CPU. `key` identifies the splats (the upload is skipped when it has not changed).
+pub(crate) fn rasterize_gpu(key: u64, splats: &Splats, (w, h): (u32, u32), view: &Xform, cam: &Camera, bg: f32, opts: GpuDraw) -> Option<Image> {
+    let o = RenderOptions { width: w, height: h, background: bg, antialias: opts.antialias, mode: opts.mode, samples: 16, moving: opts.moving, seed: 1 };
+    let frame = weavecraft_splat_gpu::with_shared(|r| {
+        if r.uploaded_key() != Some(key) {
+            let items: Vec<Gaussian> = splats.items.iter().take(MAX_SPLATS).map(gaussian).collect();
+            r.upload_keyed(key, &items)?;
+        }
+        r.render(&gpu_view(view, cam), &o)
+    });
+    match frame {
+        Ok(f) if f.px.len() == w as usize * h as usize => Some(Image { width: w, height: h, px: f.px }),
+        Ok(_) => None,
+        Err(e) => {
+            log::debug!("splat render on the CPU: {e}");
+            None
+        }
+    }
+}
+
+/// How the GPU draws: transparency mode, anti-aliasing, and whether the view is moving.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GpuDraw {
+    pub mode: GpuMode,
+    pub antialias: bool,
+    pub moving: bool,
+}
+
+/// Tells renderers apart, so two nodes' uploads never share a key.
+static NEXT_RENDER: AtomicU64 = AtomicU64::new(1);
+
+struct Render {
+    id: u64,
+    /// The splats last drawn, held so their address (part of the upload key) is not reused.
+    last: Option<Arc<Splats>>,
+    /// The last frame's view, to tell when the view moves.
+    last_view: Option<(Xform, [f32; 2])>,
+}
 
 fn render(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Render)
+    Box::new(Render { id: NEXT_RENDER.fetch_add(1, Ordering::Relaxed), last: None, last_view: None })
 }
 
 impl Processor for Render {
@@ -372,9 +432,26 @@ impl Processor for Render {
         let orbit = (ctl(i, 1, 0.0) + pv(p, 2)) as f32;
         let view = Xform::new([(pv(p, 3) as f32).to_radians(), orbit.to_radians(), 0.0], 1.0, [0.0; 3]);
         let bg = pv(p, 4) as f32;
-        let img = match input(i, 0).splats() {
-            Some(s) => rasterize(s, w, h, &view, &cam, bg),
-            None => Image::filled(w, h, [bg, bg, bg, 1.0]),
+        let on_gpu = pv(p, 7) < 0.5;
+        let mode = match pv(p, 8).round() as i64 {
+            1 => GpuMode::Stochastic,
+            2 => GpuMode::Auto,
+            _ => GpuMode::Sorted,
+        };
+        let antialias = pv(p, 9) >= 0.5;
+        let now = (view, [cam.focal, cam.distance]);
+        let moving = self.last_view.is_some_and(|l| l != now);
+        self.last_view = Some(now);
+        let img = match input(i, 0) {
+            Value::Splat(s) => {
+                if !self.last.as_ref().is_some_and(|l| Arc::ptr_eq(l, s)) {
+                    self.last = Some(Arc::clone(s));
+                }
+                let key = (Arc::as_ptr(s) as usize as u64) ^ (self.id << 48) ^ (s.items.len() as u64).rotate_left(24);
+                let gpu = if on_gpu { rasterize_gpu(key, s, (w, h), &view, &cam, bg, GpuDraw { mode, antialias, moving }) } else { None };
+                gpu.unwrap_or_else(|| rasterize(s, w, h, &view, &cam, bg, antialias))
+            }
+            _ => Image::filled(w, h, [bg, bg, bg, 1.0]),
         };
         set(o, 0, Value::Texture(Arc::new(img)));
     }
@@ -396,7 +473,7 @@ mod tests {
     fn a_single_splat_draws_a_round_blob_at_the_centre() {
         let s = Splats { items: vec![Splat { pos: [0.0; 3], scale: [0.2; 3], rot: [1.0, 0.0, 0.0, 0.0], color: [1.0, 0.0, 0.0], opacity: 1.0 }] };
         let cam = Camera::new(64, 64, 3.0, 50.0);
-        let img = rasterize(&s, 64, 64, &Xform::new([0.0; 3], 1.0, [0.0; 3]), &cam, 0.0);
+        let img = rasterize(&s, 64, 64, &Xform::new([0.0; 3], 1.0, [0.0; 3]), &cam, 0.0, false);
         assert!(img.get(32, 32)[0] > 0.9);
         assert!(img.get(2, 2)[0] < 0.01);
         // pixels 26 and 37 have their centres 5.5 px either side of the splat at x = 32
@@ -415,5 +492,57 @@ mod tests {
         assert!(inside > 10 && inside < 500, "{inside}");
         Clean.process(&Cx::at(0.0, 0.0, 0), &[0.9, 1.0, 100.0], &[&v], &mut o);
         assert_eq!(o[0].splats().map(|s| s.items.len()), Some(0));
+    }
+
+    /// The GPU renderer draws what the CPU reference draws. The CPU draws the splats as the GPU
+    /// stores them (half-float scales, 8-bit colour), so the comparison is like for like; what
+    /// remains is float rounding and the 16-bit target some GPUs blend in.
+    #[test]
+    fn the_gpu_renderer_matches_the_cpu_reference() {
+        let src = cloud(4000, 1.0, 0.05, 0.8, 11);
+        let stored = Splats {
+            items: src
+                .items
+                .iter()
+                .map(|s| {
+                    let q = weavecraft_splat_gpu::pack::quantized(&gaussian(s));
+                    Splat { pos: q.pos, scale: q.scale, rot: q.rot, color: q.color, opacity: q.opacity }
+                })
+                .collect(),
+        };
+        let (w, h) = (160, 120);
+        let cam = Camera::new(w, h, 3.5, 50.0);
+        for (orbit, antialias) in [(0.0f32, false), (40.0, false), (130.0, true)] {
+            let view = Xform::new([15f32.to_radians(), orbit.to_radians(), 0.0], 1.0, [0.0; 3]);
+            let cpu = rasterize(&stored, w, h, &view, &cam, 0.1, antialias);
+            let Some(gpu) = rasterize_gpu(1000 + orbit as u64, &src, (w, h), &view, &cam, 0.1, GpuDraw { mode: GpuMode::Sorted, antialias, moving: false })
+            else {
+                eprintln!("no GPU on this machine: only the CPU renderer was checked");
+                return;
+            };
+            let (mut sum, mut worst) = (0.0f32, 0.0f32);
+            for (a, b) in cpu.px.iter().zip(&gpu.px) {
+                for k in 0..3 {
+                    let d = (a[k] - b[k]).abs();
+                    sum += d;
+                    worst = worst.max(d);
+                }
+            }
+            let mean = sum / (cpu.px.len() * 3) as f32;
+            assert!(mean < 0.004 && worst < 0.08, "orbit {orbit}, antialias {antialias}: mean {mean}, worst {worst}");
+            assert!(gpu.px.iter().any(|p| p[0] > 0.3), "the GPU image is not empty");
+        }
+    }
+
+    #[test]
+    fn the_render_node_falls_back_to_the_cpu_when_asked() {
+        let v = Value::Splat(Arc::new(cloud(300, 1.0, 0.05, 0.8, 2)));
+        let mut o = vec![Value::None];
+        let mut r = render(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        // distance, fov, orbit, tilt, bg, width, height, engine (CPU), transparency, antialias
+        r.process(&Cx::at(0.0, 0.0, 0), &[3.5, 50.0, 0.0, 15.0, 0.0, 32.0, 24.0, 1.0, 0.0, 1.0], &[&v], &mut o);
+        let Value::Texture(img) = &o[0] else { panic!("no image") };
+        assert_eq!((img.width, img.height), (32, 24));
+        assert!(img.px.iter().any(|p| p[0] > 0.05));
     }
 }

@@ -12,9 +12,14 @@
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli mcp [file.weave]                 serve the MCP tools on stdio
 //! weavecraft-cli spectral <tool> …                the Spectral workspace's clip tools (`spectral help`)
+//! weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> …
+//!                                                 4D splat clips: inspect, render a time, bake edits,
+//!                                                 simplify with similarity checks, mix spatial audio
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+
+mod splat4d;
 
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -38,6 +43,7 @@ const USAGE: &str = "usage:
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli mcp [file.weave]
   weavecraft-cli spectral <tool> ... (see `weavecraft-cli spectral help`)
+  weavecraft-cli splat4d info|render|edit|simplify|mix <clip.4dgs> ...
 ";
 
 /// The longest command line `run` reads.
@@ -136,6 +142,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             _ => spectral::run(args.get(1..).unwrap_or_default()),
         },
+        Some("splat4d") => splat4d::run(args.get(1..).unwrap_or(&[])),
         Some("--help" | "-h" | "help") => {
             print!("{USAGE}");
             Ok(())

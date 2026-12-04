@@ -22,3 +22,6 @@ weavecraft-spectral = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }
 serde_json = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }
+craft-image-codecs = { workspace = true }
