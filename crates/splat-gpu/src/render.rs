@@ -129,7 +129,10 @@ pub struct Renderer {
     target: Option<Target>,
     /// What was last uploaded, as the caller identified it.
     uploaded: Option<u64>,
+    id: u64,
 }
+
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Renderer {
     /// Opens the automatic device choice and builds the pipelines.
@@ -143,7 +146,7 @@ impl Renderer {
         let pipes = Pipelines::new(&gpu);
         let params = gpu.uniform("splat params", 96);
         gpu.check()?;
-        Ok(Renderer { gpu, pipes, params, scene: None, target: None, uploaded: None })
+        Ok(Renderer { gpu, pipes, params, scene: None, target: None, uploaded: None, id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) })
     }
 
     pub fn adapter(&self) -> &str {
@@ -191,9 +194,15 @@ impl Renderer {
 
     /// Uploads `splats`, replacing what was there.
     pub fn upload(&mut self, splats: &[Gaussian]) -> Result<(), Error> {
+        self.reserve(splats.len(), false)?;
+        self.write_range(0, splats)
+    }
+
+    /// Makes room for `n` splats and draws that many from now on; with `zero`, every slot is
+    /// cleared to an invisible splat (for callers that fill ranges with [`Renderer::write_range`]).
+    pub fn reserve(&mut self, n: usize, zero: bool) -> Result<(), Error> {
         self.gpu.check()?;
         self.uploaded = None;
-        let n = splats.len();
         if n > self.capacity() {
             return Err(Error::TooMany { count: n, capacity: self.capacity() });
         }
@@ -203,20 +212,45 @@ impl Renderer {
             self.scene = None;
             let capacity = n32.max(1).next_multiple_of(4096).min(self.capacity() as u32);
             self.scene = Some(self.build_scene(capacity)?);
+        } else if zero && let Some(scene) = self.scene.as_ref() {
+            let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("splat clear") });
+            for buf in &scene.chunks {
+                enc.clear_buffer(buf, 0, None);
+            }
+            self.gpu.submit(enc)?;
         }
         let Some(scene) = self.scene.as_mut() else { return Err(Error::Gpu("no scene".into())) };
         scene.count = n32;
-        let per = scene.per_chunk as usize;
-        for (c, buf) in scene.chunks.iter().enumerate() {
-            let start = c * per;
-            if start >= n {
-                break;
-            }
-            let part = splats.get(start..(start + per).min(n)).unwrap_or(&[]);
-            self.gpu.queue.write_buffer(buf, 0, &pack_bytes(part));
-        }
         scene.sort.set_count(&self.gpu, n32);
         self.gpu.check()
+    }
+
+    /// Writes `splats` into slots `offset..offset + len` (within the reserved count).
+    pub fn write_range(&mut self, offset: usize, splats: &[Gaussian]) -> Result<(), Error> {
+        let Some(scene) = self.scene.as_ref() else { return Err(Error::Gpu("nothing reserved".into())) };
+        let end = offset.checked_add(splats.len()).ok_or(Error::BadSize)?;
+        if end > scene.count as usize {
+            return Err(Error::TooMany { count: end, capacity: scene.count as usize });
+        }
+        let per = scene.per_chunk as usize;
+        let mut at = offset;
+        let mut rest = splats;
+        while !rest.is_empty() {
+            let (c, within) = (at / per, at % per);
+            let take = (per - within).min(rest.len());
+            let (part, tail) = rest.split_at(take);
+            let buf = scene.chunks.get(c).ok_or(Error::BadSize)?;
+            self.gpu.queue.write_buffer(buf, (within * SPLAT_BYTES) as u64, &pack_bytes(part));
+            at += take;
+            rest = tail;
+        }
+        self.gpu.check()
+    }
+
+    /// A number that differs between renderers, so a caller notices when the renderer it filled
+    /// was replaced (after a device loss) and must fill the new one.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     fn build_scene(&self, capacity: u32) -> Result<Scene, Error> {
