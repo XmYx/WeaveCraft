@@ -777,7 +777,8 @@ follow an object through a shot by itself (wire tracked points to follow one).
   use (non-commercial, research-only, use-based or custom terms). They are listed with their
   licence label, link and key restrictions, and download only after you accept that licence for
   that model in the app; the acceptance is recorded with who, when and the licence version
-  (`model-licences.json` in the settings folder). The command line and the MCP server never
+  (`model-licences.json` in the settings folder). 0.1.0 has no place in the app to accept one
+  yet, so restricted models stay off (see AI Stem Separation below). The command line and the MCP server never
   accept a licence for you.
 - Models whose host requires an account are not offered.
 - Every file is pinned by URL and SHA-256, checked after the download and again before each load.
