@@ -25,6 +25,7 @@ licence. Gated models (an account is required) are not offered. In the app every
 | `select-fast` | AI Select (fast) | `video.segment` | SlimSAM-50 (pruned Segment Anything, ViT-B depth, 384 wide) | Apache-2.0 | 112 MB | Burn | [slimsam-50-uniform @ 2a26992](https://huggingface.co/nielsr/slimsam-50-uniform/tree/2a2699253149cf2eaf4097f9ff925ce41df4a2b9) | `c6146291d993f315ae1951e1209555d6c9dea1404546dc54edbc3f15fb1d8e69` |
 | `select` | AI Select | `video.segment` | Segment Anything, ViT-B | Apache-2.0 | 375 MB | Burn | [sam-vit-base @ 70c1a07](https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f) | `892c410e496344e527255ccdcb2cb7244a609acb5389c7c4fdba1288f861c579` |
 | `image-cats` | AI Image (cats) | `image.generate` | DDPM, LSUN cat 256 × 256 (unconditional) | Apache-2.0 | 455 MB | Burn | [ddpm-cat-256 @ 82ca0d5](https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9) | `0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9` |
+| `sep-song4` | AI Stem Separation | `audio.separate` | Hybrid Transformer source separation, four sources (vocals, drums, bass, other) | LicenseRef-Unclear-Weights (**research only**: the code is MIT, but the weights' licence is unclear because their training data included research-only sets; [licence note](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#license)) | 85 MB | Burn | [HTDemucs @ cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003) | `d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd` |
 
 Not in the catalogue yet: Depth Anything V2 base and large (CC-BY-NC-4.0) and the Stable
 Diffusion family (OpenRAIL licences) can now be listed as restricted models, once their
@@ -43,6 +44,11 @@ which this engine does not read.
 - `image-cats`: J. Ho, A. Jain and P. Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS
   2020; sampled with DDIM (J. Song, C. Meng and S. Ermon, ICLR 2021); repainting a picture is
   SDEdit (C. Meng et al., ICLR 2022).
+
+- `sep-song4`: S. Rouard, F. Massa and A. Défossez, *Hybrid Transformers for Music Source
+  Separation*, ICASSP 2023 (arXiv:2211.08553); A. Défossez, *Hybrid Spectrogram and Waveform Source
+  Separation*, MDX Workshop 2021 (arXiv:2111.03600). Checked against the MIT reference code on the
+  published weights: every stem within 2.4e-4 of it on a 10-second stereo mix.
 
 ## Engine: why Burn
 
