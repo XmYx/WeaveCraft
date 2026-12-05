@@ -128,6 +128,16 @@ pub struct UiState {
     pub track: crate::footage::TrackUi,
     /// The Perform panel and the control-app view.
     pub perform: crate::perform::PerformUi,
+    /// The Learn panel.
+    pub learn: crate::learn::LearnUi,
+    /// Watchpoints on wires.
+    pub debug: crate::debugger::DebugUi,
+    /// The output picture's own window.
+    pub output_window: crate::output_window::OutputWindowUi,
+    /// The Curve Editor.
+    pub curve: crate::curve_editor::CurveUi,
+    /// A panel a panel body asked to bring up; shown before the dock draws next.
+    pub pending_pane: Option<crate::dock::Pane>,
 }
 
 impl UiState {

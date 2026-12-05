@@ -54,10 +54,12 @@ pub enum Pane {
     Picture,
     Devices,
     Capture,
+    Learn,
+    Curves,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 25] = [
+    pub const ALL: [Pane; 27] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -83,6 +85,8 @@ impl Pane {
         Pane::Picture,
         Pane::Devices,
         Pane::Capture,
+        Pane::Learn,
+        Pane::Curves,
     ];
 
     pub fn label(self) -> String {
@@ -112,6 +116,8 @@ impl Pane {
             Pane::Morph => tl!("Morph Pad"),
             Pane::Picture => tl!("Picture"),
             Pane::Devices => tl!("Devices"),
+            Pane::Learn => tl!("Learn"),
+            Pane::Curves => tl!("Curve Editor"),
         }
         .to_string()
     }
@@ -144,6 +150,8 @@ impl Pane {
             Pane::Morph => tl!("Blend four parameter snapshots on a square."),
             Pane::Picture => tl!("A picture that plays in time with the transport."),
             Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
+            Pane::Curves => tl!("A Curve node's keys against time: draw a gesture or edit the keys."),
+            Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
         }
         .to_string()
     }
@@ -197,7 +205,7 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Curves, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
@@ -213,7 +221,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
     let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&side), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
-    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
+    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser, Pane::Learn]), middle)), Vec::new())
 }
 
 /// Every workspace's arrangement.
@@ -320,6 +328,8 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Perform => crate::perform::show(self.app, ui),
+                    Pane::Learn => crate::learn::show(self.app, ui),
+                    Pane::Curves => crate::curve_editor::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });

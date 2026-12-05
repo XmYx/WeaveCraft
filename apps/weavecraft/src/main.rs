@@ -15,14 +15,18 @@ mod bridge;
 mod capture_panel;
 mod clip;
 mod context_menu;
+mod curve_editor;
+mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
 mod footage;
 mod framework;
 mod graph_view;
+mod learn;
 mod live_panels;
 mod notes_view;
+mod output_window;
 mod palette;
 mod panels;
 #[cfg(test)]

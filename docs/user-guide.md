@@ -283,6 +283,8 @@ node type for **Add to Graph** and the favourites entry.
 
 ### Inspector
 
+**Node Help** (the info button at the top) opens the selected node type's page in the Learn panel.
+
 The selected node: its name, type and clock, its description, a slider or a choice per parameter
 (you hear a change at once; letting go is one undo step), text fields for text parameters, and
 **Outputs** with each output's current value and a checkbox to watch it. While the engine runs it
@@ -318,6 +320,36 @@ Limits: Output shows one picture; there are no mapped or full-screen outputs yet
 forward only, so the Timeline shows the run and does not seek; there is no timeline of clips or
 of parameter lanes.
 
+### Learn
+
+Beside the Browser. A start-up **Tip** (**Next Tip** shows another), the example documents (each
+template, opened with **Open Example …**, which replaces the document), and **Node help**: a page
+for every node type with what it does, its family and clock, its inputs and outputs with their
+kinds, and each parameter's range and default. **Search help** keeps the types whose name, type,
+family or description holds every word typed. Limits: no tutorial videos ship with the app, and
+the pages are generated from the node library, not written guides.
+
+### Curve Editor
+
+A Curve node's keys against time, in the Live workspace's lower tabs. It works on the selected
+Curve node, or else the graph's first one (**Add Curve Node** makes one). **Draw Curve**: drag
+across the canvas and the line you draw becomes the keys (up to 256), so a gesture drives
+whatever the Curve is wired to: a pitch, a filter, a shape's position. **Pick Keys**: click a key
+to pick it and drag it; double-click empty space to add one; **Delete Key** removes the picked
+one. With the canvas focused, Left and Right pick keys, Up and Down move the picked key's value,
+Insert adds a key after it and Backspace removes it (Delete stays the node editor's). Each change
+is one undo step on the node's typed keys. Limits: the editor writes one value column, does not
+edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
+workspace.
+
+### Output window
+
+View ▸ Output Window ▸ **Show Output Window** opens the live output picture in a window of its
+own; **Full Screen Output** makes it fill a display, chosen under **Output Display** by its
+number in the system's order (Escape in the window leaves full screen). Limits: one output
+window; the displays are offered by number, not by name, and a number past the last display is
+ignored; there is no frame lock between displays.
+
 ### Dashboard
 
 Macros: one 0 to 1 control that moves many parameters. Name a macro and **Add Macro**; select a
@@ -334,7 +366,13 @@ keys. The pad's point and corners are saved with the document.
 ### Console and Monitor
 
 **Console** lists every node output's live value, with a **Filter** by node or output name and a
-checkbox per output to watch it. **Monitor** shows the engine's load, the window's frame time
+checkbox per output to watch it. A watched output gets **Stop at**: tick it, set the limit, and choose
+**or more** or **or less**; while the engine plays, it stops the moment that output (and so every
+wire from it) reaches the limit, and the status bar says which output, its value and the time.
+**Step One Block** (F8, Engine menu, beside Play) runs the stopped engine for one audio block and
+checks the watchpoints again, so you can walk a patch forward and read the Console between steps.
+Limits: watchpoints are not saved, and wires do not yet animate the values or events moving
+along them. **Monitor** shows the engine's load, the window's frame time
 (average and slowest), and **Nodes by cost**, dearest first; **Reset** forgets the measured times.
 Press Play first: both read the running engine.
 

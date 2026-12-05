@@ -81,6 +81,7 @@ pub fn console(app: &mut WeaveApp, ui: &mut Ui) {
                     if app.runner.is_watched(id, k) {
                         let hist = app.runner.probe(id, k);
                         sparkline(ui, &hist, vec2(110.0, 18.0), pal.accent, None, pal.line, pal.sunken);
+                        stop_at(app, ui, id, k, &name, out);
                     }
                 });
             }
@@ -98,6 +99,35 @@ pub fn console(app: &mut WeaveApp, ui: &mut Ui) {
     }
     if let Some(id) = select {
         app.selected = Some(id);
+    }
+}
+
+/// The watchpoint of a watched output: stop the engine when its value passes a limit.
+fn stop_at(app: &mut WeaveApp, ui: &mut Ui, id: NodeId, k: usize, node: &str, port: &str) {
+    let current = app.ui.debug.get(id, k).copied();
+    let mut on = current.is_some();
+    let cb = ui.add(egui::Checkbox::new(&mut on, tl!("Stop at")));
+    let a11y = tlf!("Stop at {node} {port}", node = node, port = port);
+    cb.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, a11y.clone()));
+    let mut w = current.unwrap_or(crate::debugger::Watchpoint { node: id, port: k, limit: 0.5, above: true });
+    let mut changed = cb.changed();
+    if on {
+        let dir = if w.above { tl!("or more") } else { tl!("or less") };
+        let r = ui.add(egui::DragValue::new(&mut w.limit).speed(0.01).range(-1.0e9..=1.0e9)).labelled_by(cb.id);
+        changed |= r.changed();
+        if ui.small_button(dir).on_hover_text(tl!("Stop when the value rises to the limit, or when it falls to it")).clicked() {
+            w.above = !w.above;
+            changed = true;
+        }
+    }
+    if changed {
+        if on {
+            if !app.ui.debug.set(w) {
+                app.status = tl!("Too many watchpoints").to_string();
+            }
+        } else {
+            app.ui.debug.clear(id, k);
+        }
     }
 }
 

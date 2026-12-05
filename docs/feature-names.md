@@ -31,6 +31,11 @@ suite and are checked there.
 | Timeline | The transport and the run drawn against time | Generic |
 | Output | The live picture and scope | Generic |
 | Perform | Large controls over the running graph, saved with the document | Generic |
+| Learn | Tips, example documents and node help | Generic |
+| Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
+| Step One Block | Runs the stopped engine for one audio block | Generic words |
+| Curve Editor | Draws and edits a Curve node's keys | Generic |
+| Output Window | The output picture in its own window, full screen on a chosen display | Generic |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |

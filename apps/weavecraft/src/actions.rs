@@ -40,6 +40,9 @@ pub enum Action {
     ToggleLight,
     ResetPanels,
     ToggleAppMode,
+    StepBlock,
+    OutputWindow,
+    OutputFullscreen,
 }
 
 /// Where an action's shortcut is listened for.
@@ -54,7 +57,7 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 28] = [
+    pub const ALL: [Action; 31] = [
         Action::New,
         Action::Open,
         Action::Save,
@@ -83,6 +86,9 @@ impl Action {
         Action::ToggleLight,
         Action::ResetPanels,
         Action::ToggleAppMode,
+        Action::StepBlock,
+        Action::OutputWindow,
+        Action::OutputFullscreen,
     ];
 
     /// The English name (the caller translates it).
@@ -118,6 +124,9 @@ impl Action {
             Action::ToggleLight => "Light Mode",
             Action::ResetPanels => "Reset Panels",
             Action::ToggleAppMode => "Control App View",
+            Action::StepBlock => "Step One Block",
+            Action::OutputWindow => "Show Output Window",
+            Action::OutputFullscreen => "Full Screen Output",
         }
     }
 
@@ -134,6 +143,9 @@ impl Action {
             Action::ToggleBackdrop => "Shows the live output behind the graph",
             Action::ToggleSnap => "A moved node lands on the grid",
             Action::ResetPanels => "This workspace's panels back in their first places",
+            Action::OutputWindow => "The live output in a window of its own, for a second display",
+            Action::OutputFullscreen => "The output window fills the chosen display; Escape in it leaves full screen",
+            Action::StepBlock => "Runs the stopped engine for one audio block, then checks the watchpoints",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
             _ => "",
         }
@@ -172,6 +184,9 @@ impl Action {
             Action::ToggleLight => "sun",
             Action::ResetPanels => "panels_top_left",
             Action::ToggleAppMode => "app_window",
+            Action::StepBlock => "step_forward",
+            Action::OutputWindow => "monitor",
+            Action::OutputFullscreen => "maximize_2",
         })
     }
 
@@ -218,7 +233,9 @@ impl Action {
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
             Action::ToggleAppMode => (none, Key::F11),
+            Action::StepBlock => (none, Key::F8),
             // New has none: it replaces the document, and nothing asks first yet.
+            Action::OutputWindow | Action::OutputFullscreen => return None,
             Action::New | Action::Render | Action::Package | Action::CheckModels | Action::DisconnectNode | Action::ToggleLight | Action::ResetPanels => {
                 return None;
             }
@@ -236,6 +253,7 @@ impl Action {
             Action::Undo => app.can_undo(),
             Action::Redo => app.can_redo(),
             Action::Duplicate | Action::Delete | Action::FrameSelected => app.selected.is_some(),
+            Action::StepBlock => !app.playing,
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             _ => true,
         }
@@ -248,6 +266,8 @@ impl Action {
             Action::ToggleSnap => Some(app.graph.snap),
             Action::ToggleLight => Some(app.light),
             Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
+            Action::OutputWindow => Some(app.ui.output_window.open),
+            Action::OutputFullscreen => Some(app.ui.output_window.fullscreen),
             _ => None,
         }
     }
@@ -313,6 +333,13 @@ impl WeaveApp {
             Action::ResetPanels => {
                 self.docks.reset(self.workspace);
                 self.status = tl!("Panels reset").to_string();
+            }
+            Action::StepBlock => crate::debugger::step(self),
+            Action::OutputWindow => self.ui.output_window.open = !self.ui.output_window.open,
+            Action::OutputFullscreen => {
+                let w = &mut self.ui.output_window;
+                w.fullscreen = !w.fullscreen;
+                w.open |= w.fullscreen;
             }
             Action::ToggleAppMode => {
                 let on = !self.session.document().extras.app_mode;

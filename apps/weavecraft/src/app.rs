@@ -385,6 +385,7 @@ impl WeaveApp {
         }
         self.runner.set_probe(record.then_some(self.spectral.source));
         self.advance_runner(dt);
+        crate::debugger::check(self);
         if record {
             let heard = self.runner.take_probe();
             self.spectral.ingest(&heard, self.runner.sample_rate());
@@ -439,6 +440,9 @@ impl WeaveApp {
         let pal = self.theme.palette(self.light);
         let bar = egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("top-bar").exact_size(TOP_BAR_H).frame(bar).show(ui, |ui| self.top_bar(ui));
+        if let Some(pane) = self.ui.pending_pane.take() {
+            self.show_pane(pane);
+        }
         let app_mode = self.session.document().extras.app_mode;
         if !app_mode {
             let tools = egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(8, 0));
@@ -454,6 +458,7 @@ impl WeaveApp {
         crate::dialogs::show(self, &ctx);
         crate::actions::shortcuts_window(self, &ctx);
         crate::palette::show(self, &ctx);
+        crate::output_window::show(self, &ctx);
     }
 
     /// The toolbar under the menus: the file, the history and the transport as icon buttons with
@@ -474,6 +479,7 @@ impl WeaveApp {
             rule(ui);
             action_button(self, ui, "tool-rewind", Action::Rewind);
             action_button(self, ui, "tool-play", Action::PlayStop);
+            action_button(self, ui, "tool-step", Action::StepBlock);
             let t = self.session.document().transport;
             let clock = crate::timeline::format(self.ui.timeline.display, self.runner.time(), t.bpm, t.frame_rate);
             let colour = if self.playing { pal.text } else { pal.weak };
@@ -564,6 +570,7 @@ impl WeaveApp {
         ui.menu_button(tl!("Engine"), |ui| {
             menu_entry(self, ui, Action::PlayStop);
             menu_entry(self, ui, Action::Rewind);
+            menu_entry(self, ui, Action::StepBlock);
         });
         ui.menu_button(tl!("View"), |ui| {
             menu_entry(self, ui, Action::ToggleLight);
@@ -581,6 +588,7 @@ impl WeaveApp {
                     menu_entry(self, ui, a);
                 }
             });
+            ui.menu_button(tl!("Output Window"), |ui| crate::output_window::menu(self, ui));
             ui.menu_button(tl!("Output Picture"), |ui| {
                 let mut view = self.ui.view;
                 crate::view_options::menu(&mut view, ui);

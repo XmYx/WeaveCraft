@@ -156,6 +156,12 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             for (salt, a) in [("inspector-delete", Action::Delete), ("inspector-duplicate", Action::Duplicate), ("inspector-frame", Action::FrameSelected)] {
                 crate::toolbar::action_button(app, ui, salt, a);
             }
+            if crate::toolbar::icon_button(ui, "inspector-help", "info", tl!("Node Help"), tl!("This node type's page in the Learn panel")) {
+                app.ui.learn.topic = Some(node.kind.clone());
+                app.ui.learn.search.clear();
+                // the dock keeps this frame's arrangement, so the panel comes up next frame
+                app.ui.pending_pane = Some(crate::dock::Pane::Learn);
+            }
         });
     });
     // a button above may have removed the node
