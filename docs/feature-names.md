@@ -1,0 +1,105 @@
+# Feature names
+
+User-visible feature names are our own (AGENTS.md §3, craft-contrib `standards/naming.md`). This
+list holds the names [user-guide.md](user-guide.md) uses, spelt as the app's `tl!` strings spell
+them. AI features are labelled "AI …", never by vendor or model name.
+
+**Check record.** On 2026-12-05 each name below was reviewed against the naming standard: it is a
+plain description in common English or a common technical term, it is not a company's product or
+feature name that we know of, and AI features carry the "AI …" label. "Generic" in the Check
+column means a common term with no single owner. This is a wording review, not a trademark
+register search; a formal search (including the app name, see AGENTS.md §3) is due before any
+release. A name that fails a check is renamed, not kept.
+
+Node and effect names are listed by family in the guide. The node names come from
+`weavecraft-nodes`; the shared audio effects keep the names craft-audio-dsp gives them across the
+suite and are checked there.
+
+## Workspaces and panes
+
+| Feature name | What it is | Check |
+|---|---|---|
+| Live | The workspace for patching and performing | Generic |
+| Spectral | The workspace for spectrograms, notes, stems and loudness | Generic |
+| Track | The workspace for tracking and camera solving | Generic |
+| Foley | The workspace for procedural and modelled sound | Generic film-sound term |
+| Splat | The workspace for Gaussian splat scenes | Generic technical term |
+| Graph | The node editor | Generic |
+| Browser | The node library | Generic |
+| Inspector | The selected node's parameters | Generic |
+| History | The undo history pane | Generic |
+| Timeline | The transport pane | Generic |
+| Output | The live picture and scope | Generic |
+| Perform | Placeholder pane for performance controls | Generic |
+| Dashboard | Macro controls | Generic |
+| Morph Pad | Blends four parameter snapshots on a square | Generic words |
+| Console | Every output's live value | Generic |
+| Monitor | What the engine and each node cost | Generic |
+| Devices | Audio devices and cameras | Generic |
+| Spectrogram | The Spectral main view | Generic technical term |
+| Notes | Note objects of a clip | Generic |
+| Layers | Separated stems of a clip | Generic |
+| Modules | Edit modules for a selection | Generic |
+| Loudness | Loudness readings to delivery standards | Generic |
+| Footage | The Track main view | Generic |
+| Tracks | The track error list | Generic |
+| Sound Models | The Foley main view | Generic words |
+| Variations | Batch variations of a patch | Generic |
+| Picture | A numbered picture sequence played with the transport | Generic |
+| Splat View | The splat scene viewer | Generic words |
+| Selection | Splat selection and edits | Generic |
+| Capture | Photos or video frames to trained splats | Generic |
+| Models Needed | The window that lists and downloads missing models | Generic words |
+
+## Commands and tools
+
+| Feature name | What it is | Check |
+|---|---|---|
+| New from Template | Start from a ready-made document | Generic |
+| Render to Files | Offline render to WAV and PNG | Generic words |
+| Package Project | The document and its media in one zip | Generic words |
+| Check Models | Open Models Needed | Generic words |
+| Send Back to Host | Return an edited file to the program that opened it | Generic words |
+| Reset Panels | Restore a workspace's arrangement | Generic |
+| Fit View, Minimap, Bookmarks | Graph navigation | Generic |
+| Macro | One control that moves many parameters | Generic |
+| Snapshot | A saved copy of every parameter | Generic |
+| Watch (an output) | Show an output's value as it runs | Generic |
+| Favourites | Starred node types | Generic |
+| Save Selection, Select Similar | Spectrogram selection tools | Generic words |
+| Gain | Module: turn a selection up or down | Generic |
+| Loudness Normalise | Module: set a selection's integrated loudness | Generic technical words |
+| Shorten Silence and Breaths | Module: cut long silences and breaths | Generic words |
+| Bypass, Listen to removed, Loop | Module preview choices | Generic words |
+| Detect notes, Render edits, Export MIDI | Note tools | Generic words |
+| Correct pitch to key, Correct pitch to semitones | Pitch correction of every note | Generic words |
+| Separate | Split a clip into stems | Generic |
+| Isolate dialogue | Split a clip into dialogue and background | Generic words; see note below |
+| Export cameras | Write the solve as a COLMAP text model | Generic words; COLMAP named as a file format only |
+| Add Track Error Browser | Add the error-ranking node | Generic words |
+| Render Variations | Render the variations batch | Generic words |
+| Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
+| Orbit Tool, Select Tool, Measure Tool, Note Tool | Splat View tools | Generic |
+| Place in the World | Scale, level, origin and location of a splat scene | Generic words |
+| Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
+| Pose and train | Structure from motion then splat training | Generic words |
+| Start audio, Start camera | Open the devices | Generic |
+
+## AI features
+
+| Feature name | What it is | Check |
+|---|---|---|
+| AI Depth | Depth from a picture with a local model | "AI …" label; generic word |
+| AI Select | The object under a click, with a local model | "AI …" label; generic word |
+| AI Select (fast) | The smaller segmentation model | "AI …" label; generic words |
+| AI Image | A picture from a local diffusion model | "AI …" label; generic word |
+| AI Image (cats) | The one image model in the catalogue | "AI …" label; generic words |
+| AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
+
+## Notes
+
+- "Isolate dialogue" (the button) and the command-line `spectral diagnose`, `spectral eq-match`
+  are close to module names some audio products use. The guide uses the button's own words and
+  the command names, and calls the diagnose output "problems and a proposed chain of fixes"
+  rather than coining a name. Recheck these before release.
+- The shared effect name "GuitarSuite" comes from craft-audio-dsp; its check belongs there.

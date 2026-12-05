@@ -1,3 +1,9 @@
 /target
 /plan
 *.weave.tmp*
+/dist
+packaging/env.sh
+/packaging/linux/flatpak/cargo-sources.json
+/build-flatpak/
+/.flatpak-builder/
+/craft-fonts/
