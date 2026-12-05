@@ -116,6 +116,16 @@ pub struct UiState {
     /// The running model download, and the flag that cancels it.
     pub models_job: Option<Job<Vec<&'static str>>>,
     pub models_cancel: Arc<AtomicBool>,
+    /// Command Search and the node search.
+    pub palette: crate::palette::Palette,
+    /// The shortcut list is up.
+    pub shortcuts_open: bool,
+    /// How the output picture is shown.
+    pub view: crate::view_options::ViewOptions,
+    /// The Timeline pane: what the run has done so far, and how it is shown.
+    pub timeline: crate::timeline::TimelineUi,
+    /// The Track page: the picked track, the hidden layers and the footage view.
+    pub track: crate::footage::TrackUi,
 }
 
 impl UiState {

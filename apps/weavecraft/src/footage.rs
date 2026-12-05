@@ -1,17 +1,37 @@
-//! The Track workspace's main view: the footage with every track in the graph drawn over it —
-//! feature tracks, plane corners, mesh vertices, roto shapes and the solved 3D points — and the
-//! camera export for training splats.
+//! The Track workspace's main view: the footage with every track in the graph drawn over it
+//! (feature tracks, plane corners, mesh vertices, roto shapes and the solved 3D points), and
+//! the camera export for training splats.
+//!
+//! The strip above the picture switches the overlay, the track numbers and the trails (where
+//! each point has been over the last frames), fits the picture and lists the layers so one can
+//! be hidden. Scroll to zoom in on the pointer, drag to move the zoomed picture, double-click to
+//! fit it again. Hovering a point reads its layer, number, place and score; clicking picks the
+//! track, which the Tracks panel then graphs.
 
-use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use weavecraft_core::DataKind;
+use weavecraft_graph::NodeId;
 use weavecraft_nodes::Value;
 use weavecraft_nodes::track_solve::COLMAP_FILES;
 
 use crate::app::WeaveApp;
 
+/// How far the picture can be magnified.
+pub const ZOOM: std::ops::RangeInclusive<f32> = 1.0..=16.0;
+/// The frames a trail reaches back.
+const TRAIL_FRAMES: usize = 16;
+/// The most points whose trail is kept per frame.
+const TRAIL_POINTS: usize = 4000;
+/// The most points drawn or searched per layer.
+const MAX_POINTS: usize = 50_000;
+/// How near the pointer must be to a point to read or pick it, in screen points.
+const NEAR: f32 = 12.0;
+
 /// How a layer's points are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Style {
+pub enum Style {
     /// Crosses, dimmed while hidden.
     Points,
     /// A closed outline through the points in id order (plane corners).
@@ -31,16 +51,24 @@ fn style(kind: &str, port: &str) -> Style {
     }
 }
 
-/// One track output to draw: its label, how to draw it and its points `(id, x, y, score)`.
-type Layer = (String, Style, Vec<(u32, f32, f32, f32)>);
+/// One tracked point: `(id, x, y, score)`.
+pub type Point = (u32, f32, f32, f32);
 
-/// The footage with the tracks over it.
-pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
-    crate::panels::transport(app, ui);
-    let pal = app.theme.palette(app.light);
-    // every track output in the graph, as a layer
-    let layers: Vec<Layer> = app
-        .session
+/// Where the points of one engine frame were, by (layer, id).
+type Places = BTreeMap<(usize, u32), [f32; 2]>;
+
+/// One track output to draw: the node it comes from, its label, how to draw it and its points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub node: NodeId,
+    pub label: String,
+    pub style: Style,
+    pub points: Vec<Point>,
+}
+
+/// Every track output in the graph that has a value, as a layer.
+pub fn layers(app: &WeaveApp) -> Vec<Layer> {
+    app.session
         .document()
         .graph
         .nodes()
@@ -48,93 +76,391 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
             n.outputs.iter().enumerate().filter(|(_, p)| p.kind == DataKind::Track).map(move |(i, p)| (n.id, n.kind.clone(), n.name.clone(), i, p.name.clone()))
         })
         .filter_map(|(id, kind, name, i, port)| match app.runner.output(id, i) {
-            Some(Value::Track(t)) => {
-                Some((format!("{name} · {port}"), style(&kind, &port), t.points.iter().take(50_000).map(|p| (p.id, p.x, p.y, p.score)).collect()))
-            }
+            Some(Value::Track(t)) => Some(Layer {
+                node: id,
+                label: format!("{name} · {port}"),
+                style: style(&kind, &port),
+                points: t.points.iter().take(MAX_POINTS).map(|p| (p.id, p.x, p.y, p.score)).collect(),
+            }),
             _ => None,
         })
-        .collect();
-    let solve = app.session.document().graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id);
-    let model = solve.and_then(|id| match app.runner.output(id, 12) {
-        Some(Value::Data(s)) => Some(s.clone()),
-        _ => None,
-    });
-    let error = solve.and_then(|id| app.runner.output(id, 11).and_then(Value::control));
-    ui.horizontal(|ui| {
-        ui.checkbox(&mut app.footage_overlay, tl!("Show tracks"));
-        let status = match (&model, error) {
+        .collect()
+}
+
+/// The camera solve in the graph, if there is one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Solve {
+    pub node: Option<NodeId>,
+    /// The solved model as text, or `error: …`.
+    pub model: Option<String>,
+    /// The average error in pixels; negative until there is one.
+    pub error: Option<f64>,
+}
+
+impl Solve {
+    pub fn of(app: &WeaveApp) -> Solve {
+        let node = app.session.document().graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id);
+        let model = node.and_then(|id| match app.runner.output(id, 12) {
+            Some(Value::Data(s)) => Some(s.to_string()),
+            _ => None,
+        });
+        let error = node.and_then(|id| app.runner.output(id, 11).and_then(Value::control));
+        Solve { node, model, error }
+    }
+
+    /// One line on where the solve stands.
+    pub fn status(&self) -> String {
+        match (&self.model, self.error) {
             (Some(m), _) if m.starts_with("error:") => tlf!("Solve failed: {reason}", reason = m.trim_start_matches("error:").trim()),
             (_, Some(e)) if e >= 0.0 => tlf!("Solved: {error} px average error", error = format!("{e:.2}")),
-            (_, _) if solve.is_some() => tl!("Collecting the shot for the solve…").to_string(),
+            (_, _) if self.node.is_some() => tl!("Collecting the shot for the solve…").to_string(),
             _ => tl!("Add a Camera Solve node to solve the camera.").to_string(),
-        };
-        ui.label(egui::RichText::new(status).color(pal.weak));
-        let ready = model.as_ref().is_some_and(|m| !m.starts_with("error:"));
-        if ui
-            .add_enabled(ready, egui::Button::new(tl!("Export cameras")))
-            .on_hover_text(tl!("Writes the solved cameras and points as a COLMAP text model next to the document, for training splats."))
-            .clicked()
-            && let Some(m) = &model
-        {
-            app.status = export(app, m);
         }
+    }
+
+    /// Whether there is a model to export.
+    pub fn ready(&self) -> bool {
+        self.model.as_ref().is_some_and(|m| !m.starts_with("error:"))
+    }
+}
+
+/// What the Track page remembers between frames.
+pub struct TrackUi {
+    /// The track picked in the footage or the error list.
+    pub pick: Option<u32>,
+    /// The labels of the layers that are not drawn.
+    pub hidden: BTreeSet<String>,
+    /// How much the picture is magnified past fitting.
+    pub zoom: f32,
+    /// How far the magnified picture is moved from the middle.
+    pub pan: Vec2,
+    /// Each point's number is written beside it.
+    pub ids: bool,
+    /// Each point's last places are joined by a line.
+    pub trails: bool,
+    /// The last frames' points by (layer, id), oldest first.
+    trail: VecDeque<(u64, Places)>,
+    pub sort: crate::track_errors::Sort,
+    /// The error list shows only tracks above the limit.
+    pub only_bad: bool,
+}
+
+impl Default for TrackUi {
+    fn default() -> Self {
+        TrackUi {
+            pick: None,
+            hidden: BTreeSet::new(),
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            ids: false,
+            trails: false,
+            trail: VecDeque::new(),
+            sort: crate::track_errors::Sort::default(),
+            only_bad: false,
+        }
+    }
+}
+
+impl TrackUi {
+    /// The picture fitted again.
+    pub fn reset_view(&mut self) {
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+    }
+
+    /// Where the picture is drawn, given where it sits when fitted.
+    pub fn image_rect(&self, fitted: Rect) -> Rect {
+        Rect::from_center_size(fitted.center() + self.pan, fitted.size() * self.zoom)
+    }
+
+    /// Keeps the magnified picture over the fitted one: it can be moved, never off the view.
+    fn hold(&mut self, fitted: Rect) {
+        self.zoom = if self.zoom.is_finite() { self.zoom.clamp(*ZOOM.start(), *ZOOM.end()) } else { 1.0 };
+        let slack = fitted.size() * (self.zoom - 1.0) * 0.5;
+        let fin = |v: f32, lim: f32| if v.is_finite() { v.clamp(-lim, lim) } else { 0.0 };
+        self.pan = vec2(fin(self.pan.x, slack.x), fin(self.pan.y, slack.y));
+    }
+
+    /// Magnifies by `factor`, keeping the picture point under `pointer` where it is.
+    pub fn zoom_at(&mut self, fitted: Rect, pointer: Pos2, factor: f32) {
+        let before = self.image_rect(fitted);
+        if before.width() <= 0.0 || before.height() <= 0.0 || !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let u = vec2((pointer.x - before.left()) / before.width(), (pointer.y - before.top()) / before.height());
+        self.zoom = (self.zoom * factor).clamp(*ZOOM.start(), *ZOOM.end());
+        let size = fitted.size() * self.zoom;
+        self.pan = pointer - fitted.center() - vec2((u.x - 0.5) * size.x, (u.y - 0.5) * size.y);
+        self.hold(fitted);
+    }
+
+    /// Notes where the points are on engine frame `frame`, for the trails.
+    fn remember(&mut self, frame: u64, layers: &[Layer]) {
+        if self.trail.back().is_some_and(|(f, _)| *f == frame) {
+            return;
+        }
+        // a run that started over has no past
+        if self.trail.back().is_some_and(|(f, _)| *f > frame) {
+            self.trail.clear();
+        }
+        let mut now = BTreeMap::new();
+        for (k, l) in layers.iter().enumerate().filter(|(_, l)| l.style == Style::Points) {
+            for &(id, x, y, _) in l.points.iter().take(TRAIL_POINTS.saturating_sub(now.len())) {
+                now.insert((k, id), [x, y]);
+            }
+        }
+        self.trail.push_back((frame, now));
+        while self.trail.len() > TRAIL_FRAMES {
+            self.trail.pop_front();
+        }
+    }
+}
+
+/// The nearest point of the shown layers to `pointer`, within reach: its layer and the point.
+fn nearest(layers: &[Layer], hidden: &BTreeSet<String>, at: &dyn Fn(f32, f32) -> Pos2, pointer: Pos2) -> Option<(usize, Point)> {
+    let mut best: Option<(f32, usize, Point)> = None;
+    for (k, l) in layers.iter().enumerate().filter(|(_, l)| !hidden.contains(&l.label)) {
+        for p in &l.points {
+            let d = at(p.1, p.2).distance_sq(pointer);
+            if d <= NEAR * NEAR && best.is_none_or(|b| d < b.0) {
+                best = Some((d, k, *p));
+            }
+        }
+    }
+    best.map(|(_, k, p)| (k, p))
+}
+
+/// The strip above the footage.
+fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
+    let pal = app.theme.palette(app.light);
+    let mut export = false;
+    crate::toolbar::bar(ui, pal.panel, |ui| {
+        let tip = tl!("Draws the tracks, shapes and solved points over the footage");
+        if crate::toolbar::icon_toggle(ui, "footage-overlay", "eye", tl!("Show tracks"), tip, app.footage_overlay) {
+            app.footage_overlay = !app.footage_overlay;
+        }
+        if crate::toolbar::icon_toggle(ui, "footage-ids", "list_numbered", tl!("Track Numbers"), tl!("Writes each point's number beside it"), app.ui.track.ids)
+        {
+            app.ui.track.ids = !app.ui.track.ids;
+        }
+        let tip = tl!("Joins each point's last places with a line, so a jump shows");
+        if crate::toolbar::icon_toggle(ui, "footage-trails", "spline", tl!("Track Trails"), tip, app.ui.track.trails) {
+            app.ui.track.trails = !app.ui.track.trails;
+        }
+        crate::toolbar::rule(ui);
+        if crate::toolbar::icon_button(
+            ui,
+            "footage-fit",
+            "frame_placeholder",
+            tl!("Fit Footage"),
+            tl!("Shows the whole picture again (double-click the footage)"),
+        ) {
+            app.ui.track.reset_view();
+        }
+        ui.label(egui::RichText::new(format!("{:.0}%", app.ui.track.zoom * 100.0)).monospace().color(pal.weak));
+        crate::toolbar::rule(ui);
+        let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::menu::MenuButton::new(tl!("Track Layers")).config(config).ui(ui, |ui| layer_rows(app, ui, all));
+        ui.label(egui::RichText::new(solve.status()).color(pal.weak));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let tip = tl!("Writes the solved cameras and points as a COLMAP text model next to the document, for training splats.");
+            export = ui.add_enabled(solve.ready(), egui::Button::new(tl!("Export cameras"))).on_hover_text(tip).clicked();
+        });
     });
+    if export && let Some(m) = &solve.model {
+        app.status = export_model(app, m);
+    }
+}
+
+/// One check box per layer: off hides it. Shared by the strip's menu and the footage's context
+/// menu.
+fn layer_rows(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer]) {
+    let pal = app.theme.palette(app.light);
+    if all.is_empty() {
+        ui.label(egui::RichText::new(tl!("Layers appear here once the graph runs.")).color(pal.weak));
+    }
+    for l in all {
+        let mut on = !app.ui.track.hidden.contains(&l.label);
+        if ui.checkbox(&mut on, l.label.as_str()).changed() {
+            if on {
+                app.ui.track.hidden.remove(&l.label);
+            } else {
+                app.ui.track.hidden.insert(l.label.clone());
+            }
+        }
+    }
+}
+
+/// The colour a layer is drawn in.
+pub fn layer_colour(pal: &crate::theme::Palette, k: usize) -> Color32 {
+    pal.clocks.get(k % 5).copied().unwrap_or(pal.accent)
+}
+
+/// The footage with the tracks over it.
+pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let all = layers(app);
+    let solve = Solve::of(app);
+    header(app, ui, &all, &solve);
     let rect = ui.available_rect_before_wrap();
-    let resp = ui.allocate_rect(rect, Sense::hover());
-    let shown = layers.iter().map(|l| l.2.len()).sum::<usize>();
+    let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+    let shown = all.iter().map(|l| l.points.len()).sum::<usize>();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tlf!("Footage with {count} tracked points", count = shown)));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, Color32::BLACK);
+    let small = egui::TextStyle::Small.resolve(ui.style());
     let Some((tex, size)) = app.preview_texture(ui.ctx()) else {
         let hint = if app.playing { tl!("Nothing on a Texture Out node yet.") } else { tl!("Press Play to run the graph.") };
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, hint, egui::TextStyle::Body.resolve(ui.style()), pal.weak);
         return;
     };
-    let scale = (rect.width() / size.x).min(rect.height() / size.y).max(0.0);
-    let r = Rect::from_center_size(rect.center(), size * scale);
+    let scale = (rect.width() / size.x.max(1.0)).min(rect.height() / size.y.max(1.0)).max(0.0);
+    let fitted = Rect::from_center_size(rect.center(), size * scale);
+    // scroll magnifies around the pointer, a drag moves the magnified picture, a double click fits
+    if resp.hovered() {
+        let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+        if scroll != 0.0
+            && let Some(p) = resp.hover_pos()
+        {
+            app.ui.track.zoom_at(fitted, p, 1.0 + scroll * 0.004);
+        }
+    }
+    if resp.dragged() {
+        app.ui.track.pan += resp.drag_delta();
+    }
+    if resp.double_clicked() {
+        app.ui.track.reset_view();
+    }
+    app.ui.track.hold(fitted);
+    let r = app.ui.track.image_rect(fitted);
     painter.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    if app.ui.track.trails {
+        app.ui.track.remember(app.runner.frames(), &all);
+    } else {
+        app.ui.track.trail.clear();
+    }
+    // the footage's own menu: the same switches as the strip, and the layers
+    let (mut overlay, mut ids, mut trails, mut fit) = (app.footage_overlay, app.ui.track.ids, app.ui.track.trails, false);
+    crate::context_menu::attach(ui, &resp, |ui| {
+        ui.checkbox(&mut overlay, tl!("Show tracks"));
+        ui.checkbox(&mut ids, tl!("Track Numbers"));
+        ui.checkbox(&mut trails, tl!("Track Trails"));
+        if ui.button(tl!("Fit Footage")).clicked() {
+            fit = true;
+            ui.close();
+        }
+        ui.separator();
+        layer_rows(app, ui, &all);
+    });
+    app.footage_overlay = overlay;
+    app.ui.track.ids = ids;
+    app.ui.track.trails = trails;
+    if fit {
+        app.ui.track.reset_view();
+    }
     if !app.footage_overlay {
         return;
     }
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
-    for (k, (label, st, pts)) in layers.iter().enumerate() {
-        let c = pal.clocks.get(k % 5).copied().unwrap_or(pal.accent);
-        match st {
+    let track = &app.ui.track;
+    // trails under the points: older steps fainter
+    if track.trails {
+        let frames: Vec<&Places> = track.trail.iter().map(|(_, m)| m).collect();
+        let steps = frames.len().saturating_sub(1).max(1) as f32;
+        for (i, pair) in frames.windows(2).enumerate() {
+            let fade = 0.25 + 0.75 * (i as f32 + 1.0) / steps;
+            for (key, b) in pair[1] {
+                let (Some(a), Some(l)) = (pair[0].get(key), all.get(key.0)) else { continue };
+                if track.hidden.contains(&l.label) {
+                    continue;
+                }
+                painter.line_segment([at(a[0], a[1]), at(b[0], b[1])], Stroke::new(1.0, layer_colour(&pal, key.0).gamma_multiply(fade)));
+            }
+        }
+    }
+    let mut legend = 0;
+    for (k, l) in all.iter().enumerate() {
+        if track.hidden.contains(&l.label) {
+            continue;
+        }
+        let c = layer_colour(&pal, k);
+        match l.style {
             Style::Points => {
-                for &(_, x, y, s) in pts {
+                for &(id, x, y, s) in &l.points {
                     let col = if s > 0.0 { c } else { c.gamma_multiply(0.4) };
                     let p = at(x, y);
+                    if !rect.contains(p) {
+                        continue;
+                    }
                     painter.line_segment([p - vec2(3.0, 0.0), p + vec2(3.0, 0.0)], Stroke::new(1.0, col));
                     painter.line_segment([p - vec2(0.0, 3.0), p + vec2(0.0, 3.0)], Stroke::new(1.0, col));
+                    if track.pick == Some(id) {
+                        // the picked track: a ring and its number, whatever the number switch says
+                        painter.circle_stroke(p, 7.0, Stroke::new(2.0, pal.accent));
+                        painter.text(p + vec2(9.0, -9.0), egui::Align2::LEFT_BOTTOM, id.to_string(), small.clone(), pal.accent);
+                    } else if track.ids && l.points.len() <= 600 {
+                        painter.text(p + vec2(5.0, -4.0), egui::Align2::LEFT_BOTTOM, id.to_string(), small.clone(), col);
+                    }
                 }
             }
             Style::Quad => {
-                let poly: Vec<egui::Pos2> = pts.iter().map(|q| at(q.1, q.2)).collect();
+                let poly: Vec<Pos2> = l.points.iter().map(|q| at(q.1, q.2)).collect();
                 painter.add(egui::Shape::closed_line(poly, Stroke::new(1.5, c)));
             }
             Style::Shapes => {
+                let pts = &l.points;
                 let mut start = 0;
                 while start < pts.len() {
                     let shape = pts[start].0 / 10_000;
                     let end = pts[start..].iter().position(|q| q.0 / 10_000 != shape).map_or(pts.len(), |e| start + e);
-                    let poly: Vec<egui::Pos2> = pts[start..end].iter().map(|q| at(q.1, q.2)).collect();
+                    let poly: Vec<Pos2> = pts[start..end].iter().map(|q| at(q.1, q.2)).collect();
                     painter.add(egui::Shape::closed_line(poly, Stroke::new(1.5, c)));
                     start = end;
                 }
             }
             Style::Solved => {
-                for &(_, x, y, _) in pts {
+                for &(_, x, y, _) in &l.points {
                     painter.circle_stroke(at(x, y), 3.0, Stroke::new(1.0, c));
                 }
             }
         }
-        // a small legend, top left
-        painter.text(pos2(r.left() + 6.0, r.top() + 6.0 + 14.0 * k as f32), egui::Align2::LEFT_TOP, label, egui::TextStyle::Small.resolve(ui.style()), c);
+        // a small legend, top left of the view
+        let text = format!("{} ({})", l.label, l.points.len());
+        painter.text(pos2(rect.left() + 8.0, rect.top() + 8.0 + 14.0 * legend as f32), egui::Align2::LEFT_TOP, text, small.clone(), c);
+        legend += 1;
+    }
+    // what is under the pointer, and a click picks it
+    let near = resp.hover_pos().and_then(|p| nearest(&all, &track.hidden, &at, p));
+    if let Some((k, (id, x, y, score))) = near
+        && let Some(l) = all.get(k)
+    {
+        let text = tlf!(
+            "{layer} · track {id} · x {x} y {y} · score {score}",
+            layer = l.label,
+            id = id,
+            x = format!("{x:.3}"),
+            y = format!("{y:.3}"),
+            score = format!("{score:.2}")
+        );
+        let where_ = rect.left_bottom() + vec2(8.0, -8.0);
+        let galley = painter.layout_no_wrap(text, small.clone(), pal.text);
+        let back = Rect::from_min_size(where_ - vec2(4.0, galley.size().y + 3.0), galley.size() + vec2(8.0, 6.0));
+        painter.rect_filled(back, 3.0, Color32::BLACK.gamma_multiply(0.7));
+        painter.galley(where_ - vec2(0.0, galley.size().y), galley, pal.text);
+        painter.circle_stroke(at(x, y), 6.0, Stroke::new(1.5, pal.text));
+    }
+    if resp.clicked() {
+        let pick = near.map(|(_, p)| p.0);
+        app.status = match pick {
+            Some(id) => tlf!("Track {id} picked", id = id),
+            None => tl!("No track there").to_string(),
+        };
+        app.ui.track.pick = pick;
     }
 }
 
 /// Writes the solve's COLMAP model into `<document>-cameras/` next to the saved document.
-fn export(app: &WeaveApp, model: &str) -> String {
+fn export_model(app: &WeaveApp, model: &str) -> String {
     let Some(doc) = app.session.path() else {
         return tl!("Save the document first; the cameras are written next to it.").to_string();
     };
@@ -186,5 +512,64 @@ mod tests {
         assert_eq!(names, ["cameras.txt", "images.txt", "points3D.txt"]);
         assert_eq!(files[0].1, "1 PINHOLE 2 2 1 1 1 1\n");
         assert_eq!(files[1].1, "\n");
+    }
+
+    fn fitted() -> Rect {
+        Rect::from_min_size(pos2(100.0, 50.0), vec2(400.0, 300.0))
+    }
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_pointer_and_the_picture_over_the_view() {
+        let mut t = TrackUi::default();
+        let pointer = pos2(200.0, 120.0);
+        let before = t.image_rect(fitted());
+        let u = (pointer - before.min) / before.size();
+        t.zoom_at(fitted(), pointer, 2.0);
+        assert!(t.zoom > 1.0);
+        let after = t.image_rect(fitted());
+        let back = after.min + u * after.size();
+        assert!((back - pointer).length() < 0.5, "{back:?}");
+        assert!(after.contains_rect(fitted()), "the magnified picture still covers the view");
+        // hostile factors change nothing; a huge one stops at the limit
+        for f in [f32::NAN, 0.0, -2.0] {
+            let z = t.zoom;
+            t.zoom_at(fitted(), pointer, f);
+            assert_eq!(t.zoom, z);
+        }
+        t.zoom_at(fitted(), pointer, 1.0e9);
+        assert_eq!(t.zoom, *ZOOM.end());
+        t.pan = vec2(1.0e9, f32::NAN);
+        t.hold(fitted());
+        assert!(t.image_rect(fitted()).contains_rect(fitted()));
+        t.reset_view();
+        assert_eq!(t.image_rect(fitted()), fitted());
+    }
+
+    fn layer(points: Vec<Point>) -> Layer {
+        Layer { node: NodeId(1), label: "Auto Track · tracks".into(), style: Style::Points, points }
+    }
+
+    #[test]
+    fn the_nearest_point_within_reach_is_found_and_hidden_layers_are_skipped() {
+        let all = vec![layer(vec![(1, 0.1, 0.1, 1.0), (2, 0.5, 0.5, 1.0)])];
+        let at = |x: f32, y: f32| pos2(x * 1000.0, y * 1000.0);
+        let none = BTreeSet::new();
+        assert_eq!(nearest(&all, &none, &at, pos2(503.0, 498.0)).map(|n| n.1.0), Some(2));
+        assert_eq!(nearest(&all, &none, &at, pos2(300.0, 300.0)), None, "nothing within reach");
+        let hidden: BTreeSet<String> = [all[0].label.clone()].into();
+        assert_eq!(nearest(&all, &hidden, &at, pos2(503.0, 498.0)), None);
+    }
+
+    #[test]
+    fn trails_keep_a_bounded_past_and_start_over_with_the_run() {
+        let mut t = TrackUi::default();
+        for f in 0..40u64 {
+            t.remember(f, &[layer(vec![(7, f as f32 * 0.01, 0.5, 1.0)])]);
+        }
+        assert_eq!(t.trail.len(), TRAIL_FRAMES);
+        t.remember(39, &[layer(vec![(7, 0.9, 0.9, 1.0)])]);
+        assert_eq!(t.trail.len(), TRAIL_FRAMES, "the same frame is noted once");
+        t.remember(2, &[layer(vec![(7, 0.0, 0.5, 1.0)])]);
+        assert_eq!(t.trail.len(), 1, "a run that started over has no past");
     }
 }

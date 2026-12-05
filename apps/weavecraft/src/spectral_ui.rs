@@ -23,11 +23,9 @@ pub fn audio_sources(app: &WeaveApp) -> Vec<(NodeId, String)> {
     app.session.document().graph.nodes().filter(|n| n.outputs.first().is_some_and(|p| p.kind == DataKind::Audio)).map(|n| (n.id, n.name.clone())).collect()
 }
 
-/// The main view: the transport, the display controls and the spectrogram.
+/// The main view: the display controls and the spectrogram.
 pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
     advance_preview(app, ui);
-    crate::panels::transport(app, ui);
-    ui.add_space(4.0);
     controls(app, ui);
     ui.add_space(2.0);
     selection_strip(app, ui);
@@ -240,6 +238,36 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
         app.spectral.follow = true;
     }
     select_by_dragging(app, &resp, img, ui);
+    // the picture's own menu: a right click that does not drag, or the Menu key
+    let (mut follow, mut zoom, mut clear) = (app.spectral.follow, 1.0f64, false);
+    crate::context_menu::attach(ui, &resp, |ui| {
+        if ui.checkbox(&mut follow, tl!("Follow")).on_hover_text(tl!("Keep the newest sound at the right edge")).changed() {
+            ui.close();
+        }
+        if ui.button(tl!("Show Less Time")).clicked() {
+            zoom = 0.5;
+            ui.close();
+        }
+        if ui.button(tl!("Show More Time")).clicked() {
+            zoom = 2.0;
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(tl!("Clear")).on_hover_text(tl!("Forget the recording and start a new one")).clicked() {
+            clear = true;
+            ui.close();
+        }
+    });
+    if follow != app.spectral.follow {
+        let (left, _) = app.spectral.visible();
+        app.spectral.follow = follow;
+        app.spectral.start = left;
+    }
+    app.spectral.window = (app.spectral.window * zoom).clamp(1.0, 60.0);
+    if clear {
+        app.spectral.clear();
+        app.status = tl!("Spectrogram cleared").to_string();
+    }
 
     let size = (img.width() as usize, img.height() as usize);
     let (light, ctx) = (app.light, ui.ctx().clone());

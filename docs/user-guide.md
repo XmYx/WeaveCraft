@@ -42,6 +42,7 @@ A file name after the command opens it. Other start options:
 | `--workspace live\|spectral\|track\|foley\|splat` | Start in this workspace |
 | `--template ID` | Start from a template (see [Templates](#templates)) |
 | `--play` | Start with the engine running |
+| `--backdrop` | Start with the live output shown behind the node graph |
 | `--light` | Light mode for this run |
 | `--theme ID` | Use this suite theme for this run (for example `craft.artcraft` or `craft.graphite`) |
 | `--splat <FILE>` | Open a `.ply`, `.compressed.ply` or `.spz` scene in the Splat workspace |
@@ -59,15 +60,27 @@ Set `CRAFT_FONTS_DIR` to a craft-fonts checkout when building to get the suite's
 
 From top to bottom:
 
-- **The top bar**: the app mark, the menus **File**, **Edit**, **Engine**, **View** and
-  **Workspace**, then on the right the workspace switcher and **Undo** and **Redo**.
-  - **File**: **New**, **New from Template**, **Open File…**, **Save** (Ctrl+S), **Render to
-    Files…**, **Package Project…**, **Check Models…** and **Send Back to Host** (only when a host
-    opened the file).
-  - **Edit**: **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z).
-  - **Engine**: **Play** or **Stop** (Ctrl+Enter) and **Rewind**.
-  - **View**: **Light Mode** and **Reset Panels**.
+- **The top bar**: the app mark, the menus **File**, **Edit**, **Engine**, **View**,
+  **Workspace** and **Help**, then on the right the workspace switcher. Each menu row shows its
+  shortcut.
+  - **File**: **New**, **New from Template**, **Open File…** (Ctrl+O), **Save** (Ctrl+S),
+    **Render to Files…**, **Package Project…**, **Check Models…** and **Send Back to Host** (only
+    when a host opened the file).
+  - **Edit**: **Undo** (Ctrl+Z), **Redo** (Ctrl+Shift+Z), **Add Node…**, **Duplicate Node**
+    (Ctrl+D), **Delete Node**, **Disconnect All Wires** and **Command Search…** (Ctrl+K).
+  - **Engine**: **Play** or **Stop** (Ctrl+Enter, or Space while nothing has the keyboard focus)
+    and **Rewind** (Ctrl+Shift+Enter).
+  - **View**: **Light Mode**, **Panels** (one box per pane: untick to close it, tick to bring it
+    back), **Reset Panels**, **Node Editor** (the editor's view commands) and **Output Picture**
+    (how the output is shown).
   - **Workspace**: the five workspaces.
+  - **Help**: **Keyboard Shortcuts** (F1) and **Command Search…**.
+- **The toolbar** under it, as icon buttons whose tooltips give the name and shortcut: **New**,
+  **Open File…**, **Save**; **Undo**, **Redo**; **Rewind**, **Play** or **Stop** and the engine's
+  time; **Add Node…** and **Command Search…**; at the far end any engine warnings, **Light Mode**
+  and **Keyboard Shortcuts**.
+- **Command Search** (Ctrl+K): a small window that finds any command, node type, template,
+  workspace or pane by name. Type to filter, Up and Down to move, Enter to run, Escape to close.
 - **The dock** of the current workspace (see below).
 - **The status bar**: on the left the last message (what a command did, or why it was refused);
   on the right the theme, the engine state (**Engine running … s** with its load, or **Engine
@@ -84,11 +97,12 @@ the left, the workspace's own panes and the **Inspector** and **History** on the
 of tabs (**Graph**, **Timeline** and others) under the main view.
 
 Drag a tab to another group or to an edge to split, float it, or close it. Each workspace keeps
-its own arrangement while the app runs. **View ▸ Reset Panels** puts the current workspace back
-to its first arrangement; it is also the way to bring back a pane you closed.
+its own arrangement while the app runs. **View ▸ Panels** lists every pane with a box: tick one to
+bring a closed pane back where it was (a pane the workspace never showed joins the first group
+that takes tabs). **View ▸ Reset Panels** puts the current workspace back to its first
+arrangement.
 
-Limits: arrangements are not saved, so every launch starts from the first arrangements. There is
-no menu that lists the panes to reopen one by one.
+Limits: arrangements are not saved, so every launch starts from the first arrangements.
 
 ### Workspaces
 
@@ -174,8 +188,10 @@ Spectral recording and clip edits are not part of the document (see each workspa
 Every change to the document is a command and one undo step: adding, wiring, moving and deleting
 nodes, setting a parameter (one step when you let go of the slider), editing a text (one step when
 the field loses focus), macros, snapshots, bookmarks, favourites and device choices. **Undo** and
-**Redo** are in the top bar and the Edit menu. The **History** pane lists every step, newest
-first.
+**Redo** are in the toolbar and the Edit menu. The **History** pane lists every step, newest
+first; click an older step to go back to it (Redo comes forward again). Two commands take more
+than one step: **Disconnect All Wires** (one per wire) and **Duplicate Node** on a node with text
+parameters (the node, then each text).
 
 Some workspaces keep their own undo lists beside the document's:
 
@@ -191,8 +207,13 @@ The undo history is not saved with the document.
 |---|---|
 | Ctrl+1 … Ctrl+5 | Switch to Live, Spectral, Track, Foley, Splat |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
-| Ctrl+S | Save |
-| Ctrl+Enter | Play or stop |
+| Ctrl+S, Ctrl+O | Save, Open File… |
+| Ctrl+Enter, or Space with nothing focused | Play or stop |
+| Ctrl+Shift+Enter | Rewind |
+| Ctrl+K | Command Search |
+| Ctrl+D | Duplicate the selected node |
+| F1 | The list of shortcuts |
+| Menu key, Shift+F10 | The context menu of the focused item |
 | Tab, Shift+Tab | Move between controls |
 
 The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
@@ -205,8 +226,9 @@ carries a mark named with its problem. Automated UI tests press keys and run wit
 accessibility check on; that is not the same as a test with every screen reader, so please report
 what does not work for you.
 
-Limits: there is no keyboard path to move a node, to remove a wire (a new wire into an input
-replaces the old one), to draw a spectrogram selection or to box-select splats. There is no
+Limits: there is no keyboard path to move a node, to remove one wire (a new wire into an input
+replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
+draw a spectrogram selection or to box-select splats. There is no
 shortcut editor, and the interface is in English only.
 
 ## The Live workspace
@@ -220,50 +242,79 @@ The engine's home: patch, play and perform.
 The node editor. Nodes show their ports, and wires take the colour of the clock that drives them.
 
 - **Add a node**: click it in the Browser; it lands where the editor is looking and is selected.
-- **Wire**: click an output, then an input. **Escape** drops a half-made wire. Wiring into an
+  Or double-click the background, press Shift+A or pick **Add Node…** from the background's
+  context menu: a search opens, and the node you pick lands where the pointer was.
+- **Wire**: drag from an output to an input, or click the output and then the input. While a wire
+  is being made, the inputs it fits are ringed. **Escape** drops a half-made wire. Wiring into an
   input that already has a wire replaces it. Right-click an input to remove its wire.
 - **Watch an output**: right-click an output. Its value is drawn beside the port and listed in the
   Console. There is a limit on how many outputs can be watched at once; the status bar says when
   it is reached.
-- **Move**: drag a node (one undo step when you drop it). **Delete** removes the selected node.
-- **View**: drag the background to pan, scroll to zoom, **F** or **Fit View** fits the whole graph.
-- **The toolbar** in the corner: **Fit View**, **Wires: all**, **Wires: selected** or **Wires:
-  hidden** (click to cycle), **Show Minimap** or **Hide Minimap**, and **Bookmarks**: name a place
-  with **Add Bookmark**, click it to go back, × to delete it.
+- **Move**: drag a node (one undo step when you drop it); with **Snap to Grid** on (G) it lands on
+  the grid. **Delete** removes the selected node and Ctrl+D duplicates it (its parameters and
+  texts, not its wires).
+- **Context menus**: right-click a node, or press the Menu key or Shift+F10 while it has the
+  focus, for **Duplicate Node**, **Delete Node**, **Disconnect All Wires**, **Frame Selected** and
+  **Watch Outputs**. The background's menu has **Add Node…**, the view commands, the wires
+  choice, the switches below and **Add Bookmark Here**.
+- **View**: drag the background, or middle-drag anywhere, to pan; scroll to zoom; **F** or **Fit
+  View** fits the whole graph, Shift+F or **Frame Selected** centres the selected node, **+** and
+  **−** zoom and **0** is actual size. The selected node's wires are drawn heavier.
+- **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
+  zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
+  (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
+  live output drawn behind the graph), **Snap to Grid** (G); and **Bookmarks**: name a place with
+  **Add Bookmark**, click it to go back, × to delete it. The single-letter keys listen everywhere
+  in the Live workspace, and in the other workspaces while the pointer is over the editor.
 - **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
   hover it to read what is wrong. The Inspector shows the same text.
 
-An empty graph says so and points to the Browser and the templates.
+An empty graph says so and points to the node search, the Browser and the templates.
 
 ### Browser
 
 The node library, by family, with this workspace's families open first. **Search** finds by name,
 type id, family and description, so "foley" or "filter" finds a whole group. The star beside a
 node type adds it to **Favourites** at the top (saved with the document). Hover a node type for
-its one-line description.
+its one-line description. Enter in the search field adds the first node listed; right-click a
+node type for **Add to Graph** and the favourites entry.
 
 ### Inspector
 
 The selected node: its name, type and clock, its description, a slider or a choice per parameter
 (you hear a change at once; letting go is one undo step), text fields for text parameters, and
 **Outputs** with each output's current value and a checkbox to watch it. While the engine runs it
-also shows what the node costs per tick and any problem. **Delete Node** removes it.
+also shows what the node costs per tick and any problem. The buttons beside the name are **Frame
+Selected**, **Duplicate Node** and **Delete Node**; right-click a slider for **Reset to …** (its
+default).
 
 An unknown node type (from a newer file) shows **Unknown node type: it does nothing in this
 version.**
 
 ### Output and Timeline
 
-**Output** shows the transport, the last frame of the document's **Texture Out** node and a
-scope of the audio that played last. **Timeline** is the transport alone: **Play** or **Stop**,
-**Rewind** (starts every node fresh from time zero), the time, the frame count and any warnings
-(hover to read them).
+**Output** shows the last frame of the document's **Texture Out** node and a scope of the audio
+that played last. The strip above the picture chooses **Fit Picture**, **Fill View** or **Actual
+Pixels**, the background (black, a checkerboard or the panel colour), **Framing Guides** (thirds,
+the 90 % and 80 % safe frames and the centre), **Picture Info** (size and frame number) and **Show
+Scope**. The picture's context menu has the same choices and the transport.
+
+**Timeline** holds the transport and draws the run. Its top row has **Rewind** (starts every node
+fresh from time zero), **Play** or **Stop**, the time written as **Time**, **Bars** (bars and
+beats, four to the bar) or **Frames**, the **BPM** field (drag or type; one undo step), the frame
+and sample rates, **Follow Playhead**, **Show Less Time** and **Show More Time**, and any
+warnings (hover to read them). Under it a ruler runs over two lanes kept while the engine plays:
+**Level** (the peak of the audio that was heard) and **Engine load** (with the limit drawn across
+it), and a marked line wherever audio dropped out. Scroll to show more or less time, drag to look
+back, double-click to follow the playhead again; hovering reads the time, level and load there.
+The last ten minutes of the run are kept, and **Rewind** clears them.
 
 Without audio started in the Devices pane, the engine runs with the window and sound is drawn,
 not heard.
 
-Limits: Output shows one picture; there are no mapped or full-screen outputs yet. The Timeline is
-the transport only; there is no timeline of clips.
+Limits: Output shows one picture; there are no mapped or full-screen outputs yet. The engine runs
+forward only, so the Timeline shows the run and does not seek; there is no timeline of clips or
+of parameter lanes.
 
 ### Dashboard
 
@@ -426,19 +477,33 @@ pane shows what the graph makes.
 ### Footage
 
 The main view: the last frame of the **Texture Out** node, with every track in the graph drawn over
-it (feature tracks, plane corners, mesh vertices, roto shapes and the solved 3D points). **Show
-tracks** turns the overlay on and off. With a **Camera Solve** node it reports **Collecting the
-shot for the solve…**, then **Solved: … px average error** or **Solve failed: …**.
+it (feature tracks, plane corners, mesh vertices, roto shapes and the solved 3D points). The strip
+above it has **Show tracks** (the overlay), **Track Numbers** (each point's number, for layers of
+up to 600 points), **Track Trails** (each point's last sixteen frames joined by a line, so a jump
+shows), **Fit Footage** with the zoom beside it, and **Track Layers** (untick a layer to hide it).
+With a **Camera Solve** node it reports **Collecting the shot for the solve…**, then **Solved: …
+px average error** or **Solve failed: …**.
+
+Scroll to zoom in on the pointer (up to 16 times), drag to move the zoomed picture and
+double-click to fit it again. Hovering a point reads its layer, number, place and score; clicking
+picks the track, which is then ringed in the footage and graphed in the Tracks pane. The
+footage's context menu has the same switches and layers.
 
 **Export cameras** writes the solved cameras and points as a COLMAP text model in a folder next
 to the document, for training splats elsewhere. Save the document first.
 
 ### Tracks
 
-The error browser. It reads the graph's **Track Error Browser** node (**Add Track Error Browser**
-adds one when there is none) and lists the tracks worst first, with **{n} tracks, {bad} above the
-limit** and a graph of the chosen track's error over time against the limit. Fix or drop a bad
-track in the graph; the node's tracks output can leave the bad ones out.
+Three parts. **Layers** lists every track output in the graph with its colour in the footage and
+its number of points: the box hides the layer in the footage and the name selects the node.
+**Solve** says where the camera solve stands and selects its node. **Errors** is the error
+browser: it reads the graph's **Track Error Browser** node (**Add Track Error Browser** adds one
+when there is none) and lists the tracks with **{n} tracks, {bad} above the limit**, ordered by
+**Worst error**, **Mean error** or **Track number**, optionally **Only above the limit**. Each row
+says whether the track is within the limit and has a bar of its worst error against it. The
+chosen track (the one picked here or in the footage) is graphed over time against the limit;
+hover the graph to read a frame's error. Fix or drop a bad track in the graph; the node's tracks
+output can leave the bad ones out.
 
 ### Working with the Track nodes
 
@@ -469,8 +534,8 @@ Procedural and physically modelled sound.
 
 ### Sound Models
 
-The main view: the transport, one button per Foley model (**Impact**, **Footsteps**, **Wind**,
-**Rain**) that adds it to the graph, and the live picture. Drive the models with triggers (a
+The main view: one button per Foley model (**Impact**, **Footsteps**, **Wind**, **Rain**) that
+adds it to the graph, a scope of the sound that played last, and the live picture. Drive the models with triggers (a
 **Metronome**, the **Bouncing Ball**'s contacts) and shape them in the Inspector.
 
 ### Variations
@@ -511,7 +576,8 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
 - **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
   (click to pick a splat, drag to box-select; Shift adds, Ctrl removes), **Measure Tool** (click
   points for distances, and the angle at three), **Note Tool** (click to pin the note text to a
-  point). **Frame All** or double-click frames the scene.
+  point). **Frame All** or double-click frames the scene. The tools are icon buttons; a right
+  click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
   **Bounding box**, **Camera poses** and **Tint selection**.
@@ -1134,9 +1200,10 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 - No Save As in the app: a new document, a template or a restored render can be saved only after
   `weavecraft-cli new` made its file (or through the MCP `save` tool). Closing does not ask about
   unsaved changes. Dialogs take typed paths; there is no file browser.
-- Panel arrangements are not saved between launches; a closed pane comes back only with **Reset
-  Panels**. There is no shortcut editor, and the interface is in English only.
-- The **Perform** pane is empty. There are no mapped or full-screen outputs and no clip timeline.
+- Panel arrangements are not saved between launches. There is no shortcut editor, and the
+  interface is in English only.
+- The **Perform** pane is empty. There are no mapped or full-screen outputs and no clip timeline;
+  the Timeline does not seek. The node editor selects one node at a time and cannot rename a node.
 
 **Engine and nodes**
 

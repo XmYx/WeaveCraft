@@ -28,7 +28,7 @@ suite and are checked there.
 | Browser | The node library | Generic |
 | Inspector | The selected node's parameters | Generic |
 | History | The undo history pane | Generic |
-| Timeline | The transport pane | Generic |
+| Timeline | The transport and the run drawn against time | Generic |
 | Output | The live picture and scope | Generic |
 | Perform | Placeholder pane for performance controls | Generic |
 | Dashboard | Macro controls | Generic |
@@ -84,6 +84,16 @@ suite and are checked there.
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
+| Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
+| Add Node | The node search that drops a node at the pointer | Generic |
+| Keyboard Shortcuts | The list of shortcuts | Generic |
+| Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
+| Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
+| Output Backdrop | The live output drawn behind the node graph | Generic words |
+| Fit Picture, Fill View, Actual Pixels, Framing Guides, Picture Info, Show Scope | How the Output picture is shown | Generic words |
+| Follow Playhead, Show Less Time, Show More Time | Timeline view switches | Generic words |
+| Track Numbers, Track Trails, Track Layers, Fit Footage | Footage view switches | Generic words |
+| Panels | The View menu's list of panes to show or close | Generic |
 
 ## AI features
 

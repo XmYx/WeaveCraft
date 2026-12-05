@@ -79,7 +79,9 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
     egui::Grid::new("variations-fields").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
         let text = |ui: &mut Ui, label: &str, value: &mut String, hint: &str| {
             let l = ui.label(label).id;
-            ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(180.0)).labelled_by(l);
+            // as wide as the panel leaves, so a narrow panel never cuts the field off
+            let w = (ui.available_width() - 4.0).clamp(60.0, 260.0);
+            ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(w)).labelled_by(l);
             ui.end_row();
         };
         text(ui, tl!("Name"), &mut v.plan.name, tl!("Sound name"));
@@ -90,14 +92,14 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::DragValue::new(&mut v.plan.seconds).range(0.1..=variations::MAX_SECONDS).speed(0.1)).labelled_by(l);
         ui.end_row();
         let l = ui.label(tl!("Variation amount")).id;
-        ui.add(egui::Slider::new(&mut v.plan.spread, 0.0..=1.0).text(tl!("Variation amount"))).labelled_by(l);
+        ui.add(egui::Slider::new(&mut v.plan.spread, 0.0..=1.0)).labelled_by(l);
         ui.end_row();
         let l = ui.label(tl!("Seed")).id;
         ui.add(egui::DragValue::new(&mut v.plan.seed).speed(1.0)).labelled_by(l);
         ui.end_row();
         text(ui, tl!("Folder"), &mut v.dir, tl!("Where the files go"));
-        ui.label("");
-        ui.checkbox(&mut v.plan.ucs, tl!("Name and tag for sound libraries"));
+        let l = ui.label(tl!("Library tags")).id;
+        ui.checkbox(&mut v.plan.ucs, tl!("On")).on_hover_text(tl!("Name and tag for sound libraries")).labelled_by(l);
         ui.end_row();
         if v.plan.ucs {
             text(ui, tl!("Category"), &mut v.category, &inferred.category);

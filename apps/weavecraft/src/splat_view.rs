@@ -34,6 +34,18 @@ pub enum Tool {
     Note,
 }
 
+impl Tool {
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::Orbit => "Orbit Tool",
+            Tool::Select => "Select Tool",
+            Tool::Measure => "Measure Tool",
+            Tool::Note => "Note Tool",
+        }
+    }
+}
+
 /// What the picture on the texture was drawn from.
 #[derive(Clone, PartialEq)]
 struct Shown {
@@ -268,27 +280,63 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let k = (MAX_PICTURE / rect.width().max(rect.height()).max(1.0)).min(1.0);
     let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
     input(app, ui, &resp, rect, k, w, h);
+    viewport_menu(app, ui, &resp);
     draw(app, ui, rect, k, w, h);
     let text = tlf!("{count} splats · {selected} selected", count = app.splat.session.scene.splat_count(), selected = selected(app));
     ui.painter().text(rect.left_bottom() + vec2(10.0, -8.0), egui::Align2::LEFT_BOTTOM, text, egui::TextStyle::Small.resolve(ui.style()), pal.weak);
 }
 
+/// The viewport's context menu (a right click that does not drag, or the Menu key): the tools,
+/// framing and the overlays.
+fn viewport_menu(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response) {
+    let mut tool = app.splat.tool;
+    let mut s = app.splat.settings.clone();
+    let mut frame = false;
+    crate::context_menu::attach(ui, resp, |ui| {
+        for t in [Tool::Orbit, Tool::Select, Tool::Measure, Tool::Note] {
+            if ui.radio(tool == t, tl!(t.label())).clicked() {
+                tool = t;
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button(tl!("Frame All")).clicked() {
+            frame = true;
+            ui.close();
+        }
+        ui.separator();
+        ui.checkbox(&mut s.show_grid, tl!("Grid"));
+        ui.checkbox(&mut s.show_bounds, tl!("Bounding box"));
+        ui.checkbox(&mut s.show_cameras, tl!("Camera poses"));
+        ui.checkbox(&mut s.show_selection, tl!("Tint selection"));
+    });
+    app.splat.tool = tool;
+    if s != app.splat.settings {
+        app.splat.settings = s;
+    }
+    if frame {
+        app.splat.frame();
+    }
+}
+
 fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let mut tool = app.splat.tool;
-        for (t, label, tip) in [
-            (Tool::Orbit, tl!("Orbit Tool"), tl!("Drag to orbit, right-drag to pan, scroll to zoom")),
-            (Tool::Select, tl!("Select Tool"), tl!("Click to pick a splat, drag to box-select; Shift adds, Ctrl removes")),
-            (Tool::Measure, tl!("Measure Tool"), tl!("Click points to measure the distance between them, and the angle at three")),
-            (Tool::Note, tl!("Note Tool"), tl!("Click to pin the note text to a point")),
+        for (t, salt, glyph, tip) in [
+            (Tool::Orbit, "splat-orbit", "compass", tl!("Drag to orbit, right-drag to pan, scroll to zoom")),
+            (Tool::Select, "splat-select", "marquee_rect", tl!("Click to pick a splat, drag to box-select; Shift adds, Ctrl removes")),
+            (Tool::Measure, "splat-measure", "ruler", tl!("Click points to measure the distance between them, and the angle at three")),
+            (Tool::Note, "splat-note", "note", tl!("Click to pin the note text to a point")),
         ] {
-            if ui.selectable_label(tool == t, label).on_hover_text(tip).clicked() {
+            let label = tl!(t.label());
+            if crate::toolbar::icon_toggle(ui, salt, glyph, label, &format!("{label}\n{tip}"), tool == t) {
                 tool = t;
             }
         }
         app.splat.tool = tool;
         ui.separator();
-        if ui.add_enabled(app.splat.has_scene(), egui::Button::new(tl!("Frame All"))).on_hover_text("F").clicked() {
+        let why = (!app.splat.has_scene()).then(|| tl!("Open a splat scene first"));
+        if crate::toolbar::icon_button_if(ui, "splat-frame", "maximize_2", tl!("Frame All"), &format!("{} (F)", tl!("Frame All")), why) {
             app.splat.frame();
         }
         // stays open while settings are changed; a click outside closes it

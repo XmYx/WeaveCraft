@@ -1,5 +1,6 @@
-//! The window: the top bar (app mark, menus, the workspace switcher, undo and redo), the dock of
-//! the current workspace, and the status bar. All document changes go through the engine's
+//! The window: the top bar (app mark, menus and the workspace switcher), the toolbar under it (file,
+//! history, transport and the searches as icon buttons), the dock of the current workspace, and
+//! the status bar. All document changes go through the engine's
 //! commands; the workspace switch is view state and is not an undo step.
 //!
 //! The app owns a [`Runner`] over the document. While playing it advances by the time each frame
@@ -24,6 +25,8 @@ use crate::theme::Theme;
 
 /// The top bar's height.
 pub const TOP_BAR_H: f32 = 32.0;
+/// The toolbar's height, under the top bar.
+pub const TOOLBAR_H: f32 = 30.0;
 
 pub struct WeaveApp {
     pub session: Session,
@@ -121,6 +124,7 @@ impl WeaveApp {
                 spectral.ingest(&runner.take_probe(), runner.sample_rate());
             }
         }
+        let backdrop = cli.backdrop;
         let mut app = WeaveApp {
             session,
             workspace,
@@ -148,6 +152,7 @@ impl WeaveApp {
             screenshot: cli.screenshot,
             shot_done: Arc::new(AtomicBool::new(false)),
         };
+        app.graph.backdrop = backdrop;
         app.check_models();
         app
     }
@@ -234,6 +239,19 @@ impl WeaveApp {
         self.sync();
     }
 
+    /// Takes back the document's last `count` steps (the History panel's "go back to here").
+    pub fn undo_steps(&mut self, count: usize) {
+        let mut done = 0;
+        for _ in 0..count {
+            if self.session.undo().is_err() {
+                break;
+            }
+            done += 1;
+        }
+        self.status = tlf!("Went back {count} steps", count = done);
+        self.sync();
+    }
+
     pub fn redo(&mut self) {
         if self.workspace == Workspace::Splat && self.splat.can_redo() {
             self.status = match self.splat.redo() {
@@ -278,11 +296,29 @@ impl WeaveApp {
 
     /// Adds a node of `kind` where the editor is looking, and selects it.
     pub fn add_node(&mut self, kind: &str) {
-        let pos = self.graph.next_pos(self.session.document().graph.node_count());
+        self.add_node_at(kind, None);
+    }
+
+    /// Adds a node of `kind` at the editor point `at` (the next free place when `None`), and
+    /// selects it.
+    pub fn add_node_at(&mut self, kind: &str, at: Option<[f32; 2]>) {
+        let pos = match at {
+            Some(p) if p[0].is_finite() && p[1].is_finite() => self.graph.snapped(p),
+            _ => self.graph.next_pos(self.session.document().graph.node_count()),
+        };
         let Some(spec) = weavecraft_nodes::spec(kind, pos) else { return };
         if let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) {
             self.selected = Some(id);
         }
+    }
+
+    /// Brings a panel up in this workspace: reopened where it was when it had been closed, and
+    /// made the front tab of its group.
+    pub fn show_pane(&mut self, pane: crate::dock::Pane) {
+        self.status = match self.docks.set_visible(self.workspace, pane, true) {
+            Ok(()) => tlf!("Showing {panel}", panel = pane.label()),
+            Err(e) => tlf!("{panel} could not be shown: {error}", panel = pane.label(), error = e),
+        };
     }
 
     /// Replaces the document with a template (unsaved) and shows its workspace.
@@ -323,6 +359,7 @@ impl WeaveApp {
         self.preview_frame = u64::MAX;
         // a new run is a new take
         self.spectral.clear();
+        self.ui.timeline.clear();
         self.audio_sync();
     }
 
@@ -345,6 +382,9 @@ impl WeaveApp {
             let heard = self.runner.take_probe();
             self.spectral.ingest(&heard, self.runner.sample_rate());
         }
+        // the timeline's lanes: how loud the run is, what it costs and whether audio dropped
+        let peak = self.runner.last_block().iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        self.ui.timeline.record(self.runner.time(), peak, self.runner.monitor().load(), self.runner.dropped());
         ctx.request_repaint();
     }
 
@@ -370,22 +410,11 @@ impl WeaveApp {
         };
     }
 
-    /// The app's keys: undo, redo, save, and Ctrl+1…5 for the workspaces.
+    /// The app's keys: every action's shortcut (`actions.rs`), and Ctrl+1…5 for the workspaces.
     fn shortcuts(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
         let cmd = Modifiers::COMMAND;
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd | Modifiers::SHIFT, Key::Z))) {
-            self.redo();
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::Z))) {
-            self.undo();
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::S))) {
-            self.save();
-        }
-        if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::Enter))) {
-            self.set_playing(!self.playing);
-        }
+        self.window_shortcuts(ctx);
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
         for (ws, key) in Workspace::ALL.into_iter().zip(keys) {
             if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, key))) {
@@ -403,9 +432,51 @@ impl WeaveApp {
         let pal = self.theme.palette(self.light);
         let bar = egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("top-bar").exact_size(TOP_BAR_H).frame(bar).show(ui, |ui| self.top_bar(ui));
+        let tools = egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(8, 0));
+        egui::Panel::top("toolbar").exact_size(TOOLBAR_H).frame(tools).show(ui, |ui| self.toolbar(ui));
         egui::Panel::bottom("status").frame(bar.inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| self.status_bar(ui));
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::dock::show(self, ui));
         crate::dialogs::show(self, &ctx);
+        crate::actions::shortcuts_window(self, &ctx);
+        crate::palette::show(self, &ctx);
+    }
+
+    /// The toolbar under the menus: the file, the history and the transport as icon buttons with
+    /// the time beside them, then the two searches; warnings, the theme switch and the shortcut
+    /// list at the far end.
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        use crate::actions::Action;
+        use crate::toolbar::{action_button, rule};
+        let pal = self.theme.palette(self.light);
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (salt, a) in [("tool-new", Action::New), ("tool-open", Action::Open), ("tool-save", Action::Save)] {
+                action_button(self, ui, salt, a);
+            }
+            rule(ui);
+            action_button(self, ui, "tool-undo", Action::Undo);
+            action_button(self, ui, "tool-redo", Action::Redo);
+            rule(ui);
+            action_button(self, ui, "tool-rewind", Action::Rewind);
+            action_button(self, ui, "tool-play", Action::PlayStop);
+            let t = self.session.document().transport;
+            let clock = crate::timeline::format(self.ui.timeline.display, self.runner.time(), t.bpm, t.frame_rate);
+            let colour = if self.playing { pal.text } else { pal.weak };
+            ui.label(egui::RichText::new(clock).monospace().color(colour))
+                .on_hover_text(tl!("The engine's time; the Timeline panel chooses how it is written"));
+            rule(ui);
+            action_button(self, ui, "tool-add-node", Action::AddNode);
+            action_button(self, ui, "tool-search", Action::Palette);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                action_button(self, ui, "tool-shortcuts", Action::Shortcuts);
+                action_button(self, ui, "tool-light", Action::ToggleLight);
+                let warnings = self.runner.warnings().len();
+                if warnings > 0 {
+                    let text = egui::RichText::new(tlf!("{count} warnings", count = warnings)).color(pal.warn);
+                    ui.label(text).on_hover_text(self.runner.warnings().join("\n"));
+                }
+            });
+        });
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -413,8 +484,6 @@ impl WeaveApp {
         let right = ui
             .scope_builder(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                self.undo_redo(ui);
-                ui.separator();
                 self.segments(ui);
                 ui.min_rect()
             })
@@ -443,11 +512,10 @@ impl WeaveApp {
     }
 
     fn menu_items(&mut self, ui: &mut egui::Ui) {
+        use crate::actions::Action;
+        use crate::toolbar::menu_entry;
         ui.menu_button(tl!("File"), |ui| {
-            if ui.button(tl!("New")).clicked() {
-                self.new_document();
-                ui.close();
-            }
+            menu_entry(self, ui, Action::New);
             ui.menu_button(tl!("New from Template"), |ui| {
                 for t in weavecraft_nodes::demos::TEMPLATES {
                     if ui.button(tl!(t.title)).on_hover_text(tl!(t.about)).clicked() {
@@ -456,71 +524,82 @@ impl WeaveApp {
                     }
                 }
             });
-            if ui.button(tl!("Open File…")).on_hover_text(tl!("A .weave file, a render that carries its graph, or a package")).clicked() {
-                self.ui.dialog = crate::state::Dialog::Open;
-                ui.close();
+            menu_entry(self, ui, Action::Open);
+            menu_entry(self, ui, Action::Save);
+            ui.separator();
+            for a in [Action::Render, Action::Package, Action::CheckModels] {
+                menu_entry(self, ui, a);
             }
-            if ui.button(tl!("Save")).on_hover_text("Ctrl+S").clicked() {
-                self.save();
-                ui.close();
-            }
-            if ui.button(tl!("Render to Files…")).clicked() {
-                self.ui.dialog = crate::state::Dialog::Render;
-                ui.close();
-            }
-            if ui.button(tl!("Package Project…")).clicked() {
-                self.ui.dialog = crate::state::Dialog::Package;
-                ui.close();
-            }
-            if ui.button(tl!("Check Models…")).clicked() {
-                self.ui.dialog = crate::state::Dialog::Models;
-                ui.close();
-            }
+            ui.separator();
             if ui.add_enabled(self.spectral.host.is_some(), egui::Button::new(tl!("Send Back to Host"))).clicked() {
                 self.send_back();
                 ui.close();
             }
         });
         ui.menu_button(tl!("Edit"), |ui| {
-            if ui.add_enabled(self.can_undo(), egui::Button::new(tl!("Undo"))).on_hover_text("Ctrl+Z").clicked() {
-                self.undo();
-                ui.close();
+            menu_entry(self, ui, Action::Undo);
+            menu_entry(self, ui, Action::Redo);
+            ui.separator();
+            for a in [Action::AddNode, Action::Duplicate, Action::Delete, Action::DisconnectNode] {
+                menu_entry(self, ui, a);
             }
-            if ui.add_enabled(self.can_redo(), egui::Button::new(tl!("Redo"))).on_hover_text("Ctrl+Shift+Z").clicked() {
-                self.redo();
-                ui.close();
-            }
+            ui.separator();
+            menu_entry(self, ui, Action::Palette);
         });
         ui.menu_button(tl!("Engine"), |ui| {
-            let label = if self.playing { tl!("Stop") } else { tl!("Play") };
-            if ui.button(label).on_hover_text("Ctrl+Enter").clicked() {
-                self.set_playing(!self.playing);
-                ui.close();
-            }
-            if ui.button(tl!("Rewind")).clicked() {
-                self.rewind();
-                ui.close();
-            }
+            menu_entry(self, ui, Action::PlayStop);
+            menu_entry(self, ui, Action::Rewind);
         });
         ui.menu_button(tl!("View"), |ui| {
-            let mut light = self.light;
-            if ui.checkbox(&mut light, tl!("Light Mode")).changed() {
-                let ctx = ui.ctx().clone();
-                self.set_light(&ctx, light);
-            }
-            if ui.button(tl!("Reset Panels")).on_hover_text(tl!("This workspace's panels back in their first places")).clicked() {
-                self.docks.reset(self.workspace);
-                ui.close();
-            }
+            menu_entry(self, ui, Action::ToggleLight);
+            ui.separator();
+            ui.menu_button(tl!("Panels"), |ui| self.panel_rows(ui));
+            menu_entry(self, ui, Action::ResetPanels);
+            ui.separator();
+            ui.menu_button(tl!("Node Editor"), |ui| {
+                for a in [Action::FitView, Action::FrameSelected, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset] {
+                    menu_entry(self, ui, a);
+                }
+                ui.separator();
+                for a in [Action::CycleWires, Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap] {
+                    menu_entry(self, ui, a);
+                }
+            });
+            ui.menu_button(tl!("Output Picture"), |ui| {
+                let mut view = self.ui.view;
+                crate::view_options::menu(&mut view, ui);
+                self.ui.view = view;
+            });
         });
         ui.menu_button(tl!("Workspace"), |ui| {
-            for ws in Workspace::ALL {
-                if ui.radio(self.workspace == ws, tl!(ws.label())).clicked() {
+            for (i, ws) in Workspace::ALL.into_iter().enumerate() {
+                if ui.radio(self.workspace == ws, tl!(ws.label())).on_hover_text(format!("Ctrl+{}", i + 1)).clicked() {
                     self.switch_workspace(ws);
                     ui.close();
                 }
             }
         });
+        ui.menu_button(tl!("Help"), |ui| {
+            menu_entry(self, ui, Action::Shortcuts);
+            menu_entry(self, ui, Action::Palette);
+        });
+    }
+
+    /// View ▸ Panels: one box per panel, on while it is shown in this workspace. A closed panel
+    /// comes back where it was; the workspace's main view always stays.
+    fn panel_rows(&mut self, ui: &mut egui::Ui) {
+        let ws = self.workspace;
+        for pane in crate::dock::Pane::ALL {
+            let mut on = self.docks.shows(ws, pane);
+            let main = pane == crate::dock::main_view(ws);
+            if ui.add_enabled(!main, egui::Checkbox::new(&mut on, pane.label())).changed() {
+                self.status = match self.docks.set_visible(ws, pane, on) {
+                    Ok(()) if on => tlf!("Showing {panel}", panel = pane.label()),
+                    Ok(()) => tlf!("{panel} closed", panel = pane.label()),
+                    Err(e) => tlf!("{panel} could not be shown: {error}", panel = pane.label(), error = e),
+                };
+            }
+        }
     }
 
     /// The workspace segments. Each is a radio button for assistive technology; Tab reaches them
@@ -566,18 +645,6 @@ impl WeaveApp {
         }
         if let Some(ws) = picked {
             self.switch_workspace(ws);
-        }
-    }
-
-    /// Undo and redo (laid out right to left: redo first).
-    fn undo_redo(&mut self, ui: &mut egui::Ui) {
-        let redo = ui.add_enabled(self.can_redo(), egui::Button::new(tl!("Redo")).small()).on_hover_text("Ctrl+Shift+Z");
-        if redo.clicked() {
-            self.redo();
-        }
-        let undo = ui.add_enabled(self.can_undo(), egui::Button::new(tl!("Undo")).small()).on_hover_text("Ctrl+Z");
-        if undo.clicked() {
-            self.undo();
         }
     }
 
