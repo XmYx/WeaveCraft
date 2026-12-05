@@ -10581,6 +10581,8 @@ name = "weavecraft-nodes"
 version = "0.1.0"
 dependencies = [
  "craft-audio-dsp",
+ "craft-image-codecs",
+ "craft-png",
  "log",
  "nalgebra",
  "serde",
@@ -10605,6 +10607,18 @@ dependencies = [
  "rtrb",
  "thiserror 2.0.21",
  "weavecraft-core",
+ "weavecraft-graph",
+ "weavecraft-nodes",
+ "weavecraft-sched",
+]
+
+[[package]]
+name = "weavecraft-runtime"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "weavecraft-core",
+ "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",

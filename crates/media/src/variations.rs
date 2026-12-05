@@ -38,6 +38,8 @@ pub struct Plan {
     pub peak_limit: f32,
     /// Put the patch inside each WAV.
     pub embed_graph: bool,
+    /// Write a manifest beside the takes for game audio tools (see [`manifest_csv`]).
+    pub manifest: bool,
 }
 
 impl Default for Plan {
@@ -54,6 +56,7 @@ impl Default for Plan {
             source: "Patch".into(),
             peak_limit: 0.0,
             embed_graph: true,
+            manifest: false,
         }
     }
 }
@@ -175,7 +178,80 @@ pub fn render_batch_counting(doc: &Document, plan: &Plan, dir: &Path, done: &std
         takes.push(Take { index, seed, path, samples: audio.len(), peak, rms });
         done.store(index, std::sync::atomic::Ordering::Relaxed);
     }
+    if plan.manifest {
+        let rate = weavecraft_sched::Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK).sample_rate();
+        let base = sfx::field(&plan.name, "Variation");
+        for (name, bytes) in [
+            (format!("{base}_manifest.csv"), manifest_csv(plan, &category, &takes, rate).into_bytes()),
+            (format!("{base}_manifest.json"), manifest_json(plan, &category, &takes, rate).to_string().into_bytes()),
+        ] {
+            let path = dir.join(name);
+            craft_atomic::atomic_write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
     Ok(takes)
+}
+
+/// The columns of the manifest, in order.
+pub const MANIFEST_COLUMNS: [&str; 10] = ["File", "Event", "Container", "Category", "Subcategory", "Variation", "Seed", "Seconds", "Peak dBFS", "RMS dBFS"];
+
+fn db(x: f32) -> f64 {
+    if x > 0.0 { (20.0 * f64::from(x).log10()).max(-200.0) } else { -200.0 }
+}
+
+/// One CSV field, quoted when it needs to be (RFC 4180).
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+}
+
+/// A manifest of a batch in comma-separated values (RFC 4180, a header row then one row per
+/// take): the file, the event it belongs to, the random container that groups the takes (all
+/// takes of a batch play as alternatives of one event), the category, the take's number and
+/// seed, its length and its peak and RMS level. Game audio tools import such a sheet beside the
+/// files to build one randomised event from them.
+pub fn manifest_csv(plan: &Plan, category: &sfx::Category, takes: &[Take], sample_rate: u32) -> String {
+    let event = sfx::field(&plan.name, "Variation");
+    let mut out = MANIFEST_COLUMNS.join(",");
+    out.push_str("\r\n");
+    for t in takes {
+        let file = t.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let row = [
+            csv_field(&file),
+            csv_field(&event),
+            csv_field(&format!("{event}_Random")),
+            csv_field(&category.category),
+            csv_field(&category.subcategory),
+            t.index.to_string(),
+            t.seed.to_string(),
+            format!("{:.3}", t.samples as f64 / f64::from(sample_rate.max(1))),
+            format!("{:.2}", db(t.peak)),
+            format!("{:.2}", db(t.rms)),
+        ];
+        out.push_str(&row.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// The same manifest as JSON: the event with its container and takes.
+pub fn manifest_json(plan: &Plan, category: &sfx::Category, takes: &[Take], sample_rate: u32) -> Value {
+    let event = sfx::field(&plan.name, "Variation");
+    json!({
+        "format": "weavecraft-variations/1",
+        "event": event,
+        "container": {"name": format!("{event}_Random"), "play": "random, no immediate repeat"},
+        "category": category.category,
+        "subcategory": category.subcategory,
+        "sample_rate": sample_rate,
+        "takes": takes.iter().map(|t| json!({
+            "file": t.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            "variation": t.index,
+            "seed": t.seed,
+            "seconds": t.samples as f64 / f64::from(sample_rate.max(1)),
+            "peak_dbfs": db(t.peak),
+            "rms_dbfs": db(t.rms),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// A batch's takes as JSON.
@@ -259,6 +335,30 @@ mod tests {
                 assert_eq!(Some(n), doc.graph.node(n.id));
             }
         }
+    }
+
+    #[test]
+    fn a_manifest_lists_every_take_for_game_audio_tools() {
+        let doc = template("foley").unwrap();
+        let d = dir("manifest");
+        let plan = Plan { count: 3, seconds: 0.3, name: "door, slam".into(), manifest: true, embed_graph: false, ..Plan::default() };
+        let takes = render_batch(&doc, &plan, &d).unwrap();
+        let csv = std::fs::read_to_string(d.join("DoorSlam_manifest.csv")).unwrap();
+        let rows: Vec<&str> = csv.lines().collect();
+        assert_eq!(rows.len(), 1 + takes.len(), "a header and one row per take");
+        assert!(rows[0].starts_with("File,Event,Container"));
+        for (row, t) in rows[1..].iter().zip(&takes) {
+            let file = t.path.file_name().unwrap().to_string_lossy();
+            assert!(row.starts_with(&*file), "{row}");
+            assert!(row.contains("DoorSlam_Random"));
+            assert_eq!(row.split(',').count(), MANIFEST_COLUMNS.len());
+        }
+        let json: Value = serde_json::from_slice(&std::fs::read(d.join("DoorSlam_manifest.json")).unwrap()).unwrap();
+        assert_eq!(json["takes"].as_array().map(Vec::len), Some(3));
+        assert!(json["takes"][0]["seconds"].as_f64().unwrap() > 0.25);
+        assert!(json["takes"][0]["peak_dbfs"].as_f64().unwrap() <= 0.0);
+        assert_eq!(csv_field("a,\"b\""), "\"a,\"\"b\"\"\"");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

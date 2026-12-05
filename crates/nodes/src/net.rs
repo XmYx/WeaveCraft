@@ -124,6 +124,7 @@ fn rate(p: f64) -> timecode::Rate {
 
 /// A socket for sending to `target`: on the loopback interface for a loopback target.
 fn sender(target: &SocketAddr) -> std::io::Result<UdpSocket> {
+    weavecraft_core::network::allowed_io("sending")?;
     let local: SocketAddr = match (target.is_ipv4(), target.ip().is_loopback()) {
         (true, true) => ([127, 0, 0, 1], 0).into(),
         (true, false) => ([0, 0, 0, 0], 0).into(),
@@ -136,9 +137,18 @@ fn sender(target: &SocketAddr) -> std::io::Result<UdpSocket> {
 }
 
 fn listener(at: &SocketAddr) -> std::io::Result<UdpSocket> {
+    weavecraft_core::network::allowed_io("listening")?;
     let s = UdpSocket::bind(at)?;
     s.set_nonblocking(true)?;
     Ok(s)
+}
+
+/// Closes `socket` and says why when the network switch has been turned off while the node
+/// runs; it opens again when its address is next edited with the switch on.
+fn gate<T>(socket: &mut Option<T>, problem: &mut Option<String>) {
+    if weavecraft_core::network::is_off() && socket.take().is_some() {
+        *problem = weavecraft_core::network::allowed("this node").err();
+    }
 }
 
 /// A send target from a text, or the problem with it.
@@ -206,6 +216,7 @@ impl Processor for OscIn {
     }
 
     fn process(&mut self, cx: &Cx, _: &[f64], _: &[&Value], o: &mut [Value]) {
+        gate(&mut self.sock, &mut self.problem);
         let mut events = Vec::new();
         let mut last = None;
         if let Some(sock) = &self.sock {
@@ -272,6 +283,7 @@ impl Processor for OscOut {
     }
 
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        gate(&mut self.to, &mut self.problem);
         let dt = if cx.dt.is_finite() && cx.dt > 0.0 { cx.dt } else { 0.0 };
         self.wait -= dt;
         if let (Some((addr, sock)), Some(v)) = (&self.to, input(i, 0).control()) {
@@ -346,6 +358,7 @@ impl Processor for DmxOut {
     }
 
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        gate(&mut self.to, &mut self.problem);
         let protocol = count(pv(p, 0).round(), 1);
         if protocol != self.protocol {
             self.protocol = protocol;
@@ -454,6 +467,7 @@ impl Processor for TouchIn {
     }
 
     fn process(&mut self, _: &Cx, _: &[f64], _: &[&Value], o: &mut [Value]) {
+        gate(&mut self.sock, &mut self.problem);
         if let Some(sock) = &self.sock {
             for _ in 0..MAX_READS {
                 let Ok(n) = sock.recv(&mut self.buf) else { break };
@@ -561,6 +575,35 @@ mod tests {
         Cx::at(0.0, 1.0 / 60.0, 0)
     }
 
+    use crate::net_test_lock as net_lock;
+
+    #[test]
+    fn the_network_switch_closes_and_refuses_every_socket() {
+        let _l = net_lock();
+        let (r, at) = receiver();
+        let d = crate::def("control.osc_out").unwrap();
+        let mut out = d.make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        out.set_texts(&texts(&[&at, "/a"]));
+        let p = d.resolve(&Default::default());
+        let mut o = vec![Value::None];
+        weavecraft_core::network::set_off(true);
+        out.process(&cx(), &p, &[&Value::Control(0.5)], &mut o);
+        let closed = out.problem();
+        let mut inn = OscIn::new();
+        inn.set_texts(&texts(&["127.0.0.1:0", ""]));
+        let refused = inn.problem();
+        weavecraft_core::network::set_off(false);
+        assert_eq!(o[0], Value::Control(0.0), "nothing was sent");
+        assert!(closed.is_some_and(|e| e.contains("network access is turned off")));
+        assert!(refused.is_some_and(|e| e.contains("network access is turned off")) && inn.port().is_none());
+        r.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        assert!(r.recv(&mut [0u8; 64]).is_err(), "no packet arrived");
+        // with the switch back on, editing the address opens the socket again
+        out.set_texts(&texts(&[&at, "/a"]));
+        out.process(&cx(), &p, &[&Value::Control(0.5)], &mut o);
+        assert_eq!(o[0], Value::Control(1.0));
+    }
+
     fn receiver() -> (UdpSocket, String) {
         let r = UdpSocket::bind("127.0.0.1:0").unwrap();
         r.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -570,6 +613,7 @@ mod tests {
 
     #[test]
     fn osc_out_sends_on_loopback_and_osc_in_receives() {
+        let _l = net_lock();
         let (r, at) = receiver();
         let d = crate::def("control.osc_out").unwrap();
         let mut out = d.make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
@@ -606,6 +650,7 @@ mod tests {
 
     #[test]
     fn dmx_out_maps_a_picture_onto_a_universe() {
+        let _l = net_lock();
         for (protocol, parse) in [(0.0, dmx::parse_artnet as fn(&[u8]) -> Option<(u16, Vec<u8>)>), (1.0, dmx::parse_sacn)] {
             let (r, at) = receiver();
             let d = crate::def("data.dmx_out").unwrap();
@@ -635,6 +680,7 @@ mod tests {
 
     #[test]
     fn touch_in_reads_a_tuio_stream() {
+        let _l = net_lock();
         let mut t = TouchIn::new();
         t.set_texts(&texts(&["127.0.0.1:0"]));
         let port = t.port().unwrap();

@@ -21,6 +21,7 @@ mod ai;
 pub mod analysis;
 mod audio;
 pub mod chain;
+pub mod clips;
 mod control;
 mod cross;
 pub mod curve;
@@ -38,6 +39,7 @@ pub mod lut;
 pub mod mapping;
 pub mod matte;
 mod net;
+pub mod panorama;
 mod perform;
 mod physics;
 pub mod proto;
@@ -46,6 +48,7 @@ pub mod scene3d;
 mod script;
 pub mod sensors;
 mod separation;
+pub mod sequence;
 pub mod shapes;
 mod spectral;
 pub mod spectral_models;
@@ -369,6 +372,9 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        panorama::defs(&mut v);
+        sequence::defs(&mut v);
+        clips::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
@@ -493,6 +499,14 @@ pub(crate) fn count(v: f64, max: usize) -> usize {
 /// A parameter read as a texture side.
 pub(crate) fn side(v: f64) -> u32 {
     count(v, 2048).max(1) as u32
+}
+
+/// The network switch is process-wide: the tests that open sockets and the ones that turn the
+/// switch off take turns.
+#[cfg(test)]
+pub(crate) fn net_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]

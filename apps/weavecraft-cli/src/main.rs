@@ -44,6 +44,13 @@
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
 //!                                                 track and solve a shot; write a COLMAP text model and
 //!                                                 an animated USD camera (shot.usda)
+//! weavecraft-cli audio info <file>                channels, rate, markers and metadata of an audio file
+//! weavecraft-cli audio mark <in> <out.wav> --at S[:NAME]...
+//!                                                 rewrite a file (any channel count and rate) with markers
+//! weavecraft-cli queue <file.weave>... --dir D [--count N] [--seconds S] [--free-models] [--watch --stop-file F]
+//!                                                 run queue of offline renders; a stop file cancels;
+//!                                                 --watch renders a document again when it is saved
+//! weavecraft-cli --no-network …                   all network access off (also WEAVECRAFT_NO_NETWORK=1)
 //! weavecraft-cli devices                          list the audio devices as JSON
 //! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
@@ -72,6 +79,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod files;
 mod live;
 mod splat4d;
 
@@ -114,6 +122,10 @@ const USAGE: &str = "usage:
                             [--stop-file F] [--out file.weave]
   weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
   weavecraft-cli lens choose <pairs.txt>
+  weavecraft-cli audio info <file> | audio mark <in> <out.wav> --at SECONDS[:NAME] [--bits 16|24|32|float]
+  weavecraft-cli queue <file.weave>... --dir D [--count N] [--seconds S] [--free-models] [--watch --stop-file F]
+  weavecraft-cli variations ... --manifest      also write a CSV and JSON manifest for game audio tools
+  weavecraft-cli --no-network <command> ...     turn off all network access (or set WEAVECRAFT_NO_NETWORK=1)
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices
   weavecraft-cli cameras [--modes]
@@ -137,7 +149,14 @@ const MAX_COMMAND_LINE: usize = 1 << 20;
 const MAX_COMMANDS: usize = 1_000_000;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // One switch turns off all network access: the environment variable or `--no-network`
+    // anywhere on the command line.
+    weavecraft_core::network::from_env();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--no-network") {
+        weavecraft_core::network::set_off(true);
+        args.retain(|a| a != "--no-network");
+    }
     // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
     let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
     if batch {
@@ -339,6 +358,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             if let Some(c) = flag(args, "--category") {
                 plan.category = Some(weavecraft_media::sfx::Category::new(&c, &flag(args, "--subcategory").unwrap_or_default()));
             }
+            plan.manifest = args.iter().any(|a| a == "--manifest");
             let takes = weavecraft_media::variations::render_batch(s.document(), &plan, &dir)?;
             println!("{}", weavecraft_media::variations::takes_json(&takes));
             Ok(0)
@@ -407,6 +427,8 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("serve") => serve(args),
         Some("lens") => lens(args),
+        Some("audio") => files::audio(args),
+        Some("queue") => files::queue(args),
         Some("projector") => projector(args),
         Some("track") => {
             let num = |name: &str| flag(args, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
@@ -695,6 +717,7 @@ fn serve(args: &[String]) -> Result<u8, String> {
         return Err("serve needs --automation-read-root <folder> and --automation-write-root <folder>; file tools stay inside them".into());
     };
     let roots = weavecraft_mcp::Roots::new(Path::new(&read), Path::new(&write))?;
+    weavecraft_core::network::allowed("the remote control server")?;
     let port = |name: &str, default: u16| -> Result<u16, String> {
         flag(args, name).map_or(Ok(default), |v| v.parse::<u16>().map_err(|_| format!("{name} takes a port number")))
     };

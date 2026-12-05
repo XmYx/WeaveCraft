@@ -42,6 +42,7 @@ const CORE: &[&str] = &[
     "weavecraft-nodes",
     "weavecraft-sched",
     "weavecraft-rt-io",
+    "weavecraft-runtime",
     "weavecraft-media",
     "weavecraft-foley-match",
     "weavecraft-engine",
@@ -104,6 +105,21 @@ const LAYERS: &[(&str, &[&str])] = &[
     ),
     (
         "weavecraft-rt-io",
+        &[
+            "weavecraft-core",
+            "weavecraft-graph",
+            "weavecraft-format",
+            "weavecraft-ai",
+            "weavecraft-spectral",
+            "weavecraft-splat-gpu",
+            "weavecraft-vision",
+            "weavecraft-nodes",
+            "weavecraft-sched",
+        ],
+    ),
+    (
+        // the embeddable runtime: a game loads a patch and renders it through the scheduler
+        "weavecraft-runtime",
         &[
             "weavecraft-core",
             "weavecraft-graph",

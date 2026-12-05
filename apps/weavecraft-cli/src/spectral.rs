@@ -19,7 +19,10 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
   weavecraft-cli spectral isolate <in> --out <dialogue.wav> [--background b.wav] [--strength 0..1]
   weavecraft-cli spectral transcript <in> [--srt out.srt]
                                                  words with their times (needs the AI speech model)
-  weavecraft-cli spectral diagnose <in>          the repair assistant's findings and proposed chain as JSON
+  weavecraft-cli spectral words <transcript.srt|labels.txt> <phrase> [--audio <in> --out <cut.wav>] [--pad S]
+                                                 find a phrase in a subtitle or word-timing file; cut the
+                                                 audio it covers out of the recording
+  weavecraft-cli spectral diagnose <in>         the repair assistant's findings and proposed chain as JSON
   weavecraft-cli spectral declip <in> --out <out.wav>
   weavecraft-cli spectral inpaint <in> --from S --to S --out <out.wav>
   weavecraft-cli spectral align <guide> <dub> --out <out.wav> [--tightness 0..1]
@@ -218,6 +221,36 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 craft_atomic::atomic_write(Path::new(&p), t.to_srt(8).as_bytes()).map_err(|e| format!("{p}: {e}"))?;
             }
             println!("{}", json!({"words": t.words}));
+            Ok(())
+        }
+        Some("words") => {
+            // a transcript from a subtitle or word-timing file: find a phrase, cut what it covers
+            let p = input(1)?;
+            let text = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            if text.len() > 64 << 20 {
+                return Err(format!("{}: too large for a transcript", p.display()));
+            }
+            let t =
+                weavecraft_spectral::transcript::Transcript::from_timed_text(&String::from_utf8_lossy(&text)).map_err(|e| format!("{}: {e}", p.display()))?;
+            let query = args.get(2).filter(|q| !q.starts_with("--")).ok_or("words needs a phrase to find")?;
+            let found = t.search(query);
+            let said = |a: usize, b: usize| t.words.get(a..=b).map(|w| w.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            let texts: Vec<String> = found.iter().map(|(a, b)| said(*a, *b)).collect();
+            let hits: Vec<(f64, f64)> = found.iter().filter_map(|(a, b)| t.span(*a, *b)).collect();
+            if let (Some(audio), Some(out)) = (flag(args, "--audio"), flag(args, "--out")) {
+                let (x, sr, _) = read(Path::new(&audio))?;
+                let pad = num(args, "--pad", 0.05)?.clamp(0.0, 5.0);
+                let at = |s: f64| ((s.max(0.0) * f64::from(sr)) as usize).min(x.len());
+                let mut cut = Vec::new();
+                for (a, b) in &hits {
+                    cut.extend_from_slice(x.get(at(a - pad)..at(b + pad)).unwrap_or_default());
+                }
+                write(Path::new(&out), &cut, sr)?;
+            }
+            println!(
+                "{}",
+                json!({"words": t.words.len(), "hits": hits.iter().zip(&texts).map(|((a, b), text)| json!({"start": a, "end": b, "text": text})).collect::<Vec<_>>()})
+            );
             Ok(())
         }
         Some("diagnose") => {

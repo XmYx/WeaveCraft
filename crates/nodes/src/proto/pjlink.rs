@@ -76,6 +76,7 @@ pub fn request(addr: SocketAddr, password: Option<&str>, cmd: &str, param: &str,
         return Err(PjError::BadRequest);
     }
     let cmd = cmd.to_ascii_uppercase();
+    weavecraft_core::network::allowed("projector control").map_err(PjError::Io)?;
     let mut s = TcpStream::connect_timeout(&addr, timeout).map_err(io)?;
     s.set_read_timeout(Some(timeout)).map_err(io)?;
     s.set_write_timeout(Some(timeout)).map_err(io)?;
@@ -180,6 +181,7 @@ mod tests {
 
     #[test]
     fn a_password_protected_projector_powers_on() {
+        let _l = crate::net_test_lock();
         let t = Duration::from_secs(5);
         assert_eq!(request(projector("%1POWR=OK"), Some("JBMIAProjectorLink"), "POWR", "1", t), Ok("OK".into()));
         assert_eq!(request(projector("%1POWR=OK"), Some("wrong"), "POWR", "1", t), Err(PjError::Password));

@@ -144,6 +144,8 @@ fn edit_of(cli: &mut Cli) -> Result<&mut bridge::Request, String> {
 }
 
 fn main() -> eframe::Result {
+    // the one switch that turns off all network access
+    weavecraft_core::network::from_env();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("weavecraft {}", env!("CARGO_PKG_VERSION"));
         return Ok(());

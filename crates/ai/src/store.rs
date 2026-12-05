@@ -170,6 +170,7 @@ impl ModelStore {
             if fs::metadata(self.path(card, f)).is_ok_and(|m| m.len() == f.bytes) {
                 continue;
             }
+            weavecraft_core::network::allowed("the model download").map_err(|why| AiError::Download { label: card.label.into(), why })?;
             let entry = craft_ai::ModelEntry {
                 id: card.id,
                 name: card.label,
