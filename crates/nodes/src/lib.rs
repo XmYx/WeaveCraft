@@ -36,8 +36,10 @@ pub mod live;
 pub mod lut;
 pub mod mapping;
 pub mod matte;
+mod net;
 mod perform;
 mod physics;
+pub mod proto;
 pub mod scene3d;
 mod script;
 pub mod sensors;
@@ -382,6 +384,7 @@ pub fn registry() -> &'static [NodeDef] {
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
+        net::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v

@@ -94,6 +94,11 @@ suite and are checked there.
 | Follow Playhead, Show Less Time, Show More Time | Timeline view switches | Generic words |
 | Track Numbers, Track Trails, Track Layers, Fit Footage | Footage view switches | Generic words |
 | Panels | The View menu's list of panes to show or close | Generic |
+| OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
+| Touch In | A node that reads a TUIO touch surface | Generic words |
+| DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
+| Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
+| Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 
 ## AI features
 

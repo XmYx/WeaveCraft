@@ -32,6 +32,13 @@
 //! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
+//! weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P]
+//!                           [--osc-port P] [--stop-file F] [--out file.weave]
+//!                                                 remote control: HTTP (OSCQuery-style parameter
+//!                                                 tree, commands, tools) and OSC on loopback
+//! weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
+//!                                                 PJLink projector control (password from
+//!                                                 WEAVECRAFT_PJLINK_PASSWORD)
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
 //!                                                 track and solve a shot; write a COLMAP text model and
 //!                                                 an animated USD camera (shot.usda)
@@ -101,6 +108,9 @@ const USAGE: &str = "usage:
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
   weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
+  weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
+                            [--stop-file F] [--out file.weave]
+  weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices
   weavecraft-cli cameras [--modes]
@@ -392,6 +402,8 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session, roots);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
+        Some("serve") => serve(args),
+        Some("projector") => projector(args),
         Some("track") => {
             let num = |name: &str| flag(args, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
             let o = track::Options {
@@ -669,4 +681,74 @@ fn headless_options(args: &[String]) -> Result<weavecraft_media::headless::Optio
     opt.wav = flag(args, "--wav").map(PathBuf::from);
     opt.png = flag(args, "--png").map(PathBuf::from);
     Ok(opt)
+}
+
+/// `serve`: the remote-control server (HTTP and OSC on loopback) over one session.
+fn serve(args: &[String]) -> Result<u8, String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (Some(read), Some(write)) = (flag(args, "--automation-read-root"), flag(args, "--automation-write-root")) else {
+        return Err("serve needs --automation-read-root <folder> and --automation-write-root <folder>; file tools stay inside them".into());
+    };
+    let roots = weavecraft_mcp::Roots::new(Path::new(&read), Path::new(&write))?;
+    let port = |name: &str, default: u16| -> Result<u16, String> {
+        flag(args, name).map_or(Ok(default), |v| v.parse::<u16>().map_err(|_| format!("{name} takes a port number")))
+    };
+    let (http_port, osc_port) = (port("--port", 7700)?, port("--osc-port", 7701)?);
+    let mut file = None;
+    let mut rest = args.iter().skip(1);
+    while let Some(a) = rest.next() {
+        if a.starts_with("--") {
+            rest.next();
+        } else if file.is_none() {
+            file = Some(a.clone());
+        }
+    }
+    let session = match file {
+        Some(p) => Session::open(&roots.readable(Path::new(&p))?).map_err(|e| e.to_string())?,
+        None => Session::new("Untitled"),
+    };
+    let out = flag(args, "--out").map(|o| roots.writable(Path::new(&o))).transpose()?;
+    let mut server = weavecraft_mcp::server(session, roots);
+    let http = std::net::TcpListener::bind(("127.0.0.1", http_port)).map_err(|e| format!("cannot listen on port {http_port}: {e}"))?;
+    let osc = std::net::UdpSocket::bind(("127.0.0.1", osc_port)).map_err(|e| format!("cannot listen for OSC on port {osc_port}: {e}"))?;
+    let addr = |a: std::io::Result<std::net::SocketAddr>| a.map(|a| a.to_string()).unwrap_or_default();
+    println!("{}", json!({"http": addr(http.local_addr()), "osc": addr(osc.local_addr())}));
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some(f) = flag(args, "--stop-file").map(PathBuf::from) {
+        let s = stop.clone();
+        std::thread::spawn(move || {
+            while !f.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            s.store(true, Ordering::Relaxed);
+        });
+    }
+    weavecraft_mcp::remote::serve(&mut server, &http, Some(&osc), &stop).map_err(|e| e.to_string())?;
+    if let Some(out) = out {
+        server.tools().session.save(Some(out.as_path())).map_err(|e| e.to_string())?;
+    }
+    Ok(0)
+}
+
+/// `projector`: one PJLink request.
+fn projector(args: &[String]) -> Result<u8, String> {
+    use weavecraft_nodes::proto::pjlink;
+    let host = args.get(1).ok_or(USAGE)?;
+    let addr = weavecraft_nodes::proto::parse_addr(host, pjlink::PORT).ok_or_else(|| format!("`{host}` is not an address"))?;
+    let words: Vec<&str> = args.iter().skip(2).map(String::as_str).collect();
+    let (cmd, param) = match words.as_slice() {
+        ["power", "on"] => ("POWR", "1".to_string()),
+        ["power", "off"] => ("POWR", "0".to_string()),
+        ["power"] | ["power", "status"] | ["status"] => ("POWR", "?".to_string()),
+        ["input", code] => ("INPT", (*code).to_string()),
+        ["input"] => ("INPT", "?".to_string()),
+        ["name"] => ("NAME", "?".to_string()),
+        ["errors"] => ("ERST", "?".to_string()),
+        _ => return Err(USAGE.to_string()),
+    };
+    let password = std::env::var("WEAVECRAFT_PJLINK_PASSWORD").ok();
+    let answer = pjlink::request(addr, password.as_deref(), cmd, &param, std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    println!("{}", json!({"command": cmd, "answer": answer}));
+    Ok(0)
 }

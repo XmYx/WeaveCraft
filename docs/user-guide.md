@@ -640,7 +640,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (9 nodes)
+### Audio (11 nodes)
 
 | Node | Does |
 |---|---|
@@ -653,6 +653,8 @@ the same list. Below, each family's nodes as the app names them.
 | Level | Follows a signal's loudness (RMS and peak) as control values |
 | Audio Out | The document's audio output; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
+| Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
+| Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
 
 ### Effects (42 nodes)
 
@@ -667,7 +669,7 @@ Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration a
 are listed first in the Spectral workspace. Effects that need several channels, only measure, or
 make sound on their own are left out of the library.
 
-### Control (7 nodes)
+### Control (10 nodes)
 
 | Node | Does |
 |---|---|
@@ -678,6 +680,9 @@ make sound on their own are left out of the library.
 | Math | Combines two values; each input falls back to its parameter |
 | Smooth | Glides towards its input |
 | Note to Hz | Converts a MIDI note number to a frequency |
+| OSC In | Listens for OSC messages on a port and gives the first number of the latest one matching an address pattern (`*`, `?`, `[a-z]`, `{a,b}`), as a value, events and the message text |
+| OSC Out | Sends its input as an OSC message to a port or address, when it changes or every time, at most a set number of times a second |
+| Touch In | Reads fingers and tagged objects from a TUIO touch surface or tracker, as points (the surface spans -1..1) and the first touch's position |
 
 ### Events (4 nodes)
 
@@ -800,10 +805,11 @@ View.
 | Wind | Wind with gusts |
 | Rain | Raindrops over a soft hiss |
 
-### Data (2 nodes)
+### Data (3 nodes)
 
 | Node | Does |
 |---|---|
+| DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
@@ -955,8 +961,24 @@ but not connected shows as "(not connected)".
 
 ### MIDI and OSC
 
-Limits: there is no MIDI device input or output and no OSC yet. MIDI exists inside the graph (the
-Notes and Poly Synth nodes) and as a file export from the Spectral Notes pane. Capture cards with
+**OSC In**, **OSC Out**, **Touch In** (TUIO), **DMX Out** (Art-Net and E1.31) and the two
+timecode nodes talk to other programs and devices. A network node is off until its address is
+filled in; a bare port number (`9000`) means the loopback interface of this computer only, and
+another machine is reached only when its address is typed in (`192.168.1.20:9000`). A node that
+cannot open its socket or send says why on its error mark.
+
+From outside, `weavecraft-cli serve` lets other programs play and build the graph: an HTTP server
+on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
+(`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
+runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds": 4, "wav":
+"take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
+(`/macro/Energy 0.5`). Each change is one undo step. `weavecraft-cli projector <address> power
+on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
+
+Limits: there is no MIDI device input or output and no MIDI or OSC learn. MIDI exists inside the
+graph (the Notes and Poly Synth nodes) and as a file export from the Spectral Notes pane. MIDI
+time code and show-control messages are written and read by the engine's library but have no
+MIDI port to go to yet. Capture cards with
 embedded audio, network streams, screen capture and files as live sources are planned
 ([live-input-plan.md](live-input-plan.md)).
 
@@ -1212,7 +1234,7 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Live input**
 
-- No MIDI devices and no OSC. Capture cards, network streams, screen capture and files as live
+- No MIDI devices, and no MIDI or OSC learn. Capture cards, network streams, screen capture and files as live
   sources are planned, not built.
 - `weavecraft-cli live` plays audio only, uses the devices given on its command line rather than
   the document's, and does not feed cameras. `headless` writes sound to files, not to a device.
