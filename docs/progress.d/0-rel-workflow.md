@@ -1,0 +1,1 @@
+- 2026-12-05: Release workflow: release.yml calls the shared craft-common-actions release (manual runs from XmYx, dry run by default, a draft release when off) and macos.yml builds the unsigned macOS dmg and CLI zip.
