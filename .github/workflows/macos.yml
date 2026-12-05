@@ -1,0 +1,108 @@
+# Builds the macOS universal dmg and CLI zip on GitHub's standard macOS runner, free for public
+# repositories, and can attach them to a release.
+#
+# Why this exists: the shared release workflow (release.yml) runs a real build only on the
+# `release` branch, and there its macOS job requires the Apple signing secrets, which exist only
+# in the storytold org. A dry run skips macOS. So while WeaveCraft is staged under XmYx, this is the
+# only way to ship a macOS build. The dmg is ad-hoc signed and not notarized: on first launch,
+# users right-click the app and choose Open. Remove this workflow after the transfer to storytold,
+# when release.yml builds, signs and notarizes macOS itself.
+name: macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override, e.g. 0.2.0-rc.1 (empty: Cargo.toml)"
+        type: string
+        default: ""
+      release-tag:
+        description: "Attach the dmg and CLI zip to this existing release, e.g. v0.2.0 (empty: artifact only)"
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - packaging/macos/**
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS universal (unsigned)
+    runs-on: macos-15
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      # Keep identical to ci.yml and release.yml.
+      CRAFT_FONTS_REF: 37827adc41fd165f9a9234ac40f94dbad353aa69
+      INPUT_VERSION: ${{ inputs.version }}
+      RELEASE_TAG: ${{ inputs.release-tag }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out craft-fonts
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+      - name: Install the Rust targets
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+          rustc --version
+      - name: Build and package (ad-hoc signed)
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: |
+          # packaging/common.sh names the files after WEAVECRAFT_VERSION, else Cargo.toml's version.
+          if [ -n "$INPUT_VERSION" ]; then export WEAVECRAFT_VERSION="$INPUT_VERSION"; fi
+          packaging/macos/package.sh --arch universal
+      - name: Check the dmg
+        run: |
+          ls -l dist/release
+          for dmg in dist/release/*.dmg; do
+            hdiutil verify "$dmg"
+            mnt=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+            # Copy the app out as a user dragging it to Applications would, then check that copy.
+            # Not --strict: `hdiutil makehybrid -hfs` gives every file on the volume a
+            # com.apple.FinderInfo attribute, which only --strict rejects. package.sh has already
+            # verified the app with --strict before building the image.
+            apps=$(mktemp -d)
+            ditto "$mnt/WeaveCraft.app" "$apps/WeaveCraft.app"
+            hdiutil detach "$mnt"
+            app="$apps/WeaveCraft.app"
+            codesign --verify --deep --verbose=2 "$app"
+            lipo -info "$app/Contents/MacOS/WeaveCraft"
+            lipo "$app/Contents/MacOS/WeaveCraft" -verify_arch arm64 x86_64
+            "$app/Contents/MacOS/WeaveCraft" --version
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-macos
+          path: dist/release/*
+          if-no-files-found: error
+      - name: Attach to the release
+        if: inputs.release-tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$RELEASE_TAG" dist/release/* --repo "$GITHUB_REPOSITORY" --clobber
