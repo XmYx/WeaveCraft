@@ -79,10 +79,10 @@ The [user guide](docs/user-guide.md) covers each workspace in full. In short:
 - **AI, with consent.** AI Depth, AI Select (promptable segmentation) and AI Image (diffusion)
   nodes run locally on the Burn engine. No weights are bundled: a model downloads only when you
   ask, and its files are checked against pinned hashes. AI Stem Separation is built in but stays
-  off in 0.1.0: its weights are for research use only, and the app has no place yet to accept a
+  off in 0.2.0: its weights are for research use only, and the app has no place yet to accept a
   restricted licence, so the song stems use signal processing.
 
-0.1.0 is a preview: some features are partial and some are missing. The user guide states each
+0.2.0 is a preview: some features are partial and some are missing. The user guide states each
 limit where it applies; the largest ones:
 
 - Dialogs take typed paths; there is no file browser. Splat scenes, the Spectral recording and
@@ -99,20 +99,22 @@ limit where it applies; the largest ones:
 Counted by `cargo xtask parity` over the feature map in
 [docs/target-app-parity.md](docs/target-app-parity.md) (done counts 1, partial ½):
 
-| | 0.1.0 |
-|---|---|
-| Feature rows in the map | 177 |
-| Done / partial / missing | 22 / 66 / 89 |
-| **Row parity** | **31.1 %** |
-| **Weighted parity** (area weights × size-weighted rows) | **28.7 %** |
+| | 0.1.0 | 0.2.0 |
+|---|---|---|
+| Feature rows in the map | 177 | 177 |
+| Done / partial / missing | 22 / 66 / 89 | 28 / 123 / 26 |
+| **Row parity** | **31.1 %** | **50.6 %** |
+| **Weighted parity** (area weights × size-weighted rows) | **28.7 %** | **45.1 %** |
+
+In 0.2.0, by workspace:
 
 | Workspace | Rows | Done | Partial | Missing | Row parity |
 |---|---|---|---|---|---|
-| Live | 72 | 8 | 10 | 54 | 18 % |
-| Spectral | 30 | 5 | 16 | 9 | 43 % |
-| Track | 27 | 0 | 20 | 7 | 37 % |
-| Splat | 31 | 6 | 14 | 11 | 42 % |
-| Foley | 17 | 3 | 6 | 8 | 35 % |
+| Live | 72 | 9 | 44 | 19 | 43 % |
+| Spectral | 30 | 8 | 19 | 3 | 58 % |
+| Track | 27 | 1 | 25 | 1 | 50 % |
+| Splat | 31 | 7 | 22 | 2 | 58 % |
+| Foley | 17 | 3 | 13 | 1 | 56 % |
 
 ## Screenshots
 

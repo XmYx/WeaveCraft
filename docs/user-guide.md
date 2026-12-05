@@ -1,6 +1,6 @@
 # WeaveCraft user guide
 
-This guide walks through WeaveCraft 0.1.0 as it works today: the window and its five workspaces
+This guide walks through WeaveCraft 0.2.0 as it works today: the window and its five workspaces
 (Live, Spectral, Track, Foley and Splat), the node families, the AI models, live input devices,
 the command line and the MCP server for agents. Where something is partial or missing, the guide
 says so where it applies, and [Known limits](#known-limits) gathers it all at the end.
@@ -1006,7 +1006,7 @@ follow an object through a shot by itself (wire tracked points to follow one).
   use (non-commercial, research-only, use-based or custom terms). They are listed with their
   licence label, link and key restrictions, and download only after you accept that licence for
   that model in the app; the acceptance is recorded with who, when and the licence version
-  (`model-licences.json` in the settings folder). 0.1.0 has no place in the app to accept one
+  (`model-licences.json` in the settings folder). 0.2.0 has no place in the app to accept one
   yet, so restricted models stay off (see AI Stem Separation below). The command line and the MCP server never
   accept a licence for you.
 - Models whose host requires an account are not offered.
@@ -1051,7 +1051,7 @@ separation uses signal processing.
 
 Limits: this build has no place in the app to accept a restricted licence. The messages that say
 "accept it in AI Models" point to a window that is not there yet, and `models get sep-song4
---agree` refuses. So AI Stem Separation cannot be enabled in 0.1.0, and the Song preset always
+--agree` refuses. So AI Stem Separation cannot be enabled in 0.2.0, and the Song preset always
 separates by signal processing.
 
 ### AI in the Spectral tools
@@ -1504,7 +1504,7 @@ clip tools, tracking, devices or downloading models, and it never accepts a mode
 
 ## Known limits
 
-What 0.1.0 does not do yet, or does only in part. Each is also stated where it applies.
+What 0.2.0 does not do yet, or does only in part. Each is also stated where it applies.
 
 **Files and the window**
 
