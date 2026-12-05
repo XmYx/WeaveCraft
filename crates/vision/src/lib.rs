@@ -39,6 +39,7 @@ pub mod planar;
 pub mod roto;
 pub mod solve;
 pub mod stabilise;
+pub mod usd;
 
 pub use camera::{Intrinsics, Pose};
 pub use image::{Gray, Pyramid, Rgba};

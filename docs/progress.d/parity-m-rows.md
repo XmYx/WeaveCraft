@@ -2,3 +2,4 @@
 - 2026-12-05: Live media nodes: Curve (timed keys, imported curve files, cues), Beat Looper, Crossfader with six transitions, Colour LUT (.cube), Projection Warp (slice, four-corner warp, soft edges), Scene File (glTF and GLB points) and Instance, plus a chord test for the Poly Synth.
 - 2026-12-05: Spectral batch, tempo and cross synthesis: `weavecraft-cli spectral batch` runs a repair chain over many files, `spectral tempo` detects tempo and beats with an editable map, and the Cross Synthesis node imprints one sound's spectral envelope on another.
 - 2026-12-05: Splat data and colour: per-property histograms and range selection (`splat_histogram`), an Adjust Colour command and a Merge command; the existing PLY/SPZ round trip and web levels of detail recorded.
+- 2026-12-05: Track USD camera: `weavecraft-cli track` also writes the solve as an animated USD camera with its points (shot.usda); the refinement it already runs is recorded.

@@ -29,8 +29,9 @@
 //! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
-//! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
-//!                                                 track and solve a shot; write a COLMAP text model
+//! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
+//!                                                 track and solve a shot; write a COLMAP text model and
+//!                                                 an animated USD camera (shot.usda)
 //! weavecraft-cli devices                          list the audio devices as JSON
 //! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
@@ -95,7 +96,7 @@ const USAGE: &str = "usage:
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
   weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
-  weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
+  weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices
   weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
@@ -378,6 +379,7 @@ fn run(args: &[String]) -> Result<u8, String> {
                 features: num("--features").map_or(300, |v| v.clamp(8.0, 5000.0) as usize),
                 distortion: args.iter().any(|a| a == "--distortion"),
                 max_error: num("--max-error").map_or(3.0, |v| v.clamp(0.3, 50.0)),
+                fps: num("--fps").map_or(24.0, |v| v.clamp(1.0, 1000.0)),
             };
             // an unsolved shot is an error above; reaching here means the camera solved
             let summary = track::run(&o)?;

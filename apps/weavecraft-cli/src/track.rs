@@ -25,6 +25,8 @@ pub struct Options {
     pub features: usize,
     pub distortion: bool,
     pub max_error: f64,
+    /// Frames per second of the shot, for the USD camera's time codes.
+    pub fps: f64,
 }
 
 /// The frame files in a folder, by name.
@@ -107,6 +109,12 @@ pub fn run(o: &Options) -> Result<serde_json::Value, String> {
         let p = o.out.join(name);
         craft_atomic::atomic_write(&p, body.as_bytes()).map_err(|e| format!("{}: {e}", p.display()))?;
     }
+    // the same camera for 3D and compositing apps: an animated USD camera with the points
+    let usd = weavecraft_vision::usd::to_usda(&sol, &weavecraft_vision::usd::UsdOptions { fps: o.fps, ..Default::default() });
+    let usd_path = o.out.join("shot.usda");
+    if let Some(text) = &usd {
+        craft_atomic::atomic_write(&usd_path, text.as_bytes()).map_err(|e| format!("{}: {e}", usd_path.display()))?;
+    }
     let cam = sol.cameras.first().copied().unwrap_or(k);
     Ok(json!({
         "frames": files.len(),
@@ -118,6 +126,7 @@ pub fn run(o: &Options) -> Result<serde_json::Value, String> {
         "k1": cam.lens.k1,
         "k2": cam.lens.k2,
         "out": o.out.display().to_string(),
+        "usd": usd.is_some().then(|| usd_path.display().to_string()),
     }))
 }
 
@@ -134,6 +143,7 @@ mod tests {
             features: 100,
             distortion: false,
             max_error: 3.0,
+            fps: 24.0,
         };
         assert!(run(&o).is_err());
     }
