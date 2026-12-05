@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata (software centres, Flathub). Template: package.sh and the Flatpak
+     manifest substitute @VERSION@ and @DATE@ from Cargo.toml and the build date. -->
+<component type="desktop-application">
+  <id>ai.storyteller.weavecraft</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>WeaveCraft</name>
+  <summary>Real-time node graphs for sound, visuals, tracking and splats</summary>
+  <developer id="ai.storyteller">
+    <name>Learning Machines LLC</name>
+  </developer>
+  <description>
+    <p>
+      WeaveCraft is one real-time node engine with five workspaces: Live for patching and
+      performing sound and visuals, Spectral for editing and repairing sound as a spectrogram,
+      Track for point and planar tracking and camera solving, Foley for procedural and physically
+      modelled sound, and Splat for Gaussian splat scenes. Every node runs on its own clock and
+      every workspace edits the same document.
+    </p>
+    <p>
+      Local AI models are downloaded only when you ask, after you accept each model's licence.
+      Every edit is also a command that the command line and AI agents can drive.
+    </p>
+  </description>
+  <launchable type="desktop-id">ai.storyteller.weavecraft.desktop</launchable>
+  <icon type="stock">ai.storyteller.weavecraft</icon>
+  <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
+  <url type="homepage">https://getartcraft.com/apps/weavecraft</url>
+  <url type="bugtracker">https://github.com/storytold/weavecraft/issues</url>
+  <url type="help">https://github.com/storytold/weavecraft</url>
+  <url type="contact">https://discord.gg/artcraft</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Video</category>
+  </categories>
+  <keywords>
+    <keyword>node graph</keyword>
+    <keyword>visuals</keyword>
+    <keyword>synthesizer</keyword>
+    <keyword>spectrogram</keyword>
+    <keyword>tracking</keyword>
+    <keyword>Gaussian splat</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The Live workspace: an audio-reactive patch and its picture</caption>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/storytold/weavecraft/main/docs/images/weavecraft-live-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The Spectral workspace: a spectrogram of the playing graph</caption>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/storytold/weavecraft/main/docs/images/weavecraft-spectral-dark.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#d6ccfb</color>
+    <color type="primary" scheme_preference="dark">#5a43c4</color>
+  </branding>
+  <requires>
+    <display_length compare="ge">760</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <provides>
+    <binary>weavecraft</binary>
+    <mediatype>application/vnd.storytold.weavecraft+json</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
