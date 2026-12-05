@@ -77,6 +77,8 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 cpal = { version = "0.18", default-features = false }
 rtrb = "0.4"
 nokhwa = { version = "0.10", default-features = false }
+# MIDI ports (MIT): ALSA sequencer, Core MIDI or Windows MIDI underneath
+midir = "0.11"
 allocation-counter = "0.8"
 
 # ui

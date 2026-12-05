@@ -51,10 +51,10 @@
 //!                                                 run queue of offline renders; a stop file cancels;
 //!                                                 --watch renders a document again when it is saved
 //! weavecraft-cli --no-network …                   all network access off (also WEAVECRAFT_NO_NETWORK=1)
-//! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli devices [--midi]                 list the audio devices (or MIDI ports) as JSON
 //! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
-//!                           [--buffer N] [--latency-blocks N]
+//!                           [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
 //!                                                 play on the audio devices with live input; JSON
 //!                                                 status lines; exit code 4 when the device ran dry
 //! weavecraft-cli live-bench [--block N] [--seconds S]
@@ -127,9 +127,9 @@ const USAGE: &str = "usage:
   weavecraft-cli variations ... --manifest      also write a CSV and JSON manifest for game audio tools
   weavecraft-cli --no-network <command> ...     turn off all network access (or set WEAVECRAFT_NO_NETWORK=1)
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
-  weavecraft-cli devices
+  weavecraft-cli devices [--midi]
   weavecraft-cli cameras [--modes]
-  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
+  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
@@ -448,7 +448,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         Some("devices") => {
-            println!("{}", live::devices());
+            println!("{}", live::devices(args));
             Ok(0)
         }
         Some("cameras") => {

@@ -230,6 +230,13 @@ pub enum LinkSource {
     Expr { expr: String },
     /// A named channel of the document ([`Channel`]).
     Channel { channel: String },
+    /// A controller (knob, fader) on the MIDI input: `number` 0..=127 on MIDI `channel` 1..=16,
+    /// or on any channel when `channel` is 0 (0..1, the controller's last value).
+    MidiController {
+        #[serde(default)]
+        channel: u8,
+        number: u8,
+    },
 }
 
 /// A parameter that follows a source while the graph runs. The parameter's own value is the
@@ -266,6 +273,10 @@ impl Link {
             }
             LinkSource::Expr { expr } => *expr = expr.chars().filter(|c| !c.is_control()).take(MAX_LINK_EXPR).collect(),
             LinkSource::Channel { channel } => *channel = clean_name(channel),
+            LinkSource::MidiController { channel, number } => {
+                *channel = (*channel).min(16);
+                *number = (*number).min(127);
+            }
             LinkSource::Level | LinkSource::Node { .. } => {}
         }
         self
@@ -333,6 +344,12 @@ pub struct DeviceSettings {
     pub buffer: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cameras: Vec<CameraSetting>,
+    /// The MIDI input port's name (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub midi_input: String,
+    /// The MIDI output port's name (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub midi_output: String,
 }
 
 /// The camera one live video source uses, and how it runs.
@@ -368,6 +385,8 @@ impl DeviceSettings {
         let id = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(512).collect::<String>().trim().to_string() };
         self.audio_output = id(&self.audio_output);
         self.audio_input = id(&self.audio_input);
+        self.midi_input = id(&self.midi_input);
+        self.midi_output = id(&self.midi_output);
         self.input_channels = self.input_channels.min(64);
         self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
         self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
@@ -593,6 +612,7 @@ mod tests {
     fn hostile_device_settings_are_held_and_one_camera_per_source_is_kept() {
         let d = DeviceSettings {
             audio_output: "hw:1\u{0}\n".repeat(400),
+            midi_input: "keys\u{7}".repeat(300),
             input_channels: u16::MAX,
             buffer: 3,
             cameras: vec![
@@ -604,6 +624,7 @@ mod tests {
         }
         .sanitized();
         assert!(d.audio_output.len() <= 512 && !d.audio_output.chars().any(char::is_control));
+        assert!(d.midi_input.len() <= 512 && !d.midi_input.chars().any(char::is_control));
         assert!(d.input_channels <= 64 && d.buffer >= 16);
         assert_eq!(d.cameras.len(), 1, "source 1 twice keeps one; an empty camera is dropped");
         assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("b"));
@@ -677,6 +698,11 @@ mod tests {
         assert_eq!(e.links[0].depth, 1.0);
         let too_many = Extras { links: (0..5000).map(|i| Link { node: NodeId(i), ..l(1.0) }).collect(), ..Extras::default() }.sanitized();
         assert_eq!(too_many.links.len(), MAX_LINKS);
+        // A MIDI controller link from a file: an unnamed channel is any channel; numbers are held.
+        let json = r#"{"links":[{"node":3,"key":"gain","source":"midi_controller","number":200},{"node":4,"key":"gain","source":"midi_controller","channel":99,"number":7}]}"#;
+        let e = serde_json::from_str::<Extras>(json).unwrap().sanitized();
+        assert_eq!(e.links[0].source, LinkSource::MidiController { channel: 0, number: 127 });
+        assert_eq!(e.links[1].source, LinkSource::MidiController { channel: 16, number: 7 });
     }
 
     #[test]
