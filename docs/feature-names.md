@@ -56,6 +56,13 @@ suite and are checked there.
 | Selection | Splat selection and edits | Generic |
 | Capture | Photos or video frames to trained splats | Generic |
 | Models Needed | The window that lists and downloads missing models | Generic words |
+| Channels | Named values the document shares, with presets and glides | Generic |
+| Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
+| Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
+| Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
+| Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
+| Clip Deck | Four clips launched on the beat (node) | Generic words |
+| WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 
 ## Commands and tools
 

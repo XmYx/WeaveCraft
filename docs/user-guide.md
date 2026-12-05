@@ -363,6 +363,18 @@ Snapshots of every parameter, blended on a square. Name a snapshot and **Save Sn
 left**, **Bottom right**), then drag the point on the pad, or Tab to the pad and use the arrow
 keys. The pad's point and corners are saved with the document.
 
+### Channels
+
+Channels are named values the whole document shares, saved with it. A parameter follows one through
+a link with the source `channel` (`{"cmd":"set_link","link":{"node":3,"key":"freq","source":"channel","channel":"Energy","replace":true}}`).
+`set_channel` (`{"cmd":"set_channel","name":"Energy","value":0.8,"seconds":2}`) sets a channel,
+making it when it is new; the running graph glides there from the old value over the seconds.
+`save_channel_preset` keeps every channel's value under a name and `recall_channel_preset` (with
+`seconds`) glides them all back; `remove_channel` and `remove_channel_preset` delete. Each is one
+undo step, from `weavecraft-cli run`, the MCP `apply` tool and `serve` (OSC `/channel/<name> <value>
+[<seconds>]`). Limits: no panel in the app yet and no MIDI binding; a glide that is interrupted starts
+again from the value last set, not from where it had got to.
+
 ### Console and Monitor
 
 **Console** lists every node output's live value, with a **Filter** by node or output name and a
@@ -770,10 +782,15 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
 [MIDI and OSC](#midi-and-osc)).
 
-### Texture (13 nodes)
+### Texture (18 nodes)
 
 | Node | Does |
 |---|---|
+| Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
+| Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
+| Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
+| Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen |
+| Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
@@ -878,10 +895,11 @@ View.
 | Wind | Wind with gusts |
 | Rain | Raindrops over a soft hiss |
 
-### Data (5 nodes)
+### Data (6 nodes)
 
 | Node | Does |
 |---|---|
+| WebSocket | Talks to a `ws://` server: sends its text and number inputs, gives the latest message, a number read from it and whether it is connected (see [MIDI and OSC](#midi-and-osc)) |
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
@@ -1047,7 +1065,15 @@ on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
 runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds": 4, "wav":
 "take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
-(`/macro/Energy 0.5`). Each change is one undo step. `weavecraft-cli projector <address> power
+(`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
+Each change is one undo step.
+
+The **WebSocket** node (Data) talks to a WebSocket server over plain `ws://` (no `wss://`): it
+sends its text input and its number input as messages when they change, and gives the latest
+message it received, a number read from it (the first number in the text, or a JSON field such as
+`sensor.level`) and whether it is connected. A bare port connects to this computer. All its
+network work runs on its own thread, so a slow server never stalls the graph; messages over 1 MB
+close the connection. There is no Redis, serial port or microcontroller node. `weavecraft-cli projector <address> power
 on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
 
 Limits: there is no MIDI device input or output and no MIDI or OSC learn. MIDI exists inside the
@@ -1106,6 +1132,9 @@ standard output.
 | `devices`, `cameras [--modes]`, `live …`, `live-bench …` | Devices (see [Live input devices](#live-input-devices)) |
 | `foley match …`, `foley fit …` | Foley by example |
 | `spectral <tool> …` | The Spectral clip tools |
+| `audio info\|mark …` | Wide audio files with markers (see [Wide audio files](#wide-audio-files)) |
+| `queue <file.weave>… --dir D …` | The run queue (see [Run queue](#run-queue)) |
+| `--no-network` | All network access off (see [Turning the network off](#turning-the-network-off)) |
 | `splat4d info\|render\|edit\|simplify\|mix …` | 4D splat clips |
 | `splat-train <folder> …` | Pose photos and train splats |
 | `mcp --automation-read-root R --automation-write-root W [file.weave]` | The MCP server (see [The MCP server](#the-mcp-server)) |
@@ -1136,6 +1165,63 @@ weavecraft-cli variations hit.weave --dir takes --count 8 --seconds 1.5 --spread
 
 Defaults: 4 takes of 2 seconds, seed 1, spread 0.25. `--plain` leaves out the sound-library names
 and metadata; `--peak` sets a peak limit; `--source` the source tag.
+
+`--manifest` also writes `<Name>_manifest.csv` and `<Name>_manifest.json` beside the takes, for
+game audio tools: one row per take with the file, the event, the random container that groups the
+takes as alternatives of one event, the category and subcategory, the take's number and seed, its
+length and its peak and RMS level in dBFS. Limit: it is a sheet such tools import beside the files,
+not a project file of any of them.
+
+### Run queue
+
+```
+weavecraft-cli queue set.weave other.weave --dir renders --count 4 --seconds 8 --free-models
+weavecraft-cli queue set.weave --dir renders --watch --stop-file stop
+```
+
+Each document renders `--count` takes (take 1 as the document plays, the others with their own
+seeds) as `<name>_001.wav` and, when it has a picture, `<name>_001.png`, one JSON line per finished
+job. A `--stop-file` that appears cancels the job running (between audio blocks) and drops the rest;
+the exit code is then 3. `--watch` renders a document again each time its file is saved, until the
+stop file appears. `--free-models` lets the AI models go after each job. Limit: command line only.
+
+### Wide audio files
+
+```
+weavecraft-cli audio info take.wav
+weavecraft-cli audio mark take.wav marked.wav --at 1.5:Door --at 3.2:Hit --bits 24
+```
+
+`audio info` gives the channels, sample rate, length, markers and metadata of any file the app
+reads (WAV, AIFF and the compressed formats). `audio mark` writes a WAV with every channel (up to
+64) at its own rate (up to 384 kHz), 16-, 24- or 32-bit or float, adding markers as cue points
+named in the file, which other audio editors show as markers. Limits: markers are kept from WAV
+files only; `audio mark` writes markers but not the source file's other metadata; the app's
+Spectral workspace still works on a mono or stereo clip.
+
+### Turning the network off
+
+`WEAVECRAFT_NO_NETWORK=1` (for the app and the command line) or `--no-network` anywhere on a
+`weavecraft-cli` command line turns off all network access: the OSC, DMX, touch and WebSocket nodes
+close their sockets and say why on their error marks, `serve` and `projector` refuse to start, the
+editor bridge stays quiet and models do not download. Loopback counts too, so no socket opens at
+all. Limits: there is no switch in the app's settings yet, and WeaveCraft has no cloud-model nodes.
+
+### Playing a patch inside a game
+
+The `weavecraft-runtime` library crate loads a `.weave` patch (from a file or from bytes packed into
+a game's data) and renders its sound from the game's own audio callback, any buffer size, with
+`Player::set("Node name", "parameter", value)` to turn parameters from game code:
+
+```rust
+let mut player = weavecraft_runtime::Player::open(std::path::Path::new("footsteps.weave"))?;
+player.set("Impact", "size", 0.4)?;
+player.render(&mut buffer); // mono, at player.sample_rate()
+```
+
+Limits: a Rust API only; a C interface for engines in other languages would need `unsafe` code,
+which WeaveCraft does not allow. The sound is mono, a parameter change is heard from the next
+128-sample block, and nodes that need devices, a window or models give silence.
 
 ### Headless runs
 
@@ -1215,6 +1301,18 @@ weavecraft-cli spectral loudness mix.wav --target -14 --ceiling -1 --out mastere
 the source. `transcript` needs a speech model, which this build does not have (see
 [AI in the Spectral tools](#ai-in-the-spectral-tools)).
 
+**Search by words** works without a speech model when the words and their times come from a file:
+SubRip subtitles (`.srt`) or label lines (`start<TAB>end<TAB>text`, in seconds). A cue of several
+words shares its time among them by their length.
+
+```
+weavecraft-cli spectral words interview.srt "left turn" --audio interview.wav --out cut.wav --pad 0.05
+```
+
+It prints every place the phrase is said (start, end, words) and, with `--audio` and `--out`, writes
+the audio those places cover, one after another. Limits: command line only; nothing is drawn on a
+timeline in the app, and word times inside a subtitle cue are estimates.
+
 ### Splats
 
 ```
@@ -1231,6 +1329,15 @@ weavecraft-cli splat4d mix clip.4dgs --wav clip.wav --seconds 10
 `--background black|white|learned|sky`, `--max-side N` and `--cpu`. Limit: it writes only the
 `--png` check picture (the first photo's view of the result beside the photo), not the trained
 splats.
+
+The agent tool `splat_render` (also `POST /tool/splat_render` through `serve`) renders more than the
+viewer's picture: `"projection": "equirect"` gives a 360° picture from the view's target, twice as
+wide as high (y up); `aperture` (lens radius in scene units), `focus` (sharp distance) and
+`shutter_deg` (degrees the orbit turns while the shutter is open) give depth of field and motion
+blur, averaged over `samples` (default 32); `frames` with `turn_deg` writes a numbered image
+sequence (`name_0001.png`, …) turning the orbit over the range. Limits: on the processor only, so
+it is slow; no video file is written (there is no video encoder), and nothing in the Splat View
+offers it yet. There are no meshes, lights or shadow catchers in a splat scene.
 
 ## The MCP server
 
@@ -1306,7 +1413,8 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 **Engine and nodes**
 
 - Texture, geometry and the Splat View draw on the processor; there is no shader node.
-- No node reads a video file, an image sequence or a splat file into the graph.
+- No node reads a video file or a splat file into the graph (the Image Sequence node reads
+  numbered pictures; ProRes and camera raw are not read).
 
 **Live input**
 
