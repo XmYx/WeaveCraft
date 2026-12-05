@@ -409,7 +409,8 @@ custom layouts yet), and the control app is the same window, not a separate expo
 
 ### Devices
 
-Audio and cameras for the show; see [Live input devices](#live-input-devices).
+Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
+[MIDI devices](#midi-devices).
 
 ## The Spectral workspace
 
@@ -772,15 +773,17 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | Random | A new random value on every trigger |
 | Step Sequencer | Steps through up to eight notes, one per trigger |
 
-### MIDI (2 nodes)
+### MIDI (4 nodes)
 
 | Node | Does |
 |---|---|
 | Poly Synth | An eight-voice synthesizer played by MIDI notes |
 | Notes | Turns triggers into MIDI notes at the pitch on its note input |
+| MIDI In | Notes, a controller, pitch bend and the last note from a MIDI keyboard or controller. Pick the port in the Devices pane |
+| MIDI Out | Sends the notes wired into it, a controller and pitch bend to a MIDI instrument or program, and MIDI time code when asked. Pick the port in the Devices pane |
 
-MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
-[MIDI and OSC](#midi-and-osc)).
+MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
+Devices pane (see [MIDI devices](#midi-devices)).
 
 ### Texture (18 nodes)
 
@@ -1043,6 +1046,49 @@ A **Live Camera In** node shows the source its **Source** parameter names. Webca
 cameras work through the platform's camera interface (Video4Linux, Media Foundation,
 AVFoundation), in MJPEG, YUYV, NV12, grey, RGB or BGR.
 
+### MIDI devices
+
+The **MIDI** part of the Devices pane picks a **MIDI input** and a **MIDI output** port (each may
+be **None**) and starts both with **Start MIDI** (**Stop MIDI** closes them). The choices are greyed
+while MIDI runs and are saved with the document like the audio devices. While it runs the pane
+shows the last message that came in and the last one sent, in words ("Note on 60, velocity 100,
+channel 1"), with a count and the messages per second. With no port present it says **No MIDI
+ports found**; when the computer has no MIDI system at all it says why. A port that cannot open
+gives **MIDI could not start:** and the reason in the status bar, and the pane stays usable.
+
+- **MIDI In** (MIDI family) gives the notes of the input port on a MIDI wire, so a keyboard plays
+  the **Poly Synth**; it also gives one **controller** (its **Controller number**, 0 to 1), **bend**
+  (-1 to 1), the last **note** number, its **velocity** and a **gate** (1 while a key is held). Its
+  **Channel (0: all)** filters one MIDI channel. "All notes off" and "all sound off" let go of
+  held notes.
+- **MIDI Out** sends the notes wired into it, its **controller** input (as **Controller number**,
+  only when the value changes) and its **bend** input on its **Channel**, and, with **Send time
+  code** set to a frame rate, MIDI time code quarter frames following the transport. Its **sent**
+  output counts the messages.
+- With no port open, both nodes are silent and their error mark says so; a MIDI In whose port
+  goes away lets go of its held notes so none hangs.
+
+**Learning a controller:** right-click a parameter in the Inspector (or press Shift+F10 or the Menu
+key on it) and choose **Link to MIDI controller**, then turn a knob or move a fader on the MIDI
+input: the parameter is linked to that controller and channel (one undo step, **Link Parameter**)
+and from then on follows it across its whole range, on its own scale. **Unlink** in the same menu
+removes the link. The link is saved with the document as a link source of its own (MIDI
+controller, channel 1 to 16 or any, number 0 to 127), so it also works from files and agents.
+Without a MIDI input running the menu entry says to start one first.
+
+Incoming MIDI is read by the device's own thread into a lock-free queue and reaches the engine at
+the next block, on the audio clock when audio is on (no window involved), or with the window's
+frames when audio is off. What MIDI Out makes is sent from a thread of its own, one block late at
+most. A port that goes away is reopened when it is back while MIDI runs; **Refresh devices** lists
+the ports again.
+
+Limits: these nodes have been tested with messages made by the tests, never with a real
+instrument; nothing here has been played or heard on hardware. MIDI Out sends short messages
+only: no system exclusive, so no MIDI show control cues, and time code is quarter frames only
+(no full-frame message on a jump). There is no MIDI clock in or out, no MPE, no MIDI 2.0, and
+channel and polyphonic pressure are read but not given as outputs. Virtual ports are not offered
+in the pane.
+
 ### When a device vanishes
 
 The device list is refreshed every two seconds, so a plugged-in device appears. When an audio
@@ -1076,10 +1122,11 @@ network work runs on its own thread, so a slow server never stalls the graph; me
 close the connection. There is no Redis, serial port or microcontroller node. `weavecraft-cli projector <address> power
 on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
 
-Limits: there is no MIDI device input or output and no MIDI or OSC learn. MIDI exists inside the
-graph (the Notes and Poly Synth nodes) and as a file export from the Spectral Notes pane. MIDI
-time code and show-control messages are written and read by the engine's library but have no
-MIDI port to go to yet. Capture cards with
+MIDI keyboards and controllers come in through **MIDI In** and go out through **MIDI Out**, and a
+parameter can learn a MIDI controller (see [MIDI devices](#midi-devices)); MIDI Out can send MIDI
+time code. Limits: there is no OSC learn (an OSC In node's value can drive a parameter through a
+node link instead), and MIDI show control cues (system exclusive) are written and read by the
+engine's library but cannot be sent to a port. Capture cards with
 embedded audio, network streams, screen capture and files as live sources are planned
 ([live-input-plan.md](live-input-plan.md)).
 
@@ -1087,6 +1134,8 @@ embedded audio, network streams, screen capture and files as live sources are pl
 
 ```
 weavecraft-cli devices                      # audio devices as JSON
+weavecraft-cli devices --midi               # MIDI input and output ports as JSON
+weavecraft-cli live show.weave --midi-in "Keyboard" --midi-out "Synth"
 weavecraft-cli cameras --modes              # cameras and the modes each offers
 weavecraft-cli live show.weave --seconds 60 --buffer 128 --inputs 2
 weavecraft-cli live-bench --block 128 --seconds 2
@@ -1100,7 +1149,11 @@ weavecraft-cli live-bench --block 128 --seconds 2
   the devices, sample rate and latency, then one JSON status line a second (dropouts, overruns,
   late blocks, load, peaks). It exits with 4 when the device ran dry (any dropout) and with 1 when
   the device went away. It does not read the document's saved device choices and does not feed
-  cameras.
+  cameras. `--midi-in` and `--midi-out` open MIDI ports by name (as `devices --midi` lists them)
+  for the MIDI In and MIDI Out nodes, played on the audio clock; the status lines then count the
+  MIDI messages in and out.
+- `devices --midi` lists the MIDI ports (`id`, `name`) and, when the computer has no MIDI system,
+  why (`error`).
 - `live-bench` runs every audio node that takes audio on live input and reports what each costs
   per block against the block's time, as JSON. Results are recorded in
   [performance.md](performance.md).
@@ -1418,8 +1471,9 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Live input**
 
-- No MIDI devices, and no MIDI or OSC learn. Capture cards, network streams, screen capture and files as live
-  sources are planned, not built.
+- MIDI devices work through MIDI In and MIDI Out, tested with synthetic messages and a loopback
+  port only, never with a real instrument. No OSC learn, no MIDI clock, no system exclusive out.
+  Capture cards, network streams, screen capture and files as live sources are planned, not built.
 - `weavecraft-cli live` plays audio only, uses the devices given on its command line rather than
   the document's, and does not feed cameras. `headless` writes sound to files, not to a device.
 - The 30-minute no-dropout run on a device has not been recorded yet
