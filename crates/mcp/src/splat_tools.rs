@@ -59,7 +59,7 @@ fn summary(s: &SplatState) -> Value {
 pub fn list() -> Vec<Value> {
     let shape = json!({
         "type": "object",
-        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}"
+        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
     });
     let n = |d: &str| json!({"type": "number", "description": d});
     let obj = json!({"type": "integer", "description": "Object index (see splat_info)"});
@@ -96,9 +96,16 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_apply",
             "Apply splat command",
-            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, add_camera, remove_camera. One undo step each (selecting is not).",
+            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, add_camera, remove_camera. One undo step each (selecting is not).",
             object(json!({"command": {"type": "object", "description": "The command"}}), &["command"]),
             Effect::Edits,
+        ),
+        tool(
+            "splat_histogram",
+            "Splat property histogram",
+            "How one property (x, y, z, size, opacity, red, green, blue or brightness) is spread over an object's splats: its range and a count per bin. Select a bin with splat_select and a range shape.",
+            object(json!({"object": obj, "property": string("The property"), "bins": n("Bins, default 32, at most 1024")}), &["object", "property"]),
+            Effect::ReadOnly,
         ),
         tool("splat_undo", "Undo splat edit", "Take back the last splat edit.", object(json!({}), &[]), Effect::Edits),
         tool("splat_redo", "Redo splat edit", "Apply the last undone splat edit again.", object(json!({}), &[]), Effect::Edits),
@@ -229,6 +236,21 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
             Ok(cmd) => run(s, cmd),
             Err(e) => err(format!("not a splat command: {e}")),
         },
+        "splat_histogram" => {
+            let object = match index(args) {
+                Ok(o) => o,
+                Err(e) => return Some(err(e)),
+            };
+            let property: weavecraft_splat::data::Property = match serde_json::from_value(args.get("property").cloned().unwrap_or(Value::Null)) {
+                Ok(p) => p,
+                Err(_) => return Some(err("property is x, y, z, size, opacity, red, green, blue or brightness")),
+            };
+            let bins = args.get("bins").and_then(Value::as_u64).map_or(32, |b| b as usize);
+            match s.session.scene.object(object) {
+                Ok(o) => ok(json!(weavecraft_splat::data::histogram(o, property, bins))),
+                Err(e) => err(e),
+            }
+        }
         "splat_undo" => s.session.undo().map_or_else(|| err("nothing to undo"), |l| ok(json!({"undone": l}))),
         "splat_redo" => s.session.redo().map_or_else(|| err("nothing to redo"), |l| ok(json!({"redone": l}))),
         "splat_export" => {
@@ -399,6 +421,26 @@ mod tests {
         let r = call(&mut s, "splat_open", &json!({"path": path.display().to_string()})).unwrap();
         assert_eq!(parsed(&r)["splats"], 16, "{r}");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn an_agent_reads_a_histogram_selects_a_bin_recolours_and_merges() {
+        let mut s = state();
+        let h = parsed(&call(&mut s, "splat_histogram", &json!({"object": 0, "property": "x", "bins": 4})).unwrap());
+        let counts: Vec<u64> = h["counts"].as_array().unwrap().iter().filter_map(Value::as_u64).collect();
+        assert_eq!(counts.iter().sum::<u64>(), 16, "{h}");
+        let (lo, hi) = (h["min"].as_f64().unwrap(), h["max"].as_f64().unwrap());
+        let r = call(&mut s, "splat_select", &json!({"object": 0, "shape": {"kind": "range", "property": "x", "min": lo, "max": hi}})).unwrap();
+        assert_eq!(parsed(&r)["changed"], 16, "{r}");
+        let r = call(&mut s, "splat_apply", &json!({"command": {"cmd": "adjust_color", "object": 0, "saturation": 0.0}})).unwrap();
+        assert_eq!(parsed(&r)["changed"], 16, "{r}");
+        call(&mut s, "splat_apply", &json!({"command": {"cmd": "duplicate", "object": 0}})).unwrap();
+        let r = call(&mut s, "splat_apply", &json!({"command": {"cmd": "merge", "from": 1, "into": 0}})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert_eq!(s.session.scene.objects.len(), 1);
+        assert_eq!(s.session.scene.objects[0].len(), 32);
+        assert!(failed(&call(&mut s, "splat_histogram", &json!({"object": 0, "property": "weight"})).unwrap()));
+        assert!(failed(&call(&mut s, "splat_histogram", &json!({"object": 7, "property": "x"})).unwrap()));
     }
 
     #[test]

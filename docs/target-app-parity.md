@@ -230,15 +230,15 @@ Gaussian splat training, editing and rendering.
 | Camera import from photogrammetry tools and from our own Track solves | PS | M | M | P0 |
 | Selection tools (eight kinds), transform gizmos, crop and floater removal | SS | P | L | P0; P: box crop, floater removal and transform as nodes; no interactive selection or gizmos (2026-12-04) |
 | GPU sort and render of tens of millions of splats | SS | P | L | P0; P: wgpu projection, stable GPU radix sort and instanced drawing that match the CPU reference, up to four binding-sized chunks (tens of millions on desktop GPUs); one node wire still carries at most 1M splats (2026-12-04) |
-| Colour adjustment on a selection; centres and rings views | SS | M | M | P1 |
-| Merge scenes, hierarchy, camera paths and video export | SS | M | M | P1 |
+| Colour adjustment on a selection; centres and rings views | SS | P | M | P1; P: an Adjust Colour command (brightness, saturation, hue turn, tint) on the selection or the object, one undo step, through `splat_apply`; no control in the Splat View and no centres or rings views yet (2026-12-05) |
+| Merge scenes, hierarchy, camera paths and video export | SS | P | M | P1; P: a Merge command moves one object's splats into another (one undo step, `splat_apply`); no camera paths or video export yet (2026-12-05) |
 | Time-aware editing of 4D (dynamic) splats | SPT | P | XL | P2; P: trim, retime, reverse, selections that follow splats through time, range deletes, hide, transform and bake to `.4dgs` (`weavecraft-splat4d`, `weavecraft-cli splat4d edit`); not yet in the app (2026-12-04) |
-| PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | M | M | P0 |
+| PLY, compressed PLY and SPZ import and export; game-engine export | SS, PS | P | M | P0; P: the Splat workspace opens and exports .ply, .compressed.ply and .spz (round trip checked for each), as do `splat_open` and `splat_export`; no game-engine export yet (2026-12-05) |
 | Agent tools to select, edit, transform and export | SS | P | S | P0 (MCP); P: splat_open, splat_info, splat_select, splat_transform, splat_apply (hide, lock, split, duplicate, delete), undo, export to PLY, compressed PLY or SPZ, and render to PNG, on the same commands as the viewer (2026-12-04) |
-| Compressed, level-of-detail output for web delivery | SS | M | M | P1 (research row) |
+| Compressed, level-of-detail output for web delivery | SS | P | M | P1 (research row); P: compressed PLY and SPZ export, and the web viewer page's three levels of detail ordered by importance; no streamed level-of-detail files (2026-12-05) |
 | Measure and annotate in a splat scene | SS | D | S | P2 (research row); D: Measure tool (distance, path, angle) and Note tool; notes and cameras are saved beside the exported file (2026-12-04) |
 | Spherical-harmonic band control, tone mapping and field of view in the viewer | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu in the Splat View: band 0 to 3, tone mapping (linear, soft, filmic), exposure and field of view (2026-12-04) |
-| Splat data panel: per-property histograms that select splats by value | SS | M | M | P1 (UI capture, 2026-12-04) |
+| Splat data panel: per-property histograms that select splats by value | SS | P | M | P1 (UI capture, 2026-12-04); P: histograms of position, size, opacity, colour and brightness and a range selection that picks a bin's splats, through the `splat_histogram` and `splat_select` tools; the panel itself is not in the app yet (2026-12-05) |
 | Hide and lock splats; split a selection into its own object or duplicate it | SS | D | S | P1 (UI capture, 2026-12-04); D: Selection panel and keys H, L: hide, lock, show all, unlock all, split and duplicate the selection, each one undo step (2026-12-04) |
 | Camera-pose and bounding-box overlays, grid plane choice | SS | D | S | P1 (UI capture, 2026-12-04); D: Display menu: grid on the floor, wall or side plane, bounding box, camera poses; Add Camera at View keeps a pose (2026-12-04) |
 | Still and 360° equirectangular renders; video render with codec and frame-range choice | SS | M | M | P1 (UI capture, 2026-12-04) |
