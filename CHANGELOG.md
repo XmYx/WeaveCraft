@@ -55,8 +55,9 @@ partial and missing.
   notes, scales and MIDI export; stem separation, dialogue isolation, repair assistance and a
   transcript, on signal processing or on an installed AI model; an external-editor round trip
   (`weavecraft --edit FILE --at SECONDS`).
-- AI Stem Separation (vocals, drums, bass, other) on the Burn engine. **Research use only:** its
-  weights' licence is unclear, so it downloads only after you accept that licence.
+- AI Stem Separation (vocals, drums, bass, other) on the Burn engine. **Research use only**, as
+  its weights' licence is unclear; 0.1.0 has no place in the app to accept a restricted licence,
+  so it stays off and the song preset uses signal processing.
 
 ### Track
 
@@ -89,9 +90,10 @@ partial and missing.
 
 - AI Depth, AI Select (promptable segmentation) and AI Image (diffusion) nodes on the Burn engine.
 - A model catalogue in which every model names its family, licence and restrictions. No weights
-  are bundled: a model downloads only when you ask, after you accept its licence where it
-  restricts use (recorded per model), and its files are checked against pinned hashes. The Models
-  Needed window and `weavecraft-cli models` list what a document needs.
+  are bundled: a model downloads only when you ask, and its files are checked against pinned
+  hashes. Models whose licence restricts use need a per-model acceptance, which 0.1.0 cannot yet
+  record from the app, so they stay off. The Models Needed window and `weavecraft-cli models` list
+  what a document needs.
 
 ### Command line and agents
 
@@ -101,6 +103,18 @@ partial and missing.
   `foley`, `spectral`, `splat4d`, `splat-train` and `--version`.
 - `weavecraft-cli mcp` serves the document to AI agents over MCP; it refuses to start without
   `--automation-read-root` and `--automation-write-root` and refuses file access outside them.
+
+### Known limits
+
+- Save writes only documents that already have a file (`weavecraft-cli new` makes one); closing
+  does not ask about unsaved changes.
+- Track works on graph-made pictures and live cameras; footage files cannot be loaded in the app.
+- Spectral previews and rendered edits are not heard or written; the recording stops at two
+  minutes.
+- Trained splats are previewed, not saved; Splat View draws on the processor.
+- No MIDI device I/O or OSC; the Perform pane is a placeholder; panel arrangements are not kept
+  between launches.
+- `spectral transcript` needs a speech model the catalogue does not have yet.
 
 ### Packaging
 
