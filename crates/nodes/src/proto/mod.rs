@@ -1,11 +1,12 @@
 //! Open protocols, written from their public specifications: OSC 1.0 messages and bundles, DMX
 //! over Art-Net 4 and E1.31 (sACN), TUIO 1.1 touch, MIDI time code and show control, SMPTE linear
-//! time code as audio, and PJLink class 1 projector control.
+//! time code as audio, PJLink class 1 projector control, and MIDI 1.0 messages from a device.
 //!
 //! Every decoder treats its input as hostile: lengths are checked before every read, counts and
 //! nesting are capped, and a bad packet is an error, never a panic.
 
 pub mod dmx;
+pub mod midi;
 pub mod osc;
 pub mod pjlink;
 pub mod timecode;

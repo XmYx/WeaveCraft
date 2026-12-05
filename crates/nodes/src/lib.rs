@@ -38,6 +38,7 @@ pub mod live;
 pub mod lut;
 pub mod mapping;
 pub mod matte;
+pub mod midi_io;
 mod net;
 pub mod panorama;
 mod perform;
@@ -397,6 +398,7 @@ pub fn registry() -> &'static [NodeDef] {
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
+        midi_io::defs(&mut v);
         net::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
