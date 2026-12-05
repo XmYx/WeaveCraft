@@ -4,6 +4,91 @@ All notable changes to WeaveCraft. Versions follow [Semantic Versioning](https:/
 while the major version is 0, any minor release may change the document format or the CLI.
 `docs/progress.d/` holds the per-change record this file is drawn from.
 
+## [0.2.0] - 2026-12-05
+
+A usability pass over the whole app, the five largest limits of 0.1.0 closed, and many missing
+features brought to working, partial form. Still a preview: the
+[user guide](docs/user-guide.md) states each limit where it applies. Of the 177 rows in
+[docs/target-app-parity.md](docs/target-app-parity.md), 28 are done, 123 partial and 26 missing
+(22 / 66 / 89 in 0.1.0).
+
+### The app
+
+- A toolbar of icon buttons under the menu bar, context menus on nodes, the graph background and
+  the views (right click, the Menu key or Shift+F10), Command Search (Ctrl+K) and a shortcut list
+  (F1), all fed by one table of actions.
+- The node editor: a node search that drops the node at the pointer, drag-to-wire with fitting
+  inputs ringed, middle-drag panning, snapping, Frame Selected, Duplicate, Disconnect All Wires,
+  and the live output as a backdrop behind the graph.
+- The Output panel chooses fit, fill or actual pixels, the background, framing guides and picture
+  facts; the output can go full screen on a chosen display.
+- A Timeline panel: transport, time as time, bars or frames, tempo, and lanes of level, engine
+  load and dropouts.
+- The Perform panel of large controls saved with the document, Control App View (F11,
+  `weavecraft --app`), a Learn panel (tips, example documents, node help), watchpoints with Step
+  One Block, and a Curve Editor that turns a drawn gesture into a curve.
+- File ▸ Save As (Ctrl+Shift+S), and a question before unsaved work would be lost on close, New,
+  Open or a template.
+- View ▸ Panels reopens a closed panel.
+
+### Live
+
+- MIDI devices: input and output ports in the Devices pane (saved with the document), MIDI In and
+  MIDI Out nodes on the audio clock, MIDI time code out, and Link to MIDI controller on any
+  parameter.
+- OSC In and OSC Out, DMX Out over Art-Net and E1.31 with pixel mapping, Touch In (TUIO), linear
+  time code written and read as audio, a WebSocket node, PJLink projector control, and remote
+  control over HTTP and OSC (`weavecraft-cli serve`). One network switch turns every socket off.
+- Parameter links and expressions (Expression and Audio Expression nodes), named channels with
+  glides and presets, curves with imported curves and cues, Beat Looper, Crossfader, Colour LUT,
+  Projection Warp, Panorama View, Stereo Split and Join, Clip Deck, glTF points and instances.
+- Footage: the Movie File node plays ProRes and Motion JPEG movies; the Image Sequence node plays
+  numbered pictures and develops camera raw frames.
+
+### Spectral
+
+- The recording, the selection, a module's preview (with Bypass, Listen to removed and Loop), a
+  clip, its rendered note edits, the stem mix and single stems are played, with a playhead on the
+  heard position, and exported to WAV.
+- Batch chains, tempo maps, Cross Synthesis, search by words in subtitles, wide WAV files with
+  markers, and four voice nodes: De-plosive, Mouth De-click, Breath Control and Creature Voice.
+
+### Track
+
+- The Track page is reworked: the footage zooms and pans, shows track numbers and trails, hides
+  layers and picks a track; the Tracks panel lists layers, the solve and a sortable error list.
+- Footage File ▸ Open Footage brings a movie or a picture sequence into the graph and wires it to
+  the output and the trackers.
+- Automatic lens model choice, a lens that follows zoom and focus, the solve as an animated USD
+  camera, and camera import from a photogrammetry model.
+
+### Splat
+
+- The Capture panel and `splat-train --out` save trained splats (`.ply`, `.compressed.ply`,
+  `.spz`) and open them in the Splat View; both take a movie file as well as a folder of photos.
+- Histograms, range selection, colour adjustment and merging; dissolve and cross-dissolve
+  effects; 360°, depth-of-field, motion-blur and frame-range renders.
+
+### Foley and data
+
+- A manifest for game audio tools beside exported variations, a run queue for offline renders
+  (`weavecraft-cli queue`), 2D paths, records on Data wires, a three-way `.weave` merge, and the
+  `weavecraft-runtime` crate for running a document inside another program.
+
+### Known limits
+
+- Dialogs take typed paths; there is no file browser. Panel arrangements are not kept between
+  launches.
+- Spectral playback and MIDI devices were checked by tests and a loopback port, not by ear or
+  with a real instrument. Spectral playback uses the system's default output device.
+- Movies in H.264, HEVC and other codecs are not read. Camera raw frames are developed plainly,
+  with no tone curve or lens correction.
+- No OSC learn, no MIDI clock and no system exclusive output.
+- Trained splats carry one colour per splat. The Splat View draws on the processor.
+- AI Stem Separation still cannot be enabled: there is no place in the app to accept a restricted
+  licence. `spectral transcript` needs a speech model the catalogue does not have.
+- The Windows and macOS builds are unsigned.
+
 ## [0.1.0] - 2026-12-05
 
 The first release: a preview. Much works; some features are partial and some are missing. The
@@ -122,4 +207,5 @@ partial and missing.
   (universal dmg and a CLI zip) and FreeBSD, and a draft app icon. The Windows and macOS builds
   are unsigned.
 
+[0.2.0]: https://github.com/XmYx/WeaveCraft/releases/tag/v0.2.0
 [0.1.0]: https://github.com/XmYx/WeaveCraft/releases/tag/v0.1.0

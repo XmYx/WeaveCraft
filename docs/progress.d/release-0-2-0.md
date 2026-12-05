@@ -1,0 +1,1 @@
+- 2026-12-05: Version 0.2.0: the workspace version, the CHANGELOG entry, the README numbers and the refreshed parity block.

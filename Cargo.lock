@@ -10778,7 +10778,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "craft-audio",
@@ -10818,7 +10818,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-ai"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "craft-ai",
@@ -10837,7 +10837,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-ai-burn"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "burn",
  "burn-store",
@@ -10850,7 +10850,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-capture"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "craft-image-codecs",
@@ -10864,7 +10864,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "craft-audio",
@@ -10893,14 +10893,14 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "weavecraft-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -10912,7 +10912,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-foley-match"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "weavecraft-core",
@@ -10923,7 +10923,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "proptest",
@@ -10936,7 +10936,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-graph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -10946,7 +10946,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "craft-audio",
@@ -10965,7 +10965,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "craft-atomic",
@@ -10985,7 +10985,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-nodes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-audio-dsp",
  "craft-develop",
@@ -11008,7 +11008,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-rt-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "allocation-counter",
  "cpal",
@@ -11026,7 +11026,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.21",
  "weavecraft-core",
@@ -11038,7 +11038,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-sched"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "weavecraft-core",
  "weavecraft-graph",
@@ -11047,7 +11047,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-sfm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nalgebra",
  "weavecraft-vision",
@@ -11055,7 +11055,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-spectral"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-audio-dsp",
  "serde",
@@ -11065,7 +11065,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-splat"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "serde",
@@ -11077,7 +11077,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-splat-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "proptest",
@@ -11086,7 +11086,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-splat-gpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-gpu-device",
  "log",
@@ -11096,7 +11096,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-splat4d"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fourdgs",
  "thiserror 2.0.21",
@@ -11104,7 +11104,7 @@ dependencies = [
 
 [[package]]
 name = "weavecraft-vision"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nalgebra",
  "proptest",
@@ -11917,7 +11917,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "craft-image-codecs",
  "craft-svg",
