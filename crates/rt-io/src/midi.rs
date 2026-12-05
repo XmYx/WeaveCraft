@@ -22,6 +22,86 @@ use weavecraft_nodes::proto::midi::{MidiMsg, Parser, is_real_time};
 use crate::RtError;
 use crate::clock::ClockThread;
 
+/// Where midir has no backend (it has one for Linux, macOS and Windows), and with the `no-midi`
+/// feature: the same names with nothing behind them. No port is listed and nothing opens; the
+/// error says why. The values that would stand for a device cannot be made, so the methods on
+/// them cannot be reached.
+#[cfg(any(feature = "no-midi", not(any(target_os = "linux", target_os = "macos", target_os = "windows"))))]
+mod midir {
+    use std::convert::Infallible;
+    use std::marker::PhantomData;
+
+    const NONE: &str = "this build has no MIDI library for this system";
+
+    pub enum Ignore {
+        SysexAndActiveSense,
+    }
+
+    #[derive(Clone)]
+    pub struct MidiInputPort(Infallible);
+    #[derive(Clone)]
+    pub struct MidiOutputPort(Infallible);
+    pub struct MidiInput(Infallible);
+    pub struct MidiOutput(Infallible);
+    pub type MidiInputConnection<T> = (Infallible, PhantomData<T>);
+    pub struct MidiOutputConnection(Infallible);
+
+    impl MidiInputPort {
+        pub fn id(&self) -> String {
+            match self.0 {}
+        }
+    }
+
+    impl MidiOutputPort {
+        pub fn id(&self) -> String {
+            match self.0 {}
+        }
+    }
+
+    impl MidiInput {
+        pub fn new(_client: &str) -> Result<MidiInput, &'static str> {
+            Err(NONE)
+        }
+        pub fn ignore(&mut self, _what: Ignore) {
+            match self.0 {}
+        }
+        pub fn ports(&self) -> Vec<MidiInputPort> {
+            match self.0 {}
+        }
+        pub fn port_name(&self, _port: &MidiInputPort) -> Result<String, &'static str> {
+            match self.0 {}
+        }
+        pub fn connect<F, T>(self, _port: &MidiInputPort, _name: &str, _callback: F, _data: T) -> Result<MidiInputConnection<T>, &'static str>
+        where
+            F: FnMut(u64, &[u8], &mut T) + Send + 'static,
+            T: Send + 'static,
+        {
+            match self.0 {}
+        }
+    }
+
+    impl MidiOutput {
+        pub fn new(_client: &str) -> Result<MidiOutput, &'static str> {
+            Err(NONE)
+        }
+        pub fn ports(&self) -> Vec<MidiOutputPort> {
+            match self.0 {}
+        }
+        pub fn port_name(&self, _port: &MidiOutputPort) -> Result<String, &'static str> {
+            match self.0 {}
+        }
+        pub fn connect(self, _port: &MidiOutputPort, _name: &str) -> Result<MidiOutputConnection, &'static str> {
+            match self.0 {}
+        }
+    }
+
+    impl MidiOutputConnection {
+        pub fn send(&mut self, _bytes: &[u8]) -> Result<(), &'static str> {
+            match self.0 {}
+        }
+    }
+}
+
 /// Messages one MIDI queue holds.
 pub const MIDI_QUEUE: usize = 4096;
 /// The client name other programs see.
@@ -340,8 +420,8 @@ impl MidiOut {
         })
     }
 
-    /// Makes a port of its own called `name` that other programs connect to (not on Windows).
-    #[cfg(unix)]
+    /// Makes a port of its own called `name` that other programs connect to (Linux and macOS).
+    #[cfg(all(any(target_os = "linux", target_os = "macos"), not(feature = "no-midi")))]
     pub fn open_virtual(name: &str) -> Result<MidiOut, MidiError> {
         use midir::os::unix::VirtualOutput as _;
         let want = name.to_string();

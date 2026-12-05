@@ -83,7 +83,8 @@ features brought to working, partial form. Still a preview: the
   with a real instrument. Spectral playback uses the system's default output device.
 - Movies in H.264, HEVC and other codecs are not read. Camera raw frames are developed plainly,
   with no tone curve or lens correction.
-- No OSC learn, no MIDI clock and no system exclusive output.
+- No OSC learn, no MIDI clock and no system exclusive output. The FreeBSD build has no MIDI
+  ports.
 - Trained splats carry one colour per splat. The Splat View draws on the processor.
 - AI Stem Separation still cannot be enabled: there is no place in the app to accept a restricted
   licence. `spectral transcript` needs a speech model the catalogue does not have.

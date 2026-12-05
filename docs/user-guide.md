@@ -1529,6 +1529,7 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 - MIDI devices work through MIDI In and MIDI Out, tested with synthetic messages and a loopback
   port only, never with a real instrument. No OSC learn, no MIDI clock, no system exclusive out.
+  The FreeBSD build has no MIDI ports (the Devices pane says so); MIDI inside the graph works there.
   Capture cards, network streams, screen capture and files as live sources are planned, not built.
 - `weavecraft-cli live` plays audio only, uses the devices given on its command line rather than
   the document's, and does not feed cameras. `headless` writes sound to files, not to a device.
