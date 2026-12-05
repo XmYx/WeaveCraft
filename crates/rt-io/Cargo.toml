@@ -20,7 +20,6 @@ weavecraft-sched = { workspace = true }
 cpal = { workspace = true }
 rtrb = { workspace = true }
 nokhwa = { workspace = true }
-midir = { workspace = true }
 craft-image-codecs = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
@@ -39,3 +38,12 @@ nokhwa = { workspace = true, features = ["input-avfoundation"] }
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so our tests need no `unsafe`.
 allocation-counter = { workspace = true }
+
+# midir has a backend for these systems only (ALSA, Core MIDI, Windows MIDI). Elsewhere, FreeBSD
+# among them, and with the `no-midi` feature, the ports report that there is no MIDI system.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+midir = { workspace = true }
+
+[features]
+# Builds the MIDI ports without a device library, as on a system midir has no backend for.
+no-midi = []

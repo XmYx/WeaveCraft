@@ -341,7 +341,7 @@ fn a_midi_port_that_does_not_exist_is_an_error_not_a_crash() {
 
 /// A real round trip through the operating system's MIDI system, when this machine has one:
 /// a port of our own, opened again as an input. Skipped (and said so) without a sequencer.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "no-midi")))]
 #[test]
 fn a_virtual_port_loops_back_through_the_sequencer_when_there_is_one() {
     let name = format!("WeaveCraft loop {}", std::process::id());
@@ -373,4 +373,21 @@ fn a_virtual_port_loops_back_through_the_sequencer_when_there_is_one() {
         input.read(&mut got);
     }
     assert!(got.contains(&MidiMsg::note_on(5, 61, 33)), "looped back: {got:?}");
+}
+
+/// A build for a system with no MIDI library (FreeBSD, or the `no-midi` feature) lists no ports,
+/// says why, and opens nothing; the parts that need no device still work.
+#[cfg(feature = "no-midi")]
+#[test]
+fn without_a_midi_library_the_ports_say_so_and_nothing_opens() {
+    let ports = weavecraft_rt_io::midi_ports();
+    assert!(ports.inputs.is_empty() && ports.outputs.is_empty());
+    assert!(ports.error.as_deref().is_some_and(|e| e.contains("no MIDI library")), "{:?}", ports.error);
+    let e = MidiIn::open("any port").err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(e.contains("no MIDI library"), "{e}");
+    assert!(MidiOut::open("any port").is_err());
+    let (mut input, mut feed) = MidiIn::detached("test");
+    feed.feed(&[0x90, 60, 100]);
+    let mut got = Vec::new();
+    assert_eq!(input.read(&mut got), 1);
 }

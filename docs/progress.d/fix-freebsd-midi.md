@@ -1,0 +1,1 @@
+- 2026-12-05: The FreeBSD build compiles again: the MIDI library is used only where it has a backend (Linux, macOS, Windows); elsewhere the ports report that there is no MIDI library.
