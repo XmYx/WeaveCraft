@@ -1,0 +1,1 @@
+- 2026-12-05: User guide (docs/user-guide.md) for every workspace, node family, the CLI, MCP, AI models and live input; feature-names list.

@@ -1,0 +1,1179 @@
+# WeaveCraft user guide
+
+This guide walks through WeaveCraft 0.1.0 as it works today: the window and its five workspaces
+(Live, Spectral, Track, Foley and Splat), the node families, the AI models, live input devices,
+the command line and the MCP server for agents. Where something is partial or missing, the guide
+says so where it applies, and [Known limits](#known-limits) gathers it all at the end.
+
+Shortcuts are written for Linux and Windows. On macOS, read Cmd where this guide says Ctrl. Names
+in **bold** are the labels the app shows.
+
+## Contents
+
+- [Getting started](#getting-started)
+- [The Live workspace](#the-live-workspace)
+- [The Spectral workspace](#the-spectral-workspace)
+- [The Track workspace](#the-track-workspace)
+- [The Foley workspace](#the-foley-workspace)
+- [The Splat workspace](#the-splat-workspace)
+- [Node families](#node-families)
+- [AI](#ai)
+- [Live input devices](#live-input-devices)
+- [The command line](#the-command-line)
+- [The MCP server](#the-mcp-server)
+- [Known limits](#known-limits)
+
+## Getting started
+
+### Running the app
+
+There are no installers yet: build from source with Rust 1.95 or later. From the repository
+folder:
+
+```
+cargo run --release -p weavecraft            # the app
+cargo run --release -p weavecraft-cli -- --help
+```
+
+A file name after the command opens it. Other start options:
+
+| Option | Does |
+|---|---|
+| `--workspace live\|spectral\|track\|foley\|splat` | Start in this workspace |
+| `--template ID` | Start from a template (see [Templates](#templates)) |
+| `--play` | Start with the engine running |
+| `--light` | Light mode for this run |
+| `--theme ID` | Use this suite theme for this run (for example `craft.artcraft` or `craft.graphite`) |
+| `--splat <FILE>` | Open a `.ply`, `.compressed.ply` or `.spz` scene in the Splat workspace |
+| `--clip <FILE>` | Open an audio file as the Spectral workspace's clip |
+| `--edit <FILE>` | Open an audio file in the Spectral workspace for a host program (see [Editing for a host](#editing-for-a-host)) |
+| `--at <SECONDS>`, `--notify <ADDR>`, `--result <FILE>` | With `--edit`: where to open, which loopback address to tell, where Send Back writes |
+| `--screenshot <PNG>` | Draw the window once to a PNG and quit |
+| `--help` | Print the options |
+
+An unknown option prints the options and exits with code 2.
+
+Set `CRAFT_FONTS_DIR` to a craft-fonts checkout when building to get the suite's interface font.
+
+### The window
+
+From top to bottom:
+
+- **The top bar**: the app mark, the menus **File**, **Edit**, **Engine**, **View** and
+  **Workspace**, then on the right the workspace switcher and **Undo** and **Redo**.
+  - **File**: **New**, **New from Template**, **Open File…**, **Save** (Ctrl+S), **Render to
+    Files…**, **Package Project…**, **Check Models…** and **Send Back to Host** (only when a host
+    opened the file).
+  - **Edit**: **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z).
+  - **Engine**: **Play** or **Stop** (Ctrl+Enter) and **Rewind**.
+  - **View**: **Light Mode** and **Reset Panels**.
+  - **Workspace**: the five workspaces.
+- **The dock** of the current workspace (see below).
+- **The status bar**: on the left the last message (what a command did, or why it was refused);
+  on the right the theme, the engine state (**Engine running … s** with its load, or **Engine
+  stopped**), the sample rate, frame rate and BPM, and **Edited** or **Saved**.
+
+The app starts in the theme and mode chosen in any ArtCraft app; without one it uses
+`craft.artcraft`, dark.
+
+### The docking shell
+
+Each workspace is a dock of panes. The workspace's main view sits in the middle and is protected:
+it stays docked and open, though other panes can split it. The node library (**Browser**) is on
+the left, the workspace's own panes and the **Inspector** and **History** on the right, and a row
+of tabs (**Graph**, **Timeline** and others) under the main view.
+
+Drag a tab to another group or to an edge to split, float it, or close it. Each workspace keeps
+its own arrangement while the app runs. **View ▸ Reset Panels** puts the current workspace back
+to its first arrangement; it is also the way to bring back a pane you closed.
+
+Limits: arrangements are not saved, so every launch starts from the first arrangements. There is
+no menu that lists the panes to reopen one by one.
+
+### Workspaces
+
+A workspace is a layout of panes over the same document, graph and undo history. Switching is
+view state, not an undo step. The switcher is a row of segments in the top bar; Tab reaches it and
+Space or Enter picks one.
+
+| Workspace | Shortcut | Main view | Beside it |
+|---|---|---|---|
+| Live | Ctrl+1 | Graph | Output; under the view: Timeline, Perform, Dashboard, Morph Pad, Console, Monitor, Devices |
+| Spectral | Ctrl+2 | Spectrogram (tabbed with Notes) | Layers, Modules; Loudness with the Inspector and History |
+| Track | Ctrl+3 | Footage | Tracks |
+| Foley | Ctrl+4 | Sound Models | Variations, Picture |
+| Splat | Ctrl+5 | Splat View | Selection, Capture |
+
+Every workspace also has the Browser on the left and the Inspector and History on the right. In
+the four workspaces other than Live, the **Graph**, **Timeline** and **Morph Pad** sit under the
+main view.
+
+### Templates
+
+**File ▸ New from Template** (or `--template ID`) replaces the document with a ready-made one,
+unsaved, and shows its workspace.
+
+| Id | Title | Workspace | What it is |
+|---|---|---|---|
+| `synth` | Step Synth | Live | A sequencer plays the poly synth through a swept filter and an echo; a scope shows the sound |
+| `visuals` | Audio-Reactive Visuals | Live | A drone's loudness sizes a circle over moving noise, with feedback trails |
+| `foley` | Bouncing Ball | Foley | A physics ball's contacts strike a metal impact model through a reverb; the picture follows the ball |
+| `splat` | Splat Orbit | Splat | A splat cloud turns, is cleaned of floaters and is rendered, over a wind bed; also loads the sample scene in the Splat View |
+| `track` | Tracked Pitch | Track | A point tracker follows a moving circle, and its position plays an oscillator |
+| `solve` | Camera Solve | Track | A bumpy sheet of points turns in front of the camera; Auto Track follows it and the Camera Solve recovers the camera |
+| `spectral` | Spectral Clean-up | Spectral | A noisy tone is cleaned by the spectral gate; its pitch and spectrum are shown |
+
+`weavecraft-cli templates` lists them as JSON. (`weavecraft --help` lists six ids; `solve` works
+too.)
+
+### The graph: clocks, kinds and wires
+
+A document is one graph of nodes. Every node runs on a **clock**, shown in the Inspector and as
+the colour of its header and wires:
+
+| Clock | Rate | Typical nodes |
+|---|---|---|
+| Audio | the document's sample rate (48 kHz by default), in blocks | oscillators, filters, effects, Foley models |
+| Control | 1 kHz | LFOs, envelopes, maps |
+| Physics | 120 Hz | the bouncing ball, particles |
+| Render | the frame rate (60 fps by default) | textures, trackers, splat rendering |
+| AI | its own: results arrive when ready | AI Depth, AI Select, AI Image |
+| Event | when an input changes | parameters |
+
+Each port carries one kind: audio, control, MIDI, texture, geometry, splat, events, track,
+spectrum, data or any. An output feeds an input when the kinds match or one side is "any". An
+input takes one wire; an output feeds many.
+
+### Files
+
+Documents are `.weave` files (UTF-8 JSON). They hold the title, the transport (sample rate,
+frame rate, BPM), the last workspace shown, the graph, and the extras: macros, bookmarks,
+snapshots and the morph pad, favourite node types, media references and the devices the show
+plays on. Saving is atomic, so a failed save leaves the previous file whole. A damaged or hostile
+file is refused with a message; it never crashes the app.
+
+- **Open File…** takes a path to a `.weave` file, a `.png` or `.wav` that a WeaveCraft render
+  wrote (the graph it carries comes back as a new, unsaved document), or a package `.zip`
+  (unpacked into a folder beside it, then opened). Dropping a file on the window does the same.
+  The app reads at most 256 MB from such a file.
+- **Save** (Ctrl+S) writes the document to its own file.
+- **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
+  600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
+  the files** on, both carry the graph, so opening the render restores the patch.
+- **Package Project…** writes one `.zip` with the document and every media file it lists, for
+  another machine. Missing media are named in the status bar.
+
+Limits: the app has no Save As. A new document, a template or a restored render has no file yet,
+and **Save** says so: create the file with `weavecraft-cli new <file.weave>`, open it, and save
+over it, or save through the MCP `save` tool with a path. Closing the window does not ask about
+unsaved changes. Paths in the dialogs are typed; there is no file browser. Splat scenes, the
+Spectral recording and clip edits are not part of the document (see each workspace).
+
+### Undo and the history
+
+Every change to the document is a command and one undo step: adding, wiring, moving and deleting
+nodes, setting a parameter (one step when you let go of the slider), editing a text (one step when
+the field loses focus), macros, snapshots, bookmarks, favourites and device choices. **Undo** and
+**Redo** are in the top bar and the Edit menu. The **History** pane lists every step, newest
+first.
+
+Some workspaces keep their own undo lists beside the document's:
+
+- The Splat workspace: while it is shown, Undo and Redo take back scene edits first.
+- The Spectral Notes pane (**Undo note edit**, **Redo note edit**) and the Modules pane
+  (**Undo Edit**).
+
+The undo history is not saved with the document.
+
+### Keyboard and accessibility
+
+| Keys | Does |
+|---|---|
+| Ctrl+1 … Ctrl+5 | Switch to Live, Spectral, Track, Foley, Splat |
+| Ctrl+Z, Ctrl+Shift+Z | Undo, Redo |
+| Ctrl+S | Save |
+| Ctrl+Enter | Play or stop |
+| Tab, Shift+Tab | Move between controls |
+
+The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
+their sections.
+
+Every control, node, port and drawn surface publishes a role and a name through the platform's
+accessibility tree: the workspace segments are radio buttons ("Live workspace"), each node is a
+button ("Oscillator node"), each port is a button ("Oscillator output out"), and a node in trouble
+carries a mark named with its problem. Automated UI tests press keys and run with the
+accessibility check on; that is not the same as a test with every screen reader, so please report
+what does not work for you.
+
+Limits: there is no keyboard path to move a node, to remove a wire (a new wire into an input
+replaces the old one), to draw a spectrogram selection or to box-select splats. There is no
+shortcut editor, and the interface is in English only.
+
+## The Live workspace
+
+The engine's home: patch, play and perform.
+
+### Graph
+
+The node editor. Nodes show their ports, and wires take the colour of the clock that drives them.
+
+- **Add a node**: click it in the Browser; it lands where the editor is looking and is selected.
+- **Wire**: click an output, then an input. **Escape** drops a half-made wire. Wiring into an
+  input that already has a wire replaces it. Right-click an input to remove its wire.
+- **Watch an output**: right-click an output. Its value is drawn beside the port and listed in the
+  Console. There is a limit on how many outputs can be watched at once; the status bar says when
+  it is reached.
+- **Move**: drag a node (one undo step when you drop it). **Delete** removes the selected node.
+- **View**: drag the background to pan, scroll to zoom, **F** or **Fit View** fits the whole graph.
+- **The toolbar** in the corner: **Fit View**, **Wires: all**, **Wires: selected** or **Wires:
+  hidden** (click to cycle), **Show Minimap** or **Hide Minimap**, and **Bookmarks**: name a place
+  with **Add Bookmark**, click it to go back, × to delete it.
+- **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
+  hover it to read what is wrong. The Inspector shows the same text.
+
+An empty graph says so and points to the Browser and the templates.
+
+### Browser
+
+The node library, by family, with this workspace's families open first. **Search** finds by name,
+type id, family and description, so "foley" or "filter" finds a whole group. The star beside a
+node type adds it to **Favourites** at the top (saved with the document). Hover a node type for
+its one-line description.
+
+### Inspector
+
+The selected node: its name, type and clock, its description, a slider or a choice per parameter
+(you hear a change at once; letting go is one undo step), text fields for text parameters, and
+**Outputs** with each output's current value and a checkbox to watch it. While the engine runs it
+also shows what the node costs per tick and any problem. **Delete Node** removes it.
+
+An unknown node type (from a newer file) shows **Unknown node type: it does nothing in this
+version.**
+
+### Output and Timeline
+
+**Output** shows the transport, the last frame of the document's **Texture Out** node and a
+scope of the audio that played last. **Timeline** is the transport alone: **Play** or **Stop**,
+**Rewind** (starts every node fresh from time zero), the time, the frame count and any warnings
+(hover to read them).
+
+Without audio started in the Devices pane, the engine runs with the window and sound is drawn,
+not heard.
+
+Limits: Output shows one picture; there are no mapped or full-screen outputs yet. The Timeline is
+the transport only; there is no timeline of clips.
+
+### Dashboard
+
+Macros: one 0 to 1 control that moves many parameters. Name a macro and **Add Macro**; select a
+node in the graph and **Add a parameter of the selected node**; set each parameter's **from** and
+**to**. Moving the macro's slider moves them all (one undo step). **Delete Macro** removes it.
+
+### Morph Pad
+
+Snapshots of every parameter, blended on a square. Name a snapshot and **Save Snapshot**;
+**Recall** puts one back. Pick a snapshot for each corner (**Top left**, **Top right**, **Bottom
+left**, **Bottom right**), then drag the point on the pad, or Tab to the pad and use the arrow
+keys. The pad's point and corners are saved with the document.
+
+### Console and Monitor
+
+**Console** lists every node output's live value, with a **Filter** by node or output name and a
+checkbox per output to watch it. **Monitor** shows the engine's load, the window's frame time
+(average and slowest), and **Nodes by cost**, dearest first; **Reset** forgets the measured times.
+Press Play first: both read the running engine.
+
+### Perform
+
+Limits: **Perform** is an empty pane that says what will arrive there (a clip grid and control
+panels). It does nothing yet.
+
+### Devices
+
+Audio and cameras for the show; see [Live input devices](#live-input-devices).
+
+## The Spectral workspace
+
+Spectrograms, note objects, stems, edit modules and loudness. The workspace works on two pieces of
+sound:
+
+- **The recording**: while the engine plays, the Spectrogram records what an audio node (or the
+  mix of every output) plays. The Modules and Loudness panes work on it.
+- **The clip**: an audio file you open (WAV, AIFF, FLAC, MP3, Ogg, Opus, AAC and others, mixed to
+  mono, up to ten minutes) or the built-in **Demo clip**. The Notes and Layers panes work on it.
+
+### Spectrogram
+
+The main view: the recording as a scrolling spectrogram, with time and frequency axes and a
+readout under the pointer.
+
+- **Source**: **All outputs** or one audio node.
+- **Scale**: Linear, Logarithmic, ERB, Mel or MIDI. **FFT size**, **Brightness**, **Contrast**,
+  **Range** and **Window** (1 to 60 seconds) set the picture. **Follow** keeps the newest sound
+  at the right edge.
+- Scroll to move along the recording, Ctrl+scroll to widen or narrow the window, right-drag to
+  pan, double-click to follow again.
+- **Select**: drag a time and frequency box. The bar above shows its range, **Fade in** and **Fade
+  out**, and a **Name**. **Save Selection** keeps it (in the app's settings folder), **Saved
+  selections** loads one, **Select Similar** finds the events that look like it, **Deselect** or
+  Esc clears.
+- **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
+  same.
+
+Limits: the recording stops at two minutes (**Recording stopped at two minutes**). It lives only
+while the app runs: it is not saved with the document and cannot be written to a file, except
+through **Send Back** when a host opened the file.
+
+### Modules
+
+Edit modules for the spectrogram selection:
+
+| Module | Does |
+|---|---|
+| Gain | Turns the selection up or down (−48 to +48 dB) |
+| Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
+| Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+
+**Search** filters the modules. **Bypass**, **Listen to removed** and **Loop** choose what the
+preview shows: the selection as it was, exactly what the module takes away, or the result.
+**Apply** replaces the selection with the result; **Undo Edit** takes it back. **Preset**,
+**Save Preset** and **Delete Preset** keep settings per module (in the app's settings folder).
+Alt+1 … Alt+9 load the first nine presets; Alt+Shift+1 … 9 (or Shift-click) load and apply.
+
+Limits: the preview is drawn as a spectrogram, not played: despite the "Hear …" tooltips you
+cannot listen to it yet.
+
+### Loudness
+
+Reads the recording to a delivery **Standard**: EBU R128 broadcast (−23 LUFS), ATSC A/85
+broadcast (−24 LUFS), Music streaming (−14 LUFS) or Podcast (−16 LUFS). It shows **Momentary**,
+**Short-term**, **Integrated**, **Loudness range**, **True peak** and **Sample peak**, whether the
+programme is within the standard's tolerance and under its true-peak limit, and the loudness of
+the current **Selection**. **Reset** starts the programme measurement again from now.
+
+### Notes
+
+Note objects on a pitch grid. Type a **Clip file** path and **Open clip**, or use **Demo clip**,
+then **Detect notes** (it runs in the background; **Cancel** stops it).
+
+- Click a note, or Tab to the canvas and use Left and Right, to select it.
+- Up and Down move its pitch a semitone (with Shift, ten cents). **S** splits it in the middle,
+  **J** joins it with the next note, **R** rejects or restores it, **O** says it was heard an
+  octave too high and Shift+O an octave too low. The same commands are buttons under the canvas:
+  **Split**, **Join with next**, **Reject note** or **Restore note**, **Heard an octave high**,
+  **Heard an octave low**.
+- The note's edit as sliders: **Pitch (semitones)**, **Drift**, **Vibrato**, **Formant
+  (semitones)**, **Level (dB)**, **Time move (s)**, **Length** and **Sibilants (dB)**.
+- **Correct pitch to key** (major or minor) or **Correct pitch to semitones** for every note.
+- **Export MIDI** writes the notes beside the clip as a `.mid` file (or `notes.mid`).
+- **Render edits** renders the clip with the edits; **Undo note edit** and **Redo note edit** step
+  through the note edits.
+
+Limits: the clip is not heard in the app, and the rendered edits are neither played nor written
+to a file there; use `weavecraft-cli spectral notes … --wav out.wav` to write them. Note edits
+are not part of the document or its undo history.
+
+### Layers
+
+The clip's stems as lanes under one spectrogram of the source, each with **Mute** and **Solo**, a
+**Mix** lane, and a line saying how closely the stems sum back to the source.
+
+- **Split into**: Song: vocals, drums, bass, other; Drums: seven stems; Dialogue, music and
+  effects; Harmonic and percussive. Then **Separate**. The status says which method did it.
+- **Isolate dialogue** with a **Dialogue isolation strength** splits the clip into dialogue and
+  background.
+
+Every preset separates by signal processing. Only the Song preset has an AI model in this build,
+**AI Stem Separation**, which is research-only and in practice cannot be enabled yet (see
+[AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
+models that are not in the catalogue, so they always use signal processing.
+
+Limits: stems are shown, not heard or written; mute and solo change the drawing and the Mix lane
+only. Use `weavecraft-cli spectral separate` to write stems to files.
+
+### Editing for a host
+
+Another program can open a sound in WeaveCraft and take it back:
+
+```
+weavecraft --edit take.wav --at 12.5 --notify 127.0.0.1:9000 --result take-edited.wav
+```
+
+WeaveCraft opens the file in the Spectral workspace at that time and tells the host on the
+loopback address when it is up. **Send Back** (in the Spectrogram bar, or **File ▸ Send Back to
+Host**) writes the edited sound (to `--result`, or beside the file) and tells the host. Only
+`127.0.0.1` addresses are meant for `--notify`.
+
+### More clip tools on the command line
+
+These run only through `weavecraft-cli spectral` (see [The command line](#the-command-line)):
+`diagnose` (finds problems and proposes a chain of fixes), `declip`, `inpaint` (fills a gap),
+`align` (fits a dub's timing to a guide), `double` (a doubled voice), `eq-match` (matches a
+reference's spectrum), `loudness` (to a target) and `transcript`. `transcript` needs a speech
+model, and none is in this build, so it always reports that.
+
+## The Track workspace
+
+Point, plane and mesh tracking, mattes, and camera solving, as nodes in the graph. The workspace's
+pane shows what the graph makes.
+
+### Footage
+
+The main view: the last frame of the **Texture Out** node, with every track in the graph drawn over
+it (feature tracks, plane corners, mesh vertices, roto shapes and the solved 3D points). **Show
+tracks** turns the overlay on and off. With a **Camera Solve** node it reports **Collecting the
+shot for the solve…**, then **Solved: … px average error** or **Solve failed: …**.
+
+**Export cameras** writes the solved cameras and points as a COLMAP text model in a folder next
+to the document, for training splats elsewhere. Save the document first.
+
+### Tracks
+
+The error browser. It reads the graph's **Track Error Browser** node (**Add Track Error Browser**
+adds one when there is none) and lists the tracks worst first, with **{n} tracks, {bad} above the
+limit** and a graph of the chosen track's error over time against the limit. Fix or drop a bad
+track in the graph; the node's tracks output can leave the bad ones out.
+
+### Working with the Track nodes
+
+A typical chain: a picture source → **Tracking Prep** → a tracker (**Point Tracker**, **Auto
+Track**, **Plane Tracker**, **Mesh Warp Tracker**, **Face Tracker**) → **Track Error Browser** →
+**Camera Solve**, **Stabilise**, **Corner Pin** or **Track Overlay** → **Texture Out**. The
+trackers' outputs are also control values (position, motion, angle, scale), so a track can play
+a sound, as the `track` template shows. The full list is under
+[Track](#track-21-nodes).
+
+For printed markers, `weavecraft-cli marker <id> marker.png` writes one of 32 square markers for
+the **Marker Finder** node.
+
+Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit codes in
+[The command line](#the-command-line)), and `weavecraft-cli track <frames-dir> --out <dir>` to
+track and solve a folder of frames into a COLMAP model.
+
+Limits: the app has no node that reads a video file or an image sequence, so in the app you track
+the graph's own pictures or a camera through **Live Camera In**. To solve a recorded shot, use
+`weavecraft-cli track <frames-dir> --out <dir>`. There is no export to 3D packages beyond the
+COLMAP text model.
+
+## The Foley workspace
+
+Procedural and physically modelled sound.
+
+### Sound Models
+
+The main view: the transport, one button per Foley model (**Impact**, **Footsteps**, **Wind**,
+**Rain**) that adds it to the graph, and the live picture. Drive the models with triggers (a
+**Metronome**, the **Bouncing Ball**'s contacts) and shape them in the Inspector.
+
+### Variations
+
+Batch variations of the patch into named, tagged WAV files for a sound library. Set the **Name**,
+the number of takes, **Length (s)**, **Variation amount**, **Seed** and **Folder**; under **Name
+and tag for sound libraries**, **Category**, **Subcategory**, **Creator** and **Source**. **Render
+Variations** renders in the background; each take's peak is listed. The same plan always gives
+the same files.
+
+### Picture
+
+Plays a folder of numbered pictures in time with the transport, to make sound to picture. Type a
+**Picture folder** and **Add Picture**; it shows **Frame … of … at … fps**. The folder is kept as
+a media reference in the document, so **Package Project…** carries it.
+
+### Foley by example
+
+From the command line, `weavecraft-cli foley match <recording>` ranks the Foley models and named
+patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
+fits the closest one's parameters and level and saves the patch. These are not in the app yet.
+
+Limits: four models (impact, footsteps, wind, rain) and two physics sources; the material and
+object editors are not built.
+
+## The Splat workspace
+
+Gaussian splat scenes: view, select, edit, measure, place and export, and train splats from
+photos.
+
+### Splat View
+
+Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, type its path and
+**Open Splat File**, or **Use Sample Scene**. `--splat <FILE>` opens one at start.
+
+- **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
+  (click to pick a splat, drag to box-select; Shift adds, Ctrl removes), **Measure Tool** (click
+  points for distances, and the angle at three), **Note Tool** (click to pin the note text to a
+  point). **Frame All** or double-click frames the scene.
+- **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
+  **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
+  **Bounding box**, **Camera poses** and **Tint selection**.
+- **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
+  the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
+
+### Selection
+
+The panel beside the view, in sections:
+
+- **Objects**: show, hide and pick the object to **Work on**, with counts of hidden and locked
+  splats.
+- **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
+  (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
+  **Larger than**).
+- **Edit Selection**: **Hide Selection**, **Lock Selection**, **Show All Hidden**, **Unlock
+  All**, **Split Selection** (into its own object), **Duplicate Selection**, **Delete Selection**,
+  **Undo Edit**, **Redo Edit**.
+- **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
+  selection's centre; each splat and its view-dependent colour turn with it).
+- **Measure and Notes**: the picked points, **Clear Measurement**, **Note text**, the notes, and
+  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour).
+- **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
+  **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
+  **Longitude** and **Height** with **Set Location**.
+- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply` or `.spz`;
+  **Selected splats only** limits it), **Export Collision Voxels** (a `.wcvx` file of solid cells
+  and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web
+  Viewer** (one HTML file that shows the scene in a browser).
+
+Limits: the viewer draws with the processor reference renderer, at most 720 pixels on the long
+side, so it is not smooth on large scenes; the graphics-card renderer is used by the **Render
+Splats** node, not by this view. The scene and its edits are not saved with the document; export
+the scene to keep them.
+
+### Capture
+
+Photos or video frames to trained splats. Type a **Photo folder**; tick **Frames from a video**
+for frames from one moving camera. Choose **Pose quality** (**Fast**, **Balanced**,
+**Accurate**), **Iterations**, **Background** (**Black**, **White**, **Learned**, **Sky**),
+**Even out exposure between photos**, **Remove lens vignetting**, **Densify** (**Clone and
+split** or **Relocate**) and the **Splat budget** (it can change while training). **Pose and
+train** finds features, matches the photos and solves the cameras, leaves out blurred or repeated
+photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
+control it; the preview turns when dragged and shows the loss and the splat count.
+
+Limits: the trained splats stay in the preview. They cannot be saved or sent to the Splat View
+yet, and `weavecraft-cli splat-train` also writes only a check picture. Use the Capture panel to
+judge a capture, not to make a scene you keep.
+
+### 4D splat clips
+
+Splat clips over time (`.4dgs`) are handled on the command line only:
+`weavecraft-cli splat4d info|render|edit|simplify|mix`.
+
+## Node families
+
+`weavecraft-cli nodes [family]` lists every node type as JSON, with its ports and parameters and
+their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`, `texture`,
+`geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
+the same list. Below, each family's nodes as the app names them.
+
+### Audio (9 nodes)
+
+| Node | Does |
+|---|---|
+| Oscillator | A band-limited oscillator; its frequency follows the freq input when connected |
+| Noise | White or pink noise |
+| Gain | Scales a signal; the gain input multiplies the parameter |
+| Mixer | Sums four signals, each with its own level |
+| Filter | A resonant filter whose cutoff can be modulated |
+| Echo | A feedback delay of up to two seconds |
+| Level | Follows a signal's loudness (RMS and peak) as control values |
+| Audio Out | The document's audio output; several outputs are summed |
+| Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
+
+### Effects (42 nodes)
+
+Every mono-usable audio effect the Craft suite shares is a node (`fx.<id>`), with the effect's own
+parameters: Parametric Equalizer, Parametric Equalizer (full), Simple 3-Band EQ, Graphic Equalizer
+(10, 20 and 30 Bands), Notch Filter, Scientific Filter, FFT Filter, Enhance Speech; Compressor,
+Expander / Gate, Hard Limiter, Maximizer, Dynamics, Multiband Compressor, Tube-modeled Compressor;
+Delay, Analog Delay, Multitap Delay, Reverb, Convolution Reverb; Chorus/Flanger, Flanger, Phaser,
+Ring Modulator, Tremolo, Vibrato; Amplify, Invert; DeHum, DeNoise, Noise Suppression, DeEsser,
+DeReverb, Automatic Click Remover; Pitch Shifter, Voice Pitch, Voice Formant; Distortion,
+Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration and pitch effects
+are listed first in the Spectral workspace. Effects that need several channels, only measure, or
+make sound on their own are left out of the library.
+
+### Control (7 nodes)
+
+| Node | Does |
+|---|---|
+| Value | A constant you can set, map and automate |
+| LFO | A low-frequency oscillator: offset plus depth times the wave |
+| Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
+| Map Range | Maps a value from one range to another |
+| Math | Combines two values; each input falls back to its parameter |
+| Smooth | Glides towards its input |
+| Note to Hz | Converts a MIDI note number to a frequency |
+
+### Events (4 nodes)
+
+| Node | Does |
+|---|---|
+| Metronome | Triggers on every beat division, in time with the transport |
+| Counter | Counts triggers and wraps at its length |
+| Random | A new random value on every trigger |
+| Step Sequencer | Steps through up to eight notes, one per trigger |
+
+### MIDI (2 nodes)
+
+| Node | Does |
+|---|---|
+| Poly Synth | An eight-voice synthesizer played by MIDI notes |
+| Notes | Turns triggers into MIDI notes at the pitch on its note input |
+
+MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
+[MIDI and OSC](#midi-and-osc)).
+
+### Texture (12 nodes)
+
+| Node | Does |
+|---|---|
+| Solid Colour | A texture of one colour |
+| Gradient | A two-colour ramp: horizontal, vertical or radial |
+| Noise | Animated fractal value noise |
+| Circle | A soft-edged circle; its radius and position can follow control inputs |
+| Blend | Composites b over a with a blend mode and amount |
+| Transform | Moves, scales and rotates a texture |
+| Levels | Brightness, contrast, saturation and hue |
+| Feedback | Mixes each frame with the last one, moved and faded: trails and tunnels |
+| Scope | Draws the latest audio block as a waveform |
+| Spectrum View | Draws a spectrum as bars on a log frequency axis |
+| Texture Out | The document's video output |
+| Live Camera In | Pictures from one of eight live video sources (a webcam or USB camera), newest frame each tick; the last frame holds; can mirror |
+
+Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
+there is no shader node.
+
+### Geometry (5 nodes)
+
+| Node | Does |
+|---|---|
+| Grid | A flat grid of points |
+| Sphere | Points spread evenly over a sphere |
+| Transform 3D | Rotates, scales and moves points; the spin input turns them about Y |
+| Displace | Pushes points along their direction from the origin by animated noise |
+| Render Points | Draws points through a perspective camera |
+
+### Splat (6 nodes)
+
+| Node | Does |
+|---|---|
+| Splat Cloud | A cloud of coloured Gaussians in a sphere, for testing and looks |
+| Points to Splats | One round Gaussian per point, in the point's colour |
+| Splat Transform | Rotates, scales and moves splats, turning each Gaussian with them |
+| Splat Crop | Keeps the splats inside (or outside) a box |
+| Remove Floaters | Drops faint, oversized and far-away splats |
+| Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
+
+Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
+View.
+
+### Spectral (8 nodes)
+
+| Node | Does |
+|---|---|
+| Analyse | The signal's spectrum, for viewers and spectral control, and its brightness |
+| Spectral Gate | Turns down every frequency bin below a threshold: broadband noise reduction |
+| Spectral Freeze | Holds the spectrum while frozen and resynthesises it as an endless pad |
+| Pitch Detect | Follows the pitch of a monophonic signal and how clear it is |
+| Delta (Removed Sound) | Plays exactly what a process took away: the sound before it minus the sound after it |
+| Live Denoise | Removes steady background noise from live input as it plays |
+| Live Dialogue | Keeps the voice in live input and turns the background around it down |
+| Live Split | Splits live input into its sustained (harmonic) and struck (percussive) parts |
+
+### Track (21 nodes)
+
+| Node | Does |
+|---|---|
+| Find Features | Finds the strongest corners in a frame |
+| Point Tracker | Follows one point from frame to frame by matching the patch around it |
+| Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again |
+| Plane Tracker | Follows a flat region through perspective motion; regions wired to Front are ignored, so planes can be layered |
+| Mesh Warp Tracker | Follows a bending or stretching surface (cloth, skin, paper) with a mesh of vertices |
+| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it |
+| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them |
+| Corner Pin | Puts an image onto four tracked corners over the frame |
+| Track Overlay | Draws tracks over a frame |
+| Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
+| Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
+| Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
+| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
+| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage |
+| Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
+| Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
+| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
+| Clean Plate | Builds a clean plate from the frames, leaving out what the matte covers, and paints it over the matte |
+| Matte to Shapes | Refines a matte's edges and traces it into editable Bézier shapes; a plane track makes them follow |
+| Prompted Cut-out | Cuts out the region around a point by its colour (no model needed): a point on the subject, one on the background and a box |
+| Matte Layers | Gathers up to four mattes into coloured layers, ready to export as one multi-layer EXR |
+
+**AI Select** (in the AI family) is also opened first in the Track workspace's Browser (see
+[AI](#ai)).
+
+### Physics (2 nodes)
+
+| Node | Does |
+|---|---|
+| Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
+| Particles | Emits particles that fly, fall and fade |
+
+### Foley (4 nodes)
+
+| Node | Does |
+|---|---|
+| Impact | A struck object of wood, metal, glass or stone; each trigger hits it as hard as its value |
+| Footsteps | Heel-and-toe steps on a surface, one per trigger |
+| Wind | Wind with gusts |
+| Rain | Raindrops over a soft hiss |
+
+### Data (2 nodes)
+
+| Node | Does |
+|---|---|
+| Value to Text | Shows a control value as text |
+| Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
+
+### AI (3 nodes)
+
+**AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
+
+## AI
+
+WeaveCraft runs AI models on your own machine. It ships no model weights: each model downloads
+only when you ask, after you agree to it. In the app every AI feature is called "AI …".
+
+### The AI nodes
+
+AI nodes run on the AI clock: when their input changes they hand a job to the model and carry on;
+the result arrives later and is held until the next one. They never hold up the sound or the
+picture. An offline render waits for each result, so it is complete. A missing model, a licence
+not accepted or a failed job is the node's problem mark, never a quiet fallback.
+
+| Node | Model choice | Does | Parameters |
+|---|---|---|---|
+| AI Depth | AI Depth | How near each pixel is, as a grey picture | **Detail (px)**, **Show** (Near is bright or Near is dark), **At most every (s)** |
+| AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
+| AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
+
+Limits: the only image model makes 256 × 256 pictures of cats with no text prompt; the **Text**
+node's text is not read by any AI node yet. AI Select works on single pictures; it does not
+follow an object through a shot by itself (wire tracked points to follow one).
+
+### The model catalogue
+
+| Id | Shown as | Family | Licence | Download |
+|---|---|---|---|---|
+| `depth-small` | AI Depth | Depth | Apache-2.0 | 99 MB |
+| `select-fast` | AI Select (fast) | Segmentation | Apache-2.0 | 112 MB |
+| `select` | AI Select | Segmentation | Apache-2.0 | 375 MB |
+| `image-cats` | AI Image (cats) | Image generation | Apache-2.0 | 455 MB |
+| `sep-song4` | AI Stem Separation | Audio and music | research only · LicenseRef-Unclear-Weights | 85 MB |
+
+[models.md](models.md) has each model's source, pinned revision, SHA-256 and paper.
+
+### Agreement and licences
+
+- **Every download needs your agreement** to that model, once. The agreement is kept in the model
+  folder (`consent.json`), one per model.
+- **Restricted models** are those whose weight licence is outside the suite's allowlist or limits
+  use (non-commercial, research-only, use-based or custom terms). They are listed with their
+  licence label, link and key restrictions, and download only after you accept that licence for
+  that model in the app; the acceptance is recorded with who, when and the licence version
+  (`model-licences.json` in the settings folder). The command line and the MCP server never
+  accept a licence for you.
+- Models whose host requires an account are not offered.
+- Every file is pinned by URL and SHA-256, checked after the download and again before each load.
+
+Models live in `$WEAVECRAFT_MODELS`, or else in the data folder's `WeaveCraft/models`. They run
+on any graphics card through wgpu, or on the processor when no card answers;
+`WEAVECRAFT_AI_DEVICE=cpu` forces the processor.
+
+### Models Needed
+
+When a document uses models that are not ready on this machine, the **Models Needed** window opens
+(once per document; **File ▸ Check Models…** opens it again). It lists each model once with its
+size or why it cannot run (**no model folder**, **licence not accepted**, **no engine in this
+build**, **not offered: …**), its licence and its source. **Nothing is downloaded until you say
+so.** **Download (… MB)** fetches the missing files in the background and records your agreement;
+**Cancel** stops it (a later download resumes); **Not Now** closes the window.
+
+### On the command line
+
+```
+weavecraft-cli models                       # every model and its status, as JSON
+weavecraft-cli models song.weave            # the models a document needs
+weavecraft-cli models get depth-small --agree
+weavecraft-cli models remove depth-small    # delete the files and withdraw the agreement
+weavecraft-cli check-models song.weave      # what the document needs and lacks; never downloads
+```
+
+`models get` without `--agree` says the size and licence and stops. For a restricted model it
+refuses and says to accept the licence in the app first. A status is one of `ready`, `needs
+agreement`, `not downloaded`, `licence not accepted`, `no model folder`, `no engine in this
+build` or a refusal.
+
+### AI Stem Separation (research only)
+
+**AI Stem Separation** splits a song into vocals, drums, bass and other. Its card reads:
+"research use only; the weights' licence is unclear (their training data included research-only
+sets)". The code it implements is MIT, but the weights' licence is unclear, so WeaveCraft treats
+the model as **research use only**: it is a restricted model, listed with its licence link, and
+it downloads only after you accept that licence for this model. Nothing is bundled. Without it,
+separation uses signal processing.
+
+Limits: this build has no place in the app to accept a restricted licence. The messages that say
+"accept it in AI Models" point to a window that is not there yet, and `models get sep-song4
+--agree` refuses. So AI Stem Separation cannot be enabled in 0.1.0, and the Song preset always
+separates by signal processing.
+
+### AI in the Spectral tools
+
+The Spectral clip tools ask for a model by name and say when they fall back to signal processing.
+In this build only the Song preset has a model card. Dialogue isolation, inpainting and the drum
+and dialogue presets name models that are not in the catalogue, so they always use signal
+processing, and `spectral transcript` (which has no signal-processing method) always reports
+that no speech model is available.
+
+## Live input devices
+
+### Audio
+
+The **Devices** pane (in the Live workspace, under the graph):
+
+- **Output device** (or **System default**), **Live input** on or off, **Input device**, **Input
+  channels** (1 to 64) and **Buffer (frames)** (64 to 2048; 256 when the document names none).
+  The choices are greyed while audio runs.
+- **Start audio** plays the document on the output device and feeds its **Live Audio In** nodes;
+  **Stop audio** stops it. **Refresh devices** lists the devices and cameras again.
+- While it runs: the sample rate and the **latency (input buffer, engine ring and output buffer)**
+  in milliseconds, the counts of **dropouts**, **input overruns** and **late blocks** with the
+  load (in the warning colour once there is a dropout or a late block), and level meters for the
+  input and the output.
+
+The device choices are the document's (one undo step, **Change Devices**), so a saved show opens
+on the same hardware. With a Live Audio In node in the graph and **Live input** off, the pane
+warns that those nodes are silent. A **Live Audio In** node takes one channel, a pair summed to
+mono, or every channel mixed; **Gain (dB)**; **Monitor** on to hear the input directly.
+
+Latency is the sum of the input buffer, the engine's ring (two blocks ahead of the device by
+default) and the output buffer. A smaller buffer lowers it and raises the risk of dropouts.
+
+### Cameras
+
+The **Cameras** part of the Devices pane works on one of eight live video **Source**s at a time:
+pick a **Camera** (or **None**) and its **Size, rate and format** (or **Fastest**), then **Start
+camera**. While it runs it shows the mode and the counts of frames, dropped and unreadable frames.
+A **Live Camera In** node shows the source its **Source** parameter names. Webcams and USB (UVC)
+cameras work through the platform's camera interface (Video4Linux, Media Foundation,
+AVFoundation), in MJPEG, YUYV, NV12, grey, RGB or BGR.
+
+### When a device vanishes
+
+The device list is refreshed every two seconds, so a plugged-in device appears. When an audio
+device or a camera goes away, the graph keeps running: the status bar says **An audio device went
+away; the show keeps running and reconnects when it is back.** (or the same for a camera), the
+pane shows **Waiting for the audio device to come back; the graph keeps running.**, and the
+device is reopened with its saved settings as soon as it is back. A device saved in the document
+but not connected shows as "(not connected)".
+
+### MIDI and OSC
+
+Limits: there is no MIDI device input or output and no OSC yet. MIDI exists inside the graph (the
+Notes and Poly Synth nodes) and as a file export from the Spectral Notes pane. Capture cards with
+embedded audio, network streams, screen capture and files as live sources are planned
+([live-input-plan.md](live-input-plan.md)).
+
+### On the command line
+
+```
+weavecraft-cli devices                      # audio devices as JSON
+weavecraft-cli cameras --modes              # cameras and the modes each offers
+weavecraft-cli live show.weave --seconds 60 --buffer 128 --inputs 2
+weavecraft-cli live-bench --block 128 --seconds 2
+```
+
+- `devices` lists each device's id, name, input and output channels, whether it is the default
+  and its sample rates.
+- `cameras` lists the cameras; `--modes` opens each briefly to list its sizes, rates and formats.
+- `live` plays a document on the audio devices (`--output` and `--input` by id; the system
+  default otherwise), with live input, for `--seconds` (10 by default, up to a day). It prints
+  the devices, sample rate and latency, then one JSON status line a second (dropouts, overruns,
+  late blocks, load, peaks). It exits with 4 when the device ran dry (any dropout) and with 1 when
+  the device went away. It does not read the document's saved device choices and does not feed
+  cameras.
+- `live-bench` runs every audio node that takes audio on live input and reports what each costs
+  per block against the block's time, as JSON. Results are recorded in
+  [performance.md](performance.md).
+
+## The command line
+
+`weavecraft-cli` works on documents without a window. Unless a command lists its own exit codes,
+it exits with 0 on success and 1 on an error, with the error on standard error. JSON goes to
+standard output.
+
+| Command | Does |
+|---|---|
+| `new <file.weave> [--title T] [--template ID]` | Create an empty document, or one from a template |
+| `templates` | List the templates as JSON |
+| `nodes [family]` | List the node types as JSON |
+| `info <file.weave>` | The document's title, workspace, transport and node and wire counts |
+| `run <file.weave> <commands.jsonl> [--out F]` | Apply engine commands, one JSON object per line, then save |
+| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame |
+| `extract <render.png\|wav> <out.weave>` | Restore the graph a render carries |
+| `variations <file.weave> --dir D …` | Batch-render named, tagged variations |
+| `package <file.weave> <out.zip>` | A project and its media in one zip |
+| `unpackage <package.zip> <dir>` | Unpack a package; prints the project's path |
+| `check-models <file.weave>` | Which models the document needs and lacks |
+| `models …` | The AI models (see [AI](#ai)) |
+| `headless <file.weave> …` | Run with no window, with JSON status lines |
+| `track <file.weave>… …` | Track documents headless |
+| `track <frames-dir> --out <dir> …` | Track and solve a folder of frames |
+| `marker <id> <out.png>` | Write printable marker 0 to 31 |
+| `devices`, `cameras [--modes]`, `live …`, `live-bench …` | Devices (see [Live input devices](#live-input-devices)) |
+| `foley match …`, `foley fit …` | Foley by example |
+| `spectral <tool> …` | The Spectral clip tools |
+| `splat4d info\|render\|edit\|simplify\|mix …` | 4D splat clips |
+| `splat-train <folder> …` | Pose photos and train splats |
+| `mcp --automation-read-root R --automation-write-root W [file.weave]` | The MCP server (see [The MCP server](#the-mcp-server)) |
+
+### Documents
+
+```
+weavecraft-cli new set.weave --template synth --title "Opening set"
+weavecraft-cli info set.weave
+weavecraft-cli run set.weave edits.jsonl --out set-2.weave
+weavecraft-cli render set.weave --seconds 8 --wav set.wav --png set.png
+weavecraft-cli extract set.wav restored.weave
+weavecraft-cli package set.weave set.zip
+weavecraft-cli unpackage set.zip unpacked/
+```
+
+A command file for `run` holds one engine command per line, such as
+`{"cmd":"set_param","id":0,"key":"freq","value":440}`; blank lines and lines starting with `#`
+are skipped. The first refused command stops the run, names its line, and nothing is saved. The
+MCP `commands` tool lists every command with an example.
+
+### Variations
+
+```
+weavecraft-cli variations hit.weave --dir takes --count 8 --seconds 1.5 --spread 0.3 \
+    --name "steel hit" --category IMPACT --subcategory METAL --creator Me
+```
+
+Defaults: 4 takes of 2 seconds, seed 1, spread 0.25. `--plain` leaves out the sound-library names
+and metadata; `--peak` sets a peak limit; `--source` the source tag.
+
+### Headless runs
+
+```
+weavecraft-cli headless install.weave --realtime --stop-file /tmp/stop --reload --status-every 5
+weavecraft-cli headless test.weave --seconds 30 --strict --wav out.wav
+```
+
+Without `--seconds`, `--realtime` or `--stop-file` it runs 10 seconds. `--realtime` keeps to the
+wall clock (a service); without it the run goes as fast as it can. `--reload` watches the file and
+applies edits to the running graph, keeping each node's state; a file that does not load is
+reported and the old graph stays. Sound goes to the `--wav` file, not to a device (use `live` for
+that).
+
+| Exit code | Meaning |
+|---|---|
+| 0 | ran |
+| 2 | the document or the options are wrong |
+| 3 | `--strict` and a node was in trouble |
+| 4 | `--strict` and a block took longer than it plays for |
+
+### Tracking
+
+```
+weavecraft-cli track shots/*.weave --seconds 10 --max-bad 2 --report tracking.json
+weavecraft-cli track shot.weave --exr mattes.exr --stmap stmap.exr
+weavecraft-cli track frames/ --out solve/ --fov 50 --features 400 --distortion --max-error 2
+weavecraft-cli marker 7 marker-7.png
+```
+
+With documents, each runs for `--seconds` (default 4) and its Track Error Browser nodes report.
+`--exr` writes the Matte Layers node's layers as one multi-layer EXR, `--stmap` the first Lens
+Distortion node's ST-map; both need one document. With several documents the exit code is the
+highest one any gave. [batch-tracking.md](batch-tracking.md) has the details.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | tracked; no more bad tracks than `--max-bad` (default 0) |
+| 1 | a file could not be read, an output could not be written, or the arguments were wrong |
+| 3 | more bad tracks than `--max-bad` |
+| 4 | nothing was tracked: no Track Error Browser node, or it saw no tracks |
+| 5 | the graph reported warnings and `--strict` was given |
+
+With a folder of frames, `track` follows features through the frames, solves the camera and
+writes the cameras as a COLMAP text model to `--out`; it exits with 0 when the camera solved and
+1 otherwise.
+
+### Foley by example
+
+```
+weavecraft-cli foley match door.wav --top 5
+weavecraft-cli foley fit door.wav --out door-fitted.weave
+weavecraft-cli foley fit door.wav --start "metal plate"
+```
+
+Recordings up to 512 MB are read, mixed to mono.
+
+### Spectral clip tools
+
+`weavecraft-cli spectral help` prints them all:
+
+```
+weavecraft-cli spectral notes vocal.wav --ops edits.jsonl --json notes.json --midi notes.mid --wav tuned.wav
+weavecraft-cli spectral separate song.wav --preset song --out stems/
+weavecraft-cli spectral isolate interview.wav --out dialogue.wav --background bed.wav --strength 0.8
+weavecraft-cli spectral transcript interview.wav --srt interview.srt
+weavecraft-cli spectral diagnose take.wav
+weavecraft-cli spectral declip take.wav --out fixed.wav
+weavecraft-cli spectral inpaint take.wav --from 3.20 --to 3.45 --out filled.wav
+weavecraft-cli spectral align guide.wav dub.wav --out aligned.wav --tightness 0.7
+weavecraft-cli spectral double vocal.wav --out double.wav --amount 1
+weavecraft-cli spectral eq-match reference.wav take.wav --out matched.wav --amount 0.8
+weavecraft-cli spectral loudness mix.wav --target -14 --ceiling -1 --out mastered.wav
+```
+
+`separate` presets are `song`, `drums`, `dialogue` and `harmonic_percussive`; the stems sum back to
+the source. `transcript` needs a speech model, which this build does not have (see
+[AI in the Spectral tools](#ai-in-the-spectral-tools)).
+
+### Splats
+
+```
+weavecraft-cli splat-train photos/ --preset balanced --iterations 7000 --budget 500000 --png check.png
+weavecraft-cli splat-train clip-frames/ --video --background sky --exposure --vignette
+weavecraft-cli splat4d info clip.4dgs
+weavecraft-cli splat4d render clip.4dgs --png t2.png --time 2 --orbit 30
+weavecraft-cli splat4d edit clip.4dgs --out cut.4dgs --trim 1 4 --speed 0.5
+weavecraft-cli splat4d simplify clip.4dgs --out small.4dgs --ratio 0.5
+weavecraft-cli splat4d mix clip.4dgs --wav clip.wav --seconds 10
+```
+
+`splat-train` prints progress as JSON lines; other options are `--strategy adaptive|relocate`,
+`--background black|white|learned|sky`, `--max-side N` and `--cpu`. Limit: it writes only the
+`--png` check picture (the first photo's view of the result beside the photo), not the trained
+splats.
+
+## The MCP server
+
+`weavecraft-cli mcp` is a Model Context Protocol server on standard input and output, for agent
+clients. Its tools drive the same document and commands as the app, so an agent's edits land in
+the same undo history.
+
+```
+weavecraft-cli mcp --automation-read-root ~/weave/in --automation-write-root ~/weave/out ~/weave/in/set.weave
+```
+
+- **It refuses to start without both roots**, and both must be existing folders.
+- **Every tool that reads or writes a file refuses paths outside them.** Paths are resolved first
+  (relative paths, `..` and symbolic links), so they cannot leave a root. Files are read from the
+  read root or the write root and written only to the write root. This covers opening, saving,
+  rendering, variations, packaging (and every media file a package would copy) and the splat
+  tools' files. The document named on the command line must be inside a root too.
+- Without a document it starts on an empty, untitled one.
+
+| Tool | Does |
+|---|---|
+| `document` | The open document as JSON |
+| `describe` | The graph at a glance: nodes, parameters, where each input comes from, macros, snapshots and bookmarks |
+| `node_types` | The node types with ports and parameter ranges |
+| `templates`, `new_from_template` | The templates; replace the document with one (unsaved) |
+| `add_node` | Add a node of a registered type; returns its id |
+| `set_param`, `connect`, `disconnect`, `remove_node`, `move_node` | Edit the graph (one undo step each) |
+| `apply` | Apply any engine command |
+| `commands` | Every engine command with an example |
+| `undo`, `redo`, `history` | The undo history |
+| `render` | Run the graph offline (up to 60 s) and report peak, RMS, frames and warnings; optionally write WAV and PNG |
+| `probe` | Run a few seconds and read every node output (value, lowest, highest), with the nodes in trouble |
+| `profile` | Run a few seconds and report each node's cost per tick and the engine's budget used |
+| `variations` | Render named, tagged variations into a folder |
+| `package` | Write the document, its media and a manifest to a zip |
+| `check_models` | Which models the document needs and lacks; never downloads |
+| `open_file` | Replace the document with a `.weave` file or the graph a render carries |
+| `save` | Save the document, to a path or its own file |
+| `splat_open` | Open a PLY, compressed PLY or SPZ file as the working splat scene |
+| `splat_info` | The scene's objects, bounds, cameras and edit history |
+| `splat_select` | Select splats of one object by shape (replace, add or remove) |
+| `splat_transform` | Rotate, scale and move the selected splats about their centre |
+| `splat_apply` | Any splat command: select, transform, delete, hide, lock, split, duplicate, remove_object, set_visible, rename, set_opacity, add_camera, remove_camera |
+| `splat_undo`, `splat_redo` | The splat edit history |
+| `splat_export` | Write the drawn splats, or the selection, to .ply, .compressed.ply or .spz |
+| `splat_measure` | Distance, path length and angle for given points |
+| `splat_collision` | Write collision voxels (.wcvx) |
+| `splat_web` | Write a standalone web viewer page |
+| `splat_render` | Render the scene to a PNG from an orbit camera |
+
+The server also answers `splat_sample` (load the sample scene), though it is not in its tool
+list.
+
+Limits: the server works on its own copy of a document; it does not connect to an open window, so
+an agent and a person cannot edit the same running graph yet. It has no tools for the Spectral
+clip tools, tracking, devices or downloading models, and it never accepts a model licence.
+
+## Known limits
+
+What 0.1.0 does not do yet, or does only in part. Each is also stated where it applies.
+
+**Files and the window**
+
+- No Save As in the app: a new document, a template or a restored render can be saved only after
+  `weavecraft-cli new` made its file (or through the MCP `save` tool). Closing does not ask about
+  unsaved changes. Dialogs take typed paths; there is no file browser.
+- Panel arrangements are not saved between launches; a closed pane comes back only with **Reset
+  Panels**. There is no shortcut editor, and the interface is in English only.
+- The **Perform** pane is empty. There are no mapped or full-screen outputs and no clip timeline.
+
+**Engine and nodes**
+
+- Texture, geometry and the Splat View draw on the processor; there is no shader node.
+- No node reads a video file, an image sequence or a splat file into the graph.
+
+**Live input**
+
+- No MIDI devices and no OSC. Capture cards, network streams, screen capture and files as live
+  sources are planned, not built.
+- `weavecraft-cli live` plays audio only, uses the devices given on its command line rather than
+  the document's, and does not feed cameras. `headless` writes sound to files, not to a device.
+- The 30-minute no-dropout run on a device has not been recorded yet
+  ([performance.md](performance.md)).
+
+**Spectral**
+
+- Nothing in the Spectral workspace is played back: module previews, the clip, rendered note edits
+  and stems are drawn, not heard. Rendered note edits and stems are not written from the app
+  (the CLI writes them).
+- The recording stops at two minutes and is not saved; clip and note edits are not in the document.
+- Repair, inpainting, alignment, doubling, spectrum matching and the transcript are command-line
+  only, and the transcript always fails for want of a speech model.
+
+**Track**
+
+- In the app, tracking works on the graph's own pictures or a live camera; a recorded shot is
+  solved only by `weavecraft-cli track <frames-dir>`. Export is the COLMAP text model only.
+
+**Foley**
+
+- Four sound models; Foley by example (`foley match`, `foley fit`) is command-line only.
+
+**Splat**
+
+- Trained splats (Capture panel and `splat-train`) cannot be saved or opened in the Splat View.
+- The splat scene and its edits are not saved with the document; export them.
+- 4D splat clips are command-line only.
+
+**AI**
+
+- Five models: depth, two segmentation models, one unconditional 256 × 256 image model (cats, no
+  text prompt) and AI Stem Separation.
+- There is no place in the app to accept a restricted licence, so **AI Stem Separation**
+  (research use only) cannot be enabled in this build, although messages refer to an "AI
+  Models" window.
+- Dialogue isolation, inpainting, drum and dialogue separation and the transcript have no model
+  in the catalogue and use signal processing (the transcript has none, so it fails).
+
+**Agents**
+
+- The MCP server does not share a running graph with an open window, and has no tools for the
+  Spectral, Track or device features.
