@@ -6,6 +6,7 @@
 //!   (releases) turns a missing checkout into an error.
 //! - `CRAFT_FONTS_DIR`: a craft-fonts checkout, embedded through `craft-fonts-build` as
 //!   `OUT_DIR/craft_fonts.rs` (`CRAFT_FONTS_REQUIRED=1` for releases). Unset: egui's fonts only.
+//! - On Windows targets, the app icon and VERSIONINFO (`windows_resources`).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -71,5 +72,34 @@ fn main() {
     }
     if let Err(e) = craft_fonts_build::Embed::new().write("craft_fonts.rs") {
         println!("cargo::error={e}");
+    }
+    windows_resources();
+}
+
+/// Embeds the app icon and VERSIONINFO in weavecraft.exe when targeting Windows; elsewhere it does
+/// nothing. A missing resource compiler is a warning, so a cross-compile still links, unless
+/// `WEAVECRAFT_REQUIRE_WINRES=1` (set by `packaging/windows/package.ps1`, which checks the
+/// executable has its icon) makes it an error.
+fn windows_resources() {
+    println!("cargo::rerun-if-changed=../../assets/app-icon/weavecraft.ico");
+    println!("cargo::rerun-if-env-changed=WEAVECRAFT_REQUIRE_WINRES");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let icon = manifest.join("../../assets/app-icon/weavecraft.ico");
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(&icon.to_string_lossy())
+        .set("ProductName", "WeaveCraft")
+        .set("FileDescription", "WeaveCraft real-time node engine for sound and pictures")
+        .set("LegalCopyright", "Copyright (c) the WeaveCraft authors. MIT OR Apache-2.0.")
+        .set("OriginalFilename", "weavecraft.exe")
+        .set("InternalName", "weavecraft");
+    if let Err(e) = res.compile() {
+        if std::env::var("WEAVECRAFT_REQUIRE_WINRES").is_ok_and(|v| v == "1") {
+            println!("cargo::error=embedding Windows resources failed: {e}");
+        } else {
+            println!("cargo::warning=weavecraft.exe built without icon/version resources: {e}");
+        }
     }
 }

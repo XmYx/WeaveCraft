@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <?ifndef HasCraftFontLicences ?>
+  <?define HasCraftFontLicences=0 ?>
+  <?endif?>
+  <Package Name="WeaveCraft" Manufacturer="Learning Machines LLC" Version="$(var.Version)" UpgradeCode="F535A5C0-06FB-41CA-BD79-DE82B2C70A9A" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="WeaveCraft real-time node engine for sound and pictures" Manufacturer="Learning Machines LLC" />
+    <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of WeaveCraft is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="WeavecraftIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="WeavecraftIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/weavecraft" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/weavecraft" />
+    <Property Id="ARPHELPLINK" Value="https://discord.gg/artcraft" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="CraftSuiteFolder" Name="ArtCraft">
+        <Directory Id="INSTALLFOLDER" Name="WeaveCraft" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="WeaveCraft" Level="1">
+      <?if $(var.HasCraftFontLicences) = 1 ?>
+      <ComponentGroupRef Id="CraftFontLicences" />
+      <?endif?>
+      <ComponentGroupRef Id="WeavecraftFiles" />
+    </Feature>
+  <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="NOT Installed" />
+    </UI>
+  </Package>
+
+  <Fragment>
+    <?if $(var.HasCraftFontLicences) = 1 ?>
+    <ComponentGroup Id="CraftFontLicences" Directory="INSTALLFOLDER">
+      <Files Include="$(var.DocsDir)\**" />
+    </ComponentGroup>
+    <?endif?>
+    <ComponentGroup Id="WeavecraftFiles" Directory="INSTALLFOLDER">
+      <Component Id="WeavecraftApp" Guid="D7408A44-1C3A-43FB-BCE5-A73558B87A77">
+        <File Id="WeavecraftNotice" Source="$(var.BinDir)\NOTICE" KeyPath="no" />
+        <File Id="WeavecraftExe" Source="$(var.BinDir)\weavecraft.exe" KeyPath="yes">
+          <!-- No Icon here, so the shortcut shows the icon embedded in weavecraft.exe (build.rs). An
+               MSI Icon is cached under %APPDATA%\Microsoft\Installer\{ProductCode}\, and every
+               update is a major upgrade with a new ProductCode that deletes the old folder. A
+               taskbar pin is a copy of this shortcut that the update never touches, so it kept
+               pointing at the deleted file and lost its icon. The exe's path survives
+               updates; the shortcut is not advertised, so it targets that path and its icon is the
+               exe's own. The Icon above stays for ARPPRODUCTICON (Apps and features). -->
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="WeaveCraft" Description="WeaveCraft real-time node engine for sound and pictures" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+        </File>
+
+        <!-- .weave: WeaveCraft's own format. -->
+        <ProgId Id="WeaveCraft.Document" Description="WeaveCraft Document" Icon="WeavecraftExe" IconIndex="0">
+          <Extension Id="weave" ContentType="application/vnd.storytold.weavecraft+json">
+            <Verb Id="open" Command="Open" TargetFile="WeavecraftExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+
+        <!-- "Open with" lists WeaveCraft for its own documents. -->
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\weavecraft.exe" Name="FriendlyAppName" Value="WeaveCraft" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\weavecraft.exe\shell\open\command" Value="&quot;[#WeavecraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\weavecraft.exe\SupportedTypes" Name=".weave" Value="" Type="string" />
+
+        <RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\weavecraft.exe" Value="[#WeavecraftExe]" Type="string" />
+      <RegistryValue Root="HKMU" Key="Software\WeaveCraft" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
+      </Component>
+
+      <Component Id="WeavecraftCli">
+        <File Id="WeavecraftCliExe" Source="$(var.BinDir)\weavecraft-cli.exe" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
