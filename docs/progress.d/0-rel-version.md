@@ -1,0 +1,1 @@
+- 2026-12-05: Version 0.1.0 and CHANGELOG.md with its entry.
