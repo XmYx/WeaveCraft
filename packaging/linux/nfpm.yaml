@@ -1,0 +1,78 @@
+# .deb and .rpm packages (nfpm: https://nfpm.goreleaser.com). Run by package.sh, which stages
+# the file tree, substitutes its path for ${STAGE} (nfpm doesn't expand env vars in `src`) and
+# exports VERSION and NFPM_ARCH.
+#
+#   nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/release/
+name: weavecraft
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+# semver: 0.2.0-rc.1 becomes 0.2.0~rc.1 in deb/rpm, so pre-releases sort before the release.
+version_schema: semver
+release: 1
+section: graphics
+priority: optional
+maintainer: ${WEAVECRAFT_MAINTAINER}
+vendor: Learning Machines LLC
+homepage: https://getartcraft.com/apps/weavecraft
+license: MIT OR Apache-2.0
+description: |-
+  Open-source real-time node engine for sound and pictures. One graph, five
+  workspaces: Live (patch, perform and map outputs), Spectral (spectrogram
+  editing and repair), Track (point and planar tracking, camera solving),
+  Foley (procedural and physically modelled sound) and Splat (Gaussian splat
+  scenes). Live audio, MIDI and camera input; local AI models downloaded only
+  with consent; GPU rendering (wgpu).
+  Includes weavecraft-cli, a headless runner, renderer, batch tracker and MCP server.
+
+# The app links glibc, libgcc_s and ALSA's libasound.so.2 (the sound back-end, cpal through
+# alsa-sys) directly: it does not start without them, so they are hard dependencies. Windowing
+# (X11/Wayland, xkbcommon) and the GPU (Vulkan, EGL/GL) are loaded at runtime, so they are
+# dependencies/recommendations here rather than ELF NEEDED entries. Debian 13 and Ubuntu 24.04
+# renamed the ALSA library package to libasound2t64 (it still provides libasound2); rpm names the
+# library itself, which every rpm distribution provides whatever its package is called.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libxkbcommon0
+      - libasound2t64 | libasound2
+      - libvulkan1 | libegl1
+    recommends:
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+  rpm:
+    depends:
+      - libxkbcommon
+      - libasound.so.2()(64bit)
+      - (vulkan-loader or libglvnd-egl)
+    recommends:
+      - libwayland-client
+      - libX11
+      - libXcursor
+      - libXi
+      - libXrandr
+      - mesa-vulkan-drivers
+      - xdg-desktop-portal
+
+contents:
+  - src: ${STAGE}/usr/bin/weavecraft
+    dst: /usr/bin/weavecraft
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/bin/weavecraft-cli
+    dst: /usr/bin/weavecraft-cli
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/share/
+    dst: /usr/share/
+    type: tree
+
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  postremove: packaging/linux/postinst.sh

@@ -46,6 +46,8 @@ craft-window = { workspace = true }
 
 [build-dependencies]
 craft-fonts-build = { workspace = true }
+# Icon + VERSIONINFO for weavecraft.exe; build.rs only uses it when targeting Windows.
+winresource = "0.1"
 
 [dev-dependencies]
 weavecraft-format = { workspace = true }

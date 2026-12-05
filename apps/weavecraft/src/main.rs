@@ -53,6 +53,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --at <SECONDS>       where to open it (with --edit)
   --notify <ADDR>      tell a host on this loopback address (127.0.0.1:PORT) when the file is up and when the result is sent back
   --result <FILE>      where Send Back writes the result (beside the file when not given)
+  --version            print the version and quit
   --help               this text
 ";
 
@@ -113,6 +114,10 @@ fn edit_of(cli: &mut Cli) -> Result<&mut bridge::Request, String> {
 }
 
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("weavecraft {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let cli = match parse(std::env::args().skip(1)) {
         Ok(Some(cli)) => cli,
         Ok(None) => {

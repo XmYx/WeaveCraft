@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Template: packaging/macos/package.sh substitutes @VERSION@ (full, e.g. 0.2.0-rc.1),
+     @SHORT_VERSION@ (numeric X.Y.Z) and @BUILD_SHA@. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>WeaveCraft</string>
+  <key>CFBundleName</key>
+  <string>WeaveCraft</string>
+  <key>CFBundleExecutable</key>
+  <string>WeaveCraft</string>
+  <key>CFBundleIdentifier</key>
+  <string>ai.storyteller.weavecraft</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@SHORT_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@SHORT_VERSION@</string>
+  <key>WeaveCraftVersion</key>
+  <string>@VERSION@</string>
+  <key>WeaveCraftBuildCommit</key>
+  <string>@BUILD_SHA@</string>
+  <key>CFBundleIconFile</key>
+  <string>WeaveCraft</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <!-- Must match MACOSX_DEPLOYMENT_TARGET in package.sh. Big Sur is the first release on
+       Apple silicon and has the Metal feature set wgpu targets. -->
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+  <key>NSRequiresAquaSystemAppearance</key>
+  <false/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © the WeaveCraft authors. MIT OR Apache-2.0.</string>
+
+  <!-- Live input: macOS asks the user once, with these reasons, before a camera or audio input
+       opens. Without them the system ends the app at the first open. -->
+  <key>NSCameraUsageDescription</key>
+  <string>WeaveCraft uses a camera only when you add a camera input to a graph.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>WeaveCraft uses an audio input only when you pick one for live input.</string>
+
+  <!-- The .weave documents WeaveCraft opens, so Finder's Open With can offer it. The same type as
+       the Windows installer (weavecraft.wxs) and the Linux desktop file. Finder's open-document
+       Apple events are not handled yet; files passed on the command line open. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>WeaveCraft Document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>WeaveCraft</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>ai.storyteller.weavecraft.document</string>
+      </array>
+    </dict>
+  </array>
+
+  <!-- WeaveCraft's own format: a JSON document (crates/format). -->
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>ai.storyteller.weavecraft.document</string>
+      <key>UTTypeDescription</key>
+      <string>WeaveCraft Document</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.json</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>WeaveCraft</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>weave</string></array>
+        <key>public.mime-type</key>
+        <array><string>application/vnd.storytold.weavecraft+json</string></array>
+      </dict>
+    </dict>
+  </array>
+
+</dict>
+</plist>
