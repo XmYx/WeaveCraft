@@ -1,0 +1,1 @@
+- 2026-12-05: Packaging for releases: Linux (AppImage, deb, rpm, tar.gz, Flatpak), Windows (MSI, portable zip), macOS (dmg, CLI zip) and FreeBSD scripts under packaging/, a draft app icon rendered by `cargo xtask icons`, and `--version` on the app and the CLI.

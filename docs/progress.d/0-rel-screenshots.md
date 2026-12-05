@@ -1,0 +1,1 @@
+- 2026-12-05: Screenshots for 0.1.0: each workspace (Live, Foley, Spectral, Track, Splat) and the AI nodes with the Models Needed window, from the app's screenshot step with the demo templates, in dark and light (docs/images).

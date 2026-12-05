@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=WeaveCraft
+GenericName=Audiovisual Node Editor
+Comment=Real-time node graphs for sound, visuals, tracking and splats
+Exec=weavecraft %F
+TryExec=weavecraft
+Icon=ai.storyteller.weavecraft
+Terminal=false
+StartupNotify=true
+StartupWMClass=ai.storyteller.weavecraft
+Categories=AudioVideo;Audio;Video;Graphics;
+MimeType=application/vnd.storytold.weavecraft+json;
+Keywords=audio;video;visuals;vj;synth;node;graph;spectral;tracking;foley;splat;live;
