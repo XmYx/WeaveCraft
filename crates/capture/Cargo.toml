@@ -15,6 +15,8 @@ weavecraft-sfm = { workspace = true }
 weavecraft-vision = { workspace = true }
 nalgebra = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat-format = { workspace = true }
+craft-atomic = { workspace = true }
 craft-image-codecs = { workspace = true }
 thiserror = { workspace = true }
 

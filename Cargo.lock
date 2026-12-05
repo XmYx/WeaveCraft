@@ -1796,7 +1796,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -2716,6 +2716,15 @@ dependencies = [
  "log",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "craft-video"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "craft-media",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -7607,7 +7616,7 @@ dependencies = [
  "combine",
  "downcast-rs 2.0.2",
  "dyn-clone",
- "hashbrown 0.17.1",
+ "hashbrown 0.13.2",
  "hi_sparse_bitset 0.10.1",
  "indexmap",
  "inventory",
@@ -10447,10 +10456,12 @@ dependencies = [
 name = "weavecraft-capture"
 version = "0.1.0"
 dependencies = [
+ "craft-atomic",
  "craft-image-codecs",
  "nalgebra",
  "thiserror 2.0.21",
  "weavecraft-sfm",
+ "weavecraft-splat-format",
  "weavecraft-splat-gpu",
  "weavecraft-vision",
 ]
@@ -10582,7 +10593,9 @@ version = "0.1.0"
 dependencies = [
  "craft-audio-dsp",
  "craft-image-codecs",
+ "craft-media",
  "craft-png",
+ "craft-video",
  "log",
  "nalgebra",
  "serde",

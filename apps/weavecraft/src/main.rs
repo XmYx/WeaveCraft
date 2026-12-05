@@ -22,6 +22,8 @@ mod dock;
 mod foley_panels;
 mod footage;
 mod framework;
+#[cfg(test)]
+mod gaps_tests;
 mod graph_view;
 mod learn;
 mod live_panels;

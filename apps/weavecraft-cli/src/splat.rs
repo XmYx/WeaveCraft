@@ -106,6 +106,12 @@ pub fn train(args: &[String]) -> Result<(), String> {
             let splats = st.splats.map(|s| s.len()).unwrap_or(0);
             let al = alignment(&posed.images.iter().map(|i| i.camera).collect::<Vec<_>>());
             println!("{}", json!({"stage": "trained", "splats": splats, "scale": al.scale}));
+            // keep the result: upright, centred and scaled, in the format the file name asks for
+            if let Some(out) = flag(args, "--out") {
+                let aligned = weavecraft_capture::align(&job.state().splats.map(|s| s.to_vec()).unwrap_or_default(), &al);
+                let (format, count) = weavecraft_capture::save(&aligned, Path::new(&out))?;
+                println!("{}", json!({"stage": "saved", "file": out, "format": format, "splats": count}));
+            }
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));

@@ -71,7 +71,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     // structure from motion for photos: features and matching over the vision solve
     ("weavecraft-sfm", &["weavecraft-core", "weavecraft-vision"]),
     // photos to splats: frame selection and posing, then training
-    ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu"]),
+    ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu", "weavecraft-splat-format"]),
     (
         "weavecraft-nodes",
         &["weavecraft-core", "weavecraft-graph", "weavecraft-format", "weavecraft-ai", "weavecraft-spectral", "weavecraft-splat-gpu", "weavecraft-vision"],

@@ -14,6 +14,7 @@ use crate::app::WeaveApp;
 pub enum Action {
     New,
     Open,
+    SaveAs,
     Save,
     Render,
     Package,
@@ -57,9 +58,10 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 31] = [
+    pub const ALL: [Action; 32] = [
         Action::New,
         Action::Open,
+        Action::SaveAs,
         Action::Save,
         Action::Render,
         Action::Package,
@@ -96,6 +98,7 @@ impl Action {
         match self {
             Action::New => "New",
             Action::Open => "Open File…",
+            Action::SaveAs => "Save As…",
             Action::Save => "Save",
             Action::Render => "Render to Files…",
             Action::Package => "Package Project…",
@@ -134,6 +137,7 @@ impl Action {
     pub fn about(self) -> &'static str {
         match self {
             Action::Open => "A .weave file, a render that carries its graph, or a package",
+            Action::SaveAs => "Saves the document to a file you name, which becomes its file",
             Action::Rewind => "Starts the engine over from time zero",
             Action::Palette => "Find any command, node type, template or panel by name",
             Action::AddNode => "Search the node library and add a node where the pointer is",
@@ -156,7 +160,7 @@ impl Action {
         Some(match self {
             Action::New => "new_file",
             Action::Open => "folder_open",
-            Action::Save => "save",
+            Action::SaveAs | Action::Save => "save",
             Action::Render => "file",
             Action::Package => "folder",
             Action::CheckModels => "sparkles",
@@ -213,6 +217,7 @@ impl Action {
         let none = Modifiers::NONE;
         let (mods, key) = match self {
             Action::Open => (cmd, Key::O),
+            Action::SaveAs => (cmd | shift, Key::S),
             Action::Save => (cmd, Key::S),
             Action::Redo => (cmd | shift, Key::Z),
             Action::Undo => (cmd, Key::Z),
@@ -294,8 +299,9 @@ impl WeaveApp {
             return;
         }
         match a {
-            Action::New => self.new_document(),
+            Action::New => self.guarded(ctx, crate::state::Pending::New),
             Action::Open => self.ui.dialog = crate::state::Dialog::Open,
+            Action::SaveAs => self.ask_save_as(),
             Action::Save => self.save(),
             Action::Render => self.ui.dialog = crate::state::Dialog::Render,
             Action::Package => self.ui.dialog = crate::state::Dialog::Package,

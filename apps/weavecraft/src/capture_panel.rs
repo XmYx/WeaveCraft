@@ -50,6 +50,8 @@ pub struct Capture {
     pub background: usize,
     pub exposure: bool,
     pub vignette: bool,
+    /// Where Save Splats writes; empty until a folder is chosen (then `<folder>/splats.ply`).
+    pub save_path: String,
     shared: Arc<Mutex<Shared>>,
     orbit: f32,
     preview: Option<egui::TextureHandle>,
@@ -68,6 +70,7 @@ impl Default for Capture {
             background: 0,
             exposure: false,
             vignette: false,
+            save_path: String::new(),
             shared: Arc::new(Mutex::new(Shared::default())),
             orbit: 0.0,
             preview: None,
@@ -104,9 +107,21 @@ impl Capture {
         matches!(self.stage(), Stage::Loading | Stage::Posing(_) | Stage::Training)
     }
 
+    /// The splats trained so far, turned upright, centred and scaled as the preview shows them;
+    /// `None` before the first snapshot.
+    pub fn trained(&self) -> Option<Vec<Gaussian>> {
+        let s = lock(&self.shared);
+        let al = s.alignment?;
+        let splats = s.job.as_ref()?.state().splats?;
+        Some(align(&splats, &al))
+    }
+
     /// Starts posing and training the folder's photos on a thread.
     pub fn start(&mut self) {
         let folder = PathBuf::from(self.folder.trim());
+        if self.save_path.trim().is_empty() {
+            self.save_path = folder.join("splats.ply").display().to_string();
+        }
         let (preset, video, opts) = (self.preset, self.video, self.options());
         let shared = Arc::new(Mutex::new(Shared { stage: Stage::Loading, ..Shared::default() }));
         self.shared = Arc::clone(&shared);
@@ -186,6 +201,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let c = &mut app.capture;
     let running = c.running();
+    // what the save row asks for, done once the panel is drawn
+    let mut save = false;
+    let mut open = false;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_enabled_ui(!running, |ui| {
             let l = ui.label(tl!("Photo folder")).id;
@@ -301,5 +319,45 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 );
             }
         }
+        // keeping the result: a file, or the Splat View (and its exports) straight away
+        ui.add_space(6.0);
+        let have = state.as_ref().is_some_and(|st| st.splats.is_some());
+        let l = ui.label(tl!("Save splats to")).id;
+        ui.add(egui::TextEdit::singleline(&mut c.save_path).hint_text(tl!("A .ply, .compressed.ply or .spz file")).desired_width(f32::INFINITY)).labelled_by(l);
+        ui.horizontal(|ui| {
+            let ready = have && !c.save_path.trim().is_empty();
+            save = ui
+                .add_enabled(ready, egui::Button::new(tl!("Save Splats")))
+                .on_hover_text(tl!("Writes the splats trained so far; the file name picks the format"))
+                .on_disabled_hover_text(tl!("Nothing is trained yet, or no file is named"))
+                .clicked();
+            open = ui
+                .add_enabled(have, egui::Button::new(tl!("Open in Splat View")))
+                .on_hover_text(tl!("Shows the splats trained so far as the Splat View's scene, to edit and export"))
+                .on_disabled_hover_text(tl!("Nothing is trained yet"))
+                .clicked();
+        });
+        if running && have {
+            ui.label(egui::RichText::new(tl!("Training is still running: this saves the splats as they are now.")).color(pal.weak));
+        }
     });
+    if save || open {
+        let Some(splats) = app.capture.trained() else {
+            app.status = tl!("Nothing is trained yet").to_string();
+            return;
+        };
+        if save {
+            let path = PathBuf::from(app.capture.save_path.trim());
+            app.status = match weavecraft_capture::save(&splats, &path) {
+                Ok((format, count)) => tlf!("Saved {count} splats to {file} as {format}", count = count, file = path.display(), format = format),
+                Err(e) => tlf!("Splats not saved: {error}", error = e),
+            };
+        }
+        if open {
+            let cloud = weavecraft_capture::to_cloud(&splats);
+            let count = cloud.len();
+            app.splat.set_scene(weavecraft_splat::Scene::from_cloud(tl!("Captured Splats"), cloud));
+            app.status = tlf!("{count} trained splats are now the Splat View's scene", count = count);
+        }
+    }
 }

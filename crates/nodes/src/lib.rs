@@ -38,6 +38,7 @@ pub mod live;
 pub mod lut;
 pub mod mapping;
 pub mod matte;
+pub mod movie;
 mod net;
 pub mod panorama;
 mod perform;
@@ -375,6 +376,7 @@ pub fn registry() -> &'static [NodeDef] {
         texture::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
+        movie::defs(&mut v);
         clips::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);

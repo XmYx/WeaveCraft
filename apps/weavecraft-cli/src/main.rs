@@ -141,6 +141,7 @@ const USAGE: &str = "usage:
   weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
       [--budget N] [--strategy adaptive|relocate] [--background black|white|learned|sky]
       [--exposure] [--vignette] [--max-side N] [--cpu] [--png check.png]
+      [--out splats.ply|.compressed.ply|.spz]
 ";
 
 /// The longest command line `run` reads.

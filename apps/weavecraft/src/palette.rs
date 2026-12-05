@@ -123,7 +123,7 @@ impl WeaveApp {
         match pick {
             Pick::Run(a) => self.act(ctx, a),
             Pick::Node(kind) => self.add_node_at(&kind, at),
-            Pick::Template(id) => self.new_from_template(id),
+            Pick::Template(id) => self.guarded(ctx, crate::state::Pending::Template(id.to_string())),
             Pick::Workspace(ws) => self.switch_workspace(ws),
             Pick::Panel(p) => self.show_pane(p),
         }

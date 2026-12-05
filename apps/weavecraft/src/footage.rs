@@ -143,6 +143,8 @@ pub struct TrackUi {
     pub sort: crate::track_errors::Sort,
     /// The error list shows only tracks above the limit.
     pub only_bad: bool,
+    /// The Footage File field: a movie, a folder of pictures or a numbered name.
+    pub footage_path: String,
 }
 
 impl Default for TrackUi {
@@ -157,6 +159,7 @@ impl Default for TrackUi {
             trail: VecDeque::new(),
             sort: crate::track_errors::Sort::default(),
             only_bad: false,
+            footage_path: String::new(),
         }
     }
 }
@@ -234,6 +237,7 @@ fn nearest(layers: &[Layer], hidden: &BTreeSet<String>, at: &dyn Fn(f32, f32) ->
 fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
     let pal = app.theme.palette(app.light);
     let mut export = false;
+    let mut open = false;
     crate::toolbar::bar(ui, pal.panel, |ui| {
         let tip = tl!("Draws the tracks, shapes and solved points over the footage");
         if crate::toolbar::icon_toggle(ui, "footage-overlay", "eye", tl!("Show tracks"), tip, app.footage_overlay) {
@@ -259,7 +263,20 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
         }
         ui.label(egui::RichText::new(format!("{:.0}%", app.ui.track.zoom * 100.0)).monospace().color(pal.weak));
         crate::toolbar::rule(ui);
+        // both menus hold fields and boxes, so they stay open until a click outside
         let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let stays_open = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::menu::MenuButton::new(tl!("Footage File")).config(stays_open).ui(ui, |ui| {
+            ui.set_min_width(360.0);
+            ui.label(tl!("A .mov or .mp4 movie (ProRes or Motion JPEG), a folder of numbered pictures, or a name with #### for the number."));
+            let l = ui.label(tl!("Footage")).id;
+            ui.add(egui::TextEdit::singleline(&mut app.ui.track.footage_path).hint_text(tl!("Path to the footage")).desired_width(f32::INFINITY))
+                .labelled_by(l);
+            if ui.add_enabled(!app.ui.track.footage_path.trim().is_empty(), egui::Button::new(tl!("Open Footage"))).clicked() {
+                open = true;
+                ui.close();
+            }
+        });
         egui::menu::MenuButton::new(tl!("Track Layers")).config(config).ui(ui, |ui| layer_rows(app, ui, all));
         ui.label(egui::RichText::new(solve.status()).color(pal.weak));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -269,6 +286,104 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
     });
     if export && let Some(m) = &solve.model {
         app.status = export_model(app, m);
+    }
+    if open {
+        let spec = app.ui.track.footage_path.clone();
+        app.open_footage(&spec);
+    }
+}
+
+/// The movie extensions the Movie File node reads.
+const MOVIES: [&str; 4] = ["mov", "mp4", "m4v", "qt"];
+
+/// Whether `spec` names a movie file (by its extension) and not a picture sequence.
+pub fn is_movie(spec: &str) -> bool {
+    std::path::Path::new(spec.trim()).extension().and_then(|e| e.to_str()).is_some_and(|e| MOVIES.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+impl WeaveApp {
+    /// Brings footage into the graph: a movie file, a folder of numbered pictures or a `####`
+    /// name. It is checked first, so footage that cannot be read changes nothing and says why.
+    /// The footage node of that kind is reused when there is one (its path is replaced), else
+    /// one is added; it is wired to the Texture Out when that has no picture (one is added when
+    /// the graph has none) and to every tracker whose picture input is free. Each of those is
+    /// one undo step.
+    pub fn open_footage(&mut self, spec: &str) {
+        use weavecraft_engine::{Applied, Command};
+        use weavecraft_graph::{Edge, Socket};
+        let spec = spec.trim();
+        if spec.is_empty() {
+            self.status = tl!("Type the path of the footage").to_string();
+            return;
+        }
+        let movie = is_movie(spec);
+        let checked = if movie {
+            weavecraft_nodes::movie::Movie::open(std::path::Path::new(spec)).map(|m| m.frames)
+        } else {
+            weavecraft_nodes::sequence::list(spec).map(|f| f.len())
+        };
+        let frames = match checked {
+            Ok(n) if n > 0 => n,
+            Ok(_) => {
+                self.status = tlf!("Footage not opened: {error}", error = tl!("no pictures were found there"));
+                return;
+            }
+            Err(e) => {
+                self.status = tlf!("Footage not opened: {error}", error = e);
+                return;
+            }
+        };
+        let (kind, key) = if movie { ("texture.movie", "file") } else { ("texture.sequence", "frames") };
+        let existing = self.session.document().graph.nodes().find(|n| n.kind == kind).map(|n| n.id);
+        let source = match existing {
+            Some(id) => id,
+            None => {
+                let pos = self.graph.next_pos(self.session.document().graph.node_count());
+                let Some(node) = weavecraft_nodes::spec(kind, pos) else { return };
+                let Some(Applied::Node(id)) = self.apply(Command::AddNode { node }) else { return };
+                id
+            }
+        };
+        self.apply(Command::SetText { id: source, key: key.to_string(), value: Some(spec.to_string()) });
+        // somewhere to see it: the document's picture output
+        let out = self.session.document().graph.nodes().find(|n| n.kind == "texture.out").map(|n| n.id);
+        let out = match out {
+            Some(id) => Some(id),
+            None => {
+                let pos = self.graph.next_pos(self.session.document().graph.node_count());
+                weavecraft_nodes::spec("texture.out", pos).and_then(|node| match self.apply(Command::AddNode { node }) {
+                    Some(Applied::Node(id)) => Some(id),
+                    _ => None,
+                })
+            }
+        };
+        // the free picture inputs the footage feeds: the output's, and each tracker's first one
+        let mut wires: Vec<Socket> = Vec::new();
+        {
+            let g = &self.session.document().graph;
+            let free = |node, port: usize| !g.edges().iter().any(|e| e.to.node == node && usize::from(e.to.port) == port);
+            if let Some(id) = out
+                && free(id, 0)
+            {
+                wires.push(Socket { node: id, port: 0 });
+            }
+            for n in g.nodes().filter(|n| n.id != source) {
+                let tracker = weavecraft_nodes::def(&n.kind).is_some_and(|d| d.family == weavecraft_nodes::Family::Track);
+                let picture = n.inputs.iter().position(|p| p.kind == DataKind::Texture);
+                if let (true, Some(port)) = (tracker, picture)
+                    && free(n.id, port)
+                    && let Ok(port) = u16::try_from(port)
+                {
+                    wires.push(Socket { node: n.id, port });
+                }
+            }
+        }
+        let wired = wires.len();
+        for to in wires {
+            self.apply(Command::Connect { edge: Edge { from: Socket { node: source, port: 0 }, to } });
+        }
+        self.selected = Some(source);
+        self.status = tlf!("Footage opened: {frames} frames, wired to {count} inputs. Press Play to run it.", frames = frames, count = wired);
     }
 }
 

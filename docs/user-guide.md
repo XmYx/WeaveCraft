@@ -172,17 +172,23 @@ file is refused with a message; it never crashes the app.
   wrote (the graph it carries comes back as a new, unsaved document), or a package `.zip`
   (unpacked into a folder beside it, then opened). Dropping a file on the window does the same.
   The app reads at most 256 MB from such a file.
-- **Save** (Ctrl+S) writes the document to its own file.
+- **Save** (Ctrl+S) writes the document to its own file. A document with no file yet (a new one,
+  a template, a restored render) opens **Save As** instead.
+- **Save As…** (Ctrl+Shift+S) takes a path and writes the document there; that file becomes the
+  document's file. A name without an extension gets `.weave`, and the window says when the file
+  exists and saving will replace it.
+- **Unsaved changes.** Closing the window, **New**, a template, an example, opening or dropping a
+  file while the document has changes that are not in its file asks first: **Save Changes** (through
+  Save As when there is no file yet, then it carries on), **Discard Changes** or **Keep Editing**.
+  A new document or a template nobody has changed has nothing to lose and is not asked about.
 - **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
   600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
   the files** on, both carry the graph, so opening the render restores the patch.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
-Limits: the app has no Save As. A new document, a template or a restored render has no file yet,
-and **Save** says so: create the file with `weavecraft-cli new <file.weave>`, open it, and save
-over it, or save through the MCP `save` tool with a path. Closing the window does not ask about
-unsaved changes. Paths in the dialogs are typed; there is no file browser. Splat scenes, the
+Limits: paths in the dialogs are typed; there is no file browser. The unsaved-changes question
+covers the document only. Splat scenes, the
 Spectral recording and clip edits are not part of the document (see each workspace).
 
 ### Undo and the history
@@ -550,6 +556,14 @@ shows), **Fit Footage** with the zoom beside it, and **Track Layers** (untick a 
 With a **Camera Solve** node it reports **Collecting the shot for the solve…**, then **Solved: …
 px average error** or **Solve failed: …**.
 
+**Footage File** in the strip brings footage into the graph. Type the path of a `.mov` or `.mp4`
+movie whose video is ProRes or Motion JPEG, a folder of numbered pictures, or a name with `####`
+for the frame number, and **Open Footage**. The footage is checked first: what cannot be read
+changes nothing and the status bar says why. A **Movie File** or **Image Sequence** node is added
+(or the one already in the graph gets the new path), wired to the **Texture Out** when that has no
+picture and to every tracker whose picture input is free; each of those is one undo step. Press
+Play to run it.
+
 Scroll to zoom in on the pointer (up to 16 times), drag to move the zoomed picture and
 double-click to fit it again. Hovering a point reads its layer, number, place and score; clicking
 picks the track, which is then ringed in the footage and graphed in the Tracks pane. The
@@ -697,9 +711,15 @@ train** finds features, matches the photos and solves the cameras, leaves out bl
 photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
 control it; the preview turns when dragged and shows the loss and the splat count.
 
-Limits: the trained splats stay in the preview. They cannot be saved or sent to the Splat View
-yet, and `weavecraft-cli splat-train` also writes only a check picture. Use the Capture panel to
-judge a capture, not to make a scene you keep.
+**Save Splats** writes the splats trained so far to the file named in **Save splats to** (the
+photo folder's `splats.ply` unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file
+name, written whole or not at all. **Open in Splat View** makes them the Splat View's scene, to
+edit, measure and export there. Both work while training still runs (they take the splats as they
+are then) and after it. The saved splats are upright, centred and scaled as the preview shows them,
+with one colour per splat (no view-dependent colour).
+
+Limits: a folder of frames is read, not a movie file. `weavecraft-cli splat-train --out <file>`
+saves the same way.
 
 ### 4D splat clips
 
@@ -782,13 +802,14 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
 [MIDI and OSC](#midi-and-osc)).
 
-### Texture (18 nodes)
+### Texture (19 nodes)
 
 | Node | Does |
 |---|---|
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
+| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen |
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
@@ -1316,7 +1337,7 @@ timeline in the app, and word times inside a subtitle cue are estimates.
 ### Splats
 
 ```
-weavecraft-cli splat-train photos/ --preset balanced --iterations 7000 --budget 500000 --png check.png
+weavecraft-cli splat-train photos/ --preset balanced --iterations 7000 --budget 500000 --png check.png --out scene.spz
 weavecraft-cli splat-train clip-frames/ --video --background sky --exposure --vignette
 weavecraft-cli splat4d info clip.4dgs
 weavecraft-cli splat4d render clip.4dgs --png t2.png --time 2 --orbit 30
@@ -1326,9 +1347,9 @@ weavecraft-cli splat4d mix clip.4dgs --wav clip.wav --seconds 10
 ```
 
 `splat-train` prints progress as JSON lines; other options are `--strategy adaptive|relocate`,
-`--background black|white|learned|sky`, `--max-side N` and `--cpu`. Limit: it writes only the
-`--png` check picture (the first photo's view of the result beside the photo), not the trained
-splats.
+`--background black|white|learned|sky`, `--max-side N` and `--cpu`. `--out <file>` saves the
+trained splats as `.ply`, `.compressed.ply` or `.spz` (by the file name) and prints a `saved`
+line; `--png` writes a check picture (the first photo's view of the result beside the photo).
 
 The agent tool `splat_render` (also `POST /tool/splat_render` through `serve`) renders more than the
 viewer's picture: `"projection": "equirect"` gives a 360° picture from the view's target, twice as
@@ -1402,9 +1423,7 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Files and the window**
 
-- No Save As in the app: a new document, a template or a restored render can be saved only after
-  `weavecraft-cli new` made its file (or through the MCP `save` tool). Closing does not ask about
-  unsaved changes. Dialogs take typed paths; there is no file browser.
+- Dialogs take typed paths; there is no file browser.
 - Panel arrangements are not saved between launches. There is no shortcut editor, and the
   interface is in English only.
 - The **Perform** pane is empty. There are no mapped or full-screen outputs and no clip timeline;
@@ -1413,8 +1432,10 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 **Engine and nodes**
 
 - Texture, geometry and the Splat View draw on the processor; there is no shader node.
-- No node reads a video file or a splat file into the graph (the Image Sequence node reads
-  numbered pictures; ProRes and camera raw are not read).
+- The Movie File node reads ProRes and Motion JPEG in QuickTime and MP4 files; H.264, HEVC and
+  other codecs, and camera raw files, are not read. Movie pictures are taken as video-range
+  BT.709 (or the matrix the frame names) with the sRGB curve, not colour-managed. No node reads a
+  splat file into the graph.
 
 **Live input**
 
@@ -1445,7 +1466,8 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Splat**
 
-- Trained splats (Capture panel and `splat-train`) cannot be saved or opened in the Splat View.
+- Saved trained splats carry one colour per splat; the trainer does not learn view-dependent
+  colour.
 - The splat scene and its edits are not saved with the document; export them.
 - 4D splat clips are command-line only.
 

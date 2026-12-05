@@ -205,9 +205,80 @@ impl WeaveApp {
         };
     }
 
-    /// Unsaved work would hold the window open while a prompt asks (phase 2); screenshots close.
-    pub fn wants_to_hold_close(&self) -> bool {
-        false
+    /// Whether closing or replacing the document would lose work: it has changes that are not in
+    /// its file. A new document or a template nobody has touched has nothing to lose.
+    pub fn unsaved(&self) -> bool {
+        self.session.is_dirty() && (self.session.can_undo() || self.session.path().is_some())
+    }
+
+    /// Whether the window stays open because the document has unsaved changes: it then asks
+    /// whether to save them. A screenshot run closes without asking.
+    pub fn wants_to_hold_close(&mut self) -> bool {
+        if self.screenshot.is_some() || self.ui.close_confirmed || !self.unsaved() {
+            return false;
+        }
+        self.ui.pending = Some(crate::state::Pending::Close);
+        self.ui.dialog = crate::state::Dialog::Unsaved;
+        true
+    }
+
+    /// Does `then` now, or asks first when the document has unsaved changes.
+    pub fn guarded(&mut self, ctx: &egui::Context, then: crate::state::Pending) {
+        if self.unsaved() {
+            self.ui.pending = Some(then);
+            self.ui.dialog = crate::state::Dialog::Unsaved;
+        } else {
+            self.proceed(ctx, then);
+        }
+    }
+
+    /// Does what was waiting for the unsaved-changes answer.
+    pub fn proceed(&mut self, ctx: &egui::Context, then: crate::state::Pending) {
+        use crate::state::Pending;
+        match then {
+            Pending::Close => {
+                self.ui.close_confirmed = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Pending::New => self.new_document(),
+            Pending::Template(id) => self.new_from_template(&id),
+            Pending::Open(path) => self.open_path(&path),
+        }
+    }
+
+    /// Opens the Save As window with a sensible path in its field: the document's own file, or
+    /// its title in the home folder.
+    pub fn ask_save_as(&mut self) {
+        let path = match self.session.path() {
+            Some(p) => p.to_path_buf(),
+            None => {
+                let title = self.session.document().title.trim();
+                let stem: String = title.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).take(80).collect();
+                crate::dialogs::home().join(format!("{}.weave", if stem.trim().is_empty() { "Untitled" } else { stem.trim() }))
+            }
+        };
+        self.ui.save_path = path.display().to_string();
+        self.ui.dialog = crate::state::Dialog::SaveAs;
+    }
+
+    /// Saves the document to `path` (`.weave` is added when the name has no extension), which
+    /// becomes its file. Returns whether it was written.
+    pub fn save_as(&mut self, path: &std::path::Path) -> bool {
+        if path.as_os_str().is_empty() {
+            self.status = tl!("Type where to save the document").to_string();
+            return false;
+        }
+        let path = if path.extension().is_none() { path.with_extension("weave") } else { path.to_path_buf() };
+        match self.session.save(Some(&path)) {
+            Ok(p) => {
+                self.status = tlf!("Saved {file}", file = p.display());
+                true
+            }
+            Err(e) => {
+                self.status = tlf!("Not saved: {error}", error = e);
+                false
+            }
+        }
     }
 
     pub fn switch_workspace(&mut self, ws: Workspace) {
@@ -413,7 +484,11 @@ impl WeaveApp {
     pub fn save(&mut self) {
         self.status = match self.session.save(None) {
             Ok(p) => tlf!("Saved {file}", file = p.display()),
-            Err(weavecraft_engine::EngineError::NoPath) => tl!("This document has no file yet: create one with weavecraft-cli new, then open it").to_string(),
+            Err(weavecraft_engine::EngineError::NoPath) => {
+                // a document with no file yet: ask where it goes
+                self.ask_save_as();
+                tl!("Choose where to save the document").to_string()
+            }
             Err(e) => tlf!("Not saved: {error}", error = e),
         };
     }
@@ -540,13 +615,15 @@ impl WeaveApp {
             ui.menu_button(tl!("New from Template"), |ui| {
                 for t in weavecraft_nodes::demos::TEMPLATES {
                     if ui.button(tl!(t.title)).on_hover_text(tl!(t.about)).clicked() {
-                        self.new_from_template(t.id);
+                        let ctx = ui.ctx().clone();
+                        self.guarded(&ctx, crate::state::Pending::Template(t.id.to_string()));
                         ui.close();
                     }
                 }
             });
             menu_entry(self, ui, Action::Open);
             menu_entry(self, ui, Action::Save);
+            menu_entry(self, ui, Action::SaveAs);
             ui.separator();
             for a in [Action::Render, Action::Package, Action::CheckModels] {
                 menu_entry(self, ui, a);

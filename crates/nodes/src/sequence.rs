@@ -95,15 +95,21 @@ pub fn load(path: &Path) -> Result<Image, String> {
     let err = |e: String| format!("{}: {e}", path.display());
     let f = std::fs::File::open(path).map_err(|e| err(e.to_string()))?;
     let bytes = craft_image_codecs::read_bounded(f, MAX_FILE).map_err(|e| err(e.to_string()))?;
-    let img = craft_image_codecs::decode(&bytes).map_err(|e| err(e.to_string()))?;
+    from_bytes(&bytes).map_err(err)
+}
+
+/// Decodes one picture file's bytes (any format craft-image-codecs reads) into a linear-light
+/// texture. A movie's Motion JPEG frames come through here too.
+pub fn from_bytes(bytes: &[u8]) -> Result<Image, String> {
+    let img = craft_image_codecs::decode(bytes).map_err(|e| e.to_string())?;
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 || w > MAX_TEXTURE_SIDE || h > MAX_TEXTURE_SIDE {
-        return Err(err(format!("{w}×{h} is larger than a texture can be ({MAX_TEXTURE_SIDE} a side)")));
+        return Err(format!("{w}×{h} is larger than a texture can be ({MAX_TEXTURE_SIDE} a side)"));
     }
     let rgba = img.to_rgba8();
     let mut out = Image::new(w, h);
     if rgba.len() != out.px.len() * 4 {
-        return Err(err("the decoded pixels do not match the size".into()));
+        return Err("the decoded pixels do not match the size".into());
     }
     let lin: Vec<f32> = (0..=255u8).map(|v| srgb_to_linear(f32::from(v) / 255.0)).collect();
     let l = |v: u8| lin.get(usize::from(v)).copied().unwrap_or(0.0);

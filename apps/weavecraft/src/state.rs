@@ -76,6 +76,23 @@ pub enum Dialog {
     Render,
     Package,
     Models,
+    /// Where to save a document that has no file yet, or a copy of one that has.
+    SaveAs,
+    /// The document has unsaved changes and something is about to replace it or close the window.
+    Unsaved,
+}
+
+/// What waits for the answer to "save your changes?".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pending {
+    /// Close the window.
+    Close,
+    /// A new, empty document.
+    New,
+    /// A new document from this template.
+    Template(String),
+    /// Open this file.
+    Open(PathBuf),
 }
 
 /// The render window's fields and job.
@@ -97,6 +114,12 @@ impl Default for RenderUi {
 #[derive(Default)]
 pub struct UiState {
     pub dialog: Dialog,
+    /// The Save As window's path field.
+    pub save_path: String,
+    /// What goes ahead once the unsaved-changes question is answered.
+    pub pending: Option<Pending>,
+    /// The user has answered the question for closing: the window may close.
+    pub close_confirmed: bool,
     pub open_path: String,
     pub package_path: String,
     pub render: RenderUi,

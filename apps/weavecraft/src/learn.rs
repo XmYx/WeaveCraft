@@ -95,7 +95,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     // the page asked for is opened once; then it folds like any other
     app.ui.learn.topic = None;
     if let Some(id) = open_template {
-        app.new_from_template(id);
+        let ctx = ui.ctx().clone();
+        app.guarded(&ctx, crate::state::Pending::Template(id.to_string()));
     }
 }
 
