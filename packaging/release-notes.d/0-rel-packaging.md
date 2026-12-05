@@ -1,0 +1,1 @@
+- WeaveCraft can be installed: packages for Linux, Windows, macOS and FreeBSD, with an app icon.

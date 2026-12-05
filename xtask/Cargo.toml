@@ -7,3 +7,8 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+# `cargo xtask icons`: render the app icon SVG (craft-svg's bounded renderer) and encode PNGs.
+craft-svg = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false, features = ["tree-render"] }
+craft-image-codecs = { workspace = true }
