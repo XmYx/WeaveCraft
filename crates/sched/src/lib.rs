@@ -26,6 +26,9 @@ use weavecraft_graph::{Document, NodeId, Transport};
 use weavecraft_nodes::value::MAX_EVENTS;
 use weavecraft_nodes::{Cx, Event, Image, NONE, Note, Processor, Setup, Value};
 
+mod links;
+pub use links::EXPR_VARS as LINK_EXPR_VARS;
+
 /// Audio frames per block unless the caller asks for another size.
 pub const DEFAULT_BLOCK: usize = 128;
 /// The longest stretch of captured audio a runner keeps (ten minutes at 48 kHz).
@@ -163,6 +166,8 @@ struct Slot {
     /// Whether this node's processor said what stops it (a missing model, a failed job); its
     /// problem mark goes when the processor stops saying so.
     proc_problem: bool,
+    /// The parameters linked to a source, worked out before each tick.
+    links: Vec<links::LinkRun>,
 }
 
 /// One compiled graph running in time.
@@ -197,6 +202,8 @@ pub struct Runner {
     live: Vec<Value>,
     /// The newest frame of each live video source (a texture, or none yet).
     video: Vec<Value>,
+    /// The output level parameter links read (0..1), smoothed over the blocks.
+    level: f64,
 }
 
 impl std::fmt::Debug for Runner {
@@ -253,6 +260,7 @@ impl Runner {
             monitor: Monitor::default(),
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
+            level: 0.0,
         };
         r.update(doc);
         r
@@ -317,8 +325,10 @@ impl Runner {
                     _ => Live::No,
                 },
                 proc_problem: false,
+                links: Vec::new(),
             });
         }
+        self.link(doc);
         self.wire(doc);
         self.plan();
         let alive: BTreeSet<NodeId> = self.slots.iter().map(|s| s.id).collect();
@@ -326,6 +336,53 @@ impl Runner {
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
+    }
+
+    /// Compiles the document's parameter links onto their slots; a link that cannot run marks
+    /// its node and leaves the parameter at its own value.
+    fn link(&mut self, doc: &Document) {
+        for l in &doc.extras.links {
+            let Some(&k) = self.index.get(&l.node) else { continue };
+            let Some(slot) = self.slots.get(k) else { continue };
+            let Some(def) = weavecraft_nodes::def(&slot.kind) else { continue };
+            let Some((param, pdef)) = def.params.iter().enumerate().find(|(_, p)| p.key == l.key) else { continue };
+            let base = slot.params.get(param).copied().unwrap_or(pdef.default);
+            let index = &self.index;
+            let source = match links::compile(&l.source, |n| index.get(&n).copied()) {
+                Ok(s) => s,
+                Err(text) => {
+                    self.problems.insert(l.node, Problem { error: false, text });
+                    links::Source::Off
+                }
+            };
+            if let Some(slot) = self.slots.get_mut(k) {
+                slot.links.push(links::LinkRun { param, def: pdef, base, source, depth: l.depth, replace: l.replace });
+            }
+        }
+    }
+
+    /// Works out a slot's linked parameters for this tick.
+    fn modulate(&mut self, k: usize, cx: &Cx) {
+        let n = self.slots.get(k).map_or(0, |s| s.links.len());
+        for li in 0..n {
+            let Some(l) = self.slots.get(k).and_then(|s| s.links.get(li)) else { continue };
+            let node = match l.source {
+                links::Source::Node(s, p) => self.slots.get(s).and_then(|s| s.outputs.get(p)).and_then(Value::control),
+                _ => None,
+            };
+            let (param, v) = (l.param, l.value(cx, self.level, node));
+            if let Some(p) = self.slots.get_mut(k).and_then(|s| s.params.get_mut(param)) {
+                *p = v;
+            }
+        }
+    }
+
+    /// The value a linked parameter ran with on its node's last tick, or its own value when it
+    /// is not linked; `None` for an unknown node or key.
+    pub fn param(&self, id: NodeId, key: &str) -> Option<f64> {
+        let slot = self.index.get(&id).and_then(|k| self.slots.get(*k))?;
+        let at = weavecraft_nodes::def(&slot.kind)?.params.iter().position(|p| p.key == key)?;
+        slot.params.get(at).copied()
     }
 
     fn wire(&mut self, doc: &Document) {
@@ -379,8 +436,13 @@ impl Runner {
         let Some(slot) = self.index.get(&id).and_then(|k| self.slots.get_mut(*k)) else { return };
         let Some(def) = weavecraft_nodes::def(&slot.kind) else { return };
         let Some((at, p)) = def.params.iter().enumerate().find(|(_, p)| p.key == key) else { return };
+        let value = p.clamp(Some(value));
         if let Some(v) = slot.params.get_mut(at) {
-            *v = p.clamp(Some(value));
+            *v = value;
+        }
+        // A linked parameter's knob moves the value the link works from.
+        if let Some(l) = slot.links.iter_mut().find(|l| l.param == at) {
+            l.base = value;
         }
     }
 
@@ -643,6 +705,7 @@ impl Runner {
     }
 
     fn tick(&mut self, k: usize, cx: &Cx) {
+        self.modulate(k, cx);
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
@@ -726,6 +789,12 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        // The output level parameter links read: RMS scaled so a full-scale sine reads 1,
+        // smoothed over about a tenth of a second.
+        let n = self.last_block.len().max(1) as f64;
+        let rms = (self.last_block.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / n).sqrt();
+        let k = 1.0 - (-(self.block as f64) / f64::from(self.transport.sample_rate.max(1)) / 0.1).exp();
+        self.level += ((rms * std::f64::consts::SQRT_2).min(1.0) - self.level) * k;
         if let Some(watch) = self.probe {
             let room = MAX_CAPTURE.saturating_sub(self.probed.len());
             match watch {
@@ -980,6 +1049,78 @@ mod tests {
         let r = render(&d, 0.05);
         assert!(r.warnings.iter().any(|w| w.contains("future.thing")));
         assert!(r.audio.iter().all(|s| *s == 0.0));
+    }
+
+    fn link(node: NodeId, key: &str, source: weavecraft_graph::LinkSource, depth: f64, replace: bool) -> weavecraft_graph::Link {
+        weavecraft_graph::Link { node, key: key.into(), source, depth, replace }
+    }
+
+    #[test]
+    fn linked_parameters_follow_their_sources_while_the_graph_runs() {
+        use weavecraft_graph::{LinkSource, Wave};
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0), ("amp", 0.5)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let value = add(&mut d, "control.value", &[("value", 0.25)]);
+        let lfo = add(&mut d, "control.lfo", &[("rate", 1.0)]);
+        d.extras.links = vec![
+            // the oscillator's pitch swings 100 Hz either way, once per beat
+            link(osc, "freq", LinkSource::Beat { wave: Wave::Sine, cycles: 1.0 }, 100.0, false),
+            // the output volume is exported from another node
+            link(out, "volume", LinkSource::Node { node: value, port: 0 }, 1.0, true),
+            // the LFO's rate is an expression of the beat
+            link(lfo, "rate", LinkSource::Expr { expr: "1 + floor(beat)".into() }, 1.0, true),
+        ];
+        let mut r = Runner::new(&d, 128);
+        let mut freqs = Vec::new();
+        for _ in 0..40 {
+            r.run_for(0.0125);
+            freqs.push(r.param(osc, "freq").unwrap());
+        }
+        let (lo, hi) = freqs.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(lo < 400.0 && hi > 480.0 && lo >= 340.0 - 1e-6 && hi <= 540.0 + 1e-6, "{lo} {hi}");
+        assert_eq!(r.param(out, "volume"), Some(0.25));
+        assert!(r.param(lfo, "rate").unwrap() >= 1.0);
+        r.run_for(1.0);
+        assert!(r.param(lfo, "rate").unwrap() >= 2.0, "the expression follows the beat");
+        // Turning a linked knob moves the value the link works from.
+        r.set_param_live(osc, "freq", 1000.0);
+        r.step();
+        assert!(r.param(osc, "freq").unwrap() > 850.0);
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+    }
+
+    #[test]
+    fn a_link_that_cannot_run_marks_its_node_and_keeps_the_value() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0)]);
+        let gain = add(&mut d, "audio.gain", &[("gain", 1.0)]);
+        d.extras.links = vec![
+            link(osc, "freq", LinkSource::Expr { expr: "beat +* 2".into() }, 1.0, true),
+            link(gain, "gain", LinkSource::Node { node: NodeId(999), port: 0 }, 1.0, true),
+            link(gain, "nope", LinkSource::Level, 1.0, true),
+        ];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        assert_eq!(r.param(osc, "freq"), Some(440.0));
+        assert_eq!(r.param(gain, "gain"), Some(1.0));
+        assert!(r.problems().contains_key(&osc) && r.problems().contains_key(&gain));
+    }
+
+    #[test]
+    fn a_level_link_follows_what_the_document_plays() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 1.0)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Level, 10.0, false)];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        assert!(r.param(v, "value").unwrap() > 5.0, "a loud output lifts the value");
     }
 
     #[test]

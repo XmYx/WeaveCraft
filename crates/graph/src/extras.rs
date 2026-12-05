@@ -24,6 +24,10 @@ pub const MAX_SNAPSHOT_VALUES: usize = 20_000;
 pub const MAX_FAVOURITES: usize = 256;
 /// Media references.
 pub const MAX_MEDIA: usize = 256;
+/// Parameter links.
+pub const MAX_LINKS: usize = 1024;
+/// The longest expression a link holds.
+pub const MAX_LINK_EXPR: usize = 2048;
 
 fn unit(v: f64) -> f64 {
     if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
@@ -120,6 +124,101 @@ pub struct MediaRef {
     pub path: String,
     #[serde(default)]
     pub kind: MediaKind,
+}
+
+/// The shape of a periodic link source.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wave {
+    #[default]
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+}
+
+impl Wave {
+    /// The wave at `phase` (any number; one cycle per unit), from -1 to 1.
+    pub fn at(self, phase: f64) -> f64 {
+        let t = if phase.is_finite() { phase.rem_euclid(1.0) } else { 0.0 };
+        match self {
+            Wave::Sine => (t * std::f64::consts::TAU).sin(),
+            Wave::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
+            Wave::Saw => 2.0 * t - 1.0,
+            Wave::Square => {
+                if t < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+        }
+    }
+}
+
+/// What drives a linked parameter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum LinkSource {
+    /// A wave at `rate` cycles per second (-1..1).
+    Lfo {
+        #[serde(default)]
+        wave: Wave,
+        rate: f64,
+    },
+    /// A wave locked to the tempo, `cycles` per beat (-1..1).
+    Beat {
+        #[serde(default)]
+        wave: Wave,
+        cycles: f64,
+    },
+    /// An envelope struck every `beats` beats that falls away over `decay` seconds (0..1).
+    Envelope { beats: f64, decay: f64 },
+    /// How loud the document plays: its audio output's level (0..1).
+    Level,
+    /// Another node's control output (an export from that node).
+    Node { node: NodeId, port: u16 },
+    /// An expression over `t`, `beat`, `bpm`, `level` and the parameter's own value `base`.
+    Expr { expr: String },
+}
+
+/// A parameter that follows a source while the graph runs. The parameter's own value is the
+/// base: an added link moves it by `depth` times the source, a replacing one sets it to the
+/// source. Either way it stays in the parameter's range.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Link {
+    pub node: NodeId,
+    pub key: String,
+    #[serde(flatten)]
+    pub source: LinkSource,
+    #[serde(default = "one")]
+    pub depth: f64,
+    #[serde(default)]
+    pub replace: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+impl Link {
+    /// The link with its numbers finite and bounded and its texts cleaned.
+    pub fn sanitized(mut self) -> Link {
+        self.key = clean_name(&self.key);
+        self.depth = num(self.depth);
+        let pos = |v: f64, lo: f64, hi: f64| if v.is_finite() { v.clamp(lo, hi) } else { lo };
+        match &mut self.source {
+            LinkSource::Lfo { rate, .. } => *rate = pos(*rate, 0.0, 1000.0),
+            LinkSource::Beat { cycles, .. } => *cycles = pos(*cycles, 0.0, 64.0),
+            LinkSource::Envelope { beats, decay } => {
+                *beats = pos(*beats, 1.0 / 64.0, 1024.0);
+                *decay = pos(*decay, 0.001, 60.0);
+            }
+            LinkSource::Expr { expr } => *expr = expr.chars().filter(|c| !c.is_control()).take(MAX_LINK_EXPR).collect(),
+            LinkSource::Level | LinkSource::Node { .. } => {}
+        }
+        self
+    }
 }
 
 /// Camera sources one document keeps.
@@ -222,6 +321,8 @@ pub struct Extras {
     pub media: Vec<MediaRef>,
     #[serde(default, skip_serializing_if = "DeviceSettings::is_empty")]
     pub devices: DeviceSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
 }
 
 impl Extras {
@@ -311,7 +412,22 @@ impl Extras {
         }
         self.media.retain(|m| !m.name.is_empty() && !m.path.is_empty());
         self.devices = std::mem::take(&mut self.devices).sanitized();
+        // One link per parameter: the last one wins.
+        self.links.truncate(MAX_LINKS * 4);
+        let mut kept: Vec<Link> = Vec::new();
+        for l in std::mem::take(&mut self.links).into_iter().rev().map(Link::sanitized) {
+            if !l.key.is_empty() && !kept.iter().any(|k| k.node == l.node && k.key == l.key) && kept.len() < MAX_LINKS {
+                kept.push(l);
+            }
+        }
+        kept.reverse();
+        self.links = kept;
         self
+    }
+
+    /// The link on a node's parameter, if any.
+    pub fn link(&self, node: NodeId, key: &str) -> Option<&Link> {
+        self.links.iter().find(|l| l.node == node && l.key == key)
     }
 }
 
@@ -391,6 +507,33 @@ mod tests {
         assert_eq!(e.favourites, vec!["audio.osc".to_string()]);
         assert_eq!((e.morph.x, e.morph.y), (1.0, 0.0));
         assert_eq!(e.morph.corners[0].as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn links_are_bounded_and_one_per_parameter() {
+        let l = |rate: f64| Link { node: NodeId(1), key: "freq\n".into(), source: LinkSource::Lfo { wave: Wave::Sine, rate }, depth: f64::NAN, replace: false };
+        let e = Extras { links: vec![l(1.0), l(f64::INFINITY)], ..Extras::default() }.sanitized();
+        assert_eq!(e.links.len(), 1, "the second link on the same parameter replaces the first");
+        assert_eq!(e.links[0].key, "freq");
+        assert_eq!(e.links[0].depth, 0.0);
+        assert_eq!(e.links[0].source, LinkSource::Lfo { wave: Wave::Sine, rate: 0.0 });
+        let json = r#"{"links":[{"node":3,"key":"gain","source":"beat","cycles":2}]}"#;
+        let e: Extras = serde_json::from_str(json).unwrap();
+        assert_eq!(e.links[0].source, LinkSource::Beat { wave: Wave::Sine, cycles: 2.0 });
+        assert_eq!(e.links[0].depth, 1.0);
+        let too_many = Extras { links: (0..5000).map(|i| Link { node: NodeId(i), ..l(1.0) }).collect(), ..Extras::default() }.sanitized();
+        assert_eq!(too_many.links.len(), MAX_LINKS);
+    }
+
+    #[test]
+    fn waves_stay_in_range() {
+        for w in [Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square] {
+            for k in -40..40 {
+                let v = w.at(f64::from(k) * 0.137);
+                assert!((-1.0..=1.0).contains(&v), "{w:?}");
+            }
+            assert_eq!(w.at(f64::NAN), w.at(0.0));
+        }
     }
 
     #[test]

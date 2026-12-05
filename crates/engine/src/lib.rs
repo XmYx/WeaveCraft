@@ -10,10 +10,11 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use weavecraft_core::{Workspace, clean_name, limits};
-use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
+use weavecraft_core::{DataKind, Workspace, clean_name, limits};
+use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
 use weavecraft_graph::{
-    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot, Transport,
+    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot,
+    Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -114,6 +115,16 @@ pub enum Command {
     SetDevices {
         devices: DeviceSettings,
     },
+    /// Ties a parameter to a source (an LFO, the beat, an envelope, the output level, another
+    /// node's output or an expression), replacing any link it had.
+    SetLink {
+        link: Link,
+    },
+    /// Unties a parameter; it keeps its own value.
+    RemoveLink {
+        node: NodeId,
+        key: String,
+    },
 }
 
 impl Command {
@@ -144,6 +155,8 @@ impl Command {
             Command::AddMedia { .. } => "Add Media",
             Command::RemoveMedia { .. } => "Remove Media",
             Command::SetDevices { .. } => "Change Devices",
+            Command::SetLink { .. } => "Link Parameter",
+            Command::RemoveLink { .. } => "Unlink Parameter",
         }
     }
 }
@@ -528,6 +541,36 @@ impl Session {
             Command::SetDevices { devices } => {
                 self.doc.extras.devices = devices.clone();
             }
+            Command::SetLink { link } => {
+                let link = link.clone().sanitized();
+                if link.key.is_empty() {
+                    return Err(EngineError::NoNameGiven);
+                }
+                let node = self.doc.graph.node(link.node).ok_or(GraphError::Invalid("link node"))?;
+                if !node.params.contains_key(&link.key) {
+                    return Err(EngineError::NoName("parameter", link.key));
+                }
+                if let LinkSource::Node { node: from, port } = &link.source {
+                    let feeds = self.doc.graph.node(*from).and_then(|n| n.outputs.get(usize::from(*port))).is_some_and(|p| p.kind == DataKind::Control);
+                    if !feeds {
+                        return Err(GraphError::Invalid("link source: a control output of another node").into());
+                    }
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.links.iter_mut().find(|l| l.node == link.node && l.key == link.key) {
+                    *slot = link;
+                } else if ex.links.len() >= MAX_LINKS {
+                    return Err(EngineError::TooMany("links"));
+                } else {
+                    ex.links.push(link);
+                }
+            }
+            Command::RemoveLink { node, key } => {
+                let key = named(key)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.links.iter().position(|l| l.node == *node && l.key == key).ok_or(EngineError::NoName("link", key))?;
+                ex.links.remove(at);
+            }
             Command::RemoveMedia { name } => {
                 let name = named(name)?;
                 let ex = &mut self.doc.extras;
@@ -719,6 +762,29 @@ mod tests {
         assert!(s.document().extras.devices.input_channels <= 64);
         s.undo().unwrap();
         assert!(s.document().extras.devices.is_empty());
+    }
+
+    #[test]
+    fn links_are_commands_that_check_their_ends_and_undo() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        let a = add(&mut s, osc);
+        let b = add(&mut s, spec("control.lfo", vec![], vec![Port::new("value", DataKind::Control)]));
+        let link = |source| Link { node: a, key: "freq".into(), source, depth: 50.0, replace: false };
+        s.apply(Command::SetLink { link: link(LinkSource::Beat { wave: weavecraft_graph::Wave::Sine, cycles: 1.0 }) }).unwrap();
+        s.apply(Command::SetLink { link: link(LinkSource::Node { node: b, port: 0 }) }).unwrap();
+        assert_eq!(s.document().extras.links.len(), 1, "a parameter has one link");
+        assert!(s.apply(Command::SetLink { link: link(LinkSource::Node { node: a, port: 0 }) }).is_err(), "an audio output cannot drive a parameter");
+        assert!(s.apply(Command::SetLink { link: Link { key: "nope".into(), ..link(LinkSource::Level) } }).is_err(), "no such parameter");
+        assert!(s.apply(Command::SetLink { link: Link { node: NodeId(99), ..link(LinkSource::Level) } }).is_err(), "no such node");
+        s.apply(Command::RemoveLink { node: a, key: "freq".into() }).unwrap();
+        assert!(s.document().extras.links.is_empty());
+        assert!(s.apply(Command::RemoveLink { node: a, key: "freq".into() }).is_err());
+        s.undo().unwrap();
+        assert!(matches!(s.document().extras.link(a, "freq").map(|l| &l.source), Some(LinkSource::Node { .. })));
+        let c: Command = serde_json::from_str(r#"{"cmd":"set_link","link":{"node":1,"key":"freq","source":"lfo","rate":2,"depth":10}}"#).unwrap();
+        assert!(matches!(c, Command::SetLink { link: Link { source: LinkSource::Lfo { .. }, .. } }));
     }
 
     #[test]

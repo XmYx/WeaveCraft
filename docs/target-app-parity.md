@@ -72,7 +72,7 @@ The engine's home: patch, perform and map outputs.
 |---|---|---|---|---|
 | Operator families for audio, image, geometry, control and data, with live viewers on every node | TD, MAX | P | XL | P0; P: first families in every data kind run in the app; values show in the inspector and the output preview, not yet a viewer on every node (2026-12-04) |
 | GPU point and geometry operators with custom attributes | TD, MAX | M | L | P1 |
-| Per-sample audio DSP authored inside a node | MAX | M | L | P1 |
+| Per-sample audio DSP authored inside a node | MAX | P | L | P1; P: the Audio Expression node runs a typed expression once per sample (input, its own last output for feedback, time, sample rate, two control inputs), compiled once and allocation-free on the audio clock; no state beyond one sample of feedback and no code editor yet (2026-12-05) |
 | Clip grid, layers, blend modes, BPM and Link-style tempo sync | RES | M | L | P0 |
 | Projection mapping: slices, warps, soft-edge blending, multiple outputs | RES | M | L | P1 |
 | Video I/O: network video, shared GPU textures, capture cards, SMPTE timecode | RES, TD | M | L | P1 |
@@ -80,7 +80,7 @@ The engine's home: patch, perform and map outputs.
 | Perform mode: custom control panels over a running graph | TD, MAX | M | M | P0 |
 | Diffusion, segmentation and depth nodes on local models | CUI, RES | P | L | P1; P: AI Depth, AI Select (clicks or tracked points to a soft mask and cut-out) and AI Image (diffusion from noise or repainting a texture) run on local models through the Burn engine, after a consented, hash-checked download; text-prompted diffusion through a local image server is next (2026-12-04) |
 | Export a graph to a plugin, a web page or a small device | MAX | M | XL | P2 |
-| Scripting inside the graph | TD, MAX | M | M | P1 (Rhai, as ToonCraft) |
+| Scripting inside the graph | TD, MAX | P | M | P1 (Rhai, as ToonCraft); P: an expression language of our own (maths, comparisons, functions, `if`) in the Expression node over four inputs, time, beat and tempo, and in parameter links; bad expressions mark the node and fall back; no statements, variables or loops yet (2026-12-05) |
 | Agent control over MCP | RES | P | S | P0 (craft-mcp-server; phase-1 stub exists, not counted until it edits a running graph); P: typed tools to set, connect, move and remove, describe, probe, profile, variations, package, open_file and a command catalogue, over one undo history; control of an open window is next (2026-12-04) |
 | Edit the graph while it runs, with no stop or recompile pause | VV, MAX | P | L | P0 (research row); P: edits recompile the plan and keep running nodes' state; the real-time thread comes with the audio host (2026-12-04) |
 | Shader node with live-compiled WGSL and exposed uniforms | TD, VV | M | M | P1 (research row) |
@@ -88,7 +88,7 @@ The engine's home: patch, perform and map outputs.
 | Cue lists and parameter timelines over a running graph | TD, RES | M | M | P1 (research row) |
 | Fullscreen performance outputs on several displays | TD, RES | M | M | P0 (research row) |
 | Reusable components: group nodes into a module with its own panel | TD, MAX, VV | M | M | P1 (research row) |
-| Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | M | M | P0 (UI capture, 2026-12-04) |
+| Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | P | M | P0 (UI capture, 2026-12-04); P: any parameter links to an LFO, the beat, an envelope struck every N beats, the output level, another node's control output or an expression, with depth or replace, as one-undo-step commands (`set_link`, `remove_link`) shared by `weavecraft-cli run` and the MCP `apply` tool, worked out by the scheduler before each tick; no per-band audio source and no link control on the parameter in the app yet (2026-12-05) |
 | Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | M | M | P0 (UI capture, 2026-12-04) |
 | Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | D | S | P0 (UI capture, 2026-12-04); D: the library searches by name, family and description and keeps starred favourites; the editor zooms, fits (F), shows a minimap, keeps named bookmarks and hides wires (2026-12-04) |
 | Signal probes, a value console and per-node error marks while patching | MAX, CUI | D | S | P0 (UI capture, 2026-12-04); D: right-click an output to probe it; the Console lists every output's value with sparklines; nodes the engine cannot run wear a mark that names the problem (2026-12-04) |
@@ -115,7 +115,7 @@ The engine's home: patch, perform and map outputs.
 | Define new data types by patching: records with properties and nested elements | VV | M | L | P2 (UI capture, 2026-12-04) |
 | Per-node cook time and a frame-time monitor showing which nodes cost the most | TD | D | S | P0 (online research, 2026-12-04); D: the Monitor panel shows block load against the time budget, its history, the window's frame time and every node's cost and share; the inspector shows the node's own cost (2026-12-04) |
 | Lazy pull evaluation: only nodes feeding a visible viewer or an output compute; unchanged results are cached and only changed branches re-run | TD, CUI | M | L | P0 (online research, 2026-12-04) |
-| Parameter modes: a value can be a constant, an expression, an export from another node or a two-way bind | TD, MAX | M | M | P0 (online research, 2026-12-04) |
+| Parameter modes: a value can be a constant, an expression, an export from another node or a two-way bind | TD, MAX | P | M | P0 (online research, 2026-12-04); P: a parameter is its constant, or a replacing link to an expression or to another node's control output (an export), from the same link commands; no two-way bind and no mode switch in the inspector yet (2026-12-05) |
 | Dataflow debugging: animate events along wires, step through them, set watchpoints on a wire | MAX, VV | M | M | P1 (online research, 2026-12-04) |
 | Global named parameter channels with presets and timed transitions, bindable to UI, OSC and MIDI | VV | M | M | P1 (online research, 2026-12-04) |
 | Outputs carry the graph that made them: dropping a rendered file back on the canvas restores that graph | CUI | D | S | P1 (online research, 2026-12-04); D: a rendered PNG or WAV dropped on the window, or opened from File, restores its graph as a new document (2026-12-04) |

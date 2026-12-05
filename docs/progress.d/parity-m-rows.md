@@ -1,0 +1,1 @@
+- 2026-12-05: Live expressions and parameter links: an expression language of our own, the Expression and Audio Expression nodes, and links that tie any parameter to an LFO, the beat, a beat envelope, the output level, another node's control output or an expression (`set_link`, `remove_link`), worked out by the scheduler before each tick.
