@@ -1,0 +1,1 @@
+- 2026-12-05: Third parity pass, the panels: Perform panel of large controls saved with the document, Control App View, Learn panel (tips, example documents, node help), watchpoints and Step One Block, the output window full screen on a chosen display, and the Curve Editor that turns a drawn gesture into a Curve node's keys.
