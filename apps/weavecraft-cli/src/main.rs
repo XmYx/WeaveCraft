@@ -82,6 +82,7 @@ mod track;
 const MAX_RENDER_SECONDS: f64 = 600.0;
 
 const USAGE: &str = "usage:
+  weavecraft-cli --version
   weavecraft-cli new <file.weave> [--title T] [--template ID]
   weavecraft-cli templates
   weavecraft-cli nodes [family]
@@ -206,6 +207,10 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 fn run(args: &[String]) -> Result<u8, String> {
     let path = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| USAGE.to_string());
     match args.first().map(String::as_str) {
+        Some("--version") => {
+            println!("weavecraft-cli {}", env!("CARGO_PKG_VERSION"));
+            Ok(0)
+        }
         Some("new") => {
             let p = path(1)?;
             let title = flag(args, "--title").unwrap_or_else(|| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Untitled".into()));

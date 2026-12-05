@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hardened-runtime entitlements for WeaveCraft. Only the live-input devices: the app is pure Rust,
+     loads no unsigned code, needs no JIT, and is not sandboxed (it opens files by path, from the
+     command line and drag-and-drop). Add exceptions here only with a reason in a comment. -->
+<plist version="1.0">
+<dict>
+  <!-- Live input under the hardened runtime: cameras (live video nodes) and audio inputs. -->
+  <key>com.apple.security.device.camera</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

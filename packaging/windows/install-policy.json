@@ -1,0 +1,45 @@
+{
+  "id": "weavecraft",
+  "name": "WeaveCraft",
+  "upgradeCode": "F535A5C0-06FB-41CA-BD79-DE82B2C70A9A",
+  "sources": [
+    "weavecraft.wxs"
+  ],
+  "icon": "assets/app-icon/weavecraft.ico",
+  "localization": [],
+  "extensions": [
+    "UI"
+  ],
+  "payloads": [
+    "NOTICE",
+    "weavecraft-cli.exe",
+    "weavecraft.exe"
+  ],
+  "registry": [
+    [
+      "-1",
+      "Software\\Classes\\Applications\\weavecraft.exe",
+      "FriendlyAppName",
+      "WeaveCraft"
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\weavecraft.exe\\shell\\open\\command",
+      "",
+      "\"[#WeavecraftExe]\" \"%1\""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\weavecraft.exe\\SupportedTypes",
+      ".weave",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\weavecraft.exe",
+      "",
+      "[#WeavecraftExe]"
+    ]
+  ],
+  "mode": "dualScope"
+}

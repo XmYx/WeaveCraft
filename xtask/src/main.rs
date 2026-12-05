@@ -15,6 +15,8 @@
 //!   generated block is stale.
 //! - `licenses`: every dependency's licence expression is satisfiable from the suite allowlist.
 //! - `version`: the workspace version.
+//! - `icons`: renders `assets/app-icon/weavecraft.svg` into the committed platform icons (hicolor
+//!   PNGs, a 1024 px PNG, `.ico` and `.icns`) through craft-svg's bounded renderer.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -420,6 +422,102 @@ fn licenses() -> Result<(), String> {
     }
 }
 
+/// The Linux icon-theme name (the app id) and the hicolor sizes packaging installs.
+const ICON_ID: &str = "ai.storyteller.weavecraft";
+const HICOLOR: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
+
+/// Renders the app icon SVG into every committed platform icon. Packaging never renders: it
+/// copies these files.
+fn icons() -> Result<(), String> {
+    let dir = root().join("assets/app-icon");
+    let svg = std::fs::read(dir.join("weavecraft.svg")).map_err(|e| e.to_string())?;
+    let mut by_size = std::collections::BTreeMap::new();
+    for size in HICOLOR.into_iter().chain([1024]) {
+        by_size.insert(size, png(render_icon(&svg, size)?, size)?);
+    }
+    let get = |s: u32| by_size.get(&s).cloned().ok_or_else(|| format!("no {s} px render"));
+    for size in HICOLOR {
+        let d = dir.join(format!("hicolor/{size}x{size}/apps"));
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        std::fs::write(d.join(format!("{ICON_ID}.png")), get(size)?).map_err(|e| e.to_string())?;
+    }
+    let scalable = dir.join("hicolor/scalable/apps");
+    std::fs::create_dir_all(&scalable).map_err(|e| e.to_string())?;
+    std::fs::write(scalable.join(format!("{ICON_ID}.svg")), &svg).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("weavecraft-1024.png"), get(1024)?).map_err(|e| e.to_string())?;
+    let ico_entries: Vec<(u32, Vec<u8>)> = [16, 24, 32, 48, 64, 128, 256].into_iter().map(|s| get(s).map(|d| (s, d))).collect::<Result<_, _>>()?;
+    std::fs::write(dir.join("weavecraft.ico"), ico(&ico_entries)).map_err(|e| e.to_string())?;
+    let icns_entries = vec![
+        (b"icp4", get(16)?),
+        (b"icp5", get(32)?),
+        (b"icp6", get(64)?),
+        (b"ic07", get(128)?),
+        (b"ic08", get(256)?),
+        (b"ic09", get(512)?),
+        (b"ic10", get(1024)?),
+    ];
+    std::fs::write(dir.join("weavecraft.icns"), icns(&icns_entries)).map_err(|e| e.to_string())?;
+    println!("icons: {} hicolor sizes, 1024 px, .ico, .icns written to {}", HICOLOR.len(), dir.display());
+    Ok(())
+}
+
+/// Straight-alpha RGBA of the SVG at `size` pixels square.
+fn render_icon(svg: &[u8], size: u32) -> Result<Vec<u8>, String> {
+    use craft_svg::tree::{self, usvg};
+    let limits = tree::Limits::default();
+    let t = tree::parse(svg, &limits, &usvg::Options::default()).map_err(|e| format!("icon SVG: {e:?}"))?;
+    let k = size as f32 / t.size().width().max(1.0);
+    let pix = tree::draw::render(&t, usvg::Transform::from_scale(k, k), size, size, 0, 1 << 30).map_err(|e| format!("render: {e:?}"))?;
+    let mut rgba = pix.data().to_vec();
+    // tiny-skia keeps premultiplied alpha; PNG wants it straight
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let a = u32::from(px[3]);
+        if a > 0 && a < 255 {
+            for c in &mut px[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Ok(rgba)
+}
+
+fn png(rgba: Vec<u8>, size: u32) -> Result<Vec<u8>, String> {
+    use craft_image_codecs::{ChannelLayout, EncodeOptions, Format, Image};
+    let img = Image::from_u8(size, size, ChannelLayout::Rgba, rgba).map_err(|e| e.to_string())?;
+    craft_image_codecs::encode(&img, Format::Png, &EncodeOptions::default()).map_err(|e| e.to_string())
+}
+
+/// A Windows icon of PNG entries (Vista and later read PNG-compressed entries).
+fn ico(entries: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut out = vec![0, 0, 1, 0];
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * entries.len() as u32;
+    for (size, data) in entries {
+        let b = if *size >= 256 { 0 } else { *size as u8 };
+        out.extend_from_slice(&[b, b, 0, 0, 1, 0, 32, 0]);
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += data.len() as u32;
+    }
+    for (_, data) in entries {
+        out.extend_from_slice(data);
+    }
+    out
+}
+
+/// A macOS icon family of PNG entries.
+fn icns(entries: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let total: usize = 8 + entries.iter().map(|(_, d)| 8 + d.len()).sum::<usize>();
+    let mut out = b"icns".to_vec();
+    out.extend_from_slice(&(total as u32).to_be_bytes());
+    for (kind, data) in entries {
+        out.extend_from_slice(*kind);
+        out.extend_from_slice(&((8 + data.len()) as u32).to_be_bytes());
+        out.extend_from_slice(data);
+    }
+    out
+}
+
 fn ci() -> Result<(), String> {
     cargo(&["fmt", "--all", "--check"])?;
     cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
@@ -442,11 +540,12 @@ fn main() -> ExitCode {
         "progress" => progress(),
         "parity" => parity(write),
         "licenses" => licenses(),
+        "icons" => icons(),
         "version" => {
             println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        _ => Err("usage: cargo xtask <ci|layers|assets|progress|parity [--write]|licenses|version>".into()),
+        _ => Err("usage: cargo xtask <ci|layers|assets|progress|parity [--write]|licenses|version|icons>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
