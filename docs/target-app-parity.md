@@ -74,7 +74,7 @@ The engine's home: patch, perform and map outputs.
 | GPU point and geometry operators with custom attributes | TD, MAX | M | L | P1 |
 | Per-sample audio DSP authored inside a node | MAX | P | L | P1; P: the Audio Expression node runs a typed expression once per sample (input, its own last output for feedback, time, sample rate, two control inputs), compiled once and allocation-free on the audio clock; no state beyond one sample of feedback and no code editor yet (2026-12-05) |
 | Clip grid, layers, blend modes, BPM and Link-style tempo sync | RES | M | L | P0 |
-| Projection mapping: slices, warps, soft-edge blending, multiple outputs | RES | M | L | P1 |
+| Projection mapping: slices, warps, soft-edge blending, multiple outputs | RES | P | L | P1; P: the Projection Warp node takes a slice of a texture, pins its four corners with a perspective warp and fades its edges with a blend curve; one output per node, no mesh warp or output manager yet (2026-12-05) |
 | Video I/O: network video, shared GPU textures, capture cards, SMPTE timecode | RES, TD | M | L | P1 |
 | MIDI and OSC learn, DMX, Art-Net, sACN, lasers | TD, RES | M | L | P1 |
 | Perform mode: custom control panels over a running graph | TD, MAX | M | M | P0 |
@@ -85,7 +85,7 @@ The engine's home: patch, perform and map outputs.
 | Edit the graph while it runs, with no stop or recompile pause | VV, MAX | P | L | P0 (research row); P: edits recompile the plan and keep running nodes' state; the real-time thread comes with the audio host (2026-12-04) |
 | Shader node with live-compiled WGSL and exposed uniforms | TD, VV | M | M | P1 (research row) |
 | Audio analysis nodes: spectrum bands, onsets, envelope follower, beat | RES, TD | P | M | P0 (research row); P: level follower, spectrum and centroid; no onsets or beat yet (2026-12-04) |
-| Cue lists and parameter timelines over a running graph | TD, RES | M | M | P1 (research row) |
+| Cue lists and parameter timelines over a running graph | TD, RES | P | M | P1 (research row); P: the Curve node plays timed keys (linear, smooth or hold, looped or once) against the transport or a time input and fires a numbered cue as the playhead passes each key; its value drives any parameter by wire or link; no cue list panel yet (2026-12-05) |
 | Fullscreen performance outputs on several displays | TD, RES | M | M | P0 (research row) |
 | Reusable components: group nodes into a module with its own panel | TD, MAX, VV | M | M | P1 (research row) |
 | Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | P | M | P0 (UI capture, 2026-12-04); P: any parameter links to an LFO, the beat, an envelope struck every N beats, the output level, another node's control output or an expression, with depth or replace, as one-undo-step commands (`set_link`, `remove_link`) shared by `weavecraft-cli run` and the MCP `apply` tool, worked out by the scheduler before each tick; no per-band audio source and no link control on the parameter in the app yet (2026-12-05) |
@@ -93,14 +93,14 @@ The engine's home: patch, perform and map outputs.
 | Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | D | S | P0 (UI capture, 2026-12-04); D: the library searches by name, family and description and keeps starred favourites; the editor zooms, fits (F), shows a minimap, keeps named bookmarks and hides wires (2026-12-04) |
 | Signal probes, a value console and per-node error marks while patching | MAX, CUI | D | S | P0 (UI capture, 2026-12-04); D: right-click an output to probe it; the Console lists every output's value with sparklines; nodes the engine cannot run wear a mark that names the problem (2026-12-04) |
 | Missing-model check per document, with a one-step consented download | CUI | D | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04); D: opening a document that needs models lists each one with its size, licence and source, and downloads and checks the files through the model runtime only after the Download button, with cancel; the command line and agent tools report the same list and never download (2026-12-04) |
-| A/B crossfader and clip transitions with transition effects | RES | M | M | P1 (UI capture, 2026-12-04) |
-| Clip follow actions (autopilot), cue points and a beat looper | RES | M | M | P1 (UI capture, 2026-12-04) |
+| A/B crossfader and clip transitions with transition effects | RES | P | M | P1 (UI capture, 2026-12-04); P: the Crossfader node fades texture A to B by a mix, two wipes, a dissolve, through black or an iris, with soft edges, its position on a control input; no clip deck yet (2026-12-05) |
+| Clip follow actions (autopilot), cue points and a beat looper | RES | P | M | P1 (UI capture, 2026-12-04); P: the Beat Looper node records, plays and overdubs a loop a set number of beats long, locked to the transport, its mode switchable by a control; cue points from the Curve node; no clips, so no follow actions yet (2026-12-05) |
 | Dashboard: a few macro controls, each driving many parameters | RES | D | S | P1 (UI capture, 2026-12-04); D: the Dashboard panel makes macros, adds parameters from the selected node, and moves them live with one undo step per gesture (2026-12-04) |
 | Pixel mapping: LED grids and DMX fixtures fed from video slices | RES | M | L | P1 (UI capture, 2026-12-04) |
-| Colour management: .cube LUTs and OpenColorIO | RES, TD | M | M | P1 (UI capture, 2026-12-04) |
-| 3D scene import: glTF, FBX, USD and Alembic | TD | M | L | P1 (UI capture, 2026-12-04) |
+| Colour management: .cube LUTs and OpenColorIO | RES, TD | P | M | P1 (UI capture, 2026-12-04); P: the Colour LUT node grades through 1D and 3D .cube files (domain, trilinear, amount, picture or linear values) and marks a file it cannot read; no OpenColorIO configs (2026-12-05) |
+| 3D scene import: glTF, FBX, USD and Alembic | TD | P | L | P1 (UI capture, 2026-12-04); P: the Scene File node reads glTF and GLB meshes' points and colours placed by the node hierarchy (embedded, beside-the-file or GLB buffers, refusing paths outside the scene's folder); no faces, materials or animation, and no FBX, USD or Alembic (2026-12-05) |
 | Depth cameras, skeleton tracking and multitouch (TUIO) input | TD, VV | M | L | P1 (UI capture, 2026-12-04) |
-| Multichannel wires and voice polyphony | MAX | M | L | P1 (UI capture, 2026-12-04) |
+| Multichannel wires and voice polyphony | MAX | P | L | P1 (UI capture, 2026-12-04); P: the Poly Synth plays up to eight voices at once with oldest-voice stealing; wires stay one channel (2026-12-05) |
 | Host VST3 and CLAP effects on audio nodes | TD, RES | M | L | P1 (out of process, phase 8) (UI capture, 2026-12-04) |
 | Remote control: OSCQuery parameter discovery and an HTTP API with a web remote | VV, RES | M | M | P1 (UI capture, 2026-12-04) |
 | Offline render of a graph to files, faster or slower than real time | MAX | P | M | P1 (UI capture, 2026-12-04); P: CLI and MCP render to WAV and PNG; not yet from the app (2026-12-04) |
@@ -123,7 +123,7 @@ The engine's home: patch, perform and map outputs.
 | Run a document headless (no window) from the command line or as a service, for installs and CI | VV, CUI, GS | D | S | P1 (online research, 2026-12-04); D: `weavecraft-cli headless` runs a document with JSON status lines, a time limit or stop file, live reload, strict exit codes and files out; sound goes to files until the audio device lands (2026-12-04) |
 | Remote graph building over HTTP or WebSocket: create, connect and delete nodes and stream progress, beside MCP | RES, CUI | M | M | P1 (online research, 2026-12-04) |
 | GPU-decoded intra-frame video codec with alpha for many simultaneous layers, plus a batch transcoder | RES | M | L | P0 (online research, 2026-12-04) |
-| Instancing: draw many copies of a geometry or 2D path driven by point attributes | TD, RES | M | M | P1 (online research, 2026-12-04) |
+| Instancing: draw many copies of a geometry or 2D path driven by point attributes | TD, RES | P | M | P1 (online research, 2026-12-04); P: the Instance node copies a shape to every point of another geometry, coloured by either; on the CPU, with no per-point scale or turn yet (2026-12-05) |
 | 2D vector paths and polygons as a data type for mapping and generative visuals | RES | M | M | P1 (online research, 2026-12-04) |
 | HDR and 10-bit output with a scene working colour space | RES, TD | M | M | P1 (online research, 2026-12-04) |
 | Third-party node packages run sandboxed, with declared permissions and pinned dependency versions | CUI | M | L | P1 (online research, 2026-12-04) |
@@ -270,7 +270,7 @@ Procedural and physically modelled sound.
 | Modular patching of 130+ sound modules | GS | P | L | P1 (shared with Live); P: about 60 audio nodes (native and shared effects) patchable with the Live nodes (2026-12-04) |
 | Draw a gesture or curve to drive a sound | GS | M | M | P1 |
 | Automatic variations for game use | GS | M | M | P0 |
-| Import animation curves to sync sound to motion | GS | M | M | P1 |
+| Import animation curves to sync sound to motion | GS | P | M | P1; P: the Curve node reads an exported curve file (time or frame, then value columns) and plays it against the transport to drive any sound parameter; no FBX or Alembic curves (2026-12-05) |
 | Export to game audio middleware | GS | M | M | P2 |
 | Find a model from a recording (analysis to parameters) | GS | P | L | P2 (beyond: fit physical parameters); P: `weavecraft-cli foley fit` picks the closest Foley model and fits its numeric parameters and level to a recording by analysis by synthesis, driven at the recording's own onsets, and saves a playable document; not yet in the app (2026-12-04) |
 | Batch render variations to named files | GS | D | S | P0 (research row); D: the Variations panel renders the takes in the background with a progress bar into a chosen folder, named and tagged (2026-12-04) |
