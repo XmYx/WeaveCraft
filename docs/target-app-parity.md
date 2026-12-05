@@ -112,7 +112,7 @@ The engine's home: patch, perform and map outputs.
 | Package manager and a component palette for shared modules | MAX, TD | M | M | P2 (UI capture, 2026-12-04) |
 | Package a project with its media for another machine | TD | D | S | P2 (UI capture, 2026-12-04); D: File ▸ Package Project writes the zip; File ▸ Open File unpacks one (2026-12-04) |
 | Built-in learning: a help browser with tutorial videos, example patches, per-node help and start-up tips | VV, TD, MAX | M | M | P1 (UI capture, 2026-12-04) |
-| Define new data types by patching: records with properties and nested elements | VV | M | L | P2 (UI capture, 2026-12-04) |
+| Define new data types by patching: records with properties and nested elements | VV | P | L | P2 (UI capture, 2026-12-04); P: Make Record builds JSON records with named properties and a nested record on a Data wire, Read Field reads any property by dotted path, bounded in size and depth; four properties a node, no type declarations (2026-12-05) |
 | Per-node cook time and a frame-time monitor showing which nodes cost the most | TD | D | S | P0 (online research, 2026-12-04); D: the Monitor panel shows block load against the time budget, its history, the window's frame time and every node's cost and share; the inspector shows the node's own cost (2026-12-04) |
 | Lazy pull evaluation: only nodes feeding a visible viewer or an output compute; unchanged results are cached and only changed branches re-run | TD, CUI | M | L | P0 (online research, 2026-12-04) |
 | Parameter modes: a value can be a constant, an expression, an export from another node or a two-way bind | TD, MAX | P | M | P0 (online research, 2026-12-04); P: a parameter is its constant, or a replacing link to an expression or to another node's control output (an export), from the same link commands; no two-way bind and no mode switch in the inspector yet (2026-12-05) |
@@ -124,7 +124,7 @@ The engine's home: patch, perform and map outputs.
 | Remote graph building over HTTP or WebSocket: create, connect and delete nodes and stream progress, beside MCP | RES, CUI | P | M | P1 (online research, 2026-12-04); P: `weavecraft-cli serve` takes engine commands (`POST /command`), any MCP tool (`POST /tool/<name>`) and JSON-RPC (`POST /mcp`) over HTTP on the session's undo history; no WebSocket and no streamed progress (2026-12-05) |
 | GPU-decoded intra-frame video codec with alpha for many simultaneous layers, plus a batch transcoder | RES | M | L | P0 (online research, 2026-12-04) |
 | Instancing: draw many copies of a geometry or 2D path driven by point attributes | TD, RES | P | M | P1 (online research, 2026-12-04); P: the Instance node copies a shape to every point of another geometry, coloured by either; on the CPU, with no per-point scale or turn yet (2026-12-05) |
-| 2D vector paths and polygons as a data type for mapping and generative visuals | RES | M | M | P1 (online research, 2026-12-04) |
+| 2D vector paths and polygons as a data type for mapping and generative visuals | RES | P | M | P1 (online research, 2026-12-04); P: paths travel on geometry wires as ordered points: Shape Path (polygon, star, circle, spiral, line), Path Resample (even spacing, trim, point along) and Draw Path (stroke and even-odd fill); no Béziers, boolean operations or path editor (2026-12-05) |
 | HDR and 10-bit output with a scene working colour space | RES, TD | M | M | P1 (online research, 2026-12-04) |
 | Third-party node packages run sandboxed, with declared permissions and pinned dependency versions | CUI | M | L | P1 (online research, 2026-12-04) |
 | Multi-machine sync: one graph across several computers with frame-locked outputs and replicated edits | TD, VV | M | XL | P2 (online research, 2026-12-04) |
@@ -157,7 +157,7 @@ Spectrogram layers, note objects, separation and repair.
 | Spectral layers with brush, lasso, harmonic and transient selection, cut and copy to a layer | SL | M | L | P0 |
 | Stem separation: song, drums (up to seven stems), dialogue, music and effects | SL, RX | P | L | P0; P: DSP separation (median-filter HPSS, harmonic comb, NMF drum templates) into song, seven drum, dialogue/music/effects and harmonic/percussive stems that sum to the source; learned models wait for the shared model runtime (2026-12-04) |
 | Repair modules: de-click, de-hum, de-clip, denoise, de-reverb, spectral repair | RX | P | L | P0 (the first six); P: de-click, de-hum, denoise and de-reverb as shared effect nodes, plus a spectral gate; no de-clip or spectral repair (2026-12-04) |
-| Further repair modules toward the reference's 50+ | RX | M | XL | P1 |
+| Further repair modules toward the reference's 50+ | RX | P | XL | P1; P: De-plosive, Mouth De-click and Breath Control join the shared restoration effects as nodes, each checked on test signals; far from the reference's count (2026-12-05) |
 | Repair assistant that detects problems and proposes a chain | RX | P | M | P1; P: finds DC offset, clipping, clicks, hum, noise, sibilance and low level, proposes an ordered node chain, plus a de-clipper; CLI and library, no pane yet (2026-12-04) |
 | Ambience and EQ match, loudness optimise, multichannel up to 7.1.2 | RX | P | L | P1; P: EQ match, ambience (room tone) match, loudness optimise to a target with a true-peak limiter for layouts up to 7.1.2; CLI and library (2026-12-04) |
 | Automatic vocal alignment and doubling | SA | P | L | P1; P: DTW alignment with sync points, protected regions and tightness, played through the phase vocoder; automatic doubling; CLI and library (2026-12-04) |
@@ -253,7 +253,7 @@ Gaussian splat training, editing and rendering.
 | Streamed out-of-core loading of scenes larger than GPU memory, with recovery from GPU device loss | SS | P | L | P1 (online research, 2026-12-04); P: cells with three levels of detail in memory or a disk cache, a per-frame plan within a GPU splat budget writing only changed cells, a full refill after a lost device (`weavecraft-splat-gpu::stream`); not yet used by the viewer (2026-12-04) |
 | Reference-quality render with depth of field and motion blur | SS | M | M | P2 (online research, 2026-12-04) |
 | Mixed scenes: splats with animated meshes, lights and shadow catchers that respect splats | SPT | M | L | P2 (online research, 2026-12-04) |
-| Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | M | M | P2 (online research, 2026-12-04) |
+| Splat effects: dissolve splats into particles under wind, turbulence and colliders; cross-dissolve two splats | SPT | P | M | P2 (online research, 2026-12-04); P: Splat Dissolve (wind, turbulence, gravity, a ground plane collider, per-splat timing) and Splat Cross-dissolve nodes; one plane collider only (2026-12-05) |
 | Geospatial or marker-based real-world scale and alignment | PS | D | S | P2 (online research, 2026-12-04); D: set the scale from a measured known length, level the ground from three points, set the origin, and anchor the origin to latitude, longitude and height (2026-12-04) |
 | Headset view over OpenXR for checking a splat scene | PS, SPT | M | L | P2 (online research, 2026-12-04) |
 | Collision-voxel export for walkable published scenes | SS | D | S | P2 (online research, 2026-12-04); D: Export Collision Voxels: solid cells and walkable columns with head room, in .wcvx (2026-12-04) |
@@ -281,7 +281,7 @@ Procedural and physically modelled sound.
 | 2D morph pad between parameter snapshots | GS | D | S | P1 (online research, 2026-12-04); D: the Morph Pad blends four snapshots with a draggable point, mouse or arrow keys (2026-12-04) |
 | Remote-control API with host scripts for engines, DAWs and editors (render to clip length or to timeline markers) | GS | P | M | P1 (online research, 2026-12-04); P: `weavecraft-cli serve` renders the document to a clip length into the write folder over HTTP (`POST /tool/render`) and sets parameters over HTTP or OSC; no host scripts and no rendering to timeline markers (2026-12-05) |
 | Search the patch library with an example recording | GS | P | M | P2 (online research, 2026-12-04); P: `weavecraft-cli foley match` ranks every Foley model and named choice by how close it sounds to a recording (mel spectral shape, brightness, noisiness, envelope, onset rate; level-independent); the app's patch library panel will call the same ranking (2026-12-04) |
-| Voice and creature effect racks | GS | M | M | P2 (online research, 2026-12-04) |
+| Voice and creature effect racks | GS | P | M | P2 (online research, 2026-12-04); P: the Creature Voice node: pitch shift, growl, rasp and a body resonance in one rack; one rack, no preset library (2026-12-05) |
 | A small embeddable runtime that plays patches inside a game | GS | M | XL | P2 (online research, 2026-12-04) |
 
 ## Revision history

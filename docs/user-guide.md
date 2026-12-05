@@ -656,7 +656,7 @@ the same list. Below, each family's nodes as the app names them.
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
 
-### Effects (42 nodes)
+### Effects (46 nodes)
 
 Every mono-usable audio effect the Craft suite shares is a node (`fx.<id>`), with the effect's own
 parameters: Parametric Equalizer, Parametric Equalizer (full), Simple 3-Band EQ, Graphic Equalizer
@@ -668,6 +668,12 @@ DeReverb, Automatic Click Remover; Pitch Shifter, Voice Pitch, Voice Formant; Di
 Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration and pitch effects
 are listed first in the Spectral workspace. Effects that need several channels, only measure, or
 make sound on their own are left out of the library.
+
+WeaveCraft adds four of its own: **De-plosive** lowers the bass band only while it bursts well
+above both the treble and its own recent level (the thump of a p or b); **Mouth De-click** finds
+short spikes against the recent curvature of the sound and bridges them, 64 samples late;
+**Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
+voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
 ### Control (10 nodes)
 
@@ -703,10 +709,11 @@ make sound on their own are left out of the library.
 MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
 [MIDI and OSC](#midi-and-osc)).
 
-### Texture (12 nodes)
+### Texture (13 nodes)
 
 | Node | Does |
 |---|---|
+| Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
 | Noise | Animated fractal value noise |
@@ -723,20 +730,24 @@ MIDI here is the graph's own wire kind; MIDI devices are not connected yet (see
 Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
 there is no shader node.
 
-### Geometry (5 nodes)
+### Geometry (7 nodes)
 
 | Node | Does |
 |---|---|
+| Shape Path | A 2D path as points in order: polygon, star, circle, spiral or line, with radius, rotation and a turn input |
+| Path Resample | Spaces a path's points evenly, trimmed from a start to an end fraction, and gives the point a fraction of the way along as x and y |
 | Grid | A flat grid of points |
 | Sphere | Points spread evenly over a sphere |
 | Transform 3D | Rotates, scales and moves points; the spin input turns them about Y |
 | Displace | Pushes points along their direction from the origin by animated noise |
 | Render Points | Draws points through a perspective camera |
 
-### Splat (6 nodes)
+### Splat (8 nodes)
 
 | Node | Does |
 |---|---|
+| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane, as its amount rises; each splat leaves at its own moment |
+| Splat Cross-dissolve | Turns scene A into scene B splat by splat, each fading and growing at its own moment |
 | Splat Cloud | A cloud of coloured Gaussians in a sphere, for testing and looks |
 | Points to Splats | One round Gaussian per point, in the point's colour |
 | Splat Transform | Rotates, scales and moves splats, turning each Gaussian with them |
@@ -805,10 +816,12 @@ View.
 | Wind | Wind with gusts |
 | Rain | Raindrops over a soft hiss |
 
-### Data (3 nodes)
+### Data (5 nodes)
 
 | Node | Does |
 |---|---|
+| Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
+| Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |

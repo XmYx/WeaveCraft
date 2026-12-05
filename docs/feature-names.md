@@ -98,6 +98,11 @@ suite and are checked there.
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
 | Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
+| De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
+| Creature Voice | A voice effect rack node | Generic words |
+| Shape Path, Path Resample, Draw Path | 2D path nodes | Generic words |
+| Make Record, Read Field | Record nodes on Data wires | Generic words |
+| Splat Dissolve, Splat Cross-dissolve | Splat effect nodes | Generic words |
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 
 ## AI features
