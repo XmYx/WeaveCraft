@@ -446,10 +446,23 @@ readout under the pointer.
   Esc clears.
 - **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
   same.
+- **Play Recording** and **Play Selection** play through the audio output; the playhead on the
+  picture follows what you hear, and the text beside the buttons says how far in it is. Click the
+  button again to stop. **Play Selection** loops while **Loop** (in Modules) is on. Space or Enter
+  on a focused Play button works as a click.
+- **Export to**: type the path of a WAV file, then **Export Recording** or **Export Selection**
+  writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
+  `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.
+
+Playback opens its own output stream on the system's default output device, beside the graph's
+audio. Most systems mix the two; when the device can be opened only once, or there is no output
+device, the status bar says **Could not play:** and why, and nothing else changes. When the
+device does not offer the sound's sample rate, it plays at one the device offers, resampled.
 
 Limits: the recording stops at two minutes (**Recording stopped at two minutes**). It lives only
-while the app runs: it is not saved with the document and cannot be written to a file, except
-through **Send Back** when a host opened the file.
+while the app runs and is not saved with the document; export it to keep it. Playback uses the
+default output device, not the one chosen for the graph. Playback was checked by tests of the
+feeding logic (buffer, loop, position, resampling) and of opening a device, not by ear.
 
 ### Modules
 
@@ -462,13 +475,17 @@ Edit modules for the spectrogram selection:
 | Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
 
 **Search** filters the modules. **Bypass**, **Listen to removed** and **Loop** choose what the
-preview shows: the selection as it was, exactly what the module takes away, or the result.
+preview plays and shows: the selection as it was, exactly what the module takes away, or the
+result. **Play Preview** plays it (looped over the selection while **Loop** is on); switching
+Bypass, Listen to removed, Loop or a setting while it plays carries on from the same place with
+the new sound. For a module that keeps the length (Gain, Loudness Normalise), the result plus what
+it removes is exactly the selection as it was. **Result file** and **Export Result** write the
+module's result on the selection (what Apply would put in) as a WAV file.
 **Apply** replaces the selection with the result; **Undo Edit** takes it back. **Preset**,
 **Save Preset** and **Delete Preset** keep settings per module (in the app's settings folder).
 Alt+1 … Alt+9 load the first nine presets; Alt+Shift+1 … 9 (or Shift-click) load and apply.
 
-Limits: the preview is drawn as a spectrogram, not played: despite the "Hear …" tooltips you
-cannot listen to it yet.
+Limits: the preview plays on the default output device (see [Spectrogram](#spectrogram)).
 
 ### Loudness
 
@@ -495,10 +512,14 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
 - **Export MIDI** writes the notes beside the clip as a `.mid` file (or `notes.mid`).
 - **Render edits** renders the clip with the edits; **Undo note edit** and **Redo note edit** step
   through the note edits.
+- **Play Clip** plays the clip as opened; **Play Edit** plays the rendered edits. **Compare with
+  original** switches Play Edit to the clip without its edits, from the same place, so you can
+  switch back and forth while it plays. A playhead runs across the note canvas.
+- **Edit file** and **Export Edit** write the rendered edits as a WAV file at the clip's sample
+  rate.
 
-Limits: the clip is not heard in the app, and the rendered edits are neither played nor written
-to a file there; use `weavecraft-cli spectral notes … --wav out.wav` to write them. Note edits
-are not part of the document or its undo history.
+Limits: note edits are not part of the document or its undo history. Playback uses the default
+output device (see [Spectrogram](#spectrogram)).
 
 ### Layers
 
@@ -515,8 +536,13 @@ Every preset separates by signal processing. Only the Song preset has an AI mode
 [AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
 models that are not in the catalogue, so they always use signal processing.
 
-Limits: stems are shown, not heard or written; mute and solo change the drawing and the Mix lane
-only. Use `weavecraft-cli spectral separate` to write stems to files.
+**Play Mix** plays the stems' mix with mute and solo; changing mute or solo while it plays
+carries on from the same place with the new mix. Each stem's **Play** button plays that stem
+alone. A playhead runs across the source spectrogram. **Mix file** and **Export Mix** write the mix
+(with mute and solo) as a WAV file; **Stems folder** and **Export Stems** write each stem into the
+folder (made when missing) as `vocals.wav`, `drums.wav` and so on.
+
+Limits: playback uses the default output device (see [Spectrogram](#spectrogram)).
 
 ### Editing for a host
 
@@ -1306,7 +1332,8 @@ Recordings up to 512 MB are read, mixed to mono.
 
 ```
 weavecraft-cli spectral notes vocal.wav --ops edits.jsonl --json notes.json --midi notes.mid --wav tuned.wav
-weavecraft-cli spectral separate song.wav --preset song --out stems/
+weavecraft-cli spectral separate song.wav --preset song --out stems/ --mix mix.wav --mute drums
+weavecraft-cli spectral module take.wav --module gain --set gain=-6 --from 1.5 --to 3 --out take-edited.wav --result part.wav --removed delta.wav
 weavecraft-cli spectral isolate interview.wav --out dialogue.wav --background bed.wav --strength 0.8
 weavecraft-cli spectral transcript interview.wav --srt interview.srt
 weavecraft-cli spectral diagnose take.wav
@@ -1319,7 +1346,10 @@ weavecraft-cli spectral loudness mix.wav --target -14 --ceiling -1 --out mastere
 ```
 
 `separate` presets are `song`, `drums`, `dialogue` and `harmonic_percussive`; the stems sum back to
-the source. `transcript` needs a speech model, which this build does not have (see
+the source. `--mix` also writes their mix, leaving out the stems named in `--mute`. `module` runs
+one of the Modules pane's modules (`gain`, `normalise`, `shorten`, settings by `--set key=value`)
+on a time selection (the whole file by default) and writes the file with the edit applied
+(`--out`), the selection's result (`--result`) and what the module removed (`--removed`). `transcript` needs a speech model, which this build does not have (see
 [AI in the Spectral tools](#ai-in-the-spectral-tools)).
 
 **Search by words** works without a speech model when the words and their times come from a file:
@@ -1448,10 +1478,11 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Spectral**
 
-- Nothing in the Spectral workspace is played back: module previews, the clip, rendered note edits
-  and stems are drawn, not heard. Rendered note edits and stems are not written from the app
-  (the CLI writes them).
-- The recording stops at two minutes and is not saved; clip and note edits are not in the document.
+- Spectral playback (recording, selection, module preview, clip, rendered edits, mix and stems)
+  uses the system's default output device, not the graph's; it was verified by tests of the
+  feeding logic and device opening, not by ear.
+- The recording stops at two minutes and is not saved with the document (export it to keep it);
+  clip and note edits are not in the document.
 - Repair, inpainting, alignment, doubling, spectrum matching and the transcript are command-line
   only, and the transcript always fails for want of a speech model.
 

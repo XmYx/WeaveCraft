@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use weavecraft_nodes::analysis::module;
+use weavecraft_nodes::analysis::select::Selection;
 use weavecraft_nodes::chain;
 use weavecraft_nodes::spectral_models::Models;
 use weavecraft_spectral::assist::Step;
@@ -13,9 +15,15 @@ use weavecraft_spectral::{align, assist, matching, midi, render, scales, tempo};
 
 pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl] [--json notes.json] [--midi out.mid] [--wav out.wav]
                                                  detect note objects; apply corrections and edits; write notes, MIDI and the render
-  weavecraft-cli spectral separate <in> --preset song|drums|dialogue|harmonic_percussive --out <dir>
+  weavecraft-cli spectral separate <in> --preset song|drums|dialogue|harmonic_percussive --out <dir> [--mix mix.wav [--mute id,id]]
                                                  split into stems that sum back to the source (by the
-                                                 AI model when installed, else signal processing)
+                                                 AI model when installed, else signal processing); --mix
+                                                 also writes their mix without the muted stems
+  weavecraft-cli spectral module <in> --module gain|normalise|shorten [--set key=value]... [--from S --to S]
+                                 [--fade-in S] [--fade-out S] --out <out.wav> [--result r.wav] [--removed d.wav]
+                                                 the Modules pane headless: run a module on a time selection
+                                                 (the whole file by default), write the file with the edit
+                                                 applied, the selection's result and what the module removed
   weavecraft-cli spectral isolate <in> --out <dialogue.wav> [--background b.wav] [--strength 0..1]
   weavecraft-cli spectral transcript <in> [--srt out.srt]
                                                  words with their times (needs the AI speech model)
@@ -121,6 +129,49 @@ fn batch(args: &[String]) -> Result<(), String> {
     if failed > 0 { Err(format!("{failed} of {} files failed", files.len())) } else { Ok(()) }
 }
 
+/// The most `--set` values one module run takes.
+const MAX_SETS: usize = 64;
+
+/// `spectral module`: one edit module on a time selection of a file, as the Modules pane does it.
+fn module_edit(args: &[String], input: &Path) -> Result<(), String> {
+    let (x, sr, _) = read(input)?;
+    let id = flag(args, "--module").unwrap_or_else(|| "gain".into());
+    let def = module::module(&id).ok_or_else(|| format!("no module {id}; one of {}", module::MODULES.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))?;
+    let mut values = module::defaults(def);
+    for pair in args.windows(2).filter(|w| w[0] == "--set").map(|w| &w[1]).take(MAX_SETS) {
+        let (key, value) = pair.split_once('=').ok_or_else(|| format!("--set takes key=value, not {pair}"))?;
+        let p = def
+            .params
+            .iter()
+            .find(|p| p.key == key.trim())
+            .ok_or_else(|| format!("{} has no setting {key}; it has {}", def.id, def.params.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")))?;
+        let v = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{key} takes a number"))?;
+        values.insert(p.key.to_string(), v.clamp(p.min, p.max));
+    }
+    let rate = f64::from(sr);
+    let duration = x.len() as f64 / rate;
+    let mut sel = Selection::new(num(args, "--from", 0.0)?, num(args, "--to", duration)?, 0.0, rate / 2.0);
+    sel.fade_in = num(args, "--fade-in", 0.0)?;
+    sel.fade_out = num(args, "--fade-out", 0.0)?;
+    let sel = sel.sanitised(duration, rate / 2.0);
+    let e = module::edit(def.id, &values, &x, rate, &sel)?;
+    if let Some(p) = flag(args, "--result") {
+        write(Path::new(&p), &e.replacement, sr)?;
+    }
+    if let Some(p) = flag(args, "--removed") {
+        write(Path::new(&p), &e.removed, sr)?;
+    }
+    let dest = out(args)?;
+    let mut y = x;
+    module::splice(&mut y, &e);
+    write(&dest, &y, sr)?;
+    println!(
+        "{}",
+        json!({"module": def.id, "from": sel.start, "to": sel.end, "regions": e.regions, "gain_db": e.gain_db, "seconds_before": duration, "seconds_after": y.len() as f64 / rate})
+    );
+    Ok(())
+}
+
 /// The most edit lines one ops file holds.
 const MAX_OPS: usize = 100_000;
 
@@ -201,9 +252,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
             for s in &stems.stems {
                 write(&dir.join(format!("{}.wav", s.id)), &s.samples, sr)?;
             }
+            if let Some(p) = flag(args, "--mix") {
+                let muted = flag(args, "--mute").unwrap_or_default();
+                let mute: Vec<bool> = stems.stems.iter().map(|s| muted.split(',').any(|m| m.trim() == s.id)).collect();
+                write(Path::new(&p), &stems.mix(&mute, &[]), sr)?;
+            }
             println!("{}", json!({"stems": stems.stems.iter().map(|s| &s.id).collect::<Vec<_>>(), "method": stems.method, "residual": stems.residual(&x)}));
             Ok(())
         }
+        Some("module") => module_edit(args, &input(1)?),
         Some("isolate") => {
             let (x, sr, _) = read(&input(1)?)?;
             let i = Models::installed().isolate(&x, sr, num(args, "--strength", 1.0)? as f32, &never)?;
@@ -339,6 +396,53 @@ mod tests {
         assert!(run(&s(&["notes", "/nonexistent.wav"])).is_err());
         assert!(run(&s(&["inpaint", &a, "--from", "nan", "--out", &o])).is_err());
         run(&s(&["tempo", &a])).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_module_edits_a_selection_headless_and_writes_the_result_and_what_it_removed() {
+        let dir = std::env::temp_dir().join(format!("weave-spectral-module-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("in.wav");
+        let x: Vec<f32> = (0..48_000).map(|k| 0.4 * (std::f32::consts::TAU * 220.0 * k as f32 / 48_000.0).sin()).collect();
+        write(&src, &x, 48_000).unwrap();
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let p = |n: &str| dir.join(n).display().to_string();
+        let a = src.display().to_string();
+        let args = s(&[
+            "module",
+            &a,
+            "--module",
+            "gain",
+            "--set",
+            "gain=-12",
+            "--from",
+            "0.25",
+            "--to",
+            "0.75",
+            "--out",
+            &p("o.wav"),
+            "--result",
+            &p("r.wav"),
+            "--removed",
+            &p("d.wav"),
+        ]);
+        run(&args).unwrap();
+        let (y, sr, _) = read(&dir.join("o.wav")).unwrap();
+        assert_eq!((sr, y.len()), (48_000, x.len()), "same rate and length");
+        assert!((y[100] - x[100]).abs() < 1e-6 && y[24_000].abs() < x[24_000].abs() * 0.5 + 1e-6, "only the selection changed");
+        let (r, _, _) = read(&dir.join("r.wav")).unwrap();
+        let (d, _, _) = read(&dir.join("d.wav")).unwrap();
+        assert_eq!(r.len(), 24_000);
+        assert!(r.iter().zip(&d).zip(&x[12_000..36_000]).all(|((r, d), x)| (r + d - x).abs() < 1e-5), "result + removed = the selection");
+        assert!(run(&s(&["module", &a, "--module", "nope", "--out", &p("o.wav")])).is_err());
+        assert!(run(&s(&["module", &a, "--set", "volume=1", "--out", &p("o.wav")])).is_err());
+        assert!(run(&s(&["module", &a, "--set", "gain=nan", "--out", &p("o.wav")])).is_err());
+        let stems = p("stems");
+        run(&s(&["separate", &a, "--preset", "harmonic_percussive", "--out", &stems, "--mix", &p("mix.wav"), "--mute", "percussive"])).unwrap();
+        let (h, _, _) = read(&dir.join("stems/harmonic.wav")).unwrap();
+        let (m, _, _) = read(&dir.join("mix.wav")).unwrap();
+        assert!(m.iter().zip(&h).all(|(m, h)| (m - h).abs() < 1e-6), "the muted stem is left out of the mix");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

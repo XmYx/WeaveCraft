@@ -12,6 +12,7 @@ use weavecraft_nodes::analysis::select::Selection;
 use weavecraft_nodes::analysis::stft::FFT_SIZES;
 
 use crate::app::WeaveApp;
+use crate::spectral::Sound;
 use crate::theme::Palette;
 
 /// Room left of the picture for the frequency labels, and under it for the time labels.
@@ -27,6 +28,8 @@ pub fn audio_sources(app: &WeaveApp) -> Vec<(NodeId, String)> {
 pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
     advance_preview(app, ui);
     controls(app, ui);
+    ui.add_space(2.0);
+    playback_strip(app, ui);
     ui.add_space(2.0);
     selection_strip(app, ui);
     ui.add_space(4.0);
@@ -69,6 +72,91 @@ impl Mapping {
     /// The rectangle of a selection (it may reach past the visible time; the painter clips).
     pub fn selection(&self, s: &Selection) -> Rect {
         Rect::from_min_max(pos2(self.x(s.start), self.y(s.high)), pos2(self.x(s.end), self.y(s.low)))
+    }
+}
+
+/// A Play button that shows (and tells a screen reader) whether its sound is playing; clicking it
+/// again stops. `name` is its accessible name and starts with `label`; `why` disables it and
+/// says why. Space or Enter on the focused button work as a click.
+pub fn play_button(ui: &mut Ui, label: &str, name: &str, playing: bool, why: Option<&str>) -> bool {
+    let enabled = why.is_none();
+    let r = ui.add_enabled(enabled, egui::Button::new(label).selected(playing));
+    let accessible = name.to_string();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, playing, accessible.clone()));
+    let tip = if playing { tl!("Playing; click to stop") } else { tl!("Play it through the audio output") };
+    let r = r.on_hover_text(tip);
+    let r = match why {
+        Some(w) => r.on_disabled_hover_text(w),
+        None => r,
+    };
+    r.clicked()
+}
+
+/// A typed path, labelled for a screen reader, as the app's dialogs take paths.
+pub fn path_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
+    let l = ui.label(label).id;
+    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(180.0)).labelled_by(l);
+}
+
+/// Starts `what` in the Spectrogram and Modules panes, or stops it when it is playing.
+fn toggle(app: &mut WeaveApp, what: Sound) {
+    if app.spectral.playback.is(what) {
+        app.spectral.playback.stop();
+        app.status = tl!("Playback stopped").to_string();
+        return;
+    }
+    app.clip.playback.stop();
+    app.status = match app.spectral.play(what) {
+        Ok(()) => tl!("Playing").to_string(),
+        Err(e) => e,
+    };
+}
+
+/// Writes `what` to `path` and says where, or why not.
+fn export(app: &mut WeaveApp, what: Sound, path: &str) {
+    app.status = match app.spectral.export(what, path) {
+        Ok(p) => tlf!("Wrote {file}", file = p.display()),
+        Err(e) => tlf!("Not exported: {error}", error = e),
+    };
+}
+
+/// Play the recording or the selection, and write either to a WAV file at a typed path.
+fn playback_strip(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let (has_audio, has_sel) = (!app.spectral.clip().is_empty(), app.spectral.selection.is_some());
+    let no_audio = (!has_audio).then(|| tl!("Nothing recorded yet"));
+    let no_sel = (!has_sel).then(|| tl!("Select some audio first"));
+    let (mut play, mut write) = (None, None);
+    ui.horizontal_wrapped(|ui| {
+        let p = &app.spectral.playback;
+        if play_button(ui, tl!("Play Recording"), tl!("Play Recording"), p.is(Sound::Recording), no_audio) {
+            play = Some(Sound::Recording);
+        }
+        if play_button(ui, tl!("Play Selection"), tl!("Play Selection"), p.is(Sound::Selection), no_sel.or(no_audio)) {
+            play = Some(Sound::Selection);
+        }
+        if let Some(t) = crate::spectral::playing_text(p) {
+            ui.label(egui::RichText::new(t).color(pal.text));
+        }
+        crate::toolbar::rule(ui);
+        path_field(ui, tl!("Export to"), tl!("Path of a WAV file"), &mut app.spectral.export_path);
+        if ui
+            .add_enabled(has_audio, egui::Button::new(tl!("Export Recording")))
+            .on_hover_text(tl!("Write the recording as a WAV file at its sample rate"))
+            .clicked()
+        {
+            write = Some(Sound::Recording);
+        }
+        if ui.add_enabled(has_sel, egui::Button::new(tl!("Export Selection"))).on_hover_text(tl!("Write the selected time as a WAV file")).clicked() {
+            write = Some(Sound::Selection);
+        }
+    });
+    if let Some(what) = play {
+        toggle(app, what);
+    }
+    if let Some(what) = write {
+        let path = app.spectral.export_path.clone();
+        export(app, what, &path);
     }
 }
 
@@ -282,6 +370,7 @@ fn picture(app: &mut WeaveApp, ui: &mut Ui) {
     }
     axes(app, &painter, &pal, img, outer, ui);
     overlays(app, &painter, &pal, img);
+    playhead(app, &painter, &pal, img);
     readout(app, &painter, &pal, img, &resp, ui);
 }
 
@@ -343,10 +432,14 @@ fn overlays(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
             clip.line_segment([b, tip], Stroke::new(1.5, pal.text));
         }
     }
-    if app.spectral.mods.looping {
-        let x = map.x(app.spectral.mods.pos);
-        clip.line_segment([pos2(x, img.top()), pos2(x, img.bottom())], Stroke::new(2.0, pal.text));
-    }
+}
+
+/// The playhead where the listener is, while the recording, the selection or a preview plays.
+fn playhead(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
+    let Some(t) = app.spectral.playback.position() else { return };
+    let map = mapping(app, img);
+    let x = map.x(t);
+    painter.with_clip_rect(img).line_segment([pos2(x, img.top()), pos2(x, img.bottom())], Stroke::new(2.0, pal.text));
 }
 
 fn pan(app: &mut WeaveApp, fraction: f64) {
@@ -418,12 +511,13 @@ pub fn time_text(t: f64, step: f64) -> String {
     }
 }
 
-/// Moves the looping preview's playhead along the selection.
+/// Keeps the playback current (a changed preview plays from the same place) and the playhead on
+/// the heard position.
 fn advance_preview(app: &mut WeaveApp, ui: &Ui) {
-    let Some(sel) = &app.spectral.selection else { return };
-    if app.spectral.mods.looping {
-        let dt = f64::from(ui.input(|i| i.stable_dt)).clamp(0.0, 0.1);
-        app.spectral.mods.pos = module::loop_advance(app.spectral.mods.pos, dt, sel.start, sel.end);
+    if let Err(e) = app.spectral.tick() {
+        app.status = e;
+    }
+    if app.spectral.playback.playing().is_some() {
         ui.ctx().request_repaint();
     }
 }
@@ -457,6 +551,7 @@ fn param(ui: &mut Ui, p: &Param, values: &mut Values) {
 pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
     use egui::{Key, KeyboardShortcut, Modifiers};
     let pal = app.theme.palette(app.light);
+    advance_preview(app, ui);
     let search = ui.label(tl!("Search")).id;
     ui.add(egui::TextEdit::singleline(&mut app.spectral.mods.query).hint_text(tl!("Module name")).desired_width(f32::INFINITY)).labelled_by(search);
     let mut choose = None;
@@ -483,6 +578,31 @@ pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
         ui.checkbox(&mut app.spectral.mods.looping, tl!("Loop")).on_hover_text(tl!("Loop the preview over the selection"));
     });
     let has_selection = app.spectral.selection.is_some();
+    let (mut play, mut write) = (false, false);
+    ui.horizontal_wrapped(|ui| {
+        let why = (!has_selection).then(|| tl!("Select some audio first"));
+        let p = &app.spectral.playback;
+        play = play_button(ui, tl!("Play Preview"), tl!("Play Preview"), p.is(Sound::Preview), why);
+        if p.is(Sound::Preview)
+            && let Some(t) = crate::spectral::playing_text(p)
+        {
+            ui.label(egui::RichText::new(t).color(pal.text));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        path_field(ui, tl!("Result file"), tl!("Path of a WAV file"), &mut app.spectral.result_path);
+        write = ui
+            .add_enabled(has_selection, egui::Button::new(tl!("Export Result")))
+            .on_hover_text(tl!("Write the module's result on the selection as a WAV file"))
+            .clicked();
+    });
+    if play {
+        toggle(app, Sound::Preview);
+    }
+    if write {
+        let path = app.spectral.result_path.clone();
+        export(app, Sound::Preview, &path);
+    }
     let mut apply = false;
     ui.horizontal(|ui| {
         apply = ui.add_enabled(has_selection, egui::Button::new(tl!("Apply"))).on_hover_text(tl!("Replace the selection with the result")).clicked();
