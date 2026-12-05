@@ -20,7 +20,9 @@ use weavecraft_graph::{NodeSpec, Port};
 mod ai;
 pub mod analysis;
 mod audio;
+pub mod chain;
 mod control;
+mod cross;
 pub mod curve;
 pub mod demos;
 pub mod expr;
@@ -358,6 +360,7 @@ pub fn registry() -> &'static [NodeDef] {
         lut::defs(&mut v);
         mapping::defs(&mut v);
         scene3d::defs(&mut v);
+        cross::defs(&mut v);
         texture::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);

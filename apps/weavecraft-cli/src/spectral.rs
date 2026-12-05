@@ -4,10 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use weavecraft_nodes::chain;
 use weavecraft_nodes::spectral_models::Models;
+use weavecraft_spectral::assist::Step;
 use weavecraft_spectral::notes::{Notes, Op};
 use weavecraft_spectral::separate::Preset;
-use weavecraft_spectral::{align, assist, matching, midi, render, scales};
+use weavecraft_spectral::{align, assist, matching, midi, render, scales, tempo};
 
 pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl] [--json notes.json] [--midi out.mid] [--wav out.wav]
                                                  detect note objects; apply corrections and edits; write notes, MIDI and the render
@@ -24,7 +26,97 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
   weavecraft-cli spectral double <in> --out <out.wav> [--amount 0..2]
   weavecraft-cli spectral eq-match <reference> <in> --out <out.wav> [--amount 0..1]
   weavecraft-cli spectral loudness <in> --target LUFS [--ceiling dBTP] --out <out.wav>
+  weavecraft-cli spectral batch <in or folder>... --out <dir> (--chain chain.json | --auto)
+                                                 run one repair chain (or each file's own proposed chain)
+                                                 over many files; a JSON line per file; exit 1 if any failed
+  weavecraft-cli spectral tempo <in> [--ops edits.jsonl] [--json map.json]
+                                                 the tempo and beats of a free-time recording, with corrections
 ";
+
+/// The most files one batch takes.
+const MAX_BATCH: usize = 10_000;
+/// The extensions a batch picks from a folder.
+const AUDIO_EXT: [&str; 7] = ["wav", "flac", "mp3", "ogg", "aif", "aiff", "m4a"];
+
+/// The files a batch names: files as given, folders by their audio files (not recursive).
+fn batch_inputs(args: &[String]) -> Result<Vec<PathBuf>, String> {
+    let mut files = Vec::new();
+    let mut k = 1;
+    while let Some(a) = args.get(k) {
+        if a.starts_with("--") {
+            k += 2; // every batch option takes a value except --auto
+            if a == "--auto" {
+                k -= 1;
+            }
+            continue;
+        }
+        let p = PathBuf::from(a);
+        if p.is_dir() {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(&p)
+                .map_err(|e| format!("{}: {e}", p.display()))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|f| f.is_file() && f.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXT.contains(&e.to_lowercase().as_str())))
+                .take(MAX_BATCH)
+                .collect();
+            found.sort();
+            files.extend(found);
+        } else {
+            files.push(p);
+        }
+        if files.len() > MAX_BATCH {
+            return Err(format!("a batch takes at most {MAX_BATCH} files"));
+        }
+        k += 1;
+    }
+    if files.is_empty() {
+        return Err("name the files or folders to process".into());
+    }
+    Ok(files)
+}
+
+/// One file of a batch through `fixed`, or through its own proposed chain.
+fn batch_one(f: &Path, fixed: Option<&[Step]>, dir: &Path) -> Result<(PathBuf, Vec<Step>), String> {
+    let (x, sr, _) = read(f)?;
+    let steps = match fixed {
+        Some(s) => s.to_vec(),
+        None => assist::chain(&assist::diagnose(&x, sr)),
+    };
+    let y = chain::run(&x, sr, &steps)?;
+    let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
+    let dest = dir.join(format!("{stem}.wav"));
+    write(&dest, &y, sr)?;
+    Ok((dest, steps))
+}
+
+/// `spectral batch`: every file through the chain; `Err` names how many failed.
+fn batch(args: &[String]) -> Result<(), String> {
+    let files = batch_inputs(args)?;
+    let dir = out(args)?;
+    let auto = args.iter().any(|a| a == "--auto");
+    let fixed: Option<Vec<Step>> = match flag(args, "--chain") {
+        Some(p) => {
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
+            let steps: Vec<Step> = serde_json::from_str(&text).map_err(|e| format!("{p}: not a chain (a JSON list of {{node, params}}): {e}"))?;
+            chain::check(&steps)?;
+            Some(steps)
+        }
+        None if auto => None,
+        None => return Err("give --chain chain.json or --auto".into()),
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut failed = 0;
+    for f in &files {
+        match batch_one(f, fixed.as_deref(), &dir) {
+            Ok((dest, steps)) => println!("{}", json!({"file": f, "out": dest, "steps": steps.iter().map(|s| &s.node).collect::<Vec<_>>()})),
+            Err(e) => {
+                failed += 1;
+                println!("{}", json!({"file": f, "error": e}));
+            }
+        }
+    }
+    if failed > 0 { Err(format!("{failed} of {} files failed", files.len())) } else { Ok(()) }
+}
 
 /// The most edit lines one ops file holds.
 const MAX_OPS: usize = 100_000;
@@ -167,6 +259,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("{}", json!(r));
             Ok(())
         }
+        Some("batch") => batch(args),
+        Some("tempo") => {
+            let (x, sr, _) = read(&input(1)?)?;
+            let mut map = tempo::detect(&x, sr);
+            if let Some(p) = flag(args, "--ops") {
+                let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
+                for (i, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#')).take(MAX_OPS) {
+                    let op: tempo::TempoOp = serde_json::from_str(line).map_err(|e| format!("line {}: not a tempo edit: {e}", i + 1))?;
+                    map.apply(&op).map_err(|e| format!("line {}: {e}", i + 1))?;
+                }
+            }
+            if let Some(p) = flag(args, "--json") {
+                let s = serde_json::to_vec(&map).map_err(|e| e.to_string())?;
+                craft_atomic::atomic_write(Path::new(&p), &s).map_err(|e| format!("{p}: {e}"))?;
+            }
+            println!("{}", json!({"bpm": map.bpm, "beats": map.beats.len(), "first": map.beats.first(), "last": map.beats.last()}));
+            Ok(())
+        }
         _ => Err(USAGE.to_string()),
     }
 }
@@ -195,6 +305,34 @@ mod tests {
         assert!(run(&s(&["separate", &a, "--preset", "nope", "--out", &d])).is_err());
         assert!(run(&s(&["notes", "/nonexistent.wav"])).is_err());
         assert!(run(&s(&["inpaint", &a, "--from", "nan", "--out", &o])).is_err());
+        run(&s(&["tempo", &a])).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_batch_runs_one_chain_over_a_folder_and_names_its_failures() {
+        let dir = std::env::temp_dir().join(format!("weave-spectral-batch-{}", std::process::id()));
+        let input = dir.join("in");
+        std::fs::create_dir_all(&input).unwrap();
+        let x: Vec<f32> = (0..4800).map(|k| 0.4 * (std::f32::consts::TAU * 220.0 * k as f32 / 48_000.0).sin()).collect();
+        write(&input.join("a.wav"), &x, 48_000).unwrap();
+        write(&input.join("b.wav"), &x, 48_000).unwrap();
+        std::fs::write(input.join("notes.txt"), "not audio").unwrap();
+        let chain_file = dir.join("chain.json");
+        std::fs::write(&chain_file, r#"[{"node":"audio.gain","params":[["gain",0.5]]}]"#).unwrap();
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let (i, o, c) = (input.display().to_string(), dir.join("out").display().to_string(), chain_file.display().to_string());
+        run(&s(&["batch", &i, "--chain", &c, "--out", &o])).unwrap();
+        let (y, _, _) = read(&dir.join("out/a.wav")).unwrap();
+        assert!((y[1200] - x[1200] * 0.5).abs() < 1e-4, "the chain ran");
+        assert!(dir.join("out/b.wav").exists() && !dir.join("out/notes.wav").exists());
+        run(&s(&["batch", &i, "--auto", "--out", &o])).unwrap();
+        // a broken file fails alone and is named; a bad chain is refused before any file
+        std::fs::write(input.join("c.wav"), "junk").unwrap();
+        assert!(run(&s(&["batch", &i, "--chain", &c, "--out", &o])).unwrap_err().contains("1 of 3"));
+        std::fs::write(&chain_file, r#"[{"node":"audio.gain","params":[["volume",1]]}]"#).unwrap();
+        assert!(run(&s(&["batch", &i, "--chain", &c, "--out", &o])).is_err());
+        assert!(run(&s(&["batch", "--out", &o, "--auto"])).is_err(), "no inputs");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
