@@ -125,7 +125,7 @@ impl Pane {
             Pane::History => tl!("Every step of the shared undo history."),
             Pane::Timeline => tl!("The transport, the tempo, and the run so far: level, engine load and dropouts against time. Clips follow (phase 3)."),
             Pane::Output => tl!("The live output with its view choices; mapped outputs follow (phase 3)."),
-            Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
+            Pane::Perform => tl!("Large controls over the running graph: chosen parameters and macros, saved with the document."),
             Pane::Spectrogram => tl!("An audio node's output as a scrolling spectrogram, with selection, loudness and edit modules."),
             Pane::Loudness => tl!("Loudness to the broadcast and streaming standards."),
             Pane::Modules => tl!("Edit modules for the selection, with preview, bypass, delta and presets."),
@@ -146,6 +146,16 @@ impl Pane {
             Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
         }
         .to_string()
+    }
+
+    /// The panel's id for `--panel`: its English name in lower case without spaces.
+    pub fn id(self) -> String {
+        format!("{self:?}").to_lowercase()
+    }
+
+    pub fn from_id(id: &str) -> Option<Pane> {
+        let id = id.to_lowercase().replace([' ', '-', '_'], "");
+        Pane::ALL.into_iter().find(|p| p.id() == id)
     }
 
     fn index(self) -> usize {
@@ -309,6 +319,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
+                    Pane::Perform => crate::perform::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });

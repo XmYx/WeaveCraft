@@ -43,6 +43,8 @@ A file name after the command opens it. Other start options:
 | `--template ID` | Start from a template (see [Templates](#templates)) |
 | `--play` | Start with the engine running |
 | `--backdrop` | Start with the live output shown behind the node graph |
+| `--app` | Open the document as a control app: its Perform controls and output only |
+| `--panel ID` | Bring a panel to the front (`perform`, `console`, `learn`, …) |
 | `--light` | Light mode for this run |
 | `--theme ID` | Use this suite theme for this run (for example `craft.artcraft` or `craft.graphite`) |
 | `--splat <FILE>` | Open a `.ply`, `.compressed.ply` or `.spz` scene in the Splat workspace |
@@ -338,8 +340,22 @@ Press Play first: both read the running engine.
 
 ### Perform
 
-Limits: **Perform** is an empty pane that says what will arrive there (a clip grid and control
-panels). It does nothing yet.
+Large controls over the running graph, for playing a patch rather than editing it. Each control
+moves one parameter of one node, or one Dashboard macro. To add one, select a node and pick its
+parameter under **Add Control** (macros are listed there too), or right-click a parameter in the
+Inspector and choose **Add to Perform**. Drag a control to hear it change; letting go is one
+undo step. Tab to a control and use the arrow keys (fine steps), **Page Up** and **Page Down**
+(tenths), **Home** and **End**; each key is one undo step. Right-click a control (or press the
+Menu key) to **Move Earlier**, **Move Later** or **Remove from Perform**. The controls are saved
+with the document; the Step Synth template comes with four.
+
+**Control App View** (the switch on the Perform strip, View ▸ Control App View, F11) turns the
+document into a small control app: the window shows only its Perform controls beside its
+output, with Play, Rewind and the switch to go back. The choice is saved with the document, so
+it opens that way next time; `weavecraft --app` opens any document like this.
+
+Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
+custom layouts yet), and the control app is the same window, not a separate exported program.
 
 ### Devices
 

@@ -25,6 +25,9 @@ mod live_panels;
 mod notes_view;
 mod palette;
 mod panels;
+#[cfg(test)]
+mod parity_ui_tests;
+mod perform;
 mod spectral;
 mod spectral_ui;
 #[cfg(test)]
@@ -56,6 +59,8 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
   --backdrop           start with the live output shown behind the node graph
+  --app                open the document as a control app (its Perform controls and output)
+  --panel ID           bring a panel to the front (perform, console, ...)
   --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
   --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
@@ -80,6 +85,10 @@ pub struct Cli {
     pub play: bool,
     /// Start with the output backdrop on in the node editor.
     pub backdrop: bool,
+    /// Open the document as a control app.
+    pub app: bool,
+    /// A panel to bring to the front.
+    pub panel: Option<dock::Pane>,
     /// A splat scene to open in the Splat workspace.
     pub splat: Option<PathBuf>,
     /// An audio file for the Spectral workspace.
@@ -104,6 +113,11 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
             "--backdrop" => cli.backdrop = true,
+            "--app" => cli.app = true,
+            "--panel" => {
+                let id = it.next().ok_or("--panel needs a panel id")?;
+                cli.panel = Some(dock::Pane::from_id(&id).ok_or_else(|| format!("no panel {id:?}"))?);
+            }
             "--splat" => cli.splat = Some(PathBuf::from(it.next().ok_or("--splat needs a file")?)),
             "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             "--edit" => cli.edit = Some(bridge::Request { file: PathBuf::from(it.next().ok_or("--edit needs a file")?), ..Default::default() }),
@@ -177,6 +191,8 @@ mod tests {
         assert!(parse(args(&["--bogus"])).is_err());
         assert!(parse(args(&["--help"])).unwrap().is_none());
         assert!(parse(args(&["--backdrop"])).unwrap().unwrap().backdrop);
+        assert_eq!(parse(args(&["--panel", "Perform"])).unwrap().unwrap().panel, Some(dock::Pane::Perform));
+        assert!(parse(args(&["--panel", "nowhere"])).is_err());
     }
 
     #[test]

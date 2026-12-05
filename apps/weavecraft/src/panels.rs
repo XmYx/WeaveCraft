@@ -187,6 +187,11 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         cmds.push(Command::SetParam { id, key: p.key.clone(), value: None });
                         ui.close();
                     }
+                    let on_panel = app.session.document().extras.perform.iter().any(|c| c.source == crate::perform::param_control(id, &p.key).source);
+                    if ui.add_enabled(!on_panel, egui::Button::new(tl!("Add to Perform"))).clicked() {
+                        cmds.push(Command::AddPerformControl { control: crate::perform::param_control(id, &p.key) });
+                        ui.close();
+                    }
                 });
             } else {
                 let at = (v.round().max(0.0) as usize).min(p.choices.len().saturating_sub(1));

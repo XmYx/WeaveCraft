@@ -39,6 +39,7 @@ pub enum Action {
     ToggleSnap,
     ToggleLight,
     ResetPanels,
+    ToggleAppMode,
 }
 
 /// Where an action's shortcut is listened for.
@@ -53,7 +54,7 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 27] = [
+    pub const ALL: [Action; 28] = [
         Action::New,
         Action::Open,
         Action::Save,
@@ -81,6 +82,7 @@ impl Action {
         Action::ToggleSnap,
         Action::ToggleLight,
         Action::ResetPanels,
+        Action::ToggleAppMode,
     ];
 
     /// The English name (the caller translates it).
@@ -115,6 +117,7 @@ impl Action {
             Action::ToggleSnap => "Snap to Grid",
             Action::ToggleLight => "Light Mode",
             Action::ResetPanels => "Reset Panels",
+            Action::ToggleAppMode => "Control App View",
         }
     }
 
@@ -131,6 +134,7 @@ impl Action {
             Action::ToggleBackdrop => "Shows the live output behind the graph",
             Action::ToggleSnap => "A moved node lands on the grid",
             Action::ResetPanels => "This workspace's panels back in their first places",
+            Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
             _ => "",
         }
     }
@@ -167,6 +171,7 @@ impl Action {
             Action::ToggleLight if app.light => "moon",
             Action::ToggleLight => "sun",
             Action::ResetPanels => "panels_top_left",
+            Action::ToggleAppMode => "app_window",
         })
     }
 
@@ -212,6 +217,7 @@ impl Action {
             Action::ToggleMinimap => (none, Key::M),
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
+            Action::ToggleAppMode => (none, Key::F11),
             // New has none: it replaces the document, and nothing asks first yet.
             Action::New | Action::Render | Action::Package | Action::CheckModels | Action::DisconnectNode | Action::ToggleLight | Action::ResetPanels => {
                 return None;
@@ -241,6 +247,7 @@ impl Action {
             Action::ToggleBackdrop => Some(app.graph.backdrop),
             Action::ToggleSnap => Some(app.graph.snap),
             Action::ToggleLight => Some(app.light),
+            Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
             _ => None,
         }
     }
@@ -306,6 +313,10 @@ impl WeaveApp {
             Action::ResetPanels => {
                 self.docks.reset(self.workspace);
                 self.status = tl!("Panels reset").to_string();
+            }
+            Action::ToggleAppMode => {
+                let on = !self.session.document().extras.app_mode;
+                self.apply(Command::SetAppMode { on });
             }
         }
     }

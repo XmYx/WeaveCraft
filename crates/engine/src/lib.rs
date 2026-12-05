@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{DataKind, Workspace, clean_name, limits};
-use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
+use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS};
 use weavecraft_graph::{
-    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot,
-    Transport,
+    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue,
+    PerformControl, PerformSource, Snapshot, Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -125,6 +125,25 @@ pub enum Command {
         node: NodeId,
         key: String,
     },
+    /// Puts a parameter or a macro on the Perform panel as a large control (at the end), or
+    /// renames the control it already has.
+    AddPerformControl {
+        control: PerformControl,
+    },
+    /// Takes the control at `index` off the Perform panel.
+    RemovePerformControl {
+        index: usize,
+    },
+    /// Moves the Perform panel's control at `from` to `to`.
+    MovePerformControl {
+        from: usize,
+        to: usize,
+    },
+    /// Marks the document to open as a control app (only its Perform controls and output), or
+    /// as the full editor.
+    SetAppMode {
+        on: bool,
+    },
 }
 
 impl Command {
@@ -157,6 +176,11 @@ impl Command {
             Command::SetDevices { .. } => "Change Devices",
             Command::SetLink { .. } => "Link Parameter",
             Command::RemoveLink { .. } => "Unlink Parameter",
+            Command::AddPerformControl { .. } => "Add Perform Control",
+            Command::RemovePerformControl { .. } => "Remove Perform Control",
+            Command::MovePerformControl { .. } => "Move Perform Control",
+            Command::SetAppMode { on: true } => "Open as Control App",
+            Command::SetAppMode { on: false } => "Open as Editor",
         }
     }
 }
@@ -577,6 +601,53 @@ impl Session {
                 let at = ex.media.iter().position(|m| m.name == name).ok_or(EngineError::NoName("media", name))?;
                 ex.media.remove(at);
             }
+            Command::AddPerformControl { control } => {
+                let control = control.clone().sanitized();
+                match &control.source {
+                    PerformSource::Param { node, key } => {
+                        let n = self.doc.graph.node(*node).ok_or(GraphError::Invalid("perform control node"))?;
+                        if key.is_empty() {
+                            return Err(EngineError::NoNameGiven);
+                        }
+                        if !n.params.contains_key(key) {
+                            return Err(EngineError::NoName("parameter", key.clone()));
+                        }
+                    }
+                    PerformSource::Macro { name } => {
+                        let name = named(name)?;
+                        if !self.doc.extras.macros.iter().any(|m| m.name == name) {
+                            return Err(EngineError::NoName("macro", name));
+                        }
+                    }
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.perform.iter_mut().find(|c| c.source == control.source) {
+                    slot.label = control.label;
+                } else if ex.perform.len() >= MAX_PERFORM {
+                    return Err(EngineError::TooMany("perform controls"));
+                } else {
+                    ex.perform.push(control);
+                }
+            }
+            Command::RemovePerformControl { index } => {
+                let ex = &mut self.doc.extras;
+                if *index >= ex.perform.len() {
+                    return Err(GraphError::Invalid("perform control index").into());
+                }
+                ex.perform.remove(*index);
+            }
+            Command::MovePerformControl { from, to } => {
+                let ex = &mut self.doc.extras;
+                let n = ex.perform.len();
+                if *from >= n || *to >= n {
+                    return Err(GraphError::Invalid("perform control index").into());
+                }
+                let c = ex.perform.remove(*from);
+                ex.perform.insert(*to, c);
+            }
+            Command::SetAppMode { on } => {
+                self.doc.extras.app_mode = *on;
+            }
             _ => return Err(GraphError::Invalid("command").into()),
         }
         self.doc.extras = std::mem::take(&mut self.doc.extras).sanitized();
@@ -785,6 +856,40 @@ mod tests {
         assert!(matches!(s.document().extras.link(a, "freq").map(|l| &l.source), Some(LinkSource::Node { .. })));
         let c: Command = serde_json::from_str(r#"{"cmd":"set_link","link":{"node":1,"key":"freq","source":"lfo","rate":2,"depth":10}}"#).unwrap();
         assert!(matches!(c, Command::SetLink { link: Link { source: LinkSource::Lfo { .. }, .. } }));
+    }
+
+    #[test]
+    fn perform_controls_and_app_mode_are_commands_that_check_and_undo() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        osc.params.insert("gain".into(), 0.5);
+        let a = add(&mut s, osc);
+        let param = |key: &str| PerformControl { source: PerformSource::Param { node: a, key: key.into() }, label: String::new() };
+        s.apply(Command::AddPerformControl { control: param("freq") }).unwrap();
+        s.apply(Command::AddPerformControl { control: param("gain") }).unwrap();
+        s.apply(Command::AddPerformControl { control: PerformControl { label: "Pitch".into(), ..param("freq") } }).unwrap();
+        assert_eq!(s.document().extras.perform.len(), 2, "the same parameter twice is renamed, not doubled");
+        assert_eq!(s.document().extras.perform[0].label, "Pitch");
+        assert!(s.apply(Command::AddPerformControl { control: param("nope") }).is_err(), "no such parameter");
+        let mac = PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new() };
+        assert!(s.apply(Command::AddPerformControl { control: mac.clone() }).is_err(), "no such macro");
+        s.apply(Command::SetMacro { name: "Energy".into(), targets: vec![] }).unwrap();
+        s.apply(Command::AddPerformControl { control: mac }).unwrap();
+        s.apply(Command::MovePerformControl { from: 2, to: 0 }).unwrap();
+        assert!(matches!(s.document().extras.perform[0].source, PerformSource::Macro { .. }));
+        assert!(s.apply(Command::MovePerformControl { from: 0, to: 9 }).is_err());
+        s.apply(Command::RemovePerformControl { index: 0 }).unwrap();
+        assert!(s.apply(Command::RemovePerformControl { index: 7 }).is_err());
+        assert_eq!(s.document().extras.perform.len(), 2);
+        s.apply(Command::SetAppMode { on: true }).unwrap();
+        assert!(s.document().extras.app_mode);
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert!(!s.document().extras.app_mode);
+        assert_eq!(s.document().extras.perform.len(), 3, "undo puts the removed control back");
+        let c: Command = serde_json::from_str(r#"{"cmd":"add_perform_control","control":{"source":"param","node":1,"key":"freq"}}"#).unwrap();
+        assert!(matches!(c, Command::AddPerformControl { .. }));
     }
 
     #[test]

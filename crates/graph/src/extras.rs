@@ -28,6 +28,8 @@ pub const MAX_MEDIA: usize = 256;
 pub const MAX_LINKS: usize = 1024;
 /// The longest expression a link holds.
 pub const MAX_LINK_EXPR: usize = 2048;
+/// Controls on the Perform panel.
+pub const MAX_PERFORM: usize = 64;
 
 fn unit(v: f64) -> f64 {
     if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
@@ -221,6 +223,45 @@ impl Link {
     }
 }
 
+/// What one Perform panel control moves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum PerformSource {
+    /// One parameter of one node.
+    Param { node: NodeId, key: String },
+    /// A dashboard macro (one knob that moves many parameters).
+    Macro { name: String },
+}
+
+/// A large control on the Perform panel, over the running graph.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PerformControl {
+    #[serde(flatten)]
+    pub source: PerformSource,
+    /// The name shown on the control; empty shows the parameter's or macro's own name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
+impl PerformControl {
+    /// The control with its names cleaned.
+    pub fn sanitized(mut self) -> PerformControl {
+        self.label = clean_name(&self.label);
+        match &mut self.source {
+            PerformSource::Param { key, .. } => *key = clean_name(key),
+            PerformSource::Macro { name } => *name = clean_name(name),
+        }
+        self
+    }
+
+    fn is_named(&self) -> bool {
+        match &self.source {
+            PerformSource::Param { key, .. } => !key.is_empty(),
+            PerformSource::Macro { name } => !name.is_empty(),
+        }
+    }
+}
+
 /// Camera sources one document keeps.
 pub const MAX_CAMERA_SOURCES: usize = 8;
 
@@ -323,6 +364,12 @@ pub struct Extras {
     pub devices: DeviceSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<Link>,
+    /// The Perform panel's controls, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub perform: Vec<PerformControl>,
+    /// The document opens as a control app: only its Perform controls and its output.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub app_mode: bool,
 }
 
 impl Extras {
@@ -422,6 +469,14 @@ impl Extras {
         }
         kept.reverse();
         self.links = kept;
+        // One control per parameter or macro: the first one stays.
+        let mut controls: Vec<PerformControl> = Vec::new();
+        for c in std::mem::take(&mut self.perform).into_iter().take(MAX_PERFORM * 4).map(PerformControl::sanitized) {
+            if c.is_named() && !controls.iter().any(|k| k.source == c.source) && controls.len() < MAX_PERFORM {
+                controls.push(c);
+            }
+        }
+        self.perform = controls;
         self
     }
 
@@ -523,6 +578,22 @@ mod tests {
         assert_eq!(e.links[0].depth, 1.0);
         let too_many = Extras { links: (0..5000).map(|i| Link { node: NodeId(i), ..l(1.0) }).collect(), ..Extras::default() }.sanitized();
         assert_eq!(too_many.links.len(), MAX_LINKS);
+    }
+
+    #[test]
+    fn perform_controls_are_bounded_named_and_unique() {
+        let p = |key: &str| PerformControl { source: PerformSource::Param { node: NodeId(1), key: key.into() }, label: "Big\n".into() };
+        let mut perform =
+            vec![p("freq\u{0}"), p("freq"), p(""), PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new() }];
+        perform.extend((0..500).map(|i| p(&format!("k{i}"))));
+        let e = Extras { perform, ..Extras::default() }.sanitized();
+        assert_eq!(e.perform.len(), MAX_PERFORM);
+        assert_eq!(e.perform[0].label, "Big");
+        assert!(matches!(&e.perform[1].source, PerformSource::Macro { name } if name == "Energy"), "the duplicate and the unnamed one are dropped");
+        let json = r#"{"perform":[{"source":"param","node":3,"key":"gain"}],"app_mode":true}"#;
+        let e: Extras = serde_json::from_str(json).unwrap();
+        assert!(e.app_mode);
+        assert_eq!(e.perform[0].source, PerformSource::Param { node: NodeId(3), key: "gain".into() });
     }
 
     #[test]

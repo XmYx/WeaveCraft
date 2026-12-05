@@ -126,6 +126,8 @@ pub struct UiState {
     pub timeline: crate::timeline::TimelineUi,
     /// The Track page: the picked track, the hidden layers and the footage view.
     pub track: crate::footage::TrackUi,
+    /// The Perform panel and the control-app view.
+    pub perform: crate::perform::PerformUi,
 }
 
 impl UiState {

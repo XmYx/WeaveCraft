@@ -125,6 +125,7 @@ impl WeaveApp {
             }
         }
         let backdrop = cli.backdrop;
+        let (cli_app, cli_panel) = (cli.app, cli.panel);
         let mut app = WeaveApp {
             session,
             workspace,
@@ -154,6 +155,12 @@ impl WeaveApp {
         };
         app.graph.backdrop = backdrop;
         app.check_models();
+        if cli_app && !app.session.document().extras.app_mode {
+            app.apply(Command::SetAppMode { on: true });
+        }
+        if let Some(pane) = cli_panel {
+            app.show_pane(pane);
+        }
         app
     }
 
@@ -432,10 +439,18 @@ impl WeaveApp {
         let pal = self.theme.palette(self.light);
         let bar = egui::Frame::new().fill(pal.chrome).inner_margin(egui::Margin::symmetric(8, 0));
         egui::Panel::top("top-bar").exact_size(TOP_BAR_H).frame(bar).show(ui, |ui| self.top_bar(ui));
-        let tools = egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(8, 0));
-        egui::Panel::top("toolbar").exact_size(TOOLBAR_H).frame(tools).show(ui, |ui| self.toolbar(ui));
+        let app_mode = self.session.document().extras.app_mode;
+        if !app_mode {
+            let tools = egui::Frame::new().fill(pal.panel).inner_margin(egui::Margin::symmetric(8, 0));
+            egui::Panel::top("toolbar").exact_size(TOOLBAR_H).frame(tools).show(ui, |ui| self.toolbar(ui));
+        }
         egui::Panel::bottom("status").frame(bar.inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| self.status_bar(ui));
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::dock::show(self, ui));
+        if app_mode {
+            // the control app: its Perform controls and output only
+            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::perform::app_view(self, ui));
+        } else {
+            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::dock::show(self, ui));
+        }
         crate::dialogs::show(self, &ctx);
         crate::actions::shortcuts_window(self, &ctx);
         crate::palette::show(self, &ctx);
@@ -555,6 +570,7 @@ impl WeaveApp {
             ui.separator();
             ui.menu_button(tl!("Panels"), |ui| self.panel_rows(ui));
             menu_entry(self, ui, Action::ResetPanels);
+            menu_entry(self, ui, Action::ToggleAppMode);
             ui.separator();
             ui.menu_button(tl!("Node Editor"), |ui| {
                 for a in [Action::FitView, Action::FrameSelected, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset] {

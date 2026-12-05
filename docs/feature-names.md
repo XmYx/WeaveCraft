@@ -30,7 +30,8 @@ suite and are checked there.
 | History | The undo history pane | Generic |
 | Timeline | The transport and the run drawn against time | Generic |
 | Output | The live picture and scope | Generic |
-| Perform | Placeholder pane for performance controls | Generic |
+| Perform | Large controls over the running graph, saved with the document | Generic |
+| Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |
