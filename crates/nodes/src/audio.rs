@@ -424,6 +424,33 @@ mod tests {
         assert!(peak(&o[0]) < 1e-3);
     }
 
+    /// The windowed magnitude of `x` at `hz` (48 kHz).
+    fn tone_at(x: &[f32], hz: f64) -> f64 {
+        let n = x.len() as f64;
+        let (mut re, mut im) = (0.0, 0.0);
+        for (k, s) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (std::f64::consts::TAU * k as f64 / n).cos();
+            let ph = std::f64::consts::TAU * hz * k as f64 / 48_000.0;
+            re += f64::from(*s) * w * ph.cos();
+            im += f64::from(*s) * w * ph.sin();
+        }
+        (re * re + im * im).sqrt()
+    }
+
+    #[test]
+    fn the_synth_holds_a_chord_on_separate_voices() {
+        let mut syn = synth(&setup());
+        let params = [0.0, 0.001, 0.05, 8000.0, 0.5];
+        let chord = Value::Midi(vec![Note { at: 0.0, key: 60, velocity: 1.0, on: true }, Note { at: 0.0, key: 67, velocity: 1.0, on: true }]);
+        let mut x = Vec::new();
+        for k in 0..8 {
+            let o = run(&mut *syn, &params, &[if k == 0 { &chord } else { &Value::None }], 1);
+            x.extend_from_slice(o[0].audio().unwrap());
+        }
+        let (c, g, other) = (tone_at(&x, 261.63), tone_at(&x, 392.0), tone_at(&x, 330.0));
+        assert!(c > other * 10.0 && g > other * 10.0, "both notes sound at once: {c} {g} {other}");
+    }
+
     #[test]
     fn level_follows_loudness() {
         let block = Value::Audio(vec![0.5; 256]);

@@ -8,6 +8,7 @@ use weavecraft_splat_format::sh::ShRotation;
 use weavecraft_splat_format::{Cloud, normalize};
 
 use crate::SplatError;
+use crate::data::{ColorAdjust, Property};
 use crate::math::{self, M3, V3};
 use crate::scene::{CameraPose, HIDDEN, LOCKED, MAX_CAMERAS, Object, SELECTED, Scene, clean_name};
 
@@ -36,6 +37,8 @@ pub enum Shape {
     Size { above: f32 },
     /// These splats by index.
     Indices { list: Vec<usize> },
+    /// Splats whose property lies in `min..=max` (a histogram's bins).
+    Range { property: Property, min: f32, max: f32 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +163,29 @@ pub enum Command {
         alt: f64,
     },
     ClearLocation,
+    /// Adjusts the colour of the selected splats (the whole object when none are selected):
+    /// brightness and saturation factors, a hue turn in degrees and a tint per channel.
+    AdjustColor {
+        object: usize,
+        #[serde(default = "one")]
+        brightness: f32,
+        #[serde(default = "one")]
+        saturation: f32,
+        #[serde(default)]
+        hue_deg: f32,
+        #[serde(default = "white")]
+        tint: V3,
+    },
+    /// Moves every splat of object `from` into object `into` and removes `from`: merges two
+    /// scenes opened side by side.
+    Merge {
+        from: usize,
+        into: usize,
+    },
+}
+
+fn white() -> V3 {
+    [1.0; 3]
 }
 
 /// What a command did.
@@ -200,6 +226,8 @@ impl Command {
             Command::SetOrigin { .. } => "Set Origin",
             Command::SetLocation { .. } => "Set Location",
             Command::ClearLocation => "Clear Location",
+            Command::AdjustColor { .. } => "Adjust Colour",
+            Command::Merge { .. } => "Merge Objects",
         }
     }
 
@@ -382,6 +410,39 @@ impl Command {
                 s.geo = None;
                 Ok(applied(1))
             }
+            Command::AdjustColor { object, brightness, saturation, hue_deg, tint } => {
+                let ok = |v: f32, hi: f32| v.is_finite() && (0.0..=hi).contains(&v);
+                if !(ok(*brightness, 16.0) && ok(*saturation, 16.0) && tint.iter().all(|t| ok(*t, 16.0)) && hue_deg.is_finite()) {
+                    return Err(SplatError::Invalid("brightness, saturation and tint are factors from 0 to 16"));
+                }
+                let adjust = ColorAdjust { brightness: *brightness, saturation: *saturation, hue_deg: hue_deg.rem_euclid(360.0), tint: *tint };
+                let o = s.object_mut(*object)?;
+                let mut idx = o.selected();
+                if idx.is_empty() {
+                    idx = (0..o.len()).filter(|i| o.live(*i)).collect();
+                }
+                for &i in &idx {
+                    adjust.apply_to(o, i);
+                }
+                Ok(applied(idx.len()))
+            }
+            Command::Merge { from, into } => {
+                if from == into {
+                    return Err(SplatError::Invalid("pick two different objects"));
+                }
+                let src = s.object(*from)?.clone();
+                let dst = s.object(*into)?;
+                if dst.len().saturating_add(src.len()) > weavecraft_splat_format::MAX_SPLATS {
+                    return Err(SplatError::Invalid("the merged object would hold too many splats"));
+                }
+                let o = s.object_mut(*into)?;
+                o.cloud.append(&src.cloud);
+                o.flags.extend(src.flags.iter().map(|f| f & !SELECTED));
+                o.fit();
+                s.objects.remove(*from);
+                let at = if from < into { into - 1 } else { *into };
+                Ok(Applied { changed: src.len(), object: Some(at) })
+            }
         }
     }
 }
@@ -501,6 +562,10 @@ fn select(o: &mut Object, shape: &Shape, mode: Mode) -> usize {
         }
         Shape::Opacity { below } => (0..n).map(|i| o.live(i) && o.cloud.opacity.get(i).is_some_and(|a| a < below)).collect(),
         Shape::Size { above } => (0..n).map(|i| o.live(i) && o.cloud.scale.get(i).is_some_and(|s| s.iter().fold(0.0f32, |m, v| m.max(*v)) > *above)).collect(),
+        Shape::Range { property, min, max } => {
+            let (lo, hi) = (min.min(*max), min.max(*max));
+            (0..n).map(|i| o.live(i) && property.of(o, i).is_some_and(|v| v >= lo && v <= hi)).collect()
+        }
         Shape::Indices { list } => {
             let mut m = vec![false; n];
             for &i in list {
@@ -645,6 +710,53 @@ mod tests {
         assert_eq!(s.apply(&Command::Select { object: 0, shape: Shape::Size { above: 0.05 }, mode: Mode::Replace }).unwrap().changed, 64);
         assert!(s.apply(&Command::Select { object: 3, shape: Shape::All, mode: Mode::Replace }).is_err());
         assert!(!s.can_undo(), "selection is not an undo step");
+    }
+
+    #[test]
+    fn a_property_range_selects_like_a_histogram_bin() {
+        let mut s = session();
+        let r = s.apply(&Command::Select { object: 0, shape: Shape::Range { property: Property::X, min: 2.5, max: 9.0 }, mode: Mode::Replace }).unwrap();
+        assert_eq!(r.changed, 16, "the x = 3 layer");
+        let h = crate::data::histogram(&s.scene.objects[0], Property::Y, 4);
+        let (lo, hi) = h.range(1);
+        let r = s.apply(&Command::Select { object: 0, shape: Shape::Range { property: Property::Y, min: hi, max: lo }, mode: Mode::Replace }).unwrap();
+        assert_eq!(r.changed as u32, h.counts[1], "a bin selects what it counts (bounds in any order)");
+        let json = r#"{"cmd":"select","object":0,"shape":{"kind":"range","property":"brightness","min":0,"max":1}}"#;
+        assert!(serde_json::from_str::<Command>(json).is_ok());
+    }
+
+    #[test]
+    fn colour_adjustments_touch_the_selection_and_undo() {
+        let mut s = session();
+        select_box(&mut s, [0.0; 3], [0.0; 3]);
+        let before = s.scene.objects[0].cloud.clone();
+        let r = s.apply(&Command::AdjustColor { object: 0, brightness: 0.5, saturation: 1.0, hue_deg: 0.0, tint: [1.0; 3] }).unwrap();
+        assert_eq!(r.changed, 1);
+        let c = &s.scene.objects[0].cloud;
+        assert!(c.base_color(0)[0] < before.base_color(0)[0]);
+        assert_eq!(c.dc[1..], before.dc[1..], "only the selection changes");
+        assert!(s.apply(&Command::AdjustColor { object: 0, brightness: f32::NAN, saturation: 1.0, hue_deg: 0.0, tint: [1.0; 3] }).is_err());
+        assert!(s.apply(&Command::AdjustColor { object: 0, brightness: 1.0, saturation: 1.0, hue_deg: 0.0, tint: [99.0; 3] }).is_err());
+        s.undo();
+        assert_eq!(s.scene.objects[0].cloud, before);
+        // with nothing selected the whole object changes
+        s.apply(&Command::Select { object: 0, shape: Shape::None, mode: Mode::Replace }).unwrap();
+        assert_eq!(s.apply(&Command::AdjustColor { object: 0, brightness: 1.0, saturation: 0.0, hue_deg: 0.0, tint: [1.0; 3] }).unwrap().changed, 64);
+    }
+
+    #[test]
+    fn merging_moves_every_splat_into_one_object() {
+        let mut s = session();
+        s.add_object("second", grid(2)).unwrap();
+        let r = s.apply(&Command::Merge { from: 0, into: 1 }).unwrap();
+        assert_eq!(s.scene.objects.len(), 1);
+        assert_eq!(r.object, Some(0));
+        assert_eq!(s.scene.objects[0].len(), 72);
+        assert_eq!(s.scene.objects[0].name, "second");
+        assert!(s.apply(&Command::Merge { from: 0, into: 0 }).is_err());
+        assert!(s.apply(&Command::Merge { from: 0, into: 5 }).is_err());
+        s.undo();
+        assert_eq!(s.scene.objects.len(), 2);
     }
 
     #[test]

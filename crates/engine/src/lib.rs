@@ -10,10 +10,13 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use weavecraft_core::{Workspace, clean_name, limits};
-use weavecraft_graph::extras::{MAX_BOOKMARKS, MAX_FAVOURITES, MAX_MACROS, MAX_MEDIA, MAX_SNAPSHOTS};
+use weavecraft_core::{DataKind, Workspace, clean_name, limits};
+use weavecraft_graph::extras::{
+    MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
+};
 use weavecraft_graph::{
-    Bookmark, DeviceSettings, Document, Edge, Extras, GraphError, Macro, MacroTarget, MediaRef, Node, NodeId, NodeSpec, ParamValue, Snapshot, Transport,
+    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node,
+    NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -114,6 +117,59 @@ pub enum Command {
     SetDevices {
         devices: DeviceSettings,
     },
+    /// Ties a parameter to a source (an LFO, the beat, an envelope, the output level, another
+    /// node's output or an expression), replacing any link it had.
+    SetLink {
+        link: Link,
+    },
+    /// Unties a parameter; it keeps its own value.
+    RemoveLink {
+        node: NodeId,
+        key: String,
+    },
+    /// Puts a parameter or a macro on the Perform panel as a large control (at the end), or
+    /// renames the control it already has.
+    AddPerformControl {
+        control: PerformControl,
+    },
+    /// Takes the control at `index` off the Perform panel.
+    RemovePerformControl {
+        index: usize,
+    },
+    /// Sets a named channel (making it when it is new); it glides there from its old value over
+    /// `seconds` while the graph runs.
+    SetChannel {
+        name: String,
+        value: f64,
+        #[serde(default)]
+        seconds: f64,
+    },
+    RemoveChannel {
+        name: String,
+    },
+    /// Saves every channel's value as a named preset (replacing one of that name).
+    SaveChannelPreset {
+        name: String,
+    },
+    /// Sets the channels a preset holds, gliding there over `seconds`.
+    RecallChannelPreset {
+        name: String,
+        #[serde(default)]
+        seconds: f64,
+    },
+    RemoveChannelPreset {
+        name: String,
+    },
+    /// Moves the Perform panel's control at `from` to `to`.
+    MovePerformControl {
+        from: usize,
+        to: usize,
+    },
+    /// Marks the document to open as a control app (only its Perform controls and output), or
+    /// as the full editor.
+    SetAppMode {
+        on: bool,
+    },
 }
 
 impl Command {
@@ -144,6 +200,18 @@ impl Command {
             Command::AddMedia { .. } => "Add Media",
             Command::RemoveMedia { .. } => "Remove Media",
             Command::SetDevices { .. } => "Change Devices",
+            Command::SetLink { .. } => "Link Parameter",
+            Command::RemoveLink { .. } => "Unlink Parameter",
+            Command::AddPerformControl { .. } => "Add Perform Control",
+            Command::RemovePerformControl { .. } => "Remove Perform Control",
+            Command::MovePerformControl { .. } => "Move Perform Control",
+            Command::SetChannel { .. } => "Set Channel",
+            Command::RemoveChannel { .. } => "Remove Channel",
+            Command::SaveChannelPreset { .. } => "Save Channel Preset",
+            Command::RecallChannelPreset { .. } => "Recall Channel Preset",
+            Command::RemoveChannelPreset { .. } => "Remove Channel Preset",
+            Command::SetAppMode { on: true } => "Open as Control App",
+            Command::SetAppMode { on: false } => "Open as Editor",
         }
     }
 }
@@ -378,6 +446,21 @@ impl Session {
 
     /// Sets many parameters as one step; nodes that are gone are skipped (a macro may outlive
     /// a node it drove). Returns what they were. A real refusal puts back what was set.
+    /// Sets channel `name` to `value`, gliding from its old value over `seconds`.
+    fn set_channel(&mut self, name: &str, value: f64, seconds: f64) -> Result<(), EngineError> {
+        let value = if value.is_finite() { value.clamp(-1.0e12, 1.0e12) } else { 0.0 };
+        let glide = if seconds.is_finite() { seconds.clamp(0.0, MAX_GLIDE) } else { 0.0 };
+        let ex = &mut self.doc.extras;
+        if let Some(c) = ex.channels.iter_mut().find(|c| c.name == name) {
+            *c = Channel { name: c.name.clone(), from: c.value, value, glide };
+        } else if ex.channels.len() >= MAX_CHANNELS {
+            return Err(EngineError::TooMany("channels"));
+        } else {
+            ex.channels.push(Channel { name: name.to_string(), value, from: value, glide: 0.0 });
+        }
+        Ok(())
+    }
+
     fn set_many(&mut self, values: Vec<(NodeId, String, f64)>) -> Result<Vec<(NodeId, String, Option<f64>)>, EngineError> {
         let mut before: Vec<(NodeId, String, Option<f64>)> = Vec::new();
         for (id, key, v) in values {
@@ -528,11 +611,125 @@ impl Session {
             Command::SetDevices { devices } => {
                 self.doc.extras.devices = devices.clone();
             }
+            Command::SetLink { link } => {
+                let link = link.clone().sanitized();
+                if link.key.is_empty() {
+                    return Err(EngineError::NoNameGiven);
+                }
+                let node = self.doc.graph.node(link.node).ok_or(GraphError::Invalid("link node"))?;
+                if !node.params.contains_key(&link.key) {
+                    return Err(EngineError::NoName("parameter", link.key));
+                }
+                if let LinkSource::Node { node: from, port } = &link.source {
+                    let feeds = self.doc.graph.node(*from).and_then(|n| n.outputs.get(usize::from(*port))).is_some_and(|p| p.kind == DataKind::Control);
+                    if !feeds {
+                        return Err(GraphError::Invalid("link source: a control output of another node").into());
+                    }
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.links.iter_mut().find(|l| l.node == link.node && l.key == link.key) {
+                    *slot = link;
+                } else if ex.links.len() >= MAX_LINKS {
+                    return Err(EngineError::TooMany("links"));
+                } else {
+                    ex.links.push(link);
+                }
+            }
+            Command::RemoveLink { node, key } => {
+                let key = named(key)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.links.iter().position(|l| l.node == *node && l.key == key).ok_or(EngineError::NoName("link", key))?;
+                ex.links.remove(at);
+            }
             Command::RemoveMedia { name } => {
                 let name = named(name)?;
                 let ex = &mut self.doc.extras;
                 let at = ex.media.iter().position(|m| m.name == name).ok_or(EngineError::NoName("media", name))?;
                 ex.media.remove(at);
+            }
+            Command::AddPerformControl { control } => {
+                let control = control.clone().sanitized();
+                match &control.source {
+                    PerformSource::Param { node, key } => {
+                        let n = self.doc.graph.node(*node).ok_or(GraphError::Invalid("perform control node"))?;
+                        if key.is_empty() {
+                            return Err(EngineError::NoNameGiven);
+                        }
+                        if !n.params.contains_key(key) {
+                            return Err(EngineError::NoName("parameter", key.clone()));
+                        }
+                    }
+                    PerformSource::Macro { name } => {
+                        let name = named(name)?;
+                        if !self.doc.extras.macros.iter().any(|m| m.name == name) {
+                            return Err(EngineError::NoName("macro", name));
+                        }
+                    }
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.perform.iter_mut().find(|c| c.source == control.source) {
+                    slot.label = control.label;
+                } else if ex.perform.len() >= MAX_PERFORM {
+                    return Err(EngineError::TooMany("perform controls"));
+                } else {
+                    ex.perform.push(control);
+                }
+            }
+            Command::RemovePerformControl { index } => {
+                let ex = &mut self.doc.extras;
+                if *index >= ex.perform.len() {
+                    return Err(GraphError::Invalid("perform control index").into());
+                }
+                ex.perform.remove(*index);
+            }
+            Command::MovePerformControl { from, to } => {
+                let ex = &mut self.doc.extras;
+                let n = ex.perform.len();
+                if *from >= n || *to >= n {
+                    return Err(GraphError::Invalid("perform control index").into());
+                }
+                let c = ex.perform.remove(*from);
+                ex.perform.insert(*to, c);
+            }
+            Command::SetAppMode { on } => {
+                self.doc.extras.app_mode = *on;
+            }
+            Command::SetChannel { name, value, seconds } => {
+                let name = named(name)?;
+                self.set_channel(&name, *value, *seconds)?;
+            }
+            Command::RemoveChannel { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.channels.iter().position(|c| c.name == name).ok_or(EngineError::NoName("channel", name))?;
+                // a link that reads it keeps its parameter's own value and marks its node
+                ex.channels.remove(at);
+            }
+            Command::SaveChannelPreset { name } => {
+                let name = named(name)?;
+                let values = self.doc.extras.channels.iter().map(|c| ChannelValue { name: c.name.clone(), value: c.value }).collect();
+                let preset = ChannelPreset { name: name.clone(), values };
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.channel_presets.iter_mut().find(|p| p.name == name) {
+                    *slot = preset;
+                } else if ex.channel_presets.len() >= MAX_CHANNEL_PRESETS {
+                    return Err(EngineError::TooMany("channel presets"));
+                } else {
+                    ex.channel_presets.push(preset);
+                }
+            }
+            Command::RecallChannelPreset { name, seconds } => {
+                let name = named(name)?;
+                let p = self.doc.extras.channel_presets.iter().find(|p| p.name == name).cloned().ok_or(EngineError::NoName("channel preset", name))?;
+                for v in &p.values {
+                    self.set_channel(&v.name, v.value, *seconds)?;
+                }
+            }
+            Command::RemoveChannelPreset { name } => {
+                let name = named(name)?;
+                let ex = &mut self.doc.extras;
+                let at = ex.channel_presets.iter().position(|p| p.name == name).ok_or(EngineError::NoName("channel preset", name))?;
+                ex.channel_presets.remove(at);
             }
             _ => return Err(GraphError::Invalid("command").into()),
         }
@@ -719,6 +916,91 @@ mod tests {
         assert!(s.document().extras.devices.input_channels <= 64);
         s.undo().unwrap();
         assert!(s.document().extras.devices.is_empty());
+    }
+
+    #[test]
+    fn links_are_commands_that_check_their_ends_and_undo() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        let a = add(&mut s, osc);
+        let b = add(&mut s, spec("control.lfo", vec![], vec![Port::new("value", DataKind::Control)]));
+        let link = |source| Link { node: a, key: "freq".into(), source, depth: 50.0, replace: false };
+        s.apply(Command::SetLink { link: link(LinkSource::Beat { wave: weavecraft_graph::Wave::Sine, cycles: 1.0 }) }).unwrap();
+        s.apply(Command::SetLink { link: link(LinkSource::Node { node: b, port: 0 }) }).unwrap();
+        assert_eq!(s.document().extras.links.len(), 1, "a parameter has one link");
+        assert!(s.apply(Command::SetLink { link: link(LinkSource::Node { node: a, port: 0 }) }).is_err(), "an audio output cannot drive a parameter");
+        assert!(s.apply(Command::SetLink { link: Link { key: "nope".into(), ..link(LinkSource::Level) } }).is_err(), "no such parameter");
+        assert!(s.apply(Command::SetLink { link: Link { node: NodeId(99), ..link(LinkSource::Level) } }).is_err(), "no such node");
+        s.apply(Command::RemoveLink { node: a, key: "freq".into() }).unwrap();
+        assert!(s.document().extras.links.is_empty());
+        assert!(s.apply(Command::RemoveLink { node: a, key: "freq".into() }).is_err());
+        s.undo().unwrap();
+        assert!(matches!(s.document().extras.link(a, "freq").map(|l| &l.source), Some(LinkSource::Node { .. })));
+        let c: Command = serde_json::from_str(r#"{"cmd":"set_link","link":{"node":1,"key":"freq","source":"lfo","rate":2,"depth":10}}"#).unwrap();
+        assert!(matches!(c, Command::SetLink { link: Link { source: LinkSource::Lfo { .. }, .. } }));
+    }
+
+    #[test]
+    fn channels_glide_save_and_recall_as_commands_that_undo() {
+        let mut s = Session::new("Set");
+        let ch = |s: &Session, n: &str| s.document().extras.channel(n).cloned().unwrap();
+        s.apply(Command::SetChannel { name: "Energy".into(), value: 0.2, seconds: 5.0 }).unwrap();
+        assert_eq!((ch(&s, "Energy").value, ch(&s, "Energy").glide), (0.2, 0.0), "a new channel starts where it is set");
+        s.apply(Command::SaveChannelPreset { name: "Calm".into() }).unwrap();
+        s.apply(Command::SetChannel { name: "Energy".into(), value: 0.9, seconds: 2.0 }).unwrap();
+        let e = ch(&s, "Energy");
+        assert_eq!((e.from, e.value, e.glide), (0.2, 0.9, 2.0), "it glides from its old value");
+        s.apply(Command::RecallChannelPreset { name: "Calm".into(), seconds: 4.0 }).unwrap();
+        let e = ch(&s, "Energy");
+        assert_eq!((e.from, e.value, e.glide), (0.9, 0.2, 4.0));
+        s.undo().unwrap();
+        assert_eq!(ch(&s, "Energy").value, 0.9, "a recall is one undo step");
+        assert!(s.apply(Command::RecallChannelPreset { name: "Nope".into(), seconds: 0.0 }).is_err());
+        assert!(s.apply(Command::SetChannel { name: "".into(), value: 1.0, seconds: 0.0 }).is_err());
+        s.apply(Command::SetChannel { name: "Wild".into(), value: f64::NAN, seconds: 1e300 }).unwrap();
+        s.apply(Command::SetChannel { name: "Wild".into(), value: 1.0, seconds: 1e300 }).unwrap();
+        assert!(ch(&s, "Wild").value == 1.0 && ch(&s, "Wild").glide <= MAX_GLIDE);
+        s.apply(Command::RemoveChannel { name: "Wild".into() }).unwrap();
+        assert!(s.document().extras.channel("Wild").is_none());
+        let c: Command = serde_json::from_str(r#"{"cmd":"set_channel","name":"Energy","value":0.5}"#).unwrap();
+        assert!(matches!(c, Command::SetChannel { seconds, .. } if seconds == 0.0));
+        let l: Link = serde_json::from_str(r#"{"node":1,"key":"freq","source":"channel","channel":"Energy"}"#).unwrap();
+        assert_eq!(l.source, LinkSource::Channel { channel: "Energy".into() });
+    }
+
+    #[test]
+    fn perform_controls_and_app_mode_are_commands_that_check_and_undo() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        osc.params.insert("gain".into(), 0.5);
+        let a = add(&mut s, osc);
+        let param = |key: &str| PerformControl { source: PerformSource::Param { node: a, key: key.into() }, label: String::new() };
+        s.apply(Command::AddPerformControl { control: param("freq") }).unwrap();
+        s.apply(Command::AddPerformControl { control: param("gain") }).unwrap();
+        s.apply(Command::AddPerformControl { control: PerformControl { label: "Pitch".into(), ..param("freq") } }).unwrap();
+        assert_eq!(s.document().extras.perform.len(), 2, "the same parameter twice is renamed, not doubled");
+        assert_eq!(s.document().extras.perform[0].label, "Pitch");
+        assert!(s.apply(Command::AddPerformControl { control: param("nope") }).is_err(), "no such parameter");
+        let mac = PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new() };
+        assert!(s.apply(Command::AddPerformControl { control: mac.clone() }).is_err(), "no such macro");
+        s.apply(Command::SetMacro { name: "Energy".into(), targets: vec![] }).unwrap();
+        s.apply(Command::AddPerformControl { control: mac }).unwrap();
+        s.apply(Command::MovePerformControl { from: 2, to: 0 }).unwrap();
+        assert!(matches!(s.document().extras.perform[0].source, PerformSource::Macro { .. }));
+        assert!(s.apply(Command::MovePerformControl { from: 0, to: 9 }).is_err());
+        s.apply(Command::RemovePerformControl { index: 0 }).unwrap();
+        assert!(s.apply(Command::RemovePerformControl { index: 7 }).is_err());
+        assert_eq!(s.document().extras.perform.len(), 2);
+        s.apply(Command::SetAppMode { on: true }).unwrap();
+        assert!(s.document().extras.app_mode);
+        s.undo().unwrap();
+        s.undo().unwrap();
+        assert!(!s.document().extras.app_mode);
+        assert_eq!(s.document().extras.perform.len(), 3, "undo puts the removed control back");
+        let c: Command = serde_json::from_str(r#"{"cmd":"add_perform_control","control":{"source":"param","node":1,"key":"freq"}}"#).unwrap();
+        assert!(matches!(c, Command::AddPerformControl { .. }));
     }
 
     #[test]

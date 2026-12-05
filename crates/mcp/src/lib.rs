@@ -14,6 +14,7 @@ pub mod roots;
 pub use roots::Roots;
 
 pub mod batch;
+pub mod remote;
 mod splat_tools;
 
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
@@ -106,7 +107,9 @@ pub fn command_catalogue() -> Value {
         {"cmd": "remove_bookmark", "about": "Delete a bookmark.", "example": {"cmd": "remove_bookmark", "name": "Drums"}},
         {"cmd": "toggle_favourite", "about": "Star or unstar a node type in the library.", "example": {"cmd": "toggle_favourite", "kind": "audio.osc"}},
         {"cmd": "add_media", "about": "Register a file or a folder of numbered pictures the project uses.", "example": {"cmd": "add_media", "media": {"name": "shot", "path": "shot/", "kind": "sequence"}}},
-        {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}}
+        {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}},
+        {"cmd": "set_link", "about": "Tie a parameter to a source while the graph runs: lfo (rate, wave), beat (cycles per beat, wave), envelope (beats, decay), level, node (node, port: a control output) or expr (expr over t, beat, bpm, level, base). depth scales the source around the parameter's value; replace sets the value to the source.", "example": {"cmd": "set_link", "link": {"node": 0, "key": "freq", "source": "beat", "cycles": 1.0, "wave": "sine", "depth": 100.0}}},
+        {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}}
     ])
 }
 
@@ -531,6 +534,7 @@ impl WeaveTools {
     fn splat_paths(&self, tool: &str, args: &Value) -> Result<Value, String> {
         let (key, write) = match tool {
             "splat_open" => ("path", false),
+            "splat_cameras_import" => ("folder", false),
             "splat_export" | "splat_collision" | "splat_web" => ("path", true),
             "splat_render" => ("png", true),
             _ => return Ok(args.clone()),

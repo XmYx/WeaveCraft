@@ -32,6 +32,7 @@ weavecraft-splat = { path = "crates/splat" }
 weavecraft-splat-gpu = { path = "crates/splat-gpu" }
 weavecraft-splat4d = { path = "crates/splat4d" }
 weavecraft-rt-io = { path = "crates/rt-io" }
+weavecraft-runtime = { path = "crates/runtime" }
 
 # shared Craft libraries (storytold/craft-libs), pinned by commit at ToonCraft's pin
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -50,6 +51,11 @@ craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6b
 craft-exr = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", features = ["decode"] }
 craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+# movie files for the Track workspace: the QuickTime/MP4 reader and the ProRes decoder
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false, features = ["prores"] }
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
+craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-ai-core = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-ai = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-gpu-device = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -73,6 +79,8 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 cpal = { version = "0.18", default-features = false }
 rtrb = "0.4"
 nokhwa = { version = "0.10", default-features = false }
+# MIDI ports (MIT): ALSA sequencer, Core MIDI or Windows MIDI underneath
+midir = "0.11"
 allocation-counter = "0.8"
 
 # ui

@@ -14,9 +14,9 @@ const fn place() -> Place {
     Place { family: Family::Spectral, workspace: Workspace::Spectral, clock: Clock::Audio }
 }
 
-const SIZES: &[&str] = &["256", "512", "1024", "2048", "4096"];
+pub(crate) const SIZES: &[&str] = &["256", "512", "1024", "2048", "4096"];
 
-fn size_of(choice: f64) -> usize {
+pub(crate) fn size_of(choice: f64) -> usize {
     256 << crate::count(choice, 4)
 }
 
@@ -114,7 +114,7 @@ fn norm(n: usize) -> f32 {
 }
 
 /// A streaming STFT with overlap-add resynthesis; `frame` edits each frame's bins in place.
-struct Stft {
+pub(crate) struct Stft {
     fft: Fft,
     win: Vec<f32>,
     hop: usize,
@@ -127,7 +127,7 @@ struct Stft {
 }
 
 impl Stft {
-    fn new(n: usize) -> Stft {
+    pub(crate) fn new(n: usize) -> Stft {
         let fft = Fft::new(n);
         let n = fft.len();
         Stft {
@@ -143,13 +143,13 @@ impl Stft {
         }
     }
 
-    fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.fft.len()
     }
 
     /// Feeds `input` and writes the same number of samples to `output`, about `len()` samples
     /// late.
-    fn process(&mut self, input: Option<&[f32]>, output: &mut [f32], mut frame: impl FnMut(&mut [f32], &mut [f32])) {
+    pub(crate) fn process(&mut self, input: Option<&[f32]>, output: &mut [f32], mut frame: impl FnMut(&mut [f32], &mut [f32])) {
         let n = self.len();
         // Hann² at 75 % overlap sums to 1.5.
         let gain = 1.0 / 1.5;
@@ -190,7 +190,7 @@ impl Stft {
 }
 
 /// Keeps a real signal's spectrum Hermitian after editing the lower half.
-fn mirror(re: &mut [f32], im: &mut [f32]) {
+pub(crate) fn mirror(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
     for k in 1..n / 2 {
         let (r, i) = (re.get(k).copied().unwrap_or(0.0), im.get(k).copied().unwrap_or(0.0));

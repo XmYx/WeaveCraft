@@ -54,10 +54,12 @@ pub enum Pane {
     Picture,
     Devices,
     Capture,
+    Learn,
+    Curves,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 25] = [
+    pub const ALL: [Pane; 27] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -83,6 +85,8 @@ impl Pane {
         Pane::Picture,
         Pane::Devices,
         Pane::Capture,
+        Pane::Learn,
+        Pane::Curves,
     ];
 
     pub fn label(self) -> String {
@@ -112,6 +116,8 @@ impl Pane {
             Pane::Morph => tl!("Morph Pad"),
             Pane::Picture => tl!("Picture"),
             Pane::Devices => tl!("Devices"),
+            Pane::Learn => tl!("Learn"),
+            Pane::Curves => tl!("Curve Editor"),
         }
         .to_string()
     }
@@ -123,9 +129,9 @@ impl Pane {
             Pane::Inspector => tl!("The selected node's parameters."),
             Pane::Browser => tl!("The node library; media, models and presets follow (phase 3)."),
             Pane::History => tl!("Every step of the shared undo history."),
-            Pane::Timeline => tl!("One transport for samples, frames and MIDI; the timeline of clips follows (phase 3)."),
-            Pane::Output => tl!("The live output; mapped outputs follow (phase 3)."),
-            Pane::Perform => tl!("Clip grid and control panels over the running graph (phase 3)."),
+            Pane::Timeline => tl!("The transport, the tempo, and the run so far: level, engine load and dropouts against time. Clips follow (phase 3)."),
+            Pane::Output => tl!("The live output with its view choices; mapped outputs follow (phase 3)."),
+            Pane::Perform => tl!("Large controls over the running graph: chosen parameters and macros, saved with the document."),
             Pane::Spectrogram => tl!("An audio node's output as a scrolling spectrogram, with selection, loudness and edit modules."),
             Pane::Loudness => tl!("Loudness to the broadcast and streaming standards."),
             Pane::Modules => tl!("Edit modules for the selection, with preview, bypass, delta and presets."),
@@ -144,8 +150,20 @@ impl Pane {
             Pane::Morph => tl!("Blend four parameter snapshots on a square."),
             Pane::Picture => tl!("A picture that plays in time with the transport."),
             Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
+            Pane::Curves => tl!("A Curve node's keys against time: draw a gesture or edit the keys."),
+            Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
         }
         .to_string()
+    }
+
+    /// The panel's id for `--panel`: its English name in lower case without spaces.
+    pub fn id(self) -> String {
+        format!("{self:?}").to_lowercase()
+    }
+
+    pub fn from_id(id: &str) -> Option<Pane> {
+        let id = id.to_lowercase().replace([' ', '-', '_'], "");
+        Pane::ALL.into_iter().find(|p| p.id() == id)
     }
 
     fn index(self) -> usize {
@@ -187,7 +205,7 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Curves, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
@@ -203,7 +221,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
     let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&side), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
-    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser]), middle)), Vec::new())
+    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser, Pane::Learn]), middle)), Vec::new())
 }
 
 /// Every workspace's arrangement.
@@ -230,6 +248,21 @@ impl Docks {
     /// Puts one workspace back to its first arrangement.
     pub fn reset(&mut self, ws: Workspace) {
         self.put(ws, Arc::new(Arrangement::new(default_layout(ws))));
+    }
+
+    /// Whether `pane` is shown in `ws`, docked or floating.
+    pub fn shows(&self, ws: Workspace, pane: Pane) -> bool {
+        self.get(ws).layout().contains(&pane)
+    }
+
+    /// Shows or closes `pane` in `ws`. A shown panel goes back where it was closed (into the
+    /// first group that takes tabs when it has never been open) and becomes the front tab of its
+    /// group; the main view cannot be closed.
+    pub fn set_visible(&mut self, ws: Workspace, pane: Pane, visible: bool) -> Result<(), String> {
+        let mut arrangement = (*self.get(ws)).clone();
+        arrangement.set_visible(pane, visible, None, false, |p| permissions(ws, *p)).map_err(|e| format!("{e:?}"))?;
+        self.put(ws, Arc::new(arrangement));
+        Ok(())
     }
 }
 
@@ -278,7 +311,7 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Models => crate::panels::models(self.app, ui),
                     Pane::Inspector => crate::panels::inspector(self.app, ui),
                     Pane::Output => crate::panels::output(self.app, ui),
-                    Pane::Timeline => crate::panels::transport(self.app, ui),
+                    Pane::Timeline => crate::timeline::show(self.app, ui),
                     Pane::Tracks => crate::track_errors::show(self.app, ui),
                     Pane::Capture => crate::capture_panel::show(self.app, ui),
                     Pane::Spectrogram => crate::spectral_ui::main_view(self.app, ui),
@@ -294,6 +327,9 @@ impl DockPanels<Pane> for Bodies<'_> {
                     Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
+                    Pane::Perform => crate::perform::show(self.app, ui),
+                    Pane::Learn => crate::learn::show(self.app, ui),
+                    Pane::Curves => crate::curve_editor::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });
@@ -338,18 +374,30 @@ fn empty_state(app: &WeaveApp, ui: &mut Ui, pane: Pane) {
     ui.label(egui::RichText::new(pane.hint()).color(pal.weak));
 }
 
-fn history_body(app: &WeaveApp, ui: &mut Ui) {
+/// The undo history, newest first. The newest step is where the document is; clicking an older
+/// one goes back to it (Redo comes forward again).
+fn history_body(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let steps = app.session.history();
     if steps.is_empty() {
         empty_state(app, ui, Pane::History);
         return;
     }
-    ui.vertical(|ui| {
+    let count = steps.len();
+    let mut back = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for (i, s) in steps.iter().enumerate().rev().take(200) {
-            ui.label(egui::RichText::new(format!("{}  {}", i + 1, tl!(s))).color(pal.text));
+            let now = i + 1 == count;
+            let text = egui::RichText::new(format!("{}  {}", i + 1, tl!(s))).color(pal.text);
+            let tip = if now { tl!("Where the document is now") } else { tl!("Go back to this step; Redo comes forward again") };
+            if ui.selectable_label(now, text).on_hover_text(tip).clicked() && !now {
+                back = Some(count - 1 - i);
+            }
         }
     });
+    if let Some(steps) = back {
+        app.undo_steps(steps);
+    }
 }
 
 #[cfg(test)]
@@ -365,6 +413,26 @@ mod tests {
             assert!(!permissions(ws, main_view(ws)).closable, "{ws:?}: the main view stays");
             assert!(permissions(ws, Pane::Inspector).closable);
         }
+    }
+
+    #[test]
+    fn a_closed_panel_comes_back_and_the_main_view_stays() {
+        let mut d = Docks::default();
+        let ws = Workspace::Live;
+        assert!(d.shows(ws, Pane::Inspector));
+        d.set_visible(ws, Pane::Inspector, false).unwrap();
+        assert!(!d.shows(ws, Pane::Inspector));
+        d.set_visible(ws, Pane::Inspector, true).unwrap();
+        assert!(d.shows(ws, Pane::Inspector));
+        // a panel the workspace never showed opens too, and the layout stays valid
+        assert!(!d.shows(ws, Pane::Footage));
+        d.set_visible(ws, Pane::Footage, true).unwrap();
+        assert!(d.shows(ws, Pane::Footage));
+        assert!(d.get(ws).layout().validate().is_ok());
+        // closing the main view is refused or ignored: it is still there
+        let _ = d.set_visible(ws, main_view(ws), false);
+        assert!(d.shows(ws, main_view(ws)));
+        assert!(d.shows(Workspace::Track, Pane::Footage) && !d.shows(Workspace::Spectral, Pane::Footage), "other workspaces are untouched");
     }
 
     #[test]

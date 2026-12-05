@@ -28,9 +28,15 @@ suite and are checked there.
 | Browser | The node library | Generic |
 | Inspector | The selected node's parameters | Generic |
 | History | The undo history pane | Generic |
-| Timeline | The transport pane | Generic |
+| Timeline | The transport and the run drawn against time | Generic |
 | Output | The live picture and scope | Generic |
-| Perform | Placeholder pane for performance controls | Generic |
+| Perform | Large controls over the running graph, saved with the document | Generic |
+| Learn | Tips, example documents and node help | Generic |
+| Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
+| Step One Block | Runs the stopped engine for one audio block | Generic words |
+| Curve Editor | Draws and edits a Curve node's keys | Generic |
+| Output Window | The output picture in its own window, full screen on a chosen display | Generic |
+| Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |
@@ -50,6 +56,13 @@ suite and are checked there.
 | Selection | Splat selection and edits | Generic |
 | Capture | Photos or video frames to trained splats | Generic |
 | Models Needed | The window that lists and downloads missing models | Generic words |
+| Channels | Named values the document shares, with presets and glides | Generic |
+| Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
+| Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
+| Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
+| Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
+| Clip Deck | Four clips launched on the beat (node) | Generic words |
+| WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 
 ## Commands and tools
 
@@ -84,6 +97,41 @@ suite and are checked there.
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
+| Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
+| Add Node | The node search that drops a node at the pointer | Generic |
+| Keyboard Shortcuts | The list of shortcuts | Generic |
+| Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
+| Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
+| Output Backdrop | The live output drawn behind the node graph | Generic words |
+| Fit Picture, Fill View, Actual Pixels, Framing Guides, Picture Info, Show Scope | How the Output picture is shown | Generic words |
+| Follow Playhead, Show Less Time, Show More Time | Timeline view switches | Generic words |
+| Track Numbers, Track Trails, Track Layers, Fit Footage | Footage view switches | Generic words |
+| Panels | The View menu's list of panes to show or close | Generic |
+| Save As | Writes the document to a file you name, which becomes its file | Generic |
+| Unsaved Changes (Save Changes, Discard Changes, Keep Editing) | The question asked before unsaved work would be lost | Generic words |
+| Footage File, Open Footage | Brings a movie or a picture sequence into the Track workspace's graph | Generic words |
+| Movie File | The node that plays a QuickTime or MP4 movie as a texture | Generic words |
+| Save Splats, Open in Splat View | Keep the Capture panel's trained splats as a file or as the viewer's scene | Generic words |
+| Photos or movie | The Capture panel's field for a photo folder or a movie file | Generic words |
+| Play Recording, Play Selection, Play Preview, Play Clip, Play Edit, Play Mix, Play (a stem) | Spectral workspace playback buttons | Generic words |
+| Compare with original | Switches between a clip and its rendered edit while it plays | Generic words |
+| Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
+| MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
+| MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
+| Link to MIDI controller, Unlink | A parameter's menu entries that learn a hardware knob or fader, or remove the link | Open protocol name; generic words |
+| Send time code | The MIDI Out setting that sends MIDI time code quarter frames | Generic technical words |
+| OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
+| Touch In | A node that reads a TUIO touch surface | Generic words |
+| DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
+| Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
+| De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
+| Creature Voice | A voice effect rack node | Generic words |
+| Shape Path, Path Resample, Draw Path | 2D path nodes | Generic words |
+| Make Record, Read Field | Record nodes on Data wires | Generic words |
+| Splat Dissolve, Splat Cross-dissolve | Splat effect nodes | Generic words |
+| Lens by Zoom and Focus | A node giving lens coefficients for the current zoom and focus | Generic words |
+| Import cameras (`splat_cameras_import`) | Camera poses from a photogrammetry model | Generic words |
+| Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 
 ## AI features
 

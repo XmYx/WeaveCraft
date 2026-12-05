@@ -31,6 +31,7 @@ pub mod render;
 pub mod scales;
 pub mod separate;
 pub mod stft;
+pub mod tempo;
 pub mod transcript;
 
 /// The longest clip any tool here works on, in seconds (at the clip's own rate).

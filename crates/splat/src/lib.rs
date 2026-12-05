@@ -8,11 +8,13 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod data;
 pub mod demo;
 pub mod edit;
 pub mod math;
 pub mod measure;
 pub mod scene;
+pub mod still;
 pub mod view;
 pub mod voxel;
 pub mod web;

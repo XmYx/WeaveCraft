@@ -1,0 +1,19 @@
+[package]
+name = "weavecraft-runtime"
+description = "WeaveCraft's embeddable runtime: load a patch and render its sound block by block inside a game or another program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+weavecraft-core = { workspace = true }
+weavecraft-graph = { workspace = true }
+weavecraft-format = { workspace = true }
+weavecraft-nodes = { workspace = true }
+weavecraft-sched = { workspace = true }
+thiserror = { workspace = true }

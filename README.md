@@ -85,13 +85,14 @@ The [user guide](docs/user-guide.md) covers each workspace in full. In short:
 0.1.0 is a preview: some features are partial and some are missing. The user guide states each
 limit where it applies; the largest ones:
 
-- The app saves only documents that already have a file (make one with `weavecraft-cli new`),
-  and closing does not ask about unsaved changes.
-- Track works on pictures the graph makes and on live cameras; footage files cannot be loaded
-  into the Track workspace yet.
-- The Spectral workspace's previews and rendered edits are not played or written to files yet.
-- Splats trained in the Capture panel or by `splat-train` are previewed, not saved.
-- There is no MIDI device input or output and no OSC yet.
+- Dialogs take typed paths; there is no file browser. Splat scenes, the Spectral recording and
+  clip edits are not part of the document: export them to keep them.
+- Footage is read from picture sequences, camera raw files, and ProRes or Motion JPEG movies;
+  H.264, HEVC and other movie codecs are not read yet.
+- Sound playback in the Spectral workspace and MIDI devices were checked by tests and a loopback
+  port, not by ear or with a real instrument. Spectral playback uses the system's default output.
+- Trained splats are saved with one colour per splat; view-dependent colour is not learned.
+- There is no OSC learn, no MIDI clock and no system exclusive output.
 
 ### What works now
 

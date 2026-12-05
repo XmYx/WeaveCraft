@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use weavecraft_core::limits;
 use weavecraft_graph::Document;
 
+pub mod merge;
+
 /// The format tag every file carries.
 pub const FORMAT: &str = "weavecraft";
 /// The version this build writes. It reads this version and every earlier one.

@@ -14,6 +14,8 @@ use weavecraft_nodes::spectral_models::Models;
 use weavecraft_spectral::notes::{Notes, Op};
 use weavecraft_spectral::separate::{Preset, Stem, Stems};
 
+use crate::spectral::Sound;
+
 /// The largest clip file read, in bytes.
 const MAX_FILE: u64 = 1 << 30;
 
@@ -114,6 +116,16 @@ pub struct ClipState {
     job: Option<Job>,
     /// The last thing the clip tools have to say.
     pub message: String,
+    /// What the Notes and Layers panes play.
+    pub playback: crate::spectral::Playback,
+    /// Play the original clip in place of the rendered edit (A/B comparison).
+    pub original: bool,
+    /// The file the rendered edit is written to.
+    pub edit_path: String,
+    /// The file the stems' mix is written to.
+    pub mix_path: String,
+    /// The folder the stems are written into.
+    pub stems_dir: String,
 }
 
 impl ClipState {
@@ -133,6 +145,11 @@ impl ClipState {
             path: path.map(|p| p.display().to_string()).unwrap_or_default(),
             job: None,
             message: String::new(),
+            playback: crate::spectral::Playback::default(),
+            original: false,
+            edit_path: String::new(),
+            mix_path: String::new(),
+            stems_dir: String::new(),
         };
         if let Some(p) = path {
             s.open(p);
@@ -153,6 +170,7 @@ impl ClipState {
 
     pub fn set_clip(&mut self, c: Clip) {
         self.cancel();
+        self.playback.stop();
         self.clip = Some(c);
         self.notes = None;
         self.selected = None;
@@ -319,6 +337,91 @@ impl ClipState {
         self.stems.as_ref().map(|s| s.mix(&self.mute, &self.solo)).unwrap_or_default()
     }
 
+    /// What `what` is made from now: a change means the sound is different.
+    fn sound_key(&self, what: Sound) -> String {
+        let stems = self.stems.as_ref().map(|s| (s.stems.len(), s.stems.first().map(|x| x.samples.as_ptr() as usize)));
+        let rendered = self.rendered.as_ref().map(|r| Arc::as_ptr(r) as usize);
+        match what {
+            Sound::Edit => format!("{rendered:?}|{}", self.original),
+            Sound::Mix => format!("{stems:?}|{:?}|{:?}", self.mute, self.solo),
+            Sound::Stem(_) => format!("{stems:?}"),
+            _ => String::new(),
+        }
+    }
+
+    /// The audio `what` plays, or why there is none.
+    fn sound(&self, what: Sound) -> Result<Vec<f32>, String> {
+        let clip = self.clip.as_ref().ok_or_else(|| tl!("Open a clip first").to_string())?;
+        match what {
+            Sound::Clip => Ok(clip.samples.to_vec()),
+            Sound::Edit if self.original => Ok(clip.samples.to_vec()),
+            Sound::Edit => self.rendered.as_ref().map(|r| r.to_vec()).ok_or_else(|| tl!("Render the edits first").to_string()),
+            Sound::Mix if self.stems.is_some() => Ok(self.mix()),
+            Sound::Stem(i) => {
+                self.stems.as_ref().and_then(|s| s.stems.get(i)).map(|s| s.samples.clone()).ok_or_else(|| tl!("Separate the clip into stems first").to_string())
+            }
+            Sound::Mix => Err(tl!("Separate the clip into stems first").to_string()),
+            _ => Err(tl!("Nothing to play").to_string()),
+        }
+    }
+
+    fn sample_rate(&self) -> u32 {
+        match (&self.stems, &self.clip) {
+            (Some(s), _) => s.sample_rate,
+            (None, Some(c)) => c.sample_rate,
+            (None, None) => 48_000,
+        }
+    }
+
+    /// Plays the clip, the rendered edit (or the original when comparing), the mix or one stem
+    /// from the start, once.
+    pub fn play(&mut self, what: Sound) -> Result<(), String> {
+        self.play_from(what, 0.0)
+    }
+
+    fn play_from(&mut self, what: Sound, from: f64) -> Result<(), String> {
+        let audio = self.sound(what)?;
+        let rate = if matches!(what, Sound::Mix | Sound::Stem(_)) { self.sample_rate() } else { self.clip.as_ref().map_or(48_000, |c| c.sample_rate) };
+        let key = self.sound_key(what);
+        self.playback.play(what, audio, rate, false, 0.0, from)?;
+        self.playback.changed(key);
+        Ok(())
+    }
+
+    /// Keeps the playback current, once a frame: forgets a sound that ended, and when what the
+    /// playing sound is made from has changed (the A/B switch, mute or solo, a new render), plays
+    /// the new sound from the same place.
+    pub fn tick(&mut self) -> Result<(), String> {
+        self.playback.poll()?;
+        if let Some(what) = self.playback.playing() {
+            let key = self.sound_key(what);
+            if self.playback.changed(key) {
+                let at = self.playback.offset().unwrap_or(0.0);
+                return self.play_from(what, at);
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the rendered edit (to the edit file) or the mix (to the mix file) as WAV at the
+    /// clip's sample rate; says where.
+    pub fn export(&mut self, what: Sound) -> Result<std::path::PathBuf, String> {
+        let (audio, path) = match what {
+            Sound::Edit => (self.rendered.as_ref().map(|r| r.to_vec()).ok_or_else(|| tl!("Render the edits first").to_string())?, self.edit_path.clone()),
+            Sound::Mix if self.stems.is_some() => (self.mix(), self.mix_path.clone()),
+            _ => return Err(tl!("Separate the clip into stems first").to_string()),
+        };
+        let rate = if what == Sound::Mix { self.sample_rate() } else { self.clip.as_ref().map_or(48_000, |c| c.sample_rate) };
+        crate::spectral::export_wav(&path, &audio, rate)
+    }
+
+    /// Writes every stem into the stems folder as `<stem>.wav`.
+    pub fn export_stems(&self) -> Result<Vec<std::path::PathBuf>, String> {
+        let s = self.stems.as_ref().ok_or_else(|| tl!("Separate the clip into stems first").to_string())?;
+        let sounds: Vec<(String, &[f32])> = s.stems.iter().map(|x| (x.id.clone(), x.samples.as_slice())).collect();
+        crate::spectral::export_folder(&self.stems_dir, &sounds, s.sample_rate)
+    }
+
     /// Writes the active notes as a Standard MIDI File.
     pub fn export_midi(&mut self, path: &Path) {
         let Some(n) = &self.notes else { return };
@@ -373,6 +476,45 @@ mod tests {
         s.isolate();
         wait(&mut s);
         assert_eq!(s.stems.as_ref().unwrap().stems.len(), 2);
+    }
+
+    #[test]
+    fn the_rendered_edit_the_mix_and_the_stems_are_written_and_an_empty_path_is_refused() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-clip-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = ClipState::new(None);
+        s.playback.device = Some("weavecraft-no-such-device-for-tests".into());
+        s.set_clip(Clip::demo());
+        let clip = s.clip.as_ref().unwrap().samples.clone();
+        assert!(s.export(Sound::Edit).is_err() && s.play(Sound::Edit).is_err(), "nothing rendered yet");
+        s.detect();
+        wait(&mut s);
+        let n = s.notes.as_ref().unwrap().notes[0].clone();
+        s.apply(Op::SetEdit { id: n.id, edit: weavecraft_spectral::notes::Edit { gain: -24.0, ..n.edit } });
+        s.render();
+        wait(&mut s);
+        assert!(s.export(Sound::Edit).is_err(), "an empty path is refused");
+        s.edit_path = dir.join("edit.wav").display().to_string();
+        let p = s.export(Sound::Edit).unwrap();
+        let back = crate::bridge::load(&p, 600.0).unwrap();
+        assert_eq!(back.sample_rate, 48_000);
+        assert_eq!(back.samples.len(), s.rendered.as_ref().unwrap().len());
+        assert!(back.samples.iter().zip(clip.iter()).any(|(a, b)| (a - b).abs() > 1e-3), "the edit is in the file");
+        s.original = true;
+        let e = s.play(Sound::Edit).unwrap_err();
+        assert!(e.starts_with("Could not play"), "with no device, play says why: {e}");
+        s.separate();
+        wait(&mut s);
+        s.mute[0] = true;
+        s.mix_path = dir.join("mix").display().to_string();
+        let mix = s.export(Sound::Mix).unwrap();
+        assert_eq!(crate::bridge::load(&mix, 600.0).unwrap().samples.len(), s.mix().len());
+        s.stems_dir = dir.join("stems").display().to_string();
+        let files = s.export_stems().unwrap();
+        assert_eq!(files.len(), 4);
+        assert!(files.iter().all(|f| f.exists() && f.starts_with(dir.join("stems"))));
+        assert!(s.tick().is_ok());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

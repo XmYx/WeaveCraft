@@ -1,5 +1,5 @@
-//! Panel bodies over the running engine: the node library, the inspector, the live preview with
-//! its scope, and the transport.
+//! Panel bodies over the running engine: the node library, the inspector and the live preview
+//! with its view choices and scope. The transport is in the toolbar and the Timeline panel.
 
 use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use weavecraft_engine::Command;
@@ -43,8 +43,24 @@ fn matches(d: &NodeDef, needle: &str) -> bool {
 pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
     let pal = app.theme.palette(app.light);
     let ws = app.workspace;
-    let search = ui.label(tl!("Search")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.lib_filter).hint_text(tl!("Name or category")).desired_width(f32::INFINITY)).labelled_by(search);
+    let search = ui
+        .horizontal(|ui| {
+            let id = ui.label(tl!("Search")).id;
+            if !app.lib_filter.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::toolbar::icon_button(ui, "library-clear", "close", tl!("Clear Search"), tl!("Clear Search")) {
+                        app.lib_filter.clear();
+                    }
+                });
+            }
+            id
+        })
+        .inner;
+    let field = ui
+        .add(egui::TextEdit::singleline(&mut app.lib_filter).hint_text(tl!("Name or category")).desired_width(f32::INFINITY))
+        .labelled_by(search)
+        .on_hover_text(tl!("Enter adds the first node listed"));
+    let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     ui.add_space(4.0);
     let needle = app.lib_filter.to_lowercase();
     let favourites = app.session.document().extras.favourites.clone();
@@ -61,9 +77,21 @@ pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
                 *fav = Some(d.kind.clone());
             }
             let text = egui::RichText::new(tl!(d.label.as_str())).color(pal.text);
-            if ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about)).clicked() {
+            let name = ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about));
+            if name.clicked() {
                 *add = Some(d.kind.clone());
             }
+            crate::context_menu::attach(ui, &name, |ui| {
+                if ui.button(tl!("Add to Graph")).clicked() {
+                    *add = Some(d.kind.clone());
+                    ui.close();
+                }
+                let label = if on { tl!("Remove from Favourites") } else { tl!("Add to Favourites") };
+                if ui.button(label).clicked() {
+                    *fav = Some(d.kind.clone());
+                    ui.close();
+                }
+            });
         });
     };
     // this workspace's families first
@@ -98,6 +126,10 @@ pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
     if let Some(kind) = fav {
         app.apply(Command::ToggleFavourite { kind });
     }
+    // Enter in the search field adds the first node type that matches
+    if add.is_none() && entered && !needle.is_empty() {
+        add = registry().iter().find(|d| matches(d, &needle) && only.is_none_or(|o| o == d.family)).map(|d| d.kind.clone());
+    }
     if let Some(kind) = add {
         app.add_node(&kind);
     }
@@ -116,7 +148,26 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
         return;
     };
     let def = weavecraft_nodes::def(&node.kind);
-    ui.label(egui::RichText::new(&node.name).strong().color(pal.text));
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(&node.name).strong().color(pal.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            use crate::actions::Action;
+            for (salt, a) in [("inspector-delete", Action::Delete), ("inspector-duplicate", Action::Duplicate), ("inspector-frame", Action::FrameSelected)] {
+                crate::toolbar::action_button(app, ui, salt, a);
+            }
+            if crate::toolbar::icon_button(ui, "inspector-help", "info", tl!("Node Help"), tl!("This node type's page in the Learn panel")) {
+                app.ui.learn.topic = Some(node.kind.clone());
+                app.ui.learn.search.clear();
+                // the dock keeps this frame's arrangement, so the panel comes up next frame
+                app.ui.pending_pane = Some(crate::dock::Pane::Learn);
+            }
+        });
+    });
+    // a button above may have removed the node
+    if app.session.document().graph.node(id).is_none() {
+        return;
+    }
     ui.label(egui::RichText::new(format!("{} · {}", node.kind, tl!(node.clock.label()))).color(pal.weak));
     match def {
         Some(d) => ui.label(egui::RichText::new(tl!(d.about)).color(pal.weak)),
@@ -124,6 +175,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     };
     ui.add_space(6.0);
     let mut cmds = Vec::new();
+    let mut learn: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for p in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
             let mut v = node.params.get(&p.key).copied().unwrap_or(p.default);
@@ -136,6 +188,30 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
                     cmds.push(Command::SetParam { id, key: p.key.clone(), value: Some(v) });
                 }
+                crate::context_menu::attach(ui, &resp, |ui| {
+                    let at_default = node.params.get(&p.key).is_none_or(|x| (*x - p.default).abs() < 1e-12);
+                    if ui.add_enabled(!at_default, egui::Button::new(tlf!("Reset to {value}", value = format!("{:.3}", p.default)))).clicked() {
+                        cmds.push(Command::SetParam { id, key: p.key.clone(), value: None });
+                        ui.close();
+                    }
+                    let on_panel = app.session.document().extras.perform.iter().any(|c| c.source == crate::perform::param_control(id, &p.key).source);
+                    if ui.add_enabled(!on_panel, egui::Button::new(tl!("Add to Perform"))).clicked() {
+                        cmds.push(Command::AddPerformControl { control: crate::perform::param_control(id, &p.key) });
+                        ui.close();
+                    }
+                    if ui
+                        .button(tl!("Link to MIDI controller"))
+                        .on_hover_text(tl!("Turn a knob or fader on the MIDI input next; the parameter follows it"))
+                        .clicked()
+                    {
+                        learn = Some(p.key.clone());
+                        ui.close();
+                    }
+                    if app.session.document().extras.link(id, &p.key).is_some() && ui.button(tl!("Unlink")).clicked() {
+                        cmds.push(Command::RemoveLink { node: id, key: p.key.clone() });
+                        ui.close();
+                    }
+                });
             } else {
                 let at = (v.round().max(0.0) as usize).min(p.choices.len().saturating_sub(1));
                 let shown = p.choices.get(at).copied().unwrap_or("");
@@ -202,54 +278,68 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(&p.text).color(if p.error { pal.bad } else { pal.warn }));
         }
-        ui.add_space(6.0);
-        if ui.button(tl!("Delete Node")).clicked() {
-            cmds.push(Command::RemoveNode { id });
-        }
     });
     for c in cmds {
         app.apply(c);
     }
+    if let Some(key) = learn {
+        app.learn_midi(id, &key);
+    }
 }
 
-/// The transport: play or stop, back to the start, the time and what the engine reports.
-pub fn transport(app: &mut WeaveApp, ui: &mut Ui) {
-    let pal = app.theme.palette(app.light);
-    ui.horizontal(|ui| {
-        let label = if app.playing { tl!("Stop") } else { tl!("Play") };
-        if ui.button(label).on_hover_text("Ctrl+Enter").clicked() {
-            app.set_playing(!app.playing);
-        }
-        if ui.button(tl!("Rewind")).clicked() {
-            app.rewind();
-        }
-        let t = app.runner.time();
-        ui.label(egui::RichText::new(format!("{:02}:{:05.2}", (t / 60.0) as u64, t % 60.0)).monospace().color(pal.text));
-        ui.label(egui::RichText::new(tlf!("{frames} frames", frames = app.runner.frames())).color(pal.weak));
-        let warnings = app.runner.warnings().len();
-        if warnings > 0 {
-            ui.label(egui::RichText::new(tlf!("{count} warnings", count = warnings)).color(pal.accent)).on_hover_text(app.runner.warnings().join("\n"));
-        }
-    });
-}
-
-/// The last frame on a texture output, fitted into the space left, or a hint.
+/// The last frame on a texture output, shown the way the view choices say (fitted, filling or
+/// at its real size, over the chosen background, with guides and facts when asked), or a hint.
+/// Its context menu holds the view choices and the transport.
 pub fn preview(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
+    let ctx = ui.ctx().clone();
     let rect = ui.available_rect_before_wrap();
-    let resp = ui.allocate_rect(rect, Sense::hover());
+    let resp = ui.allocate_rect(rect, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Output preview")));
-    ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
-    match app.preview_texture(ui.ctx()) {
+    let mut view = app.ui.view;
+    let painter = ui.painter_at(rect);
+    crate::view_options::paint_backing(&painter, rect, view.backing, &pal);
+    match app.preview_texture(&ctx) {
         Some((tex, size)) => {
-            let scale = (rect.width() / size.x).min(rect.height() / size.y).max(0.0);
-            let r = Rect::from_center_size(rect.center(), size * scale);
-            ui.painter().image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            let r = view.image_rect(rect, size);
+            painter.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            if view.guides {
+                crate::view_options::paint_guides(&painter, r.intersect(rect), &pal);
+            }
+            if view.info {
+                let text = tlf!("{width} × {height} · frame {frame}", width = size.x, height = size.y, frame = app.runner.frames());
+                let small = egui::TextStyle::Small.resolve(ui.style());
+                let galley = painter.layout_no_wrap(text, small, pal.text);
+                let at = rect.left_bottom() + vec2(8.0, -8.0 - galley.size().y);
+                painter.rect_filled(Rect::from_min_size(at - vec2(4.0, 3.0), galley.size() + vec2(8.0, 6.0)), 3.0, Color32::BLACK.gamma_multiply(0.7));
+                painter.galley(at, galley, pal.text);
+            }
         }
         None => {
             let hint = if app.playing { tl!("Nothing on a Texture Out node yet.") } else { tl!("Press Play to run the graph.") };
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, hint, egui::TextStyle::Body.resolve(ui.style()), pal.weak);
+            painter.text(rect.center(), egui::Align2::CENTER_CENTER, hint, egui::TextStyle::Body.resolve(ui.style()), pal.weak);
         }
+    }
+    if resp.has_focus() {
+        painter.rect_stroke(rect, 4.0, Stroke::new(2.0, pal.focus), egui::StrokeKind::Inside);
+    }
+    let mut picked = Vec::new();
+    {
+        let app_ro: &WeaveApp = app;
+        crate::context_menu::attach(ui, &resp, |ui| {
+            crate::view_options::menu(&mut view, ui);
+            ui.separator();
+            for a in [crate::actions::Action::PlayStop, crate::actions::Action::Rewind, crate::actions::Action::ToggleBackdrop] {
+                if crate::toolbar::entry(app_ro, ui, a) {
+                    picked.push(a);
+                    ui.close();
+                }
+            }
+        });
+    }
+    app.ui.view = view;
+    for a in picked {
+        app.act(&ctx, a);
     }
 }
 
@@ -274,19 +364,25 @@ pub fn scope(app: &WeaveApp, ui: &mut Ui, height: f32) {
     ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, pal.accent)));
 }
 
-/// The Output panel: transport, preview and scope.
+/// The Output panel: the view choices, the preview and, when it is on, the scope.
 pub fn output(app: &mut WeaveApp, ui: &mut Ui) {
-    transport(app, ui);
+    let pal = app.theme.palette(app.light);
+    let mut view = app.ui.view;
+    crate::view_options::strip(&mut view, ui, &pal);
+    app.ui.view = view;
     ui.add_space(4.0);
+    if !view.scope {
+        preview(app, ui);
+        return;
+    }
     let h = (ui.available_height() - 56.0).max(40.0);
     ui.allocate_ui(vec2(ui.available_width(), h), |ui| preview(app, ui));
     ui.add_space(4.0);
     scope(app, ui, 48.0);
 }
 
-/// The Foley main view: the transport, one button per sound model and the live output.
+/// The Foley main view: one button per sound model and the live output.
 pub fn models(app: &mut WeaveApp, ui: &mut Ui) {
-    transport(app, ui);
     let mut add = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(tl!("Add a sound model:")).color(app.theme.palette(app.light).weak));
@@ -299,6 +395,9 @@ pub fn models(app: &mut WeaveApp, ui: &mut Ui) {
     if let Some(kind) = add {
         app.add_node(kind);
     }
+    ui.add_space(4.0);
+    // a sound workspace shows the sound first: the scope, then the picture
+    scope(app, ui, 64.0);
     ui.add_space(4.0);
     preview(app, ui);
 }

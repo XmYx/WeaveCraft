@@ -270,3 +270,80 @@ fn models_are_listed_with_their_licences() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--agree"));
     assert!(!d.join("depth-small").exists());
 }
+
+#[test]
+fn audio_files_take_markers_and_the_queue_renders_and_cancels() {
+    let d = scratch("audioq");
+    let doc = d.join("synth.weave");
+    assert!(cli().args(["new", doc.to_str().unwrap(), "--template", "synth"]).output().unwrap().status.success());
+    let wav = d.join("synth.wav");
+    let out = cli().args(["render", doc.to_str().unwrap(), "--seconds", "0.5", "--wav", wav.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let marked = d.join("marked.wav");
+    let out = cli().args(["audio", "mark", wav.to_str().unwrap(), marked.to_str().unwrap(), "--at", "0.1:Hit", "--at", "0.3"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = cli().args(["audio", "info", marked.to_str().unwrap()]).output().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["markers"].as_array().map(Vec::len), Some(2));
+    assert_eq!(info["markers"][0]["name"], "Hit");
+    assert!(info["seconds"].as_f64().unwrap() >= 0.5);
+
+    // select audio by its words: a subtitle file names what is said and when
+    let srt = d.join("speech.srt");
+    std::fs::write(&srt, "1\n00:00:00,100 --> 00:00:00,300\nhello there\n\n2\n00:00:00,350 --> 00:00:00,450\nfriend\n").unwrap();
+    let cut = d.join("cut.wav");
+    let out = cli()
+        .args(["spectral", "words", srt.to_str().unwrap(), "there friend", "--audio", wav.to_str().unwrap(), "--out", cut.to_str().unwrap(), "--pad", "0"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let found: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["hits"].as_array().map(Vec::len), Some(1));
+    assert_eq!(found["hits"][0]["text"], "there friend");
+    let out = cli().args(["audio", "info", cut.to_str().unwrap()]).output().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let secs = info["seconds"].as_f64().unwrap();
+    assert!(secs > 0.2 && secs < 0.3, "the cut covers the phrase: {secs}");
+
+    let renders = d.join("queue");
+    let out = cli().args(["queue", doc.to_str().unwrap(), "--dir", renders.to_str().unwrap(), "--count", "2", "--seconds", "0.2"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(renders.join("synth_001.wav").exists() && renders.join("synth_002.wav").exists());
+    // a stop file that is already there cancels the queue: exit 3, nothing more written
+    let stop = d.join("stop");
+    std::fs::write(&stop, b"").unwrap();
+    let again = d.join("queue2");
+    let out = cli()
+        .args(["queue", doc.to_str().unwrap(), "--dir", again.to_str().unwrap(), "--count", "50", "--seconds", "30", "--stop-file", stop.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!again.join("synth_050.wav").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_network_switch_stops_the_server_the_projector_and_downloads() {
+    let d = scratch("nonet");
+    let roots = ["--automation-read-root", d.to_str().unwrap(), "--automation-write-root", d.to_str().unwrap()];
+    let off = |args: &[&str], by_env: bool| {
+        let mut c = cli();
+        c.env("WEAVECRAFT_MODELS", &d);
+        if by_env {
+            c.env("WEAVECRAFT_NO_NETWORK", "1");
+        } else {
+            c.arg("--no-network");
+        }
+        let out = c.args(args).output().unwrap();
+        assert!(!out.status.success(), "{args:?} ran with the network off");
+        let e = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(e.contains("network access is turned off"), "{args:?}: {e}");
+    };
+    let mut serve = vec!["serve", "--port", "0", "--osc-port", "0"];
+    serve.extend(roots);
+    off(&serve, true);
+    off(&serve, false);
+    off(&["projector", "127.0.0.1:9", "power", "status"], true);
+    off(&["models", "get", "depth-small", "--agree"], true);
+    let _ = std::fs::remove_dir_all(&d);
+}

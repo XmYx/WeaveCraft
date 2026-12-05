@@ -23,8 +23,12 @@ use std::time::Instant;
 
 use weavecraft_core::{Clock, DataKind};
 use weavecraft_graph::{Document, NodeId, Transport};
+use weavecraft_nodes::proto::midi::{Message, MidiMsg};
 use weavecraft_nodes::value::MAX_EVENTS;
 use weavecraft_nodes::{Cx, Event, Image, NONE, Note, Processor, Setup, Value};
+
+mod links;
+pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
 /// Audio frames per block unless the caller asks for another size.
 pub const DEFAULT_BLOCK: usize = 128;
@@ -32,6 +36,10 @@ pub const DEFAULT_BLOCK: usize = 128;
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
 const QUEUE_CAP: usize = MAX_EVENTS;
+
+/// The most MIDI messages waiting in either direction between two blocks; more are dropped and
+/// counted ([`Runner::midi_dropped`]).
+pub const MAX_MIDI: usize = MAX_EVENTS;
 
 /// How many probe samples one watched output keeps.
 pub const PROBE_LEN: usize = 512;
@@ -142,6 +150,10 @@ enum Live {
     No,
     Audio,
     Video,
+    /// MIDI In: the messages of this block, or nothing without an input port.
+    MidiIn,
+    /// MIDI Out: whether an output port is open; what it sends is collected after its tick.
+    MidiOut,
 }
 
 struct Slot {
@@ -163,6 +175,8 @@ struct Slot {
     /// Whether this node's processor said what stops it (a missing model, a failed job); its
     /// problem mark goes when the processor stops saying so.
     proc_problem: bool,
+    /// The parameters linked to a source, worked out before each tick.
+    links: Vec<links::LinkRun>,
 }
 
 /// One compiled graph running in time.
@@ -197,6 +211,24 @@ pub struct Runner {
     live: Vec<Value>,
     /// The newest frame of each live video source (a texture, or none yet).
     video: Vec<Value>,
+    /// The output level parameter links read (0..1), smoothed over the blocks.
+    level: f64,
+    /// The document's named channels and the time each one's glide began.
+    channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
+    /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
+    midi_pending: Vec<MidiMsg>,
+    /// This block's MIDI for the MIDI In nodes, as packed events; `None` without an input port.
+    midi_in: Value,
+    /// `Control(1)` while an output port is open, for the MIDI Out nodes.
+    midi_out_open: Value,
+    /// What the MIDI Out nodes sent, waiting for the host (at most [`MAX_MIDI`]).
+    midi_sent: Vec<MidiMsg>,
+    midi_dropped: u64,
+    /// The last controller that arrived: (channel, number, value), for learning a link.
+    last_controller: Option<(u8, u8, u8)>,
+    /// Each controller's last value (0..1), for links: 128 numbers on any channel, then 128 on
+    /// each of the 16 channels.
+    midi_cc: Vec<Option<f64>>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -253,6 +285,15 @@ impl Runner {
             monitor: Monitor::default(),
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
+            level: 0.0,
+            channels: BTreeMap::new(),
+            midi_pending: Vec::new(),
+            midi_in: Value::None,
+            midi_out_open: Value::None,
+            midi_sent: Vec::new(),
+            midi_dropped: 0,
+            last_controller: None,
+            midi_cc: vec![None; 17 * 128],
         };
         r.update(doc);
         r
@@ -314,11 +355,26 @@ impl Runner {
                 live: match node.kind.as_str() {
                     weavecraft_nodes::live::AUDIO_INPUT => Live::Audio,
                     weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
+                    weavecraft_nodes::midi_io::MIDI_INPUT => Live::MidiIn,
+                    weavecraft_nodes::midi_io::MIDI_OUTPUT => Live::MidiOut,
                     _ => Live::No,
                 },
                 proc_problem: false,
+                links: Vec::new(),
             });
         }
+        // A channel whose value changed starts its glide now; the others keep gliding.
+        let now = self.time();
+        let mut channels = BTreeMap::new();
+        for c in &doc.extras.channels {
+            let began = match self.channels.get(&c.name) {
+                Some((old, began)) if old == c => *began,
+                _ => now,
+            };
+            channels.insert(c.name.clone(), (c.clone(), began));
+        }
+        self.channels = channels;
+        self.link(doc);
         self.wire(doc);
         self.plan();
         let alive: BTreeSet<NodeId> = self.slots.iter().map(|s| s.id).collect();
@@ -326,6 +382,56 @@ impl Runner {
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
+    }
+
+    /// Compiles the document's parameter links onto their slots; a link that cannot run marks
+    /// its node and leaves the parameter at its own value.
+    fn link(&mut self, doc: &Document) {
+        for l in &doc.extras.links {
+            let Some(&k) = self.index.get(&l.node) else { continue };
+            let Some(slot) = self.slots.get(k) else { continue };
+            let Some(def) = weavecraft_nodes::def(&slot.kind) else { continue };
+            let Some((param, pdef)) = def.params.iter().enumerate().find(|(_, p)| p.key == l.key) else { continue };
+            let base = slot.params.get(param).copied().unwrap_or(pdef.default);
+            let index = &self.index;
+            let channels = &self.channels;
+            let source = match links::compile(&l.source, |n| index.get(&n).copied(), |c| channels.contains_key(c)) {
+                Ok(s) => s,
+                Err(text) => {
+                    self.problems.insert(l.node, Problem { error: false, text });
+                    links::Source::Off
+                }
+            };
+            if let Some(slot) = self.slots.get_mut(k) {
+                slot.links.push(links::LinkRun { param, def: pdef, base, source, depth: l.depth, replace: l.replace });
+            }
+        }
+    }
+
+    /// Works out a slot's linked parameters for this tick.
+    fn modulate(&mut self, k: usize, cx: &Cx) {
+        let n = self.slots.get(k).map_or(0, |s| s.links.len());
+        for li in 0..n {
+            let Some(l) = self.slots.get(k).and_then(|s| s.links.get(li)) else { continue };
+            let node = match &l.source {
+                links::Source::Node(s, p) => self.slots.get(*s).and_then(|s| s.outputs.get(*p)).and_then(Value::control),
+                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| c.at(cx.time - began)),
+                links::Source::Midi(channel, number) => self.midi_cc.get(usize::from(*channel) * 128 + usize::from(*number)).copied().flatten(),
+                _ => None,
+            };
+            let (param, v) = (l.param, l.value(cx, self.level, node));
+            if let Some(p) = self.slots.get_mut(k).and_then(|s| s.params.get_mut(param)) {
+                *p = v;
+            }
+        }
+    }
+
+    /// The value a linked parameter ran with on its node's last tick, or its own value when it
+    /// is not linked; `None` for an unknown node or key.
+    pub fn param(&self, id: NodeId, key: &str) -> Option<f64> {
+        let slot = self.index.get(&id).and_then(|k| self.slots.get(*k))?;
+        let at = weavecraft_nodes::def(&slot.kind)?.params.iter().position(|p| p.key == key)?;
+        slot.params.get(at).copied()
     }
 
     fn wire(&mut self, doc: &Document) {
@@ -379,8 +485,13 @@ impl Runner {
         let Some(slot) = self.index.get(&id).and_then(|k| self.slots.get_mut(*k)) else { return };
         let Some(def) = weavecraft_nodes::def(&slot.kind) else { return };
         let Some((at, p)) = def.params.iter().enumerate().find(|(_, p)| p.key == key) else { return };
+        let value = p.clamp(Some(value));
         if let Some(v) = slot.params.get_mut(at) {
-            *v = p.clamp(Some(value));
+            *v = value;
+        }
+        // A linked parameter's knob moves the value the link works from.
+        if let Some(l) = slot.links.iter_mut().find(|l| l.param == at) {
+            l.base = value;
         }
     }
 
@@ -556,6 +667,73 @@ impl Runner {
         self.live.clear();
     }
 
+    /// Says which MIDI ports the host has open. Without an input the MIDI In nodes are silent
+    /// and say why (and let go of held notes); without an output the MIDI Out nodes send nothing
+    /// and say why.
+    pub fn set_midi_ports(&mut self, input: bool, output: bool) {
+        if !input {
+            self.midi_pending.clear();
+            self.midi_in = Value::None;
+        } else if !matches!(self.midi_in, Value::Events(_)) {
+            self.midi_in = Value::Events(Vec::new());
+        }
+        self.midi_out_open = if output { Value::Control(1.0) } else { Value::None };
+        if !output {
+            self.midi_sent.clear();
+        }
+    }
+
+    /// Hands the runner MIDI that arrived from the input port; the MIDI In nodes get it all in
+    /// the next block. Ignored while no input port is open; beyond [`MAX_MIDI`] waiting messages
+    /// the newest are dropped and counted.
+    pub fn push_midi(&mut self, msgs: &[MidiMsg]) {
+        if !matches!(self.midi_in, Value::Events(_)) {
+            return;
+        }
+        for m in msgs {
+            if let Some(Message::Controller { channel, number, value }) = m.message() {
+                self.last_controller = Some((channel, number, value));
+                let v = Some(f64::from(value) / 127.0);
+                for at in [usize::from(number), (usize::from(channel) + 1) * 128 + usize::from(number)] {
+                    if let Some(slot) = self.midi_cc.get_mut(at) {
+                        *slot = v;
+                    }
+                }
+            }
+            if self.midi_pending.len() < MAX_MIDI {
+                self.midi_pending.push(*m);
+            } else {
+                self.midi_dropped += 1;
+            }
+        }
+    }
+
+    /// Moves what the MIDI Out nodes sent since the last call to `out`, oldest first, for the
+    /// host to send to the output port.
+    pub fn take_midi_out(&mut self, out: &mut Vec<MidiMsg>) {
+        out.append(&mut self.midi_sent);
+    }
+
+    /// MIDI messages dropped because too many arrived (or were sent) between two blocks.
+    pub fn midi_dropped(&self) -> u64 {
+        self.midi_dropped
+    }
+
+    /// The last controller message that arrived, as (channel 0..=15, number, value), for
+    /// learning a link from the next knob the performer turns.
+    pub fn last_controller(&self) -> Option<(u8, u8, u8)> {
+        self.last_controller
+    }
+
+    /// Moves the waiting MIDI into this block's value for the MIDI In nodes, stamped with the
+    /// block's start.
+    fn deliver_midi(&mut self, at: f64) {
+        if let Value::Events(events) = &mut self.midi_in {
+            events.clear();
+            events.extend(self.midi_pending.drain(..).map(|m| Event { at, value: m.to_value() }));
+        }
+    }
+
     /// Runs one audio block and every control, physics and render tick inside it.
     pub fn step(&mut self) {
         let started = Instant::now();
@@ -592,6 +770,7 @@ impl Runner {
         let sr = f64::from(self.transport.sample_rate);
         let start = self.pos as f64;
         let end = start + self.block as f64;
+        self.deliver_midi(start / sr);
         self.run_clock(Clock::Event, start / sr, self.block as f64 / sr, 0);
         for clock in [Clock::Control, Clock::Physics] {
             let hz = clock.nominal_hz(self.transport.sample_rate, self.transport.frame_rate).unwrap_or(1000.0);
@@ -643,6 +822,7 @@ impl Runner {
     }
 
     fn tick(&mut self, k: usize, cx: &Cx) {
+        self.modulate(k, cx);
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
@@ -658,6 +838,8 @@ impl Runner {
             let live: &[Value] = match slot.live {
                 Live::Audio => &self.live,
                 Live::Video => &self.video,
+                Live::MidiIn => std::slice::from_ref(&self.midi_in),
+                Live::MidiOut => std::slice::from_ref(&self.midi_out_open),
                 Live::No => &[],
             };
             let mut inputs: Vec<&Value> = slot
@@ -675,6 +857,18 @@ impl Runner {
             cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
         let said = proc.problem();
+        // what a MIDI Out node sent waits for the host
+        if self.slots.get(k).is_some_and(|s| s.live == Live::MidiOut)
+            && let Some(v) = proc.tap()
+        {
+            for m in v.events().iter().filter_map(|e| MidiMsg::from_value(e.value)) {
+                if self.midi_sent.len() < MAX_MIDI {
+                    self.midi_sent.push(m);
+                } else {
+                    self.midi_dropped += 1;
+                }
+            }
+        }
         // hand this node's events to the queues it feeds
         for q in self.queues.iter_mut().filter(|q| q.from.0 == k) {
             let Some(v) = outputs.get(q.from.1) else { continue };
@@ -726,6 +920,12 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        // The output level parameter links read: RMS scaled so a full-scale sine reads 1,
+        // smoothed over about a tenth of a second.
+        let n = self.last_block.len().max(1) as f64;
+        let rms = (self.last_block.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / n).sqrt();
+        let k = 1.0 - (-(self.block as f64) / f64::from(self.transport.sample_rate.max(1)) / 0.1).exp();
+        self.level += ((rms * std::f64::consts::SQRT_2).min(1.0) - self.level) * k;
         if let Some(watch) = self.probe {
             let room = MAX_CAPTURE.saturating_sub(self.probed.len());
             match watch {
@@ -942,6 +1142,63 @@ mod tests {
     }
 
     #[test]
+    fn a_keyboard_on_the_midi_input_plays_the_poly_synth_and_a_lost_port_lets_go() {
+        use weavecraft_nodes::midi_io::MIDI_INPUT;
+        let mut d = Document::new("t");
+        let input = add(&mut d, MIDI_INPUT, &[]);
+        let synth = add(&mut d, "midi.synth", &[("release", 0.01)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, input, 0, synth, 0);
+        wire(&mut d, synth, 0, out, 0);
+        let mut r = Runner::new(&d, 128);
+        r.push_midi(&[MidiMsg::note_on(0, 69, 120)]);
+        r.run_for(0.05);
+        assert!(r.last_block().iter().all(|s| *s == 0.0), "no port: silence");
+        assert!(r.problems().get(&input).is_some_and(|p| p.text.contains("Devices pane")), "and the node says why");
+        r.set_midi_ports(true, false);
+        r.push_midi(&[MidiMsg::note_on(0, 69, 120), MidiMsg::controller(3, 74, 99)]);
+        r.run_for(0.05);
+        assert!(rms(r.last_block()) > 0.01, "the key sounds");
+        assert!(r.problems().get(&input).is_none());
+        assert_eq!(r.last_controller(), Some((3, 74, 99)), "the knob turned is remembered for learning");
+        r.set_midi_ports(false, false);
+        r.run_for(0.2);
+        assert!(rms(r.last_block()) < 1.0e-4, "the port went away: the held note was let go");
+    }
+
+    #[test]
+    fn notes_wired_into_midi_out_reach_the_host_only_while_a_port_is_open() {
+        use weavecraft_nodes::midi_io::{MIDI_INPUT, MIDI_OUTPUT};
+        let mut d = Document::new("t");
+        let input = add(&mut d, MIDI_INPUT, &[]);
+        let output = add(&mut d, MIDI_OUTPUT, &[("channel", 10.0)]);
+        wire(&mut d, input, 0, output, 0);
+        let mut r = Runner::new(&d, 128);
+        r.set_midi_ports(true, false);
+        r.push_midi(&[MidiMsg::note_on(0, 36, 100)]);
+        r.step();
+        let mut sent = Vec::new();
+        r.take_midi_out(&mut sent);
+        assert!(sent.is_empty(), "no output port: nothing to send");
+        assert!(r.problems().contains_key(&output));
+        r.set_midi_ports(true, true);
+        r.push_midi(&[MidiMsg::note_on(0, 36, 100), MidiMsg::note_off(0, 36, 0)]);
+        r.step();
+        r.take_midi_out(&mut sent);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].message(), Some(Message::NoteOn { channel: 9, key: 36, velocity: 100 }), "on the node's channel");
+        assert!(r.problems().get(&output).is_none());
+        // A flood is bounded and counted, never unbounded memory.
+        let flood = vec![MidiMsg::note_on(0, 1, 1); MAX_MIDI * 2];
+        r.push_midi(&flood);
+        assert!(r.midi_dropped() >= MAX_MIDI as u64);
+        r.step();
+        sent.clear();
+        r.take_midi_out(&mut sent);
+        assert!(sent.len() <= MAX_MIDI);
+    }
+
+    #[test]
     fn a_live_camera_frame_reaches_the_render_output() {
         let mut d = Document::new("t");
         let cam = add(&mut d, weavecraft_nodes::live::CAMERA_INPUT, &[("source", 3.0)]);
@@ -980,6 +1237,128 @@ mod tests {
         let r = render(&d, 0.05);
         assert!(r.warnings.iter().any(|w| w.contains("future.thing")));
         assert!(r.audio.iter().all(|s| *s == 0.0));
+    }
+
+    fn link(node: NodeId, key: &str, source: weavecraft_graph::LinkSource, depth: f64, replace: bool) -> weavecraft_graph::Link {
+        weavecraft_graph::Link { node, key: key.into(), source, depth, replace }
+    }
+
+    #[test]
+    fn linked_parameters_follow_their_sources_while_the_graph_runs() {
+        use weavecraft_graph::{LinkSource, Wave};
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0), ("amp", 0.5)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let value = add(&mut d, "control.value", &[("value", 0.25)]);
+        let lfo = add(&mut d, "control.lfo", &[("rate", 1.0)]);
+        d.extras.links = vec![
+            // the oscillator's pitch swings 100 Hz either way, once per beat
+            link(osc, "freq", LinkSource::Beat { wave: Wave::Sine, cycles: 1.0 }, 100.0, false),
+            // the output volume is exported from another node
+            link(out, "volume", LinkSource::Node { node: value, port: 0 }, 1.0, true),
+            // the LFO's rate is an expression of the beat
+            link(lfo, "rate", LinkSource::Expr { expr: "1 + floor(beat)".into() }, 1.0, true),
+        ];
+        let mut r = Runner::new(&d, 128);
+        let mut freqs = Vec::new();
+        for _ in 0..40 {
+            r.run_for(0.0125);
+            freqs.push(r.param(osc, "freq").unwrap());
+        }
+        let (lo, hi) = freqs.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(lo < 400.0 && hi > 480.0 && lo >= 340.0 - 1e-6 && hi <= 540.0 + 1e-6, "{lo} {hi}");
+        assert_eq!(r.param(out, "volume"), Some(0.25));
+        assert!(r.param(lfo, "rate").unwrap() >= 1.0);
+        r.run_for(1.0);
+        assert!(r.param(lfo, "rate").unwrap() >= 2.0, "the expression follows the beat");
+        // Turning a linked knob moves the value the link works from.
+        r.set_param_live(osc, "freq", 1000.0);
+        r.step();
+        assert!(r.param(osc, "freq").unwrap() > 850.0);
+        assert!(r.problems().is_empty(), "{:?}", r.problems());
+    }
+
+    #[test]
+    fn a_link_that_cannot_run_marks_its_node_and_keeps_the_value() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0)]);
+        let gain = add(&mut d, "audio.gain", &[("gain", 1.0)]);
+        d.extras.links = vec![
+            link(osc, "freq", LinkSource::Expr { expr: "beat +* 2".into() }, 1.0, true),
+            link(gain, "gain", LinkSource::Node { node: NodeId(999), port: 0 }, 1.0, true),
+            link(gain, "nope", LinkSource::Level, 1.0, true),
+        ];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        assert_eq!(r.param(osc, "freq"), Some(440.0));
+        assert_eq!(r.param(gain, "gain"), Some(1.0));
+        assert!(r.problems().contains_key(&osc) && r.problems().contains_key(&gain));
+    }
+
+    #[test]
+    fn a_level_link_follows_what_the_document_plays() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 1.0)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Level, 10.0, false)];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        assert!(r.param(v, "value").unwrap() > 5.0, "a loud output lifts the value");
+    }
+
+    #[test]
+    fn a_midi_controller_link_follows_its_knob_across_the_range_on_its_channel_only() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0)]);
+        d.extras.links = vec![link(osc, "freq", LinkSource::MidiController { channel: 2, number: 74 }, 1.0, true)];
+        let mut r = Runner::new(&d, 128);
+        r.set_midi_ports(true, false);
+        r.run_for(0.01);
+        assert_eq!(r.param(osc, "freq"), Some(440.0), "no knob turned yet: its own value");
+        r.push_midi(&[MidiMsg::controller(0, 74, 127)]);
+        r.run_for(0.01);
+        assert_eq!(r.param(osc, "freq"), Some(440.0), "the same knob on another channel");
+        r.push_midi(&[MidiMsg::controller(1, 74, 127)]);
+        r.run_for(0.01);
+        assert!(r.param(osc, "freq").unwrap() > 19_000.0, "turned fully up: the top of the range");
+        r.push_midi(&[MidiMsg::controller(1, 74, 0)]);
+        r.run_for(0.01);
+        assert!(r.param(osc, "freq").unwrap() < 2.0, "turned fully down: the bottom");
+    }
+
+    #[test]
+    fn a_channel_link_glides_to_a_new_value_and_other_edits_do_not_restart_it() {
+        use weavecraft_graph::{Channel, LinkSource};
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0 }];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        assert!((r.param(v, "value").unwrap() - 0.8).abs() < 1e-9);
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0 }];
+        r.update(&d);
+        r.run_for(0.5);
+        let mid = r.param(v, "value").unwrap();
+        assert!(mid > 0.3 && mid < 0.5, "half way through the glide: {mid}");
+        // an edit elsewhere recompiles the graph; the glide carries on from where it was
+        d.title = "edited".into();
+        r.update(&d);
+        r.run_for(0.25);
+        let later = r.param(v, "value").unwrap();
+        assert!(later < mid - 0.1, "{later} after {mid}");
+        r.run_for(0.5);
+        assert!(r.param(v, "value").unwrap().abs() < 1e-9);
+        // a link to a channel the document lacks marks its node and leaves the value alone
+        d.extras.channels.clear();
+        r.update(&d);
+        assert!(r.problems().contains_key(&v));
     }
 
     #[test]

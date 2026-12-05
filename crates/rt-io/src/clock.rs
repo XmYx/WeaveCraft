@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use weavecraft_graph::{Document, NodeId};
 use weavecraft_sched::Runner;
 
+use crate::midi::{MidiRx, MidiTx};
 use crate::ring::{InputSide, OutputSide, Stats};
 use crate::{MAX_CHANNELS, MAX_LATENCY_BLOCKS, RtError};
 
@@ -53,6 +54,10 @@ enum Msg {
     Output(rtrb::Producer<f32>),
     /// A new input ring, for a reopened input device.
     Input(rtrb::Consumer<f32>),
+    /// The MIDI input port's queue, or none (MIDI In nodes go silent).
+    MidiIn(Option<MidiRx>),
+    /// The MIDI output port's queue, or none (MIDI Out nodes send nothing).
+    MidiOut(Option<MidiTx>),
 }
 
 /// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
@@ -111,6 +116,9 @@ impl AudioClock {
             config,
             scratch_in: vec![0.0; config.block * config.input_channels],
             tap: tap_tx,
+            midi_in: None,
+            midi_out: None,
+            midi: Vec::with_capacity(weavecraft_sched::MAX_MIDI),
         };
         // Prefill on this thread, so the device's first callback finds sound waiting.
         while worker.out.slots() >= config.block * config.channels {
@@ -132,6 +140,19 @@ impl AudioClock {
     /// Moves one parameter live, without a recompile.
     pub fn set_param(&self, id: NodeId, key: &str, value: f64) -> bool {
         self.send(Msg::Param(id, key.to_string(), value))
+    }
+
+    /// Hands the clock the MIDI input port's queue (`None`: no port, the MIDI In nodes go silent
+    /// and let go of held notes). Applied between two blocks; from then on each block takes the
+    /// messages that arrived before it.
+    pub fn set_midi_input(&self, queue: Option<MidiRx>) -> bool {
+        self.send(Msg::MidiIn(queue))
+    }
+
+    /// Hands the clock the MIDI output port's queue (`None`: no port, the MIDI Out nodes send
+    /// nothing). After each block what the MIDI Out nodes made is queued there.
+    pub fn set_midi_output(&self, queue: Option<MidiTx>) -> bool {
+        self.send(Msg::MidiOut(queue))
     }
 
     fn send(&self, msg: Msg) -> bool {
@@ -206,6 +227,10 @@ struct Worker {
     config: ClockConfig,
     scratch_in: Vec<f32>,
     tap: Option<rtrb::Producer<f32>>,
+    midi_in: Option<MidiRx>,
+    midi_out: Option<MidiTx>,
+    /// MIDI in or out of one block (reused, so it stops allocating once warm).
+    midi: Vec<weavecraft_nodes::proto::midi::MidiMsg>,
 }
 
 impl Worker {
@@ -241,14 +266,34 @@ impl Worker {
             Msg::Param(id, key, value) => self.runner.set_param_live(id, &key, value),
             Msg::Output(ring) => self.out = ring,
             Msg::Input(ring) => self.input = Some(ring),
+            Msg::MidiIn(q) => {
+                self.midi_in = q;
+                self.runner.set_midi_ports(self.midi_in.is_some(), self.midi_out.is_some());
+            }
+            Msg::MidiOut(q) => {
+                self.midi_out = q;
+                self.runner.set_midi_ports(self.midi_in.is_some(), self.midi_out.is_some());
+            }
         }
     }
 
     /// Computes one block and queues it for the output device.
     fn step(&mut self) {
         self.read_input();
+        if let Some(q) = self.midi_in.as_mut() {
+            self.midi.clear();
+            q.read(&mut self.midi, weavecraft_sched::MAX_MIDI);
+            self.runner.push_midi(&self.midi);
+        }
         let started = Instant::now();
         self.runner.step();
+        self.midi.clear();
+        self.runner.take_midi_out(&mut self.midi);
+        if let Some(q) = self.midi_out.as_mut() {
+            for m in &self.midi {
+                let _ = q.send(*m);
+            }
+        }
         let budget = self.config.block as f32 / self.runner.sample_rate().max(1) as f32;
         let load = started.elapsed().as_secs_f32() / budget.max(f32::EPSILON);
         let channels = self.config.channels;

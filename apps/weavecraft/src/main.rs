@@ -1,6 +1,6 @@
 //! WeaveCraft desktop app: one real-time node engine, five workspaces.
 //!
-//! Usage: `weavecraft [--screenshot <file.png>] [--light] [--theme ID] [--workspace ID] [--template ID] [--play] [file.weave]`;
+//! Usage: `weavecraft [--screenshot <file.png>] [--light] [--theme ID] [--workspace ID] [--template ID] [--play] [--backdrop] [file.weave]`;
 //! `--help` prints the options.
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
@@ -8,20 +8,32 @@
 
 #[macro_use]
 mod i18n;
+mod actions;
 mod app;
 mod audio_io;
 mod bridge;
 mod capture_panel;
 mod clip;
+mod context_menu;
+mod curve_editor;
+mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
 mod footage;
 mod framework;
+#[cfg(test)]
+mod gaps_tests;
 mod graph_view;
+mod learn;
 mod live_panels;
 mod notes_view;
+mod output_window;
+mod palette;
 mod panels;
+#[cfg(test)]
+mod parity_ui_tests;
+mod perform;
 mod spectral;
 mod spectral_ui;
 #[cfg(test)]
@@ -31,9 +43,14 @@ mod state;
 mod stems_view;
 mod store;
 mod theme;
+mod timeline;
+mod toolbar;
 mod track_errors;
 #[cfg(test)]
+mod ui_pass_tests;
+#[cfg(test)]
 mod ui_tests;
+mod view_options;
 
 use std::path::PathBuf;
 
@@ -47,6 +64,9 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --workspace ID       start in live, spectral, track, foley or splat
   --template ID        start from a template (synth, visuals, foley, splat, track, spectral)
   --play               start with the engine running
+  --backdrop           start with the live output shown behind the node graph
+  --app                open the document as a control app (its Perform controls and output)
+  --panel ID           bring a panel to the front (perform, console, ...)
   --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
   --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
@@ -69,6 +89,12 @@ pub struct Cli {
     pub template: Option<String>,
     /// Start with the engine running.
     pub play: bool,
+    /// Start with the output backdrop on in the node editor.
+    pub backdrop: bool,
+    /// Open the document as a control app.
+    pub app: bool,
+    /// A panel to bring to the front.
+    pub panel: Option<dock::Pane>,
     /// A splat scene to open in the Splat workspace.
     pub splat: Option<PathBuf>,
     /// An audio file for the Spectral workspace.
@@ -92,6 +118,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Option<Cli>, String> {
             }
             "--template" => cli.template = Some(it.next().ok_or("--template needs a template id")?.chars().take(64).collect()),
             "--play" => cli.play = true,
+            "--backdrop" => cli.backdrop = true,
+            "--app" => cli.app = true,
+            "--panel" => {
+                let id = it.next().ok_or("--panel needs a panel id")?;
+                cli.panel = Some(dock::Pane::from_id(&id).ok_or_else(|| format!("no panel {id:?}"))?);
+            }
             "--splat" => cli.splat = Some(PathBuf::from(it.next().ok_or("--splat needs a file")?)),
             "--clip" => cli.clip = Some(PathBuf::from(it.next().ok_or("--clip needs a file")?)),
             "--edit" => cli.edit = Some(bridge::Request { file: PathBuf::from(it.next().ok_or("--edit needs a file")?), ..Default::default() }),
@@ -114,6 +146,8 @@ fn edit_of(cli: &mut Cli) -> Result<&mut bridge::Request, String> {
 }
 
 fn main() -> eframe::Result {
+    // the one switch that turns off all network access
+    weavecraft_core::network::from_env();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("weavecraft {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -164,6 +198,9 @@ mod tests {
         assert!(parse(args(&["--workspace", "nope"])).is_err());
         assert!(parse(args(&["--bogus"])).is_err());
         assert!(parse(args(&["--help"])).unwrap().is_none());
+        assert!(parse(args(&["--backdrop"])).unwrap().unwrap().backdrop);
+        assert_eq!(parse(args(&["--panel", "Perform"])).unwrap().unwrap().panel, Some(dock::Pane::Perform));
+        assert!(parse(args(&["--panel", "nowhere"])).is_err());
     }
 
     #[test]

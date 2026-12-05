@@ -13,6 +13,7 @@ use weavecraft_spectral::scales::{SCALES, Scale, correct_pitch, detect_key};
 
 use crate::app::WeaveApp;
 use crate::clip::Clip;
+use crate::spectral::Sound;
 
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
@@ -27,6 +28,12 @@ pub fn clip_bar(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let busy = app.clip.poll();
     if busy {
+        ui.ctx().request_repaint();
+    }
+    if let Err(e) = app.clip.tick() {
+        app.clip.message = e;
+    }
+    if app.clip.playback.playing().is_some() {
         ui.ctx().request_repaint();
     }
     ui.horizontal_wrapped(|ui| {
@@ -82,6 +89,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             app.clip.redo();
         }
     });
+    listen_row(app, ui);
     let Some(notes) = app.clip.notes.clone() else { return };
     ui.horizontal(|ui| {
         if let Some(k) = detect_key(&notes) {
@@ -116,6 +124,67 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     });
     canvas(app, ui, &notes);
     inspector(app, ui);
+}
+
+/// Starts `what` in the clip panes, or stops it when it is playing; the Spectrogram's playback
+/// stops so one sound plays at a time.
+pub fn toggle(app: &mut WeaveApp, what: Sound) {
+    if app.clip.playback.is(what) {
+        app.clip.playback.stop();
+        app.clip.message = tl!("Playback stopped").to_string();
+        return;
+    }
+    app.spectral.playback.stop();
+    app.clip.message = match app.clip.play(what) {
+        Ok(()) => tl!("Playing").to_string(),
+        Err(e) => e,
+    };
+}
+
+/// Says where an export went, or why it did not.
+pub fn exported(app: &mut WeaveApp, r: Result<std::path::PathBuf, String>) {
+    app.clip.message = match r {
+        Ok(p) => tlf!("Wrote {file}", file = p.display()),
+        Err(e) => tlf!("Not exported: {error}", error = e),
+    };
+}
+
+/// Hear the clip and the rendered edit (A/B against the original), and write the edit.
+fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let rendered = app.clip.rendered.is_some();
+    let no_render = (!rendered).then(|| tl!("Render the edits first"));
+    let (mut play, mut write) = (None, false);
+    ui.horizontal_wrapped(|ui| {
+        let p = &app.clip.playback;
+        if crate::spectral_ui::play_button(ui, tl!("Play Clip"), tl!("Play Clip"), p.is(Sound::Clip), None) {
+            play = Some(Sound::Clip);
+        }
+        if crate::spectral_ui::play_button(ui, tl!("Play Edit"), tl!("Play Edit"), p.is(Sound::Edit), no_render) {
+            play = Some(Sound::Edit);
+        }
+        ui.add_enabled(rendered, egui::Checkbox::new(&mut app.clip.original, tl!("Compare with original")))
+            .on_hover_text(tl!("Play Edit plays the clip without its edits, from the same place"));
+        if matches!(app.clip.playback.playing(), Some(Sound::Clip | Sound::Edit))
+            && let Some(t) = crate::spectral::playing_text(&app.clip.playback)
+        {
+            let what = if app.clip.playback.is(Sound::Edit) && app.clip.original { tl!("original") } else { "" };
+            ui.label(egui::RichText::new(format!("{t} {what}").trim_end().to_string()).color(pal.text));
+        }
+        crate::toolbar::rule(ui);
+        crate::spectral_ui::path_field(ui, tl!("Edit file"), tl!("Path of a WAV file"), &mut app.clip.edit_path);
+        write = ui
+            .add_enabled(rendered, egui::Button::new(tl!("Export Edit")))
+            .on_hover_text(tl!("Write the clip with its rendered note edits as a WAV file"))
+            .clicked();
+    });
+    if let Some(what) = play {
+        toggle(app, what);
+    }
+    if write {
+        let r = app.clip.export(Sound::Edit);
+        exported(app, r);
+    }
 }
 
 fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::Notes) {
@@ -182,6 +251,12 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
         if nr.clicked() {
             clicked = Some(n.id);
         }
+    }
+    if matches!(app.clip.playback.playing(), Some(Sound::Clip | Sound::Edit))
+        && let Some(t) = app.clip.playback.position()
+    {
+        let x = x_of(t);
+        painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(2.0, pal.text));
     }
     if let Some(id) = clicked {
         app.clip.selected = Some(id);

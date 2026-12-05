@@ -251,3 +251,126 @@ fn the_device_list_knows_defaults_and_ids() {
     assert!(list.has_audio("a", true) && !list.has_audio("b", false));
     assert!(list.has_camera("0") && !list.has_camera("1"));
 }
+
+// --- MIDI ports, without a device: the tests act as the MIDI system ---
+
+use weavecraft_nodes::proto::midi::{Message, MidiMsg};
+use weavecraft_rt_io::{MidiIn, MidiOut, midi_queue};
+
+/// MIDI In into the Poly Synth into the audio output.
+fn keyboard_synth() -> Document {
+    let mut d = Document::new("k");
+    let input = add(&mut d, weavecraft_nodes::midi_io::MIDI_INPUT, &[]);
+    let synth = add(&mut d, "midi.synth", &[("gain", 0.8)]);
+    let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+    d.graph.connect(Edge { from: Socket { node: input, port: 0 }, to: Socket { node: synth, port: 0 } }).unwrap();
+    d.graph.connect(Edge { from: Socket { node: synth, port: 0 }, to: Socket { node: out, port: 0 } }).unwrap();
+    d
+}
+
+#[test]
+fn the_midi_input_callback_never_allocates_and_bounds_a_flood() {
+    let (mut input, mut feed) = MidiIn::detached("test");
+    let mut engine = input.engine_queue().unwrap();
+    // The first call picks up the engine queue; after it nothing may allocate.
+    feed.feed(&[0x90, 60, 100]);
+    let mut flood = Vec::new();
+    for k in 0..20_000u32 {
+        flood.extend([0x90, (k % 128) as u8, 1 + (k % 126) as u8]);
+    }
+    let hostile: Vec<u8> = (0..4096u32).map(|k| (k.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    let info = allocation_counter::measure(|| {
+        feed.feed(&[0xB0, 1, 64, 0xF8, 0xE0, 0, 0x40]);
+        feed.feed(&flood);
+        feed.feed(&hostile);
+        feed.feed(&[0xF0, 1, 2, 3]);
+    });
+    assert_eq!(info.count_total, 0, "the MIDI callback allocated");
+    let mut got = Vec::new();
+    input.read(&mut got);
+    assert!(got.len() <= weavecraft_rt_io::MIDI_QUEUE);
+    assert_eq!(got.first().and_then(MidiMsg::message), Some(Message::NoteOn { channel: 0, key: 60, velocity: 100 }));
+    assert!(input.stats().dropped() > 0, "what did not fit is counted");
+    assert!(engine.pop().is_some(), "the engine's queue is filled too");
+}
+
+#[test]
+fn a_key_on_the_midi_queue_sounds_from_the_audio_clock() {
+    let (clock, mut side, _) = AudioClock::spawn(&keyboard_synth(), ClockConfig::default()).unwrap();
+    assert!(!play_until(&mut side, 0.1, |b| b.iter().any(|s| s.abs() > 0.01)), "silent before a key");
+    let (mut keys, queue) = midi_queue(64);
+    assert!(clock.set_midi_input(Some(queue)));
+    assert!(keys.send(MidiMsg::note_on(0, 57, 127)));
+    assert!(play_until(&mut side, 5.0, |b| b.iter().any(|s| s.abs() > 0.01)), "the key is heard from the clock's own runner");
+}
+
+#[test]
+fn notes_from_the_audio_clock_reach_the_output_port_thread() {
+    let mut d = Document::new("thru");
+    let input = add(&mut d, weavecraft_nodes::midi_io::MIDI_INPUT, &[]);
+    let output = add(&mut d, weavecraft_nodes::midi_io::MIDI_OUTPUT, &[("channel", 2.0)]);
+    d.graph.connect(Edge { from: Socket { node: input, port: 0 }, to: Socket { node: output, port: 0 } }).unwrap();
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+    let seen = sent.clone();
+    let port = MidiOut::with_sink("test out", move |bytes| {
+        seen.lock().unwrap().push(bytes.to_vec());
+        true
+    })
+    .unwrap();
+    let (clock, mut side, _) = AudioClock::spawn(&d, ClockConfig::default()).unwrap();
+    let (mut keys, queue) = midi_queue(64);
+    clock.set_midi_input(Some(queue));
+    clock.set_midi_output(port.queue());
+    keys.send(MidiMsg::note_on(0, 62, 90));
+    let arrived = play_until(&mut side, 5.0, |_| sent.lock().unwrap().iter().any(|b| b.as_slice() == [0x91, 62, 90]));
+    assert!(arrived, "the note left on channel 2: {:?}", sent.lock().unwrap());
+    assert!(port.stats().messages() > 0);
+    drop(clock);
+    drop(port);
+    let all_off = sent.lock().unwrap().iter().filter(|b| b.len() == 3 && b[0] & 0xF0 == 0xB0 && b[1] == 123).count();
+    assert_eq!(all_off, 16, "closing the port lets go on every channel");
+}
+
+#[test]
+fn a_midi_port_that_does_not_exist_is_an_error_not_a_crash() {
+    let ports = weavecraft_rt_io::midi_ports();
+    assert!(!ports.has_input("no such MIDI port") && !ports.has_output("no such MIDI port"));
+    assert!(MidiIn::open("no such MIDI port").is_err());
+    assert!(MidiOut::open("no such MIDI port").is_err());
+}
+
+/// A real round trip through the operating system's MIDI system, when this machine has one:
+/// a port of our own, opened again as an input. Skipped (and said so) without a sequencer.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_virtual_port_loops_back_through_the_sequencer_when_there_is_one() {
+    let name = format!("WeaveCraft loop {}", std::process::id());
+    let out = match MidiOut::open_virtual(&name) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("skipped: no MIDI sequencer on this machine ({e})");
+            return;
+        }
+    };
+    let ports = weavecraft_rt_io::midi_ports();
+    let Some(port) = ports.inputs.iter().find(|p| p.name.contains(&name)) else {
+        eprintln!("skipped: the sequencer did not list the virtual port ({:?})", ports.inputs);
+        return;
+    };
+    let mut input = match MidiIn::open(&port.name) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("skipped: the virtual port could not be opened as an input ({e})");
+            return;
+        }
+    };
+    let mut q = out.queue().unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut got = Vec::new();
+    while Instant::now() < until && got.is_empty() {
+        q.send(MidiMsg::note_on(5, 61, 33));
+        std::thread::sleep(Duration::from_millis(50));
+        input.read(&mut got);
+    }
+    assert!(got.contains(&MidiMsg::note_on(5, 61, 33)), "looped back: {got:?}");
+}

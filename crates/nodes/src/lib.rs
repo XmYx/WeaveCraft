@@ -20,22 +20,43 @@ use weavecraft_graph::{NodeSpec, Port};
 mod ai;
 pub mod analysis;
 mod audio;
+pub mod chain;
+pub mod clips;
 mod control;
+mod cross;
+pub mod curve;
 pub mod demos;
+pub mod expr;
 pub mod fft;
 pub mod fiducial;
 mod foley;
 mod fx;
 mod geometry;
 pub mod lens;
+mod lens_map;
 pub mod live;
+pub mod lut;
+pub mod mapping;
 pub mod matte;
+pub mod midi_io;
+pub mod movie;
+mod net;
+pub mod panorama;
+mod perform;
 mod physics;
+pub mod proto;
+pub mod raw;
+pub mod records;
+pub mod scene3d;
+mod script;
 pub mod sensors;
 mod separation;
+pub mod sequence;
+pub mod shapes;
 mod spectral;
 pub mod spectral_models;
 mod splat;
+mod splatfx;
 mod texture;
 mod track;
 mod track_head;
@@ -48,6 +69,8 @@ mod trackaid;
 pub mod trackerr;
 pub mod value;
 mod vis;
+mod voice;
+pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
@@ -345,13 +368,25 @@ pub fn registry() -> &'static [NodeDef] {
         let mut v = Vec::new();
         audio::defs(&mut v);
         control::defs(&mut v);
+        script::defs(&mut v);
+        curve::defs(&mut v);
+        perform::defs(&mut v);
+        lut::defs(&mut v);
+        mapping::defs(&mut v);
+        scene3d::defs(&mut v);
+        cross::defs(&mut v);
         texture::defs(&mut v);
+        panorama::defs(&mut v);
+        sequence::defs(&mut v);
+        movie::defs(&mut v);
+        clips::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
         separation::defs(&mut v);
         track::defs(&mut v);
         lens::defs(&mut v);
+        lens_map::defs(&mut v);
         sensors::defs(&mut v);
         trackaid::defs(&mut v);
         trackerr::defs(&mut v);
@@ -366,6 +401,13 @@ pub fn registry() -> &'static [NodeDef] {
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
+        midi_io::defs(&mut v);
+        net::defs(&mut v);
+        websocket::defs(&mut v);
+        voice::defs(&mut v);
+        shapes::defs(&mut v);
+        records::defs(&mut v);
+        splatfx::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v
@@ -464,6 +506,14 @@ pub(crate) fn count(v: f64, max: usize) -> usize {
 /// A parameter read as a texture side.
 pub(crate) fn side(v: f64) -> u32 {
     count(v, 2048).max(1) as u32
+}
+
+/// The network switch is process-wide: the tests that open sockets and the ones that turn the
+/// switch off take turns.
+#[cfg(test)]
+pub(crate) fn net_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]

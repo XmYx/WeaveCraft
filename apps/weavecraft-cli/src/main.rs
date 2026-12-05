@@ -10,6 +10,9 @@
 //!                                                 (both carry the graph; --no-graph leaves it out)
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
 //! weavecraft-cli extract <render.png|wav> <out.weave>
+//! weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
+//!                                                 three-way merge node by node (a git merge driver:
+//!                                                 `merge %O %A %B`); exit 1 names the conflicts
 //!                                                 restore the graph a render carries
 //! weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X]
 //!                           [--name N] [--plain] [--category C --subcategory S] [--creator C]
@@ -29,12 +32,29 @@
 //! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
-//! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
-//!                                                 track and solve a shot; write a COLMAP text model
-//! weavecraft-cli devices                          list the audio devices as JSON
+//! weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P]
+//!                           [--osc-port P] [--stop-file F] [--out file.weave]
+//!                                                 remote control: HTTP (OSCQuery-style parameter
+//!                                                 tree, commands, tools) and OSC on loopback
+//! weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
+//!                                                 PJLink projector control (password from
+//!                                                 WEAVECRAFT_PJLINK_PASSWORD)
+//! weavecraft-cli lens choose <pairs.txt>          fit every lens model to point pairs (lines of
+//!                                                 ideal x y, observed x y, normalized) and pick one
+//! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
+//!                                                 track and solve a shot; write a COLMAP text model and
+//!                                                 an animated USD camera (shot.usda)
+//! weavecraft-cli audio info <file>                channels, rate, markers and metadata of an audio file
+//! weavecraft-cli audio mark <in> <out.wav> --at S[:NAME]...
+//!                                                 rewrite a file (any channel count and rate) with markers
+//! weavecraft-cli queue <file.weave>... --dir D [--count N] [--seconds S] [--free-models] [--watch --stop-file F]
+//!                                                 run queue of offline renders; a stop file cancels;
+//!                                                 --watch renders a document again when it is saved
+//! weavecraft-cli --no-network …                   all network access off (also WEAVECRAFT_NO_NETWORK=1)
+//! weavecraft-cli devices [--midi]                 list the audio devices (or MIDI ports) as JSON
 //! weavecraft-cli cameras [--modes]                list the cameras (and their modes) as JSON
 //! weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N]
-//!                           [--buffer N] [--latency-blocks N]
+//!                           [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
 //!                                                 play on the audio devices with live input; JSON
 //!                                                 status lines; exit code 4 when the device ran dry
 //! weavecraft-cli live-bench [--block N] [--seconds S]
@@ -59,6 +79,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod files;
 mod live;
 mod splat4d;
 
@@ -85,6 +106,7 @@ const USAGE: &str = "usage:
   weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png] [--no-graph]
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
+  weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
   weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X] [--name N] [--plain]
                             [--category C --subcategory S] [--creator C] [--source S] [--peak P]
   weavecraft-cli package <file.weave> <out.zip>
@@ -96,10 +118,18 @@ const USAGE: &str = "usage:
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
   weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
-  weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX]
-  weavecraft-cli devices
+  weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
+                            [--stop-file F] [--out file.weave]
+  weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
+  weavecraft-cli lens choose <pairs.txt>
+  weavecraft-cli audio info <file> | audio mark <in> <out.wav> --at SECONDS[:NAME] [--bits 16|24|32|float]
+  weavecraft-cli queue <file.weave>... --dir D [--count N] [--seconds S] [--free-models] [--watch --stop-file F]
+  weavecraft-cli variations ... --manifest      also write a CSV and JSON manifest for game audio tools
+  weavecraft-cli --no-network <command> ...     turn off all network access (or set WEAVECRAFT_NO_NETWORK=1)
+  weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
+  weavecraft-cli devices [--midi]
   weavecraft-cli cameras [--modes]
-  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
+  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
@@ -111,6 +141,7 @@ const USAGE: &str = "usage:
   weavecraft-cli splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N]
       [--budget N] [--strategy adaptive|relocate] [--background black|white|learned|sky]
       [--exposure] [--vignette] [--max-side N] [--cpu] [--png check.png]
+      [--out splats.ply|.compressed.ply|.spz]
 ";
 
 /// The longest command line `run` reads.
@@ -119,7 +150,14 @@ const MAX_COMMAND_LINE: usize = 1 << 20;
 const MAX_COMMANDS: usize = 1_000_000;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // One switch turns off all network access: the environment variable or `--no-network`
+    // anywhere on the command line.
+    weavecraft_core::network::from_env();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--no-network") {
+        weavecraft_core::network::set_off(true);
+        args.retain(|a| a != "--no-network");
+    }
     // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
     let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
     if batch {
@@ -267,6 +305,19 @@ fn run(args: &[String]) -> Result<u8, String> {
             println!("applied {n} commands, saved {}", out.display());
             Ok(0)
         }
+        Some("merge") => {
+            // a version-control merge driver: `weavecraft-cli merge %O %A %B` writes over %A
+            let load = |i: usize| -> Result<weavecraft_graph::Document, String> {
+                let p = path(i)?;
+                weavecraft_format::load(&p).map_err(|e| format!("{}: {e}", p.display()))
+            };
+            let (base, ours, theirs) = (load(1)?, load(2)?, load(3)?);
+            let m = weavecraft_format::merge::merge(&base, &ours, &theirs);
+            let out = flag(args, "--out").map_or(path(2)?, PathBuf::from);
+            weavecraft_format::save(&m.doc, &out).map_err(|e| e.to_string())?;
+            println!("{}", json!({"out": out.display().to_string(), "nodes": m.doc.graph.node_count(), "conflicts": m.conflicts}));
+            Ok(if m.conflicts.is_empty() { 0 } else { 1 })
+        }
         Some("extract") => {
             let bytes = std::fs::read(path(1)?).map_err(|e| e.to_string())?;
             let doc = weavecraft_media::carry::extract_document(&bytes).map_err(|e| e.to_string())?;
@@ -308,6 +359,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             if let Some(c) = flag(args, "--category") {
                 plan.category = Some(weavecraft_media::sfx::Category::new(&c, &flag(args, "--subcategory").unwrap_or_default()));
             }
+            plan.manifest = args.iter().any(|a| a == "--manifest");
             let takes = weavecraft_media::variations::render_batch(s.document(), &plan, &dir)?;
             println!("{}", weavecraft_media::variations::takes_json(&takes));
             Ok(0)
@@ -374,6 +426,11 @@ fn run(args: &[String]) -> Result<u8, String> {
             let mut server = weavecraft_mcp::server(session, roots);
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
+        Some("serve") => serve(args),
+        Some("lens") => lens(args),
+        Some("audio") => files::audio(args),
+        Some("queue") => files::queue(args),
+        Some("projector") => projector(args),
         Some("track") => {
             let num = |name: &str| flag(args, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
             let o = track::Options {
@@ -383,6 +440,7 @@ fn run(args: &[String]) -> Result<u8, String> {
                 features: num("--features").map_or(300, |v| v.clamp(8.0, 5000.0) as usize),
                 distortion: args.iter().any(|a| a == "--distortion"),
                 max_error: num("--max-error").map_or(3.0, |v| v.clamp(0.3, 50.0)),
+                fps: num("--fps").map_or(24.0, |v| v.clamp(1.0, 1000.0)),
             };
             // an unsolved shot is an error above; reaching here means the camera solved
             let summary = track::run(&o)?;
@@ -390,7 +448,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             Ok(0)
         }
         Some("devices") => {
-            println!("{}", live::devices());
+            println!("{}", live::devices(args));
             Ok(0)
         }
         Some("cameras") => {
@@ -650,4 +708,99 @@ fn headless_options(args: &[String]) -> Result<weavecraft_media::headless::Optio
     opt.wav = flag(args, "--wav").map(PathBuf::from);
     opt.png = flag(args, "--png").map(PathBuf::from);
     Ok(opt)
+}
+
+/// `serve`: the remote-control server (HTTP and OSC on loopback) over one session.
+fn serve(args: &[String]) -> Result<u8, String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (Some(read), Some(write)) = (flag(args, "--automation-read-root"), flag(args, "--automation-write-root")) else {
+        return Err("serve needs --automation-read-root <folder> and --automation-write-root <folder>; file tools stay inside them".into());
+    };
+    let roots = weavecraft_mcp::Roots::new(Path::new(&read), Path::new(&write))?;
+    weavecraft_core::network::allowed("the remote control server")?;
+    let port = |name: &str, default: u16| -> Result<u16, String> {
+        flag(args, name).map_or(Ok(default), |v| v.parse::<u16>().map_err(|_| format!("{name} takes a port number")))
+    };
+    let (http_port, osc_port) = (port("--port", 7700)?, port("--osc-port", 7701)?);
+    let mut file = None;
+    let mut rest = args.iter().skip(1);
+    while let Some(a) = rest.next() {
+        if a.starts_with("--") {
+            rest.next();
+        } else if file.is_none() {
+            file = Some(a.clone());
+        }
+    }
+    let session = match file {
+        Some(p) => Session::open(&roots.readable(Path::new(&p))?).map_err(|e| e.to_string())?,
+        None => Session::new("Untitled"),
+    };
+    let out = flag(args, "--out").map(|o| roots.writable(Path::new(&o))).transpose()?;
+    let mut server = weavecraft_mcp::server(session, roots);
+    let http = std::net::TcpListener::bind(("127.0.0.1", http_port)).map_err(|e| format!("cannot listen on port {http_port}: {e}"))?;
+    let osc = std::net::UdpSocket::bind(("127.0.0.1", osc_port)).map_err(|e| format!("cannot listen for OSC on port {osc_port}: {e}"))?;
+    let addr = |a: std::io::Result<std::net::SocketAddr>| a.map(|a| a.to_string()).unwrap_or_default();
+    println!("{}", json!({"http": addr(http.local_addr()), "osc": addr(osc.local_addr())}));
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some(f) = flag(args, "--stop-file").map(PathBuf::from) {
+        let s = stop.clone();
+        std::thread::spawn(move || {
+            while !f.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            s.store(true, Ordering::Relaxed);
+        });
+    }
+    weavecraft_mcp::remote::serve(&mut server, &http, Some(&osc), &stop).map_err(|e| e.to_string())?;
+    if let Some(out) = out {
+        server.tools().session.save(Some(out.as_path())).map_err(|e| e.to_string())?;
+    }
+    Ok(0)
+}
+
+/// `projector`: one PJLink request.
+fn projector(args: &[String]) -> Result<u8, String> {
+    use weavecraft_nodes::proto::pjlink;
+    let host = args.get(1).ok_or(USAGE)?;
+    let addr = weavecraft_nodes::proto::parse_addr(host, pjlink::PORT).ok_or_else(|| format!("`{host}` is not an address"))?;
+    let words: Vec<&str> = args.iter().skip(2).map(String::as_str).collect();
+    let (cmd, param) = match words.as_slice() {
+        ["power", "on"] => ("POWR", "1".to_string()),
+        ["power", "off"] => ("POWR", "0".to_string()),
+        ["power"] | ["power", "status"] | ["status"] => ("POWR", "?".to_string()),
+        ["input", code] => ("INPT", (*code).to_string()),
+        ["input"] => ("INPT", "?".to_string()),
+        ["name"] => ("NAME", "?".to_string()),
+        ["errors"] => ("ERST", "?".to_string()),
+        _ => return Err(USAGE.to_string()),
+    };
+    let password = std::env::var("WEAVECRAFT_PJLINK_PASSWORD").ok();
+    let answer = pjlink::request(addr, password.as_deref(), cmd, &param, std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    println!("{}", json!({"command": cmd, "answer": answer}));
+    Ok(0)
+}
+
+/// `lens choose`: the lens model a set of point pairs supports best.
+fn lens(args: &[String]) -> Result<u8, String> {
+    let (Some("choose"), Some(file)) = (args.get(1).map(String::as_str), args.get(2)) else {
+        return Err(USAGE.to_string());
+    };
+    let len = std::fs::metadata(file).map_err(|e| format!("{file}: {e}"))?.len();
+    if len > 64 << 20 {
+        return Err(format!("{file} is larger than 64 MB"));
+    }
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let pairs: Vec<([f64; 2], [f64; 2])> = text
+        .lines()
+        .filter_map(|l| {
+            let v: Vec<f64> = l.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).map_while(|s| s.parse().ok()).collect();
+            (v.len() >= 4).then(|| ([v[0], v[1]], [v[2], v[3]]))
+        })
+        .collect();
+    let c = weavecraft_core::lens_auto::choose(&pairs).ok_or("need at least six readable point pairs (ideal x y, observed x y per line)")?;
+    let lens = |l: &weavecraft_core::lens::Lens| json!({"model": weavecraft_core::lens::Model::NAMES[usize::from(l.model == weavecraft_core::lens::Model::Division)], "k1": l.k1, "k2": l.k2, "k3": l.k3, "p1": l.p1, "p2": l.p2});
+    let all: Vec<_> = c.all.iter().map(|k| json!({"name": k.name, "rms": k.rms, "score": k.score, "lens": lens(&k.lens)})).collect();
+    println!("{}", json!({"best": c.best.name, "lens": lens(&c.best.lens), "rms": c.best.rms, "pairs": pairs.len(), "candidates": all}));
+    Ok(0)
 }

@@ -17,6 +17,8 @@ pub struct SplatState {
 
 /// The largest picture `splat_render` makes, per side.
 const MAX_SIDE: u64 = 2048;
+/// The most frames one `splat_render` call writes.
+const MAX_FRAMES: usize = 10_000;
 
 fn ok(v: Value) -> Value {
     text_result(v.to_string(), false)
@@ -59,7 +61,7 @@ fn summary(s: &SplatState) -> Value {
 pub fn list() -> Vec<Value> {
     let shape = json!({
         "type": "object",
-        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}"
+        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
     });
     let n = |d: &str| json!({"type": "number", "description": d});
     let obj = json!({"type": "integer", "description": "Object index (see splat_info)"});
@@ -96,9 +98,16 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_apply",
             "Apply splat command",
-            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, add_camera, remove_camera. One undo step each (selecting is not).",
+            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, add_camera, remove_camera. One undo step each (selecting is not).",
             object(json!({"command": {"type": "object", "description": "The command"}}), &["command"]),
             Effect::Edits,
+        ),
+        tool(
+            "splat_histogram",
+            "Splat property histogram",
+            "How one property (x, y, z, size, opacity, red, green, blue or brightness) is spread over an object's splats: its range and a count per bin. Select a bin with splat_select and a range shape.",
+            object(json!({"object": obj, "property": string("The property"), "bins": n("Bins, default 32, at most 1024")}), &["object", "property"]),
+            Effect::ReadOnly,
         ),
         tool("splat_undo", "Undo splat edit", "Take back the last splat edit.", object(json!({}), &[]), Effect::Edits),
         tool("splat_redo", "Redo splat edit", "Apply the last undone splat edit again.", object(json!({}), &[]), Effect::Edits),
@@ -157,13 +166,77 @@ pub fn list() -> Vec<Value> {
                     "fov_deg": n("Vertical field of view"),
                     "sh_degree": n("Highest spherical-harmonic band, 0 to 3"),
                     "tone": string("linear, reinhard or filmic"),
-                    "exposure": n("Stops")
+                    "exposure": n("Stops"),
+                    "projection": string("perspective (default) or equirect: a 360° picture from the view's target, width × width/2"),
+                    "aperture": n("Lens radius in scene units for depth of field; 0 keeps everything sharp"),
+                    "focus": n("Distance from the eye that stays sharp; default the view's target"),
+                    "shutter_deg": n("Degrees the orbit turns while the shutter is open, for motion blur"),
+                    "samples": n("Lens and shutter samples averaged, default 32, at most 256"),
+                    "frames": n("Render a numbered image sequence of this many frames (name_0001.png, …)"),
+                    "turn_deg": n("Degrees the orbit turns over the frame range")
                 }),
                 &["png"],
             ),
             Effect::Files,
         ),
+        tool(
+            "splat_cameras_import",
+            "Import cameras",
+            "Add the camera poses of a photogrammetry model in COLMAP text form (a folder holding cameras.txt and images.txt) to the splat scene, one camera per image.",
+            object(json!({"folder": string("The folder holding cameras.txt and images.txt")}), &["folder"]),
+            Effect::Edits,
+        ),
     ]
+}
+
+/// The most cameras one import adds.
+const MAX_IMPORT: usize = 10_000;
+
+/// A rotation matrix (rows) as a unit quaternion (w, x, y, z).
+fn quaternion(m: [[f64; 3]; 3]) -> [f32; 4] {
+    let tr = m[0][0] + m[1][1] + m[2][2];
+    let q = if tr > 0.0 {
+        let s = (tr + 1.0).sqrt() * 2.0;
+        [0.25 * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s]
+    } else if m[0][0] > m[1][1] && m[0][0] > m[2][2] {
+        let s = (1.0 + m[0][0] - m[1][1] - m[2][2]).sqrt() * 2.0;
+        [(m[2][1] - m[1][2]) / s, 0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s]
+    } else if m[1][1] > m[2][2] {
+        let s = (1.0 + m[1][1] - m[0][0] - m[2][2]).sqrt() * 2.0;
+        [(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s]
+    } else {
+        let s = (1.0 + m[2][2] - m[0][0] - m[1][1]).sqrt() * 2.0;
+        [(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s]
+    };
+    q.map(|v| if v.is_finite() { v as f32 } else { 0.0 })
+}
+
+/// The cameras of a COLMAP text model as Add Camera commands: each image's camera centre
+/// (-Rᵀt), its world-from-camera turn (Rᵀ; the camera looks along +Z) and its vertical field of
+/// view from the intrinsics. Also how many lines the reader skipped.
+fn colmap_cameras(folder: &Path) -> Result<(Vec<Command>, usize), String> {
+    let read = |name: &str| -> Result<String, String> {
+        let p = folder.join(name);
+        let len = std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?.len();
+        if len > 256 << 20 {
+            return Err(format!("{} is larger than 256 MB", p.display()));
+        }
+        std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    let (parsed, warnings) = weavecraft_vision::colmap::parse(&read("cameras.txt")?, &read("images.txt")?);
+    if parsed.images.is_empty() {
+        return Err("the model has no image poses".into());
+    }
+    let mut cmds = Vec::new();
+    for (_, cam, name, pose) in parsed.images.iter().take(MAX_IMPORT) {
+        let rt = pose.r.transpose();
+        let c = -(rt * pose.t);
+        let m = [[rt[(0, 0)], rt[(0, 1)], rt[(0, 2)]], [rt[(1, 0)], rt[(1, 1)], rt[(1, 2)]], [rt[(2, 0)], rt[(2, 1)], rt[(2, 2)]]];
+        let fov = parsed.cameras.get(cam).map_or(50.0, |k| 2.0 * (k.height / 2.0 / (k.focal * k.aspect).max(1.0e-6)).atan().to_degrees());
+        let pos = [c.x as f32, c.y as f32, c.z as f32];
+        cmds.push(Command::AddCamera { name: name.clone(), pos, rot: quaternion(m), fov_deg: fov as f32 });
+    }
+    Ok((cmds, warnings))
 }
 
 fn index(args: &Value) -> Result<usize, String> {
@@ -197,6 +270,22 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
             ok(summary(s))
         }
         "splat_info" => ok(summary(s)),
+        "splat_cameras_import" => {
+            let folder = Path::new(args.get("folder").and_then(Value::as_str).unwrap_or_default());
+            match colmap_cameras(folder) {
+                Ok((cmds, warnings)) => {
+                    let mut added = 0;
+                    for cmd in cmds {
+                        if let Err(e) = s.session.apply(&cmd) {
+                            return Some(err(format!("{added} cameras added, then: {e}")));
+                        }
+                        added += 1;
+                    }
+                    ok(json!({"cameras": added, "skipped_lines": warnings}))
+                }
+                Err(e) => err(e),
+            }
+        }
         "splat_select" => {
             let object = match index(args) {
                 Ok(o) => o,
@@ -229,6 +318,21 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
             Ok(cmd) => run(s, cmd),
             Err(e) => err(format!("not a splat command: {e}")),
         },
+        "splat_histogram" => {
+            let object = match index(args) {
+                Ok(o) => o,
+                Err(e) => return Some(err(e)),
+            };
+            let property: weavecraft_splat::data::Property = match serde_json::from_value(args.get("property").cloned().unwrap_or(Value::Null)) {
+                Ok(p) => p,
+                Err(_) => return Some(err("property is x, y, z, size, opacity, red, green, blue or brightness")),
+            };
+            let bins = args.get("bins").and_then(Value::as_u64).map_or(32, |b| b as usize);
+            match s.session.scene.object(object) {
+                Ok(o) => ok(json!(weavecraft_splat::data::histogram(o, property, bins))),
+                Err(e) => err(e),
+            }
+        }
         "splat_undo" => s.session.undo().map_or_else(|| err("nothing to undo"), |l| ok(json!({"undone": l}))),
         "splat_redo" => s.session.redo().map_or_else(|| err("nothing to redo"), |l| ok(json!({"redone": l}))),
         "splat_export" => {
@@ -341,17 +445,51 @@ fn render(s: &mut SplatState, args: &Value) -> Value {
     if let Some(v) = num("distance") {
         view.distance = v as f32;
     }
-    let img = weavecraft_splat::render(scene, &settings, &view, w, h, [1.0, 0.7, 0.2]);
-    let mut bytes = Vec::new();
-    if let Err(e) = craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()) {
-        return err(e);
-    }
+    let equirect = match args.get("projection").and_then(Value::as_str).unwrap_or("perspective") {
+        "perspective" => false,
+        "equirect" => true,
+        _ => return err("projection is perspective or equirect"),
+    };
+    let lens = weavecraft_splat::still::Lens {
+        aperture: num("aperture").unwrap_or(0.0).max(0.0) as f32,
+        focus: num("focus").unwrap_or(0.0) as f32,
+        shutter_orbit: num("shutter_deg").unwrap_or(0.0).clamp(-360.0, 360.0).to_radians() as f32,
+        samples: num("samples").map_or(32, |v| v.clamp(1.0, f64::from(weavecraft_splat::still::MAX_SAMPLES)) as u32),
+    };
+    let frames = num("frames").map_or(1, |v| v.clamp(1.0, MAX_FRAMES as f64) as usize);
+    let turn = num("turn_deg").unwrap_or(0.0).clamp(-3600.0, 3600.0).to_radians() as f32;
     let path = Path::new(png);
-    if let Err(e) = craft_atomic::atomic_write(path, &bytes) {
-        return err(format!("{}: {e}", path.display()));
+    let mut written = Vec::new();
+    let mut mean = [0.0f32; 4];
+    let (mut ow, mut oh) = (w, h);
+    for f in 0..frames {
+        let mut v = view;
+        v.orbit += turn * f as f32 / frames as f32;
+        let img = if equirect {
+            // from the middle of the framed view; the width sets the size
+            weavecraft_splat::still::render_equirect(scene, &settings, v.target, w)
+        } else {
+            weavecraft_splat::still::render_lens(scene, &settings, &v, w, h, &lens)
+        };
+        let mut bytes = Vec::new();
+        if let Err(e) = craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()) {
+            return err(e);
+        }
+        // a frame range is a numbered image sequence: name_0001.png, name_0002.png, …
+        let file = if frames == 1 {
+            path.to_path_buf()
+        } else {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "frame".into());
+            path.with_file_name(format!("{stem}_{:04}.png", f + 1))
+        };
+        if let Err(e) = craft_atomic::atomic_write(&file, &bytes) {
+            return err(format!("{}: {e}", file.display()));
+        }
+        written.push(file.display().to_string());
+        mean = img.mean();
+        (ow, oh) = (img.width, img.height);
     }
-    let mean = img.mean();
-    ok(json!({"png": png, "width": img.width, "height": img.height, "mean_rgb": &mean[..3]}))
+    ok(json!({"png": png, "files": written, "width": ow, "height": oh, "mean_rgb": &mean[..3]}))
 }
 
 #[cfg(test)]
@@ -402,6 +540,26 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_reads_a_histogram_selects_a_bin_recolours_and_merges() {
+        let mut s = state();
+        let h = parsed(&call(&mut s, "splat_histogram", &json!({"object": 0, "property": "x", "bins": 4})).unwrap());
+        let counts: Vec<u64> = h["counts"].as_array().unwrap().iter().filter_map(Value::as_u64).collect();
+        assert_eq!(counts.iter().sum::<u64>(), 16, "{h}");
+        let (lo, hi) = (h["min"].as_f64().unwrap(), h["max"].as_f64().unwrap());
+        let r = call(&mut s, "splat_select", &json!({"object": 0, "shape": {"kind": "range", "property": "x", "min": lo, "max": hi}})).unwrap();
+        assert_eq!(parsed(&r)["changed"], 16, "{r}");
+        let r = call(&mut s, "splat_apply", &json!({"command": {"cmd": "adjust_color", "object": 0, "saturation": 0.0}})).unwrap();
+        assert_eq!(parsed(&r)["changed"], 16, "{r}");
+        call(&mut s, "splat_apply", &json!({"command": {"cmd": "duplicate", "object": 0}})).unwrap();
+        let r = call(&mut s, "splat_apply", &json!({"command": {"cmd": "merge", "from": 1, "into": 0}})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert_eq!(s.session.scene.objects.len(), 1);
+        assert_eq!(s.session.scene.objects[0].len(), 32);
+        assert!(failed(&call(&mut s, "splat_histogram", &json!({"object": 0, "property": "weight"})).unwrap()));
+        assert!(failed(&call(&mut s, "splat_histogram", &json!({"object": 7, "property": "x"})).unwrap()));
+    }
+
+    #[test]
     fn the_sample_scene_loads_without_a_file() {
         let mut s = SplatState::default();
         let r = parsed(&call(&mut s, "splat_sample", &json!({})).unwrap());
@@ -440,6 +598,25 @@ mod tests {
         assert!(!failed(&r), "{r}");
         assert!(std::fs::metadata(&png).unwrap().len() > 100);
         std::fs::remove_file(&png).unwrap();
+        // a 360° picture is twice as wide as it is high
+        let r = call(&mut s, "splat_render", &json!({"png": png.display().to_string(), "width": 64, "projection": "equirect"})).unwrap();
+        assert!(!failed(&r), "{r}");
+        let v: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!((v["width"].as_u64(), v["height"].as_u64()), (Some(64), Some(32)));
+        // a frame range with depth of field writes a numbered sequence
+        let seq = std::env::temp_dir().join(format!("weavecraft-mcp-seq-{}", std::process::id()));
+        std::fs::create_dir_all(&seq).unwrap();
+        let first = seq.join("turn.png");
+        let args = json!({"png": first.display().to_string(), "width": 32, "height": 24, "frames": 3, "turn_deg": 90, "aperture": 0.05, "samples": 4});
+        let r = call(&mut s, "splat_render", &args).unwrap();
+        assert!(!failed(&r), "{r}");
+        for k in 1..=3 {
+            assert!(seq.join(format!("turn_{k:04}.png")).exists());
+        }
+        let _ = std::fs::remove_dir_all(&seq);
+        let _ = std::fs::remove_file(&png);
+        let r = call(&mut s, "splat_render", &json!({"png": png.display().to_string(), "projection": "fisheye"})).unwrap();
+        assert!(failed(&r));
         for (tool, args) in [
             ("splat_select", json!({"object": 9, "shape": {"kind": "all"}})),
             ("splat_select", json!({"object": 0, "shape": {"kind": "blob"}})),
@@ -460,5 +637,26 @@ mod tests {
         }
         assert!(call(&mut s, "nope", &json!({})).is_none());
         assert!(list().len() >= 9);
+    }
+
+    #[test]
+    fn photogrammetry_cameras_are_imported() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-colmap-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("cameras.txt"), "# cameras\n1 PINHOLE 640 480 500 500 320 240\n").unwrap();
+        // identity turn, camera 5 in front of the origin; then one turned a quarter about Y
+        std::fs::write(dir.join("images.txt"), "1 1 0 0 0 0 0 5 1 a.png\n\n2 0.70710678 0 0.70710678 0 0 0 5 1 b.png\n\n").unwrap();
+        let mut s = state();
+        let r = call(&mut s, "splat_cameras_import", &json!({"folder": dir.display().to_string()})).unwrap();
+        assert!(!failed(&r), "{r}");
+        assert_eq!(parsed(&r)["cameras"], 2);
+        let cams = &s.session.scene.cameras;
+        assert_eq!(cams[0].pos, [0.0, 0.0, -5.0]);
+        assert!((cams[0].fov_deg - 51.28).abs() < 0.1);
+        // the turned camera stands off to the side, still 5 from the origin
+        let p = cams[1].pos;
+        assert!(((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() - 5.0).abs() < 1.0e-4 && p[0].abs() > 4.9);
+        assert!(failed(&call(&mut s, "splat_cameras_import", &json!({"folder": "/nonexistent"})).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

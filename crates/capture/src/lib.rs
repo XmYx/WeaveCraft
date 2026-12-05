@@ -120,6 +120,39 @@ pub fn load(path: &Path, max_side: u32) -> Result<Photo, CaptureError> {
     Ok(Photo { name, width: w, height: h, rgba }.downscaled(max_side))
 }
 
+/// The most frames of one movie that become photos.
+pub const MAX_MOVIE_PHOTOS: usize = 300;
+
+/// Photos from a movie of `frames` frames: at most [`MAX_MOVIE_PHOTOS`] of them, spread evenly
+/// over its length, each scaled to at most `max_side`. `frame(k)` decodes frame `k` to its
+/// width, height and 8-bit RGBA. `name` is the movie's name, for errors and the photos' names.
+pub fn movie_photos(
+    name: &str,
+    frames: usize,
+    max_side: u32,
+    mut frame: impl FnMut(usize) -> Result<(u32, u32, Vec<u8>), String>,
+) -> Result<Vec<Photo>, CaptureError> {
+    if frames == 0 {
+        return Err(CaptureError::Empty(name.to_string()));
+    }
+    let count = frames.min(MAX_MOVIE_PHOTOS);
+    let mut photos = Vec::with_capacity(count);
+    for i in 0..count {
+        // u128: a hostile frame count times an index cannot wrap
+        let k = (i as u128 * frames as u128 / count as u128) as usize;
+        let err = |m: String| CaptureError::File { path: format!("{name}, frame {}", k + 1), message: m };
+        let (w, h, rgba) = frame(k).map_err(err)?;
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+            return Err(err(format!("{w}×{h} is not a usable size")));
+        }
+        if rgba.len() != (w as usize) * (h as usize) * 4 {
+            return Err(err("the decoded pixels do not match the size".into()));
+        }
+        photos.push(Photo { name: format!("frame {:06}", k + 1), width: w, height: h, rgba }.downscaled(max_side));
+    }
+    Ok(photos)
+}
+
 /// Every image in `dir`, scaled to at most `max_side`.
 pub fn load_folder(dir: &Path, max_side: u32) -> Result<Vec<Photo>, CaptureError> {
     image_files(dir)?.iter().map(|p| load(p, max_side)).collect()
@@ -330,9 +363,88 @@ pub fn align(splats: &[Gaussian], a: &Alignment) -> Vec<Gaussian> {
         .collect()
 }
 
+/// Trained splats as a cloud the splat file formats hold: each colour becomes the band-0
+/// coefficients (no view dependence), scales stay linear and rotations are made unit length.
+/// Splats with a number that is not finite are left out.
+pub fn to_cloud(splats: &[Gaussian]) -> weavecraft_splat_format::Cloud {
+    let mut cloud = weavecraft_splat_format::Cloud::new(0);
+    for g in splats {
+        let finite = g.pos.iter().chain(&g.scale).chain(&g.rot).chain(&g.color).all(|v| v.is_finite()) && g.opacity.is_finite();
+        let norm = g.rot.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !finite || norm <= 1.0e-12 {
+            continue;
+        }
+        let dc = g.color.map(|c| (c.clamp(0.0, 1.0) - 0.5) / weavecraft_splat_format::SH_C0);
+        cloud.push(g.pos, g.scale.map(|s| s.abs().max(1.0e-9)), g.rot.map(|v| v / norm), g.opacity.clamp(0.0, 1.0), dc, &[]);
+    }
+    cloud
+}
+
+/// Writes trained splats to `path` in the format its name asks for (`.ply`, `.compressed.ply`
+/// or `.spz`; `.ply` when it names none). The file is written whole or not at all. Returns the
+/// format's name and how many splats went in.
+pub fn save(splats: &[Gaussian], path: &Path) -> Result<(&'static str, usize), String> {
+    let cloud = to_cloud(splats);
+    if cloud.is_empty() {
+        return Err("there are no trained splats to save yet".into());
+    }
+    let format = weavecraft_splat_format::Format::from_path(path).unwrap_or(weavecraft_splat_format::Format::Ply);
+    let bytes = weavecraft_splat_format::write(&cloud, format).map_err(|e| e.to_string())?;
+    craft_atomic::atomic_write(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((format.label(), cloud.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trained_splats_are_written_to_a_file_that_reads_back_the_same() {
+        let splats = vec![
+            Gaussian { pos: [1.0, 2.0, 3.0], scale: [0.1, 0.2, 0.3], rot: [2.0, 0.0, 0.0, 0.0], color: [0.9, 0.5, 0.1], opacity: 0.8 },
+            Gaussian { pos: [-1.0, 0.0, 0.5], scale: [0.05, 0.05, 0.05], rot: [1.0, 0.0, 0.0, 0.0], color: [0.2, 0.4, 0.6], opacity: 0.5 },
+            // not a number anywhere: left out, never written
+            Gaussian { pos: [f32::NAN, 0.0, 0.0], scale: [0.1; 3], rot: [1.0, 0.0, 0.0, 0.0], color: [0.5; 3], opacity: 0.5 },
+        ];
+        let cloud = to_cloud(&splats);
+        assert_eq!(cloud.len(), 2);
+        let c = cloud.base_color(0);
+        assert!((c[0] - 0.9).abs() < 1.0e-4 && (c[2] - 0.1).abs() < 1.0e-4, "the colour survives: {c:?}");
+        assert!((cloud.rot[0][0] - 1.0).abs() < 1.0e-6, "rotations are unit length");
+        for name in ["a.ply", "a.compressed.ply", "a.spz"] {
+            let path = std::env::temp_dir().join(format!("weavecraft-capture-{}-{name}", std::process::id()));
+            let (_, n) = save(&splats, &path).unwrap();
+            assert_eq!(n, 2);
+            let bytes = std::fs::read(&path).unwrap();
+            let back = weavecraft_splat_format::read(&bytes).unwrap();
+            assert_eq!(back.len(), 2, "{name}");
+            let p = back.pos[0];
+            assert!((p[0] - 1.0).abs() < 0.05 && (p[1] - 2.0).abs() < 0.05 && (p[2] - 3.0).abs() < 0.05, "{name}: {p:?}");
+            let _ = std::fs::remove_file(&path);
+        }
+        assert!(save(&[], Path::new("/tmp/never-written.ply")).is_err(), "nothing trained is an error, not an empty file");
+    }
+
+    #[test]
+    fn a_movie_gives_evenly_spread_photos_in_order_and_a_bad_frame_is_named() {
+        let grey = |k: usize| Ok((4u32, 2u32, vec![(k % 251) as u8; 32]));
+        let few = movie_photos("clip.mov", 5, 1600, grey).unwrap();
+        assert_eq!(few.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["frame 000001", "frame 000002", "frame 000003", "frame 000004", "frame 000005"]);
+        let mut asked = Vec::new();
+        let many = movie_photos("clip.mov", 10 * MAX_MOVIE_PHOTOS, 2, |k| {
+            asked.push(k);
+            grey(k)
+        })
+        .unwrap();
+        assert_eq!(many.len(), MAX_MOVIE_PHOTOS);
+        assert!(asked.windows(2).all(|w| w[1] > w[0]), "in order, none twice");
+        assert!(asked[asked.len() - 1] >= 9 * MAX_MOVIE_PHOTOS, "the end of the movie is covered");
+        assert!(many.iter().all(|p| p.width <= 2 && p.height <= 2), "scaled to the side asked for");
+        assert!(matches!(movie_photos("clip.mov", 0, 1600, grey), Err(CaptureError::Empty(_))));
+        let e = movie_photos("clip.mov", 3, 1600, |k| if k == 1 { Err("damaged".into()) } else { grey(k) }).unwrap_err().to_string();
+        assert!(e.contains("frame 2") && e.contains("damaged"), "{e}");
+        assert!(movie_photos("clip.mov", usize::MAX, 1600, |_| Ok((4, 2, vec![0; 3]))).is_err(), "a wrong pixel count is refused");
+    }
 
     #[test]
     fn downscaling_averages_blocks() {

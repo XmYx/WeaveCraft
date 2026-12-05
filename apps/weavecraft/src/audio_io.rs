@@ -14,14 +14,23 @@
 //! appear in the pane. When an audio device or a camera goes away, the graph keeps running; the
 //! device is reopened as soon as it is back, with its saved settings, and the status bar says
 //! so.
+//!
+//! MIDI: the pane picks an input and an output port (saved in the document) and starts both.
+//! The input port's callback queues what arrives; the window's runner is fed from that queue each
+//! frame, and while audio is on the audio clock reads a queue of its own, so the keyboard reaches
+//! the sound without the window. What the MIDI Out nodes make goes to the output port's sending
+//! thread: from the audio clock while audio is on, else from the window's runner. A port that goes
+//! away is reopened when it is back.
 
 use std::time::{Duration, Instant};
 
 use egui::Ui;
 use weavecraft_engine::Command;
 use weavecraft_graph::{CameraSetting, DeviceSettings, NodeId};
+use weavecraft_nodes::proto::midi::{Message, MidiMsg};
 use weavecraft_rt_io::{
-    AudioClock, CameraFeed, CameraInfo, CameraMode, ClockConfig, DeviceInfo, DeviceWatch, InputStream, InputTap, OutputStream, PixelFormat,
+    AudioClock, CameraFeed, CameraInfo, CameraMode, ClockConfig, DeviceInfo, DeviceWatch, InputStream, InputTap, MidiIn, MidiOut, MidiPort, MidiPorts, MidiTx,
+    MidiWatch, OutputStream, PixelFormat,
 };
 
 use crate::app::WeaveApp;
@@ -45,6 +54,33 @@ pub struct AudioIo {
     seen: u64,
     last_try: Option<Instant>,
     scratch: Vec<f32>,
+    pub midi: MidiIo,
+}
+
+/// The MIDI ports and, while MIDI is on, the open ones.
+#[derive(Default)]
+pub struct MidiIo {
+    /// The ports last listed.
+    pub ports: MidiPorts,
+    /// Whether the ports were listed at least once.
+    pub listed: bool,
+    /// MIDI was started (a port may still be away and waited for).
+    pub on: bool,
+    pub input: Option<MidiIn>,
+    pub output: Option<MidiOut>,
+    /// The window's own queue to the output port, used while audio is off.
+    window_out: Option<MidiTx>,
+    /// A port that went away and is reopened when it is back.
+    pub waiting_in: bool,
+    pub waiting_out: bool,
+    watch: Option<MidiWatch>,
+    seen: u64,
+    scratch: Vec<MidiMsg>,
+    /// Messages per second in and out, the counts they were measured from and when.
+    rate: (f64, f64),
+    counted: (u64, u64, Option<Instant>),
+    /// A parameter waiting to be linked to the next controller that moves.
+    pub learn: Option<(NodeId, String)>,
 }
 
 /// A running host: the audio clock and its open streams. Dropping it stops the sound.
@@ -170,6 +206,7 @@ impl WeaveApp {
                 self.status = tlf!("Audio on: {device}, {ms} ms latency", device = device, ms = format!("{:.1}", live.latency_ms()));
                 self.audio.live = Some(live);
                 self.playing = true;
+                self.sync_midi();
             }
             Err(e) => self.status = tlf!("Audio could not start: {error}", error = e),
         }
@@ -196,8 +233,14 @@ impl WeaveApp {
         }
     }
 
-    /// Advances the window's runner by `dt` seconds, feeding it the live input that arrived.
+    /// Advances the window's runner by `dt` seconds, feeding it the live input that arrived, and
+    /// sends what its MIDI Out nodes made while audio is off.
     pub(crate) fn advance_runner(&mut self, dt: f64) {
+        self.step_runner(dt);
+        self.flush_midi_out();
+    }
+
+    fn step_runner(&mut self, dt: f64) {
         let Some(tap) = self.audio.live.as_mut().and_then(|l| l.tap.as_mut()) else {
             self.runner.run_for(dt);
             return;
@@ -216,6 +259,7 @@ impl WeaveApp {
     /// The device manager's turn, once a frame: drops streams of devices that went away (the
     /// graph keeps running), and reopens them, and lost cameras, when they are back.
     pub(crate) fn check_audio(&mut self) {
+        self.check_midi();
         if let Some(live) = self.audio.live.as_mut()
             && !live.waiting()
             && live.clock.stats().snapshot().lost
@@ -316,6 +360,232 @@ impl WeaveApp {
     }
 }
 
+impl WeaveApp {
+    /// Opens the document's MIDI ports. A port that cannot open is reported in the status bar;
+    /// MIDI is on when at least one port opened.
+    pub fn start_midi(&mut self) {
+        self.close_midi();
+        let d = self.device_settings();
+        if d.midi_input.is_empty() && d.midi_output.is_empty() {
+            self.status = tl!("Pick a MIDI input or output port first").to_string();
+            return;
+        }
+        let mut errors = Vec::new();
+        let midi = &mut self.audio.midi;
+        if !d.midi_input.is_empty() {
+            match MidiIn::open(&d.midi_input) {
+                Ok(i) => midi.input = Some(i),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        if !d.midi_output.is_empty() {
+            match MidiOut::open(&d.midi_output) {
+                Ok(o) => midi.output = Some(o),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        if midi.input.is_none() && midi.output.is_none() {
+            self.status = tlf!("MIDI could not start: {error}", error = errors.join("; "));
+            return;
+        }
+        midi.on = true;
+        midi.window_out = midi.output.as_ref().and_then(MidiOut::queue);
+        midi.watch = weavecraft_rt_io::MidiWatch::start(2.0).ok();
+        midi.counted = (0, 0, None);
+        let names: Vec<String> = midi.input.iter().map(|i| i.name().to_string()).chain(midi.output.iter().map(|o| o.name().to_string())).collect();
+        self.status = if errors.is_empty() {
+            tlf!("MIDI on: {ports}", ports = names.join(", "))
+        } else {
+            tlf!("MIDI on: {ports}; not opened: {error}", ports = names.join(", "), error = errors.join("; "))
+        };
+        self.sync_midi();
+    }
+
+    /// Closes the MIDI ports.
+    pub fn stop_midi(&mut self) {
+        if self.audio.midi.on {
+            self.status = tl!("MIDI off").to_string();
+        }
+        self.close_midi();
+    }
+
+    fn close_midi(&mut self) {
+        let midi = &mut self.audio.midi;
+        midi.input = None;
+        midi.window_out = None;
+        midi.output = None;
+        midi.watch = None;
+        midi.on = false;
+        midi.waiting_in = false;
+        midi.waiting_out = false;
+        midi.learn = None;
+        self.sync_midi();
+    }
+
+    /// Links parameter `key` of node `id` to the next controller (knob, fader) that moves on the
+    /// MIDI input; the link spans the parameter's range and is one undo step.
+    pub fn learn_midi(&mut self, id: NodeId, key: &str) {
+        if self.audio.midi.input.is_none() {
+            self.status = tl!("Start a MIDI input in the Devices pane first").to_string();
+            return;
+        }
+        self.audio.midi.learn = Some((id, key.to_string()));
+        self.status = tl!("Turn a knob or fader on the MIDI input to link the parameter").to_string();
+    }
+
+    /// The link a waiting learn makes from the controller that moved last in what arrived this
+    /// frame, if one did.
+    fn learned(&mut self) -> Option<Command> {
+        let midi = &mut self.audio.midi;
+        let (channel, number) = midi.scratch.iter().rev().find_map(|m| match m.message() {
+            Some(Message::Controller { channel, number, .. }) => Some((channel, number)),
+            _ => None,
+        })?;
+        let (node, key) = midi.learn.take()?;
+        let source = weavecraft_graph::LinkSource::MidiController { channel: channel + 1, number };
+        Some(Command::SetLink { link: weavecraft_graph::Link { node, key, source, depth: 1.0, replace: true } })
+    }
+
+    /// Tells the window's runner and the audio clock which MIDI ports are open, and gives the
+    /// clock queues of its own to them.
+    pub(crate) fn sync_midi(&mut self) {
+        let midi = &self.audio.midi;
+        self.runner.set_midi_ports(midi.input.is_some(), midi.output.is_some());
+        if let Some(live) = &self.audio.live {
+            live.clock.set_midi_input(midi.input.as_ref().and_then(MidiIn::engine_queue));
+            live.clock.set_midi_output(midi.output.as_ref().and_then(MidiOut::queue));
+        }
+    }
+
+    /// MIDI's turn, once a frame: hands what arrived to the window's runner, measures the
+    /// activity, and drops and reopens ports that went away and came back.
+    pub(crate) fn check_midi(&mut self) {
+        if !self.audio.midi.on {
+            return;
+        }
+        let playing = self.playing;
+        let midi = &mut self.audio.midi;
+        // Cheap, and keeps a runner rebuilt for another document told about the ports.
+        self.runner.set_midi_ports(midi.input.is_some(), midi.output.is_some());
+        if let Some(input) = midi.input.as_mut() {
+            midi.scratch.clear();
+            input.read(&mut midi.scratch);
+            if playing {
+                self.runner.push_midi(&midi.scratch);
+            }
+        }
+        if self.audio.midi.learn.is_some()
+            && let Some(cmd) = self.learned()
+        {
+            self.apply(cmd);
+        }
+        let midi = &mut self.audio.midi;
+        let now = Instant::now();
+        let ins = midi.input.as_ref().map_or(0, |i| i.stats().messages());
+        let outs = midi.output.as_ref().map_or(0, |o| o.stats().messages());
+        match midi.counted.2 {
+            Some(t) if now.duration_since(t) >= Duration::from_secs(1) => {
+                let secs = now.duration_since(t).as_secs_f64();
+                midi.rate = (ins.saturating_sub(midi.counted.0) as f64 / secs, outs.saturating_sub(midi.counted.1) as f64 / secs);
+                midi.counted = (ins, outs, Some(now));
+            }
+            Some(_) => {}
+            None => midi.counted = (ins, outs, Some(now)),
+        }
+        let Some(watch) = &midi.watch else { return };
+        let generation = watch.generation();
+        let output_died = midi.output.as_ref().is_some_and(|o| !o.running());
+        if generation == midi.seen && !output_died {
+            return;
+        }
+        midi.seen = generation;
+        midi.ports = watch.ports();
+        midi.listed = true;
+        if midi.ports.error.is_some() {
+            return;
+        }
+        let d = self.session.document().extras.devices.clone();
+        let midi = &mut self.audio.midi;
+        let mut changed = false;
+        let mut status = None;
+        if midi.input.is_some() && !midi.ports.has_input(&d.midi_input) {
+            midi.input = None;
+            midi.waiting_in = true;
+            changed = true;
+            status = Some(tl!("A MIDI port went away; it reconnects when it is back.").to_string());
+        }
+        if (midi.output.is_some() && !midi.ports.has_output(&d.midi_output)) || output_died {
+            midi.output = None;
+            midi.window_out = None;
+            midi.waiting_out = true;
+            changed = true;
+            status = Some(tl!("A MIDI port went away; it reconnects when it is back.").to_string());
+        }
+        if midi.waiting_in
+            && midi.ports.has_input(&d.midi_input)
+            && let Ok(i) = MidiIn::open(&d.midi_input)
+        {
+            midi.input = Some(i);
+            midi.waiting_in = false;
+            changed = true;
+            status = Some(tl!("MIDI port back: reconnected").to_string());
+        }
+        if midi.waiting_out
+            && midi.ports.has_output(&d.midi_output)
+            && let Ok(o) = MidiOut::open(&d.midi_output)
+        {
+            midi.window_out = o.queue();
+            midi.output = Some(o);
+            midi.waiting_out = false;
+            changed = true;
+            status = Some(tl!("MIDI port back: reconnected").to_string());
+        }
+        if let Some(s) = status {
+            self.status = s;
+        }
+        if changed {
+            self.sync_midi();
+        }
+    }
+
+    /// Sends what the window's MIDI Out nodes made, while audio is off; with audio on the audio
+    /// clock sends its own, and the window's copy is dropped.
+    fn flush_midi_out(&mut self) {
+        let midi = &mut self.audio.midi;
+        midi.scratch.clear();
+        self.runner.take_midi_out(&mut midi.scratch);
+        if self.audio.live.is_some() {
+            return;
+        }
+        if let Some(q) = midi.window_out.as_mut() {
+            for m in &midi.scratch {
+                let _ = q.send(*m);
+            }
+        }
+    }
+}
+
+/// A MIDI message in words, for the activity read-out (channels counted from 1).
+pub fn describe_midi(m: MidiMsg) -> String {
+    let ch = |c: u8| u16::from(c) + 1;
+    match m.message() {
+        Some(Message::NoteOn { channel, key, velocity }) => {
+            tlf!("Note on {key}, velocity {velocity}, channel {channel}", key = key, velocity = velocity, channel = ch(channel))
+        }
+        Some(Message::NoteOff { channel, key, .. }) => tlf!("Note off {key}, channel {channel}", key = key, channel = ch(channel)),
+        Some(Message::Controller { channel, number, value }) => {
+            tlf!("Controller {number} at {value}, channel {channel}", number = number, value = value, channel = ch(channel))
+        }
+        Some(Message::PitchBend { channel, value }) => tlf!("Pitch bend {value}, channel {channel}", value = value, channel = ch(channel)),
+        Some(Message::Program { channel, program }) => tlf!("Program {program}, channel {channel}", program = program, channel = ch(channel)),
+        Some(Message::KeyPressure { channel, pressure, .. } | Message::ChannelPressure { channel, pressure }) => {
+            tlf!("Pressure {value}, channel {channel}", value = pressure, channel = ch(channel))
+        }
+        Some(Message::TimecodeQuarter(_)) => tl!("Time code").to_string(),
+        _ => tl!("System message").to_string(),
+    }
+}
+
 /// Reopens the streams of a running host whose devices went away, on fresh rings of the same
 /// clock: the graph never stopped.
 fn reopen(live: &mut Live, d: &DeviceSettings) -> Result<(), weavecraft_rt_io::RtError> {
@@ -362,9 +632,11 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.button(label).on_hover_text(tl!("Play the document on the output device and feed its live inputs")).clicked() {
             if on { app.stop_audio() } else { app.start_audio() }
         }
-        if ui.button(tl!("Refresh devices")).on_hover_text(tl!("List the audio devices and cameras again")).clicked() {
+        if ui.button(tl!("Refresh devices")).on_hover_text(tl!("List the audio devices, cameras and MIDI ports again")).clicked() {
             app.audio.devices = weavecraft_rt_io::devices();
             app.video.cameras = weavecraft_rt_io::cameras();
+            app.audio.midi.ports = weavecraft_rt_io::midi_ports();
+            app.audio.midi.listed = true;
         }
     });
     let mut d = app.device_settings();
@@ -408,6 +680,88 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     audio_readout(app, ui);
     cameras_section(app, ui);
+    midi_section(app, ui);
+}
+
+/// A port choice: **None** or one of `ports`; a saved port that is not plugged in says so.
+fn port_choice(ui: &mut Ui, label: String, value: &mut String, ports: &[MidiPort]) {
+    let shown = if value.is_empty() {
+        tl!("None").to_string()
+    } else if ports.iter().any(|p| p.name == *value || p.id == *value) {
+        value.clone()
+    } else {
+        tlf!("{device} (not connected)", device = value.clone())
+    };
+    egui::ComboBox::from_label(label).selected_text(shown).show_ui(ui, |ui| {
+        ui.selectable_value(value, String::new(), tl!("None"));
+        for p in ports {
+            ui.selectable_value(value, p.name.clone(), p.name.as_str());
+        }
+    });
+}
+
+/// The MIDI part of the Devices pane.
+pub fn midi_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    ui.add_space(8.0);
+    ui.label(egui::RichText::new(tl!("MIDI")).strong().color(pal.text));
+    if !app.audio.midi.listed {
+        app.audio.midi.ports = weavecraft_rt_io::midi_ports();
+        app.audio.midi.listed = true;
+    }
+    let ports = app.audio.midi.ports.clone();
+    let on = app.audio.midi.on;
+    let mut d = app.device_settings();
+    ui.add_enabled_ui(!on, |ui| {
+        port_choice(ui, tl!("MIDI input").to_string(), &mut d.midi_input, &ports.inputs);
+        port_choice(ui, tl!("MIDI output").to_string(), &mut d.midi_output, &ports.outputs);
+    });
+    app.set_devices(d);
+    if let Some(e) = &ports.error {
+        ui.label(egui::RichText::new(tlf!("MIDI is not available on this computer: {error}", error = e.clone())).color(pal.warn));
+    } else if ports.inputs.is_empty() && ports.outputs.is_empty() {
+        ui.label(egui::RichText::new(tl!("No MIDI ports found. Plug in a device and press Refresh devices.")).color(pal.weak));
+    }
+    let label = if on { tl!("Stop MIDI") } else { tl!("Start MIDI") };
+    if ui.button(label).on_hover_text(tl!("Open the chosen MIDI ports for the MIDI In and MIDI Out nodes")).clicked() {
+        if on { app.stop_midi() } else { app.start_midi() }
+    }
+    let midi = &app.audio.midi;
+    if midi.waiting_in || midi.waiting_out {
+        ui.label(egui::RichText::new(tl!("Waiting for a MIDI port to come back.")).color(pal.warn));
+    }
+    let never = || tl!("nothing yet").to_string();
+    if let Some(i) = &midi.input {
+        let s = i.stats();
+        let last = s.last().map_or_else(never, describe_midi);
+        ui.label(tlf!(
+            "In from {port}: {count} messages, {rate} a second; last: {last}",
+            port = i.name().to_string(),
+            count = s.messages(),
+            rate = format!("{:.0}", midi.rate.0),
+            last = last
+        ));
+        if s.dropped() > 0 {
+            ui.label(egui::RichText::new(tlf!("{count} MIDI messages dropped: too many at once", count = s.dropped())).color(pal.warn));
+        }
+    }
+    if let Some(o) = &midi.output {
+        let s = o.stats();
+        let last = s.last().map_or_else(never, describe_midi);
+        ui.label(tlf!(
+            "Out to {port}: {count} messages, {rate} a second; last: {last}",
+            port = o.name().to_string(),
+            count = s.messages(),
+            rate = format!("{:.0}", midi.rate.1),
+            last = last
+        ));
+        if s.errors() > 0 {
+            ui.label(egui::RichText::new(tlf!("{count} MIDI messages the port refused", count = s.errors())).color(pal.warn));
+        }
+    }
+    if on {
+        ui.ctx().request_repaint_after(Duration::from_millis(200));
+    }
 }
 
 fn audio_readout(app: &mut WeaveApp, ui: &mut Ui) {

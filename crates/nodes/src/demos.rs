@@ -127,6 +127,17 @@ fn build(t: &Template) -> Result<Document, GraphError> {
             b.wire(echo, "out", out, "in")?;
             b.wire(echo, "out", scope, "audio")?;
             b.wire(scope, "out", view, "in")?;
+            // the template's Perform panel: the hands-on controls of the patch
+            let control = |node: NodeId, key: &str, label: &str| weavecraft_graph::PerformControl {
+                source: weavecraft_graph::PerformSource::Param { node, key: key.to_string() },
+                label: label.to_string(),
+            };
+            b.doc.extras.perform = vec![
+                control(filter, "q", "Resonance"),
+                control(echo, "feedback", "Echo Feedback"),
+                control(echo, "mix", "Echo Mix"),
+                control(clock, "beats", "Step Length"),
+            ];
         }
         "visuals" => {
             let osc = b.add("audio.osc", 0.0, 0.0, &[("wave", 2.0), ("freq", 55.0), ("amp", 0.4)])?;

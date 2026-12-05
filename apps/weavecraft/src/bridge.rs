@@ -77,6 +77,7 @@ pub fn notify(addr: &str, line: &str) -> Result<(), String> {
     if !a.ip().is_loopback() {
         return Err(format!("{addr} is not a loopback address"));
     }
+    weavecraft_core::network::allowed("telling the host editor")?;
     let mut s = TcpStream::connect_timeout(&a, NOTIFY_TIMEOUT).map_err(|e| format!("{addr}: {e}"))?;
     s.set_write_timeout(Some(NOTIFY_TIMEOUT)).map_err(|e| e.to_string())?;
     s.write_all(line.as_bytes()).and_then(|()| s.write_all(b"\n")).map_err(|e| format!("{addr}: {e}"))

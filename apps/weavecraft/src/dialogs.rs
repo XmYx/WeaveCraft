@@ -88,8 +88,9 @@ impl WeaveApp {
     pub fn handle_drops(&mut self, ctx: &Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if let Some(f) = dropped.into_iter().next() {
+            // a dropped file replaces the document: ask first when there are unsaved changes
             let path = f.path().to_path_buf();
-            self.open_path(&path);
+            self.guarded(ctx, crate::state::Pending::Open(path));
         }
     }
 }
@@ -133,7 +134,7 @@ fn path_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
     });
 }
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
 }
 
@@ -151,7 +152,12 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
         Dialog::Render => tl!("Render to Files"),
         Dialog::Package => tl!("Package Project"),
         Dialog::Models => tl!("Models Needed"),
+        Dialog::SaveAs => tl!("Save As"),
+        Dialog::Unsaved => tl!("Unsaved Changes"),
     };
+    // what the two save windows decide, done after the window is drawn
+    let mut proceed = false;
+    let mut drop_pending = false;
     egui::Window::new(title)
         .id(egui::Id::unique("weavecraft-dialog"))
         .open(&mut open)
@@ -164,10 +170,10 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                 path_field(ui, tl!("File"), &mut app.ui.open_path, tl!("Path to a file"));
                 if ui.button(tl!("Open")).clicked() {
                     let p = PathBuf::from(app.ui.open_path.trim());
-                    app.open_path(&p);
-                    if app.ui.dialog == Dialog::Open {
-                        dialog = Dialog::None;
-                    }
+                    app.ui.dialog = Dialog::None;
+                    // asks first when the document has unsaved changes
+                    app.guarded(ctx, crate::state::Pending::Open(p));
+                    dialog = app.ui.dialog;
                 }
             }
             Dialog::Render => {
@@ -267,12 +273,73 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     });
                 }
             }
+            Dialog::SaveAs => {
+                ui.label(tl!("The document is written to this file, which becomes its file. A name without an extension gets .weave."));
+                path_field(ui, tl!("Document file"), &mut app.ui.save_path, tl!("Where to write the .weave"));
+                let typed = app.ui.save_path.trim().to_string();
+                let target = PathBuf::from(&typed);
+                let target = if !typed.is_empty() && target.extension().is_none() { target.with_extension("weave") } else { target };
+                let replaces = target.is_file() && app.session.path() != Some(target.as_path());
+                if replaces {
+                    ui.label(tlf!("{file} exists: saving replaces it.", file = target.display()));
+                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!typed.is_empty(), egui::Button::new(tl!("Save Document"))).clicked() && app.save_as(&target) {
+                        dialog = Dialog::None;
+                        proceed = true;
+                    }
+                    if ui.button(tl!("Cancel")).clicked() {
+                        dialog = Dialog::None;
+                        drop_pending = true;
+                    }
+                });
+            }
+            Dialog::Unsaved => {
+                let what = match &app.ui.pending {
+                    Some(crate::state::Pending::Close) => tl!("Closing the window"),
+                    Some(crate::state::Pending::Open(_)) => tl!("Opening another file"),
+                    _ => tl!("Starting a new document"),
+                };
+                ui.label(tlf!("{action} would lose the changes to {title} that are not saved.", action = what, title = app.session.document().title));
+                ui.horizontal(|ui| {
+                    if ui.button(tl!("Save Changes")).clicked() {
+                        if app.session.path().is_some() {
+                            app.save();
+                            if !app.session.is_dirty() {
+                                dialog = Dialog::None;
+                                proceed = true;
+                            }
+                        } else {
+                            // no file yet: ask where, and go on from there once it is written
+                            app.ask_save_as();
+                            dialog = Dialog::SaveAs;
+                        }
+                    }
+                    if ui.button(tl!("Discard Changes")).clicked() {
+                        dialog = Dialog::None;
+                        proceed = true;
+                    }
+                    if ui.button(tl!("Keep Editing")).clicked() {
+                        dialog = Dialog::None;
+                        drop_pending = true;
+                    }
+                });
+            }
             Dialog::None => {}
         });
     if !open {
+        // closed by its close box: nothing goes ahead
+        if matches!(dialog, Dialog::SaveAs | Dialog::Unsaved) {
+            drop_pending = true;
+        }
         dialog = Dialog::None;
     }
     app.ui.dialog = dialog;
+    if drop_pending {
+        app.ui.pending = None;
+    } else if proceed && let Some(then) = app.ui.pending.take() {
+        app.proceed(ctx, then);
+    }
 }
 
 fn non_empty(s: &str) -> Option<PathBuf> {

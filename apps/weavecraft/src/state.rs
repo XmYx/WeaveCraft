@@ -76,6 +76,23 @@ pub enum Dialog {
     Render,
     Package,
     Models,
+    /// Where to save a document that has no file yet, or a copy of one that has.
+    SaveAs,
+    /// The document has unsaved changes and something is about to replace it or close the window.
+    Unsaved,
+}
+
+/// What waits for the answer to "save your changes?".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pending {
+    /// Close the window.
+    Close,
+    /// A new, empty document.
+    New,
+    /// A new document from this template.
+    Template(String),
+    /// Open this file.
+    Open(PathBuf),
 }
 
 /// The render window's fields and job.
@@ -97,6 +114,12 @@ impl Default for RenderUi {
 #[derive(Default)]
 pub struct UiState {
     pub dialog: Dialog,
+    /// The Save As window's path field.
+    pub save_path: String,
+    /// What goes ahead once the unsaved-changes question is answered.
+    pub pending: Option<Pending>,
+    /// The user has answered the question for closing: the window may close.
+    pub close_confirmed: bool,
     pub open_path: String,
     pub package_path: String,
     pub render: RenderUi,
@@ -116,6 +139,28 @@ pub struct UiState {
     /// The running model download, and the flag that cancels it.
     pub models_job: Option<Job<Vec<&'static str>>>,
     pub models_cancel: Arc<AtomicBool>,
+    /// Command Search and the node search.
+    pub palette: crate::palette::Palette,
+    /// The shortcut list is up.
+    pub shortcuts_open: bool,
+    /// How the output picture is shown.
+    pub view: crate::view_options::ViewOptions,
+    /// The Timeline pane: what the run has done so far, and how it is shown.
+    pub timeline: crate::timeline::TimelineUi,
+    /// The Track page: the picked track, the hidden layers and the footage view.
+    pub track: crate::footage::TrackUi,
+    /// The Perform panel and the control-app view.
+    pub perform: crate::perform::PerformUi,
+    /// The Learn panel.
+    pub learn: crate::learn::LearnUi,
+    /// Watchpoints on wires.
+    pub debug: crate::debugger::DebugUi,
+    /// The output picture's own window.
+    pub output_window: crate::output_window::OutputWindowUi,
+    /// The Curve Editor.
+    pub curve: crate::curve_editor::CurveUi,
+    /// A panel a panel body asked to bring up; shown before the dock draws next.
+    pub pending_pane: Option<crate::dock::Pane>,
 }
 
 impl UiState {

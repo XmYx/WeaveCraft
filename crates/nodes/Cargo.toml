@@ -22,6 +22,12 @@ weavecraft-splat-gpu = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+craft-image-codecs = { workspace = true }
+craft-media = { workspace = true }
+craft-video = { workspace = true }
+craft-raw = { workspace = true }
+craft-develop = { workspace = true }
 
 [dev-dependencies]
+craft-png = { workspace = true }
 weavecraft-ai = { workspace = true, features = ["fake"] }
