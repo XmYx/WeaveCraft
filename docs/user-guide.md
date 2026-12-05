@@ -211,6 +211,9 @@ shortcut editor, and the interface is in English only.
 
 ## The Live workspace
 
+![The Live workspace: the Audio-Reactive Visuals template playing, with the Browser, the Graph, the Output and the Timeline](images/weavecraft-live-dark.png)
+
+
 The engine's home: patch, play and perform.
 
 ### Graph
@@ -293,6 +296,9 @@ panels). It does nothing yet.
 Audio and cameras for the show; see [Live input devices](#live-input-devices).
 
 ## The Spectral workspace
+
+![The Spectral workspace: the Spectral Clean-up template playing into the Spectrogram](images/weavecraft-spectral-dark.png)
+
 
 Spectrograms, note objects, stems, edit modules and loudness. The workspace works on two pieces of
 sound:
@@ -414,6 +420,9 @@ model, and none is in this build, so it always reports that.
 
 ## The Track workspace
 
+![The Track workspace: the Camera Solve template, its tracks and the solved grid over the Footage](images/weavecraft-track-dark.png)
+
+
 Point, plane and mesh tracking, mattes, and camera solving, as nodes in the graph. The workspace's
 pane shows what the graph makes.
 
@@ -457,6 +466,9 @@ COLMAP text model.
 
 ## The Foley workspace
 
+![The Foley workspace: the Bouncing Ball template playing](images/weavecraft-foley-dark.png)
+
+
 Procedural and physically modelled sound.
 
 ### Sound Models
@@ -489,6 +501,9 @@ Limits: four models (impact, footsteps, wind, rain) and two physics sources; the
 object editors are not built.
 
 ## The Splat workspace
+
+![The Splat workspace: the sample scene in the Splat View, with the Selection panel](images/weavecraft-splat-light.png)
+
 
 Gaussian splat scenes: view, select, edit, measure, place and export, and train splats from
 photos.
@@ -736,6 +751,9 @@ View.
 **AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
 
 ## AI
+
+![AI nodes added to the visuals template, with the Models Needed window asking before anything downloads](images/weavecraft-ai-light.png)
+
 
 WeaveCraft runs AI models on your own machine. It ships no model weights: each model downloads
 only when you ask, after you agree to it. In the app every AI feature is called "AI …".
