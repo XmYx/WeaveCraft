@@ -112,6 +112,14 @@ suite and are checked there.
 | Footage File, Open Footage | Brings a movie or a picture sequence into the Track workspace's graph | Generic words |
 | Movie File | The node that plays a QuickTime or MP4 movie as a texture | Generic words |
 | Save Splats, Open in Splat View | Keep the Capture panel's trained splats as a file or as the viewer's scene | Generic words |
+| Photos or movie | The Capture panel's field for a photo folder or a movie file | Generic words |
+| Play Recording, Play Selection, Play Preview, Play Clip, Play Edit, Play Mix, Play (a stem) | Spectral workspace playback buttons | Generic words |
+| Compare with original | Switches between a clip and its rendered edit while it plays | Generic words |
+| Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
+| MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
+| MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
+| Link to MIDI controller, Unlink | A parameter's menu entries that learn a hardware knob or fader, or remove the link | Open protocol name; generic words |
+| Send time code | The MIDI Out setting that sends MIDI time code quarter frames | Generic technical words |
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |

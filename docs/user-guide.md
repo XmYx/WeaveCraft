@@ -628,10 +628,9 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 [The command line](#the-command-line)), and `weavecraft-cli track <frames-dir> --out <dir>` to
 track and solve a folder of frames into a COLMAP model.
 
-Limits: the app has no node that reads a video file or an image sequence, so in the app you track
-the graph's own pictures or a camera through **Live Camera In**. To solve a recorded shot, use
-`weavecraft-cli track <frames-dir> --out <dir>`. There is no export to 3D packages beyond the
-COLMAP text model.
+Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
+movie; other movie codecs are named in the status bar and not opened. There is no export to 3D
+packages beyond the COLMAP text model.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -729,8 +728,10 @@ the scene to keep them.
 
 ### Capture
 
-Photos or video frames to trained splats. Type a **Photo folder**; tick **Frames from a video**
-for frames from one moving camera. Choose **Pose quality** (**Fast**, **Balanced**,
+Photos or a video to trained splats. In **Photos or movie** type a folder of photos or frames, or
+a movie file (ProRes or Motion JPEG; up to 300 of its frames are used, spread over its length).
+Tick **Frames from a video** for a folder of frames from one moving camera; a movie file counts
+as that without the tick. Choose **Pose quality** (**Fast**, **Balanced**,
 **Accurate**), **Iterations**, **Background** (**Black**, **White**, **Learned**, **Sky**),
 **Even out exposure between photos**, **Remove lens vignetting**, **Densify** (**Clone and
 split** or **Relocate**) and the **Splat budget** (it can change while training). **Pose and
@@ -738,15 +739,16 @@ train** finds features, matches the photos and solves the cameras, leaves out bl
 photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
 control it; the preview turns when dragged and shows the loss and the splat count.
 
-**Save Splats** writes the splats trained so far to the file named in **Save splats to** (the
-photo folder's `splats.ply` unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file
+**Save Splats** writes the splats trained so far to the file named in **Save splats to** (`splats.ply` in the photo folder, or beside the movie, unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file
 name, written whole or not at all. **Open in Splat View** makes them the Splat View's scene, to
 edit, measure and export there. Both work while training still runs (they take the splats as they
 are then) and after it. The saved splats are upright, centred and scaled as the preview shows them,
 with one colour per splat (no view-dependent colour).
 
-Limits: a folder of frames is read, not a movie file. `weavecraft-cli splat-train --out <file>`
-saves the same way.
+`weavecraft-cli splat-train <folder or movie> --out <file>` trains and saves the same way.
+
+Limits: movies in other codecs than ProRes and Motion JPEG are not read (export frames to a
+folder instead).
 
 ### 4D splat clips
 
@@ -839,7 +841,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
 | Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
-| Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen |
+| Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
@@ -1236,7 +1238,7 @@ standard output.
 | `queue <file.weave>… --dir D …` | The run queue (see [Run queue](#run-queue)) |
 | `--no-network` | All network access off (see [Turning the network off](#turning-the-network-off)) |
 | `splat4d info\|render\|edit\|simplify\|mix …` | 4D splat clips |
-| `splat-train <folder> …` | Pose photos and train splats |
+| `splat-train <folder or movie> …` | Pose photos, or frames of a movie, and train splats |
 | `mcp --automation-read-root R --automation-write-root W [file.weave]` | The MCP server (see [The MCP server](#the-mcp-server)) |
 
 ### Documents
@@ -1509,16 +1511,19 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 - Dialogs take typed paths; there is no file browser.
 - Panel arrangements are not saved between launches. There is no shortcut editor, and the
   interface is in English only.
-- The **Perform** pane is empty. There are no mapped or full-screen outputs and no clip timeline;
+- The **Perform** pane has horizontal faders only. There are no mapped outputs and no clip timeline;
   the Timeline does not seek. The node editor selects one node at a time and cannot rename a node.
 
 **Engine and nodes**
 
 - Texture, geometry and the Splat View draw on the processor; there is no shader node.
 - The Movie File node reads ProRes and Motion JPEG in QuickTime and MP4 files; H.264, HEVC and
-  other codecs, and camera raw files, are not read. Movie pictures are taken as video-range
-  BT.709 (or the matrix the frame names) with the sRGB curve, not colour-managed. No node reads a
-  splat file into the graph.
+  other codecs are not read. Movie pictures are taken as video-range BT.709 (or the matrix the
+  frame names) with the sRGB curve, not colour-managed.
+- Camera raw frames are developed plainly: demosaiced, balanced to the camera's recorded white
+  and put through its colour matrix, with no tone curve, lens correction or noise reduction, and
+  slowly (a frame is developed when the playhead reaches it). A picture larger than a texture
+  (4096 a side) is reduced. No node reads a splat file into the graph.
 
 **Live input**
 
@@ -1542,8 +1547,8 @@ What 0.1.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Track**
 
-- In the app, tracking works on the graph's own pictures or a live camera; a recorded shot is
-  solved only by `weavecraft-cli track <frames-dir>`. Export is the COLMAP text model only.
+- Footage files are picture sequences (camera raw included) and ProRes or Motion JPEG movies;
+  other movie codecs are not opened. Export is the COLMAP text model only.
 
 **Foley**
 
