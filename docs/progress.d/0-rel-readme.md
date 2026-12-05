@@ -1,0 +1,1 @@
+- 2026-12-05: README for 0.1.0: what WeaveCraft is, install, what works now with the parity numbers, the screenshots, getting started, the command line and agents, building, and the documents.
