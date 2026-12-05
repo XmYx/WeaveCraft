@@ -107,6 +107,11 @@ suite and are checked there.
 | Follow Playhead, Show Less Time, Show More Time | Timeline view switches | Generic words |
 | Track Numbers, Track Trails, Track Layers, Fit Footage | Footage view switches | Generic words |
 | Panels | The View menu's list of panes to show or close | Generic |
+| Save As | Writes the document to a file you name, which becomes its file | Generic |
+| Unsaved Changes (Save Changes, Discard Changes, Keep Editing) | The question asked before unsaved work would be lost | Generic words |
+| Footage File, Open Footage | Brings a movie or a picture sequence into the Track workspace's graph | Generic words |
+| Movie File | The node that plays a QuickTime or MP4 movie as a texture | Generic words |
+| Save Splats, Open in Splat View | Keep the Capture panel's trained splats as a file or as the viewer's scene | Generic words |
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
