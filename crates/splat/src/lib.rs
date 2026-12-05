@@ -14,6 +14,7 @@ pub mod edit;
 pub mod math;
 pub mod measure;
 pub mod scene;
+pub mod still;
 pub mod view;
 pub mod voxel;
 pub mod web;

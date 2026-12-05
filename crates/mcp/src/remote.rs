@@ -4,8 +4,9 @@
 //! - `GET /` describes every node parameter and dashboard macro as an OSCQuery-style tree
 //!   (`FULL_PATH`, `CONTENTS`, `TYPE`, `VALUE`, `RANGE`, `ACCESS`, `DESCRIPTION`); `GET /node/3`
 //!   or `GET /node/3/freq` gives one branch, and `GET /?HOST_INFO` names the OSC port.
-//! - OSC `/node/<id>/<key> <number>` sets a parameter and `/macro/<name> <number>` moves a macro,
-//!   each one command, so a control surface can play the graph.
+//! - OSC `/node/<id>/<key> <number>` sets a parameter, `/macro/<name> <number>` moves a macro and
+//!   `/channel/<name> <number> [<seconds>]` sets a named channel (gliding over the seconds), each
+//!   one command, so a control surface can play the graph.
 //! - `POST /command` applies one engine command (the JSON `weavecraft-cli run` reads), `POST
 //!   /tool/<name>` runs one MCP tool with a JSON body of arguments (for example `render`, to a
 //!   clip length inside the write folder), and `POST /mcp` takes one JSON-RPC message.
@@ -143,9 +144,15 @@ pub fn tree(doc: &Document) -> Value {
     for m in &doc.extras.macros {
         macros.insert(m.name.clone(), json!({"FULL_PATH": format!("/macro/{}", m.name), "TYPE": "f", "VALUE": [m.value], "RANGE": [{"MIN": 0.0, "MAX": 1.0}], "ACCESS": 3, "DESCRIPTION": m.name}));
     }
+    let mut channels = Map::new();
+    for c in &doc.extras.channels {
+        channels
+            .insert(c.name.clone(), json!({"FULL_PATH": format!("/channel/{}", c.name), "TYPE": "f", "VALUE": [c.value], "ACCESS": 3, "DESCRIPTION": c.name}));
+    }
     json!({"FULL_PATH": "/", "ACCESS": 0, "DESCRIPTION": doc.title, "CONTENTS": {
         "node": {"FULL_PATH": "/node", "ACCESS": 0, "CONTENTS": nodes},
         "macro": {"FULL_PATH": "/macro", "ACCESS": 0, "CONTENTS": macros},
+        "channel": {"FULL_PATH": "/channel", "ACCESS": 0, "CONTENTS": channels},
     }})
 }
 
@@ -168,7 +175,16 @@ pub fn osc_command(m: &osc::Message) -> Result<Command, String> {
             Ok(Command::SetParam { id: NodeId(id), key: (*key).to_string(), value: Some(v) })
         }
         ["macro", name] => Ok(Command::SetMacroValue { name: (*name).to_string(), value: v }),
-        _ => Err(format!("{}: not a parameter or macro address", m.addr)),
+        // `/channel/<name> <value> [<seconds to glide>]`
+        ["channel", name] => {
+            let seconds = match m.args.get(1) {
+                Some(osc::Arg::Float(f)) => f64::from(*f),
+                Some(osc::Arg::Int(i)) => f64::from(*i),
+                _ => 0.0,
+            };
+            Ok(Command::SetChannel { name: (*name).to_string(), value: v, seconds })
+        }
+        _ => Err(format!("{}: not a parameter, macro or channel address", m.addr)),
     }
 }
 
@@ -330,6 +346,11 @@ mod tests {
         assert_eq!(handle(&mut s, &get("/node/999"), None).status, 404);
         assert_eq!(handle(&mut s, &post("/tool/no_such_tool", ""), None).status, 404);
         assert!(osc_command(&osc::Message::new("/elsewhere", vec![osc::Arg::Int(1)])).is_err());
+        // a named channel set over OSC, gliding over two seconds, shows in the tree
+        let cmd = osc_command(&osc::Message::new("/channel/Energy", vec![osc::Arg::Float(0.75), osc::Arg::Int(2)])).unwrap();
+        assert!(matches!(&cmd, Command::SetChannel { name, seconds, .. } if name == "Energy" && *seconds == 2.0));
+        s.tools().session.apply(cmd).unwrap();
+        assert_eq!(tree(s.tools().session.document())["CONTENTS"]["channel"]["CONTENTS"]["Energy"]["VALUE"][0], 0.75);
     }
 
     #[test]

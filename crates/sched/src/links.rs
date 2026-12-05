@@ -22,6 +22,8 @@ pub(crate) enum Source {
     /// A control output: (slot, port).
     Node(usize, usize),
     Expr(Program),
+    /// A named channel of the document.
+    Channel(String),
     /// A source that cannot run (its node is gone, its expression is wrong): the parameter keeps
     /// its own value.
     Off,
@@ -41,7 +43,11 @@ pub(crate) struct LinkRun {
 
 /// Compiles a link's source; `slot_of` finds the slot of a node. The error says why a source
 /// cannot run.
-pub(crate) fn compile(source: &LinkSource, slot_of: impl Fn(weavecraft_graph::NodeId) -> Option<usize>) -> Result<Source, String> {
+pub(crate) fn compile(
+    source: &LinkSource,
+    slot_of: impl Fn(weavecraft_graph::NodeId) -> Option<usize>,
+    has_channel: impl Fn(&str) -> bool,
+) -> Result<Source, String> {
     Ok(match source {
         LinkSource::Lfo { wave, rate } => Source::Lfo(*wave, *rate),
         LinkSource::Beat { wave, cycles } => Source::Beat(*wave, *cycles),
@@ -55,6 +61,8 @@ pub(crate) fn compile(source: &LinkSource, slot_of: impl Fn(weavecraft_graph::No
             Ok(p) => Source::Expr(p),
             Err(e) => return Err(format!("a link's expression does not work: {e}")),
         },
+        LinkSource::Channel { channel } if has_channel(channel) => Source::Channel(channel.clone()),
+        LinkSource::Channel { channel } => return Err(format!("a link reads channel `{channel}`, which the document does not have")),
     })
 }
 
@@ -64,7 +72,7 @@ fn beat(cx: &Cx) -> f64 {
 
 impl LinkRun {
     /// The parameter's value at this tick: `level` is the output level (0..1) and `node` the
-    /// value of a node source's output, if it has one yet.
+    /// value of a node source's output (or a channel's value), if it has one yet.
     pub(crate) fn value(&self, cx: &Cx, level: f64, node: Option<f64>) -> f64 {
         let s = match &self.source {
             Source::Lfo(w, rate) => Some(w.at(cx.time * rate)),
@@ -74,7 +82,7 @@ impl LinkRun {
                 Some((-5.0 * since / decay.max(1.0e-6)).exp())
             }
             Source::Level => Some(level),
-            Source::Node(..) => node,
+            Source::Node(..) | Source::Channel(_) => node,
             Source::Expr(p) => Some(p.eval(&[cx.time, beat(cx), cx.bpm, level, self.base])),
             Source::Off => None,
         };

@@ -67,6 +67,7 @@ pub mod trackerr;
 pub mod value;
 mod vis;
 mod voice;
+pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
 pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
@@ -397,6 +398,7 @@ pub fn registry() -> &'static [NodeDef] {
         foley::defs(&mut v);
         live::defs(&mut v);
         net::defs(&mut v);
+        websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);
         records::defs(&mut v);

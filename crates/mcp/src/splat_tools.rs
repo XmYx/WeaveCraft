@@ -17,6 +17,8 @@ pub struct SplatState {
 
 /// The largest picture `splat_render` makes, per side.
 const MAX_SIDE: u64 = 2048;
+/// The most frames one `splat_render` call writes.
+const MAX_FRAMES: usize = 10_000;
 
 fn ok(v: Value) -> Value {
     text_result(v.to_string(), false)
@@ -164,7 +166,14 @@ pub fn list() -> Vec<Value> {
                     "fov_deg": n("Vertical field of view"),
                     "sh_degree": n("Highest spherical-harmonic band, 0 to 3"),
                     "tone": string("linear, reinhard or filmic"),
-                    "exposure": n("Stops")
+                    "exposure": n("Stops"),
+                    "projection": string("perspective (default) or equirect: a 360° picture from the view's target, width × width/2"),
+                    "aperture": n("Lens radius in scene units for depth of field; 0 keeps everything sharp"),
+                    "focus": n("Distance from the eye that stays sharp; default the view's target"),
+                    "shutter_deg": n("Degrees the orbit turns while the shutter is open, for motion blur"),
+                    "samples": n("Lens and shutter samples averaged, default 32, at most 256"),
+                    "frames": n("Render a numbered image sequence of this many frames (name_0001.png, …)"),
+                    "turn_deg": n("Degrees the orbit turns over the frame range")
                 }),
                 &["png"],
             ),
@@ -436,17 +445,51 @@ fn render(s: &mut SplatState, args: &Value) -> Value {
     if let Some(v) = num("distance") {
         view.distance = v as f32;
     }
-    let img = weavecraft_splat::render(scene, &settings, &view, w, h, [1.0, 0.7, 0.2]);
-    let mut bytes = Vec::new();
-    if let Err(e) = craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()) {
-        return err(e);
-    }
+    let equirect = match args.get("projection").and_then(Value::as_str).unwrap_or("perspective") {
+        "perspective" => false,
+        "equirect" => true,
+        _ => return err("projection is perspective or equirect"),
+    };
+    let lens = weavecraft_splat::still::Lens {
+        aperture: num("aperture").unwrap_or(0.0).max(0.0) as f32,
+        focus: num("focus").unwrap_or(0.0) as f32,
+        shutter_orbit: num("shutter_deg").unwrap_or(0.0).clamp(-360.0, 360.0).to_radians() as f32,
+        samples: num("samples").map_or(32, |v| v.clamp(1.0, f64::from(weavecraft_splat::still::MAX_SAMPLES)) as u32),
+    };
+    let frames = num("frames").map_or(1, |v| v.clamp(1.0, MAX_FRAMES as f64) as usize);
+    let turn = num("turn_deg").unwrap_or(0.0).clamp(-3600.0, 3600.0).to_radians() as f32;
     let path = Path::new(png);
-    if let Err(e) = craft_atomic::atomic_write(path, &bytes) {
-        return err(format!("{}: {e}", path.display()));
+    let mut written = Vec::new();
+    let mut mean = [0.0f32; 4];
+    let (mut ow, mut oh) = (w, h);
+    for f in 0..frames {
+        let mut v = view;
+        v.orbit += turn * f as f32 / frames as f32;
+        let img = if equirect {
+            // from the middle of the framed view; the width sets the size
+            weavecraft_splat::still::render_equirect(scene, &settings, v.target, w)
+        } else {
+            weavecraft_splat::still::render_lens(scene, &settings, &v, w, h, &lens)
+        };
+        let mut bytes = Vec::new();
+        if let Err(e) = craft_png::write_8bit(&mut bytes, img.width, img.height, craft_png::Layout::Rgba, &img.to_rgba8()) {
+            return err(e);
+        }
+        // a frame range is a numbered image sequence: name_0001.png, name_0002.png, …
+        let file = if frames == 1 {
+            path.to_path_buf()
+        } else {
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "frame".into());
+            path.with_file_name(format!("{stem}_{:04}.png", f + 1))
+        };
+        if let Err(e) = craft_atomic::atomic_write(&file, &bytes) {
+            return err(format!("{}: {e}", file.display()));
+        }
+        written.push(file.display().to_string());
+        mean = img.mean();
+        (ow, oh) = (img.width, img.height);
     }
-    let mean = img.mean();
-    ok(json!({"png": png, "width": img.width, "height": img.height, "mean_rgb": &mean[..3]}))
+    ok(json!({"png": png, "files": written, "width": ow, "height": oh, "mean_rgb": &mean[..3]}))
 }
 
 #[cfg(test)]
@@ -555,6 +598,25 @@ mod tests {
         assert!(!failed(&r), "{r}");
         assert!(std::fs::metadata(&png).unwrap().len() > 100);
         std::fs::remove_file(&png).unwrap();
+        // a 360° picture is twice as wide as it is high
+        let r = call(&mut s, "splat_render", &json!({"png": png.display().to_string(), "width": 64, "projection": "equirect"})).unwrap();
+        assert!(!failed(&r), "{r}");
+        let v: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!((v["width"].as_u64(), v["height"].as_u64()), (Some(64), Some(32)));
+        // a frame range with depth of field writes a numbered sequence
+        let seq = std::env::temp_dir().join(format!("weavecraft-mcp-seq-{}", std::process::id()));
+        std::fs::create_dir_all(&seq).unwrap();
+        let first = seq.join("turn.png");
+        let args = json!({"png": first.display().to_string(), "width": 32, "height": 24, "frames": 3, "turn_deg": 90, "aperture": 0.05, "samples": 4});
+        let r = call(&mut s, "splat_render", &args).unwrap();
+        assert!(!failed(&r), "{r}");
+        for k in 1..=3 {
+            assert!(seq.join(format!("turn_{k:04}.png")).exists());
+        }
+        let _ = std::fs::remove_dir_all(&seq);
+        let _ = std::fs::remove_file(&png);
+        let r = call(&mut s, "splat_render", &json!({"png": png.display().to_string(), "projection": "fisheye"})).unwrap();
+        assert!(failed(&r));
         for (tool, args) in [
             ("splat_select", json!({"object": 9, "shape": {"kind": "all"}})),
             ("splat_select", json!({"object": 0, "shape": {"kind": "blob"}})),

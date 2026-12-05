@@ -30,6 +30,52 @@ pub const MAX_LINKS: usize = 1024;
 pub const MAX_LINK_EXPR: usize = 2048;
 /// Controls on the Perform panel.
 pub const MAX_PERFORM: usize = 64;
+/// Named parameter channels.
+pub const MAX_CHANNELS: usize = 256;
+/// Channel presets.
+pub const MAX_CHANNEL_PRESETS: usize = 64;
+/// The longest glide between channel values, in seconds.
+pub const MAX_GLIDE: f64 = 600.0;
+
+/// A named value the whole document shares: parameters link to it by name, OSC sets it by name,
+/// and a new value glides from the old one over `glide` seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Channel {
+    pub name: String,
+    /// The value it is gliding to (or holds).
+    pub value: f64,
+    /// The value it glides from.
+    #[serde(default)]
+    pub from: f64,
+    /// Seconds the glide takes; 0 jumps.
+    #[serde(default)]
+    pub glide: f64,
+}
+
+impl Channel {
+    /// The value `since` seconds after the glide began.
+    pub fn at(&self, since: f64) -> f64 {
+        if self.glide.is_nan() || self.glide <= 0.0 || !since.is_finite() || since >= self.glide {
+            return self.value;
+        }
+        let t = (since / self.glide).clamp(0.0, 1.0);
+        self.from + (self.value - self.from) * t
+    }
+}
+
+/// One channel's value in a preset.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelValue {
+    pub name: String,
+    pub value: f64,
+}
+
+/// The values of every channel, saved under a name to recall with a timed transition.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelPreset {
+    pub name: String,
+    pub values: Vec<ChannelValue>,
+}
 
 fn unit(v: f64) -> f64 {
     if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
@@ -182,6 +228,8 @@ pub enum LinkSource {
     Node { node: NodeId, port: u16 },
     /// An expression over `t`, `beat`, `bpm`, `level` and the parameter's own value `base`.
     Expr { expr: String },
+    /// A named channel of the document ([`Channel`]).
+    Channel { channel: String },
 }
 
 /// A parameter that follows a source while the graph runs. The parameter's own value is the
@@ -217,6 +265,7 @@ impl Link {
                 *decay = pos(*decay, 0.001, 60.0);
             }
             LinkSource::Expr { expr } => *expr = expr.chars().filter(|c| !c.is_control()).take(MAX_LINK_EXPR).collect(),
+            LinkSource::Channel { channel } => *channel = clean_name(channel),
             LinkSource::Level | LinkSource::Node { .. } => {}
         }
         self
@@ -370,6 +419,11 @@ pub struct Extras {
     /// The document opens as a control app: only its Perform controls and its output.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub app_mode: bool,
+    /// Named parameter channels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<Channel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channel_presets: Vec<ChannelPreset>,
 }
 
 impl Extras {
@@ -477,7 +531,32 @@ impl Extras {
             }
         }
         self.perform = controls;
+        // One channel per name: the first one stays.
+        let glide = |g: f64| if g.is_finite() { g.clamp(0.0, MAX_GLIDE) } else { 0.0 };
+        let mut channels: Vec<Channel> = Vec::new();
+        for c in std::mem::take(&mut self.channels).into_iter().take(MAX_CHANNELS * 4) {
+            let c = Channel { name: clean_name(&c.name), value: num(c.value), from: num(c.from), glide: glide(c.glide) };
+            if !c.name.is_empty() && !channels.iter().any(|k| k.name == c.name) && channels.len() < MAX_CHANNELS {
+                channels.push(c);
+            }
+        }
+        self.channels = channels;
+        self.channel_presets.truncate(MAX_CHANNEL_PRESETS);
+        for p in &mut self.channel_presets {
+            p.name = clean_name(&p.name);
+            p.values.truncate(MAX_CHANNELS);
+            for v in &mut p.values {
+                v.name = clean_name(&v.name);
+                v.value = num(v.value);
+            }
+            p.values.retain(|v| !v.name.is_empty());
+        }
+        self.channel_presets.retain(|p| !p.name.is_empty());
         self
+    }
+
+    pub fn channel(&self, name: &str) -> Option<&Channel> {
+        self.channels.iter().find(|c| c.name == name)
     }
 
     /// The link on a node's parameter, if any.
@@ -489,6 +568,26 @@ impl Extras {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channels_glide_and_hostile_ones_are_held() {
+        let c = Channel { name: "Energy".into(), value: 1.0, from: 0.0, glide: 2.0 };
+        assert!((c.at(1.0) - 0.5).abs() < 1e-12);
+        assert_eq!(c.at(5.0), 1.0);
+        assert_eq!(c.at(f64::NAN), 1.0);
+        let x = Extras {
+            channels: vec![
+                Channel { name: "a\u{1}".into(), value: f64::NAN, from: 1e300, glide: -4.0 },
+                Channel { name: "a".into(), value: 2.0, from: 0.0, glide: 0.0 },
+                Channel { name: "".into(), value: 1.0, from: 0.0, glide: 1e9 },
+            ],
+            ..Extras::default()
+        }
+        .sanitized();
+        assert_eq!(x.channels.len(), 1, "one per name, none unnamed");
+        let a = x.channel("a").unwrap();
+        assert!(a.value == 0.0 && a.from <= 1.0e12 && a.glide == 0.0);
+    }
 
     #[test]
     fn hostile_device_settings_are_held_and_one_camera_per_source_is_kept() {

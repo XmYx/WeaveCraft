@@ -204,6 +204,8 @@ pub struct Runner {
     video: Vec<Value>,
     /// The output level parameter links read (0..1), smoothed over the blocks.
     level: f64,
+    /// The document's named channels and the time each one's glide began.
+    channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -261,6 +263,7 @@ impl Runner {
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
             level: 0.0,
+            channels: BTreeMap::new(),
         };
         r.update(doc);
         r
@@ -328,6 +331,17 @@ impl Runner {
                 links: Vec::new(),
             });
         }
+        // A channel whose value changed starts its glide now; the others keep gliding.
+        let now = self.time();
+        let mut channels = BTreeMap::new();
+        for c in &doc.extras.channels {
+            let began = match self.channels.get(&c.name) {
+                Some((old, began)) if old == c => *began,
+                _ => now,
+            };
+            channels.insert(c.name.clone(), (c.clone(), began));
+        }
+        self.channels = channels;
         self.link(doc);
         self.wire(doc);
         self.plan();
@@ -348,7 +362,8 @@ impl Runner {
             let Some((param, pdef)) = def.params.iter().enumerate().find(|(_, p)| p.key == l.key) else { continue };
             let base = slot.params.get(param).copied().unwrap_or(pdef.default);
             let index = &self.index;
-            let source = match links::compile(&l.source, |n| index.get(&n).copied()) {
+            let channels = &self.channels;
+            let source = match links::compile(&l.source, |n| index.get(&n).copied(), |c| channels.contains_key(c)) {
                 Ok(s) => s,
                 Err(text) => {
                     self.problems.insert(l.node, Problem { error: false, text });
@@ -366,8 +381,9 @@ impl Runner {
         let n = self.slots.get(k).map_or(0, |s| s.links.len());
         for li in 0..n {
             let Some(l) = self.slots.get(k).and_then(|s| s.links.get(li)) else { continue };
-            let node = match l.source {
-                links::Source::Node(s, p) => self.slots.get(s).and_then(|s| s.outputs.get(p)).and_then(Value::control),
+            let node = match &l.source {
+                links::Source::Node(s, p) => self.slots.get(*s).and_then(|s| s.outputs.get(*p)).and_then(Value::control),
+                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| c.at(cx.time - began)),
                 _ => None,
             };
             let (param, v) = (l.param, l.value(cx, self.level, node));
@@ -1121,6 +1137,35 @@ mod tests {
         let mut r = Runner::new(&d, 128);
         r.run_for(0.5);
         assert!(r.param(v, "value").unwrap() > 5.0, "a loud output lifts the value");
+    }
+
+    #[test]
+    fn a_channel_link_glides_to_a_new_value_and_other_edits_do_not_restart_it() {
+        use weavecraft_graph::{Channel, LinkSource};
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0 }];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        assert!((r.param(v, "value").unwrap() - 0.8).abs() < 1e-9);
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0 }];
+        r.update(&d);
+        r.run_for(0.5);
+        let mid = r.param(v, "value").unwrap();
+        assert!(mid > 0.3 && mid < 0.5, "half way through the glide: {mid}");
+        // an edit elsewhere recompiles the graph; the glide carries on from where it was
+        d.title = "edited".into();
+        r.update(&d);
+        r.run_for(0.25);
+        let later = r.param(v, "value").unwrap();
+        assert!(later < mid - 0.1, "{later} after {mid}");
+        r.run_for(0.5);
+        assert!(r.param(v, "value").unwrap().abs() < 1e-9);
+        // a link to a channel the document lacks marks its node and leaves the value alone
+        d.extras.channels.clear();
+        r.update(&d);
+        assert!(r.problems().contains_key(&v));
     }
 
     #[test]
