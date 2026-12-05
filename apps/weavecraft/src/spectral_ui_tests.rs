@@ -3,7 +3,7 @@
 
 use egui::{Key, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use weavecraft_core::Workspace;
 
 use crate::Cli;
@@ -82,4 +82,72 @@ fn stems_separate_and_mute() {
     let mix = h.state().clip.mix();
     let full = h.state().clip.stems.as_ref().map(|s| s.mix(&[], &[])).unwrap();
     assert_ne!(mix, full, "muting a stem changes the mix");
+}
+
+/// A device name no machine has, so these tests never make a sound and always see the refusal.
+const NO_DEVICE: &str = "weavecraft-no-such-device-for-tests";
+
+#[test]
+fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() {
+    use weavecraft_nodes::analysis::select::Selection;
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = harness();
+    h.state_mut().spectral.playback.device = Some(NO_DEVICE.into());
+    h.state_mut().clip.playback.device = Some(NO_DEVICE.into());
+    let tone: Vec<f32> = (0..96_000).map(|k| 0.4 * (std::f32::consts::TAU * 330.0 * k as f32 / 48_000.0).sin()).collect();
+    h.state_mut().spectral.load(tone, 48_000);
+    h.state_mut().spectral.select(Selection::new(0.2, 1.4, 0.0, 24_000.0));
+    h.run();
+    // Space on the focused Play button plays; with no device it says why and nothing plays
+    h.get_by_label("Play Selection").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    assert!(h.state().status.starts_with("Could not play"), "{}", h.state().status);
+    assert!(h.state().spectral.playback.playing().is_none());
+    assert_eq!(h.get_by_label("Play Selection").accesskit_node().toggled(), Some(egui::accesskit::Toggled::False), "not playing reads as not playing");
+    assert!(h.query_all_by_label("Play Recording").next().is_some());
+    // an empty path is refused with a message; a typed one is written
+    h.get_by_label("Export Selection").click();
+    h.run();
+    assert!(h.state().status.starts_with("Not exported"), "{}", h.state().status);
+    h.state_mut().spectral.export_path = dir.join("selection.wav").display().to_string();
+    h.get_by_label("Export Selection").click();
+    h.run();
+    assert!(dir.join("selection.wav").exists(), "{}", h.state().status);
+    // the Modules pane: its controls keep their names, the new ones have their own
+    h.get_by_label("Modules").click();
+    h.run();
+    for control in ["Bypass", "Listen to removed", "Loop", "Apply", "Play Preview", "Result file", "Export Result"] {
+        let _ = h.get_by_label(control);
+    }
+    h.state_mut().spectral.mods.choose("gain");
+    h.state_mut().spectral.mods.values.insert("gain".into(), -12.0);
+    h.state_mut().spectral.result_path = dir.join("result").display().to_string();
+    h.get_by_label("Export Result").click();
+    h.run();
+    assert!(dir.join("result.wav").exists(), "{}", h.state().status);
+    h.get_by_label("Play Preview").click();
+    h.run();
+    assert!(h.state().status.starts_with("Could not play"), "{}", h.state().status);
+    // the clip panes: the mix and each stem by its own name
+    h.get_by_label("Layers").click();
+    h.run();
+    h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
+    h.run();
+    h.query_all_by_label("Separate").next().expect("the separate button").click();
+    settle(&mut h);
+    let _ = h.get_by_label("Play Mix");
+    h.get_by_label("Play Vocals").click();
+    h.run();
+    assert!(h.state().clip.message.starts_with("Could not play"), "{}", h.state().clip.message);
+    h.state_mut().clip.stems_dir = dir.join("stems").display().to_string();
+    // by keyboard: the pointer still rests on Play Vocals, whose tooltip may cover this row
+    h.get_by_label("Export Stems").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    assert!(dir.join("stems/vocals.wav").exists(), "{}", h.state().clip.message);
+    let _ = std::fs::remove_dir_all(dir);
 }

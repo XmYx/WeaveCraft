@@ -4,6 +4,7 @@
 //! `weavecraft_nodes::analysis`; this holds the state and builds the picture.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 use weavecraft_graph::NodeId;
@@ -34,6 +35,165 @@ struct PictureKey {
 
 /// The most edits that can be taken back.
 const MAX_HISTORY: usize = 6;
+
+/// What a Spectral pane plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// The whole recording (Spectrogram).
+    Recording,
+    /// The recording's selection as it is (Spectrogram).
+    Selection,
+    /// The module preview: the result, the selection as it was (Bypass) or what the module
+    /// removes (Listen to removed), as the Modules pane is set.
+    Preview,
+    /// The clip as opened (Notes).
+    Clip,
+    /// The clip with its rendered note edits, or the original when comparing (Notes).
+    Edit,
+    /// The stems' mix with mute and solo (Layers).
+    Mix,
+    /// One stem alone (Layers).
+    Stem(usize),
+}
+
+/// A pane's playback: at most one sound at a time, on its own output stream (see
+/// `weavecraft_rt_io::Player`). The position is on the pane's timeline: the played buffer starts
+/// at `origin` seconds.
+#[derive(Default)]
+pub struct Playback {
+    player: Option<weavecraft_rt_io::Player>,
+    what: Option<Sound>,
+    origin: f64,
+    /// What the sound was made from, so a change to it plays the new sound from the same place.
+    key: String,
+    /// The output device by id or name; `None` is the system default.
+    pub device: Option<String>,
+}
+
+impl Playback {
+    /// Plays mono `samples` at `sample_rate` from `from` seconds into them, once or looped, in
+    /// place of whatever this playback played. The error says why nothing plays.
+    pub fn play(&mut self, what: Sound, samples: Vec<f32>, sample_rate: u32, looping: bool, origin: f64, from: f64) -> Result<(), String> {
+        self.stop();
+        if samples.is_empty() {
+            return Err(tl!("Nothing to play").to_string());
+        }
+        let rate = sample_rate.clamp(8_000, 768_000);
+        let len = samples.len();
+        let start = if from.is_finite() { ((from.max(0.0) * f64::from(rate)) as usize).min(len) } else { 0 };
+        let start = if start >= len { 0 } else { start };
+        let opts = weavecraft_rt_io::PlayOptions { looping, start };
+        let player = weavecraft_rt_io::Player::open(self.device.as_deref(), Arc::from(samples), 1, rate, opts)
+            .map_err(|e| tlf!("Could not play: {error}", error = e.to_string()))?;
+        self.player = Some(player);
+        self.what = Some(what);
+        self.origin = if origin.is_finite() { origin } else { 0.0 };
+        Ok(())
+    }
+
+    /// Stops what plays (nothing when nothing does).
+    pub fn stop(&mut self) {
+        self.player = None;
+        self.what = None;
+        self.key.clear();
+    }
+
+    /// What plays now.
+    pub fn playing(&self) -> Option<Sound> {
+        self.what
+    }
+
+    pub fn is(&self, s: Sound) -> bool {
+        self.what == Some(s)
+    }
+
+    /// Forgets a sound that played to its end; says when the device went away.
+    pub fn poll(&mut self) -> Result<(), String> {
+        let Some(p) = &self.player else { return Ok(()) };
+        if p.lost() {
+            self.stop();
+            return Err(tl!("Playback stopped: the audio device went away").to_string());
+        }
+        if p.finished() {
+            self.stop();
+        }
+        Ok(())
+    }
+
+    /// Where the listener is on the pane's timeline, in seconds.
+    pub fn position(&self) -> Option<f64> {
+        self.player.as_ref().map(|p| self.origin + p.position())
+    }
+
+    /// Where the listener is in the played buffer, in seconds.
+    pub fn offset(&self) -> Option<f64> {
+        self.player.as_ref().map(weavecraft_rt_io::Player::position)
+    }
+
+    /// Notes what the sound was made from; true when it was made from something else before
+    /// (so the caller plays the new sound).
+    pub fn changed(&mut self, key: String) -> bool {
+        if self.key.is_empty() {
+            self.key = key;
+            return false;
+        }
+        if self.key != key {
+            self.key = key;
+            return true;
+        }
+        false
+    }
+}
+
+/// The words for a playing sound, shown next to the buttons so the state is not colour alone.
+pub fn playing_text(p: &Playback) -> Option<String> {
+    let at = p.offset()?;
+    Some(tlf!("Playing, {seconds} s", seconds = format!("{at:.1}")))
+}
+
+/// Writes mono `samples` at `sample_rate` to the typed `path` as a 32-bit float WAV, atomically
+/// (a failed write leaves an older file whole). A path without an extension gets `.wav`.
+pub fn export_wav(path: &str, samples: &[f32], sample_rate: u32) -> Result<PathBuf, String> {
+    let typed = path.trim();
+    if typed.is_empty() {
+        return Err(tl!("Type a file path to export to").to_string());
+    }
+    if samples.is_empty() {
+        return Err(tl!("Nothing to export").to_string());
+    }
+    let mut p = PathBuf::from(typed);
+    if p.extension().is_none() {
+        p.set_extension("wav");
+    }
+    crate::bridge::save(&p, samples, sample_rate)?;
+    Ok(p)
+}
+
+/// A file name made from a stem's id: letters, digits, `-` and `_` only.
+pub fn file_stem(id: &str, n: usize) -> String {
+    let s: String = id.chars().take(64).map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    if s.trim_matches('_').is_empty() { format!("stem-{}", n + 1) } else { s }
+}
+
+/// Writes each named sound into the typed folder (made when missing) as `<name>.wav`.
+pub fn export_folder(dir: &str, sounds: &[(String, &[f32])], sample_rate: u32) -> Result<Vec<PathBuf>, String> {
+    let typed = dir.trim();
+    if typed.is_empty() {
+        return Err(tl!("Type a folder to export to").to_string());
+    }
+    if sounds.is_empty() {
+        return Err(tl!("Nothing to export").to_string());
+    }
+    let d = PathBuf::from(typed);
+    std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    let mut out = Vec::new();
+    for (n, (name, x)) in sounds.iter().enumerate() {
+        let p = d.join(format!("{}.wav", file_stem(name, n)));
+        crate::bridge::save(&p, x, sample_rate)?;
+        out.push(p);
+    }
+    Ok(out)
+}
 
 /// The edit modules' state: which module, its values, how it previews and its presets.
 pub struct Modules {
@@ -134,6 +294,12 @@ pub struct SpectralView {
     store: Option<PathBuf>,
     thumb: Option<(TextureHandle, String)>,
     sel_reading: Option<(String, Reading)>,
+    /// What the Spectrogram and Modules panes play.
+    pub playback: Playback,
+    /// The file the Spectrogram's exports write.
+    pub export_path: String,
+    /// The file the Modules pane's result is written to.
+    pub result_path: String,
 }
 
 impl Default for SpectralView {
@@ -173,7 +339,92 @@ impl SpectralView {
             store: None,
             thumb: None,
             sel_reading: None,
+            playback: Playback::default(),
+            export_path: String::new(),
+            result_path: String::new(),
         }
+    }
+
+    /// What `what` is made from now: a change means the sound is different.
+    fn sound_key(&self, what: Sound) -> String {
+        let sel = self.selection.as_ref().map(|s| (s.start, s.end, s.low, s.high, s.fade_in, s.fade_out));
+        match what {
+            Sound::Selection => format!("{sel:?}|{}|{}|{}", self.revision, self.clip.len(), self.mods.looping),
+            Sound::Preview => format!(
+                "{sel:?}|{}|{}|{}|{:?}|{}|{}|{}",
+                self.revision,
+                self.clip.len(),
+                self.mods.id,
+                self.mods.values,
+                self.mods.bypass,
+                self.mods.delta,
+                self.mods.looping
+            ),
+            _ => String::new(),
+        }
+    }
+
+    /// The audio `what` plays here, where it starts on the recording's timeline and whether it
+    /// loops; an error when there is nothing to play.
+    fn sound(&mut self, what: Sound) -> Result<(Vec<f32>, f64, bool), String> {
+        match what {
+            Sound::Recording => Ok((self.clip.clone(), 0.0, false)),
+            Sound::Selection | Sound::Preview => {
+                let start = self.selection.as_ref().map(|s| s.start).ok_or_else(|| tl!("Select some audio first").to_string())?;
+                let audio = if what == Sound::Selection { self.selected_audio().to_vec() } else { self.preview_audio() };
+                Ok((audio, start, self.mods.looping))
+            }
+            _ => Err(tl!("Nothing to play").to_string()),
+        }
+    }
+
+    /// Plays the recording, the selection or the module preview from its start.
+    pub fn play(&mut self, what: Sound) -> Result<(), String> {
+        self.play_from(what, 0.0)
+    }
+
+    fn play_from(&mut self, what: Sound, from: f64) -> Result<(), String> {
+        let (audio, origin, looping) = self.sound(what)?;
+        let key = self.sound_key(what);
+        self.playback.play(what, audio, self.sample_rate, looping, origin, from)?;
+        self.playback.changed(key);
+        Ok(())
+    }
+
+    /// Keeps the playback current, once a frame: forgets a sound that ended, and when what a
+    /// playing selection or preview is made from has changed (Bypass, Listen to removed, Loop, a
+    /// module setting, the selection), plays the new sound from the same place. The playhead
+    /// follows the heard position.
+    pub fn tick(&mut self) -> Result<(), String> {
+        self.playback.poll()?;
+        if let Some(what) = self.playback.playing() {
+            let key = self.sound_key(what);
+            if self.playback.changed(key) {
+                let at = self.playback.offset().unwrap_or(0.0);
+                return self.play_from(what, at);
+            }
+        }
+        if let Some(t) = self.playback.position() {
+            self.mods.pos = t;
+        }
+        Ok(())
+    }
+
+    /// Writes the recording, the selection or the module's result on the selection (what Apply
+    /// would put in) to the typed path as WAV at the recording's sample rate.
+    pub fn export(&mut self, what: Sound, path: &str) -> Result<PathBuf, String> {
+        let audio = match what {
+            Sound::Recording => self.clip.clone(),
+            Sound::Selection => self.selected_audio().to_vec(),
+            Sound::Preview => {
+                if self.selection.is_none() {
+                    return Err(tl!("Select some audio first").to_string());
+                }
+                self.preview_edit().map(|e| e.replacement.clone()).ok_or_else(|| tl!("The module could not run on the selection").to_string())?
+            }
+            _ => return Err(tl!("Nothing to export").to_string()),
+        };
+        export_wav(path, &audio, self.sample_rate)
     }
 
     /// Keeps presets and saved selections in `dir` (read now, written when they change).
@@ -367,6 +618,7 @@ impl SpectralView {
         self.selection = None;
         self.similar.clear();
         self.history.clear();
+        self.playback.stop();
         self.revision += 1;
     }
 
@@ -674,6 +926,85 @@ mod tests {
         assert!(!v.loaded && v.host.is_none());
         v.ingest(&sine(300.0, 1.0, 44_100), 44_100);
         assert_eq!(v.clip().len(), 44_100);
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("weavecraft-spectral-export-{}-{name}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn export_writes_the_edited_recording_at_its_rate_and_refuses_an_empty_path() {
+        let dir = temp("rec");
+        let original = sine(440.0, 2.0, 44_100);
+        let mut v = SpectralView::new();
+        v.load(original.clone(), 44_100);
+        v.select(Selection::new(0.5, 1.5, 0.0, 22_050.0));
+        v.mods.choose("gain");
+        v.mods.values.insert("gain".into(), -12.0);
+        v.apply().unwrap();
+        let path = v.export(Sound::Recording, &dir.join("take").display().to_string()).unwrap();
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some("wav"), "a path without an extension gets .wav");
+        let back = crate::bridge::load(&path, 600.0).unwrap();
+        assert_eq!(back.sample_rate, 44_100, "the sample rate is kept");
+        assert_eq!(back.samples.len(), original.len(), "the length is kept");
+        let moved = back.samples.iter().zip(&original).filter(|(a, b)| (*a - *b).abs() > 1e-3).count();
+        assert!(moved > 10_000, "the applied gain is in the file: {moved} samples changed");
+        let sel_len = v.selected_audio().len();
+        let result = v.export(Sound::Preview, &dir.join("result.wav").display().to_string()).unwrap();
+        assert_eq!(crate::bridge::load(&result, 600.0).unwrap().samples.len(), sel_len, "the result covers the selection");
+        assert!(v.export(Sound::Recording, "   ").is_err(), "an empty path is refused");
+        let mut empty = SpectralView::new();
+        assert!(empty.export(Sound::Recording, &dir.join("e.wav").display().to_string()).is_err(), "nothing to write");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_result_and_what_it_removes_add_back_to_the_selection_as_it_was() {
+        let mut v = SpectralView::new();
+        v.ingest(&sine(300.0, 2.0, 48_000), 48_000);
+        let mut sel = Selection::new(0.25, 1.75, 0.0, 24_000.0);
+        sel.fade_in = 0.1;
+        sel.fade_out = 0.1;
+        v.select(sel);
+        v.mods.choose("gain");
+        v.mods.values.insert("gain".into(), -9.0);
+        let result = v.preview_audio();
+        v.mods.delta = true;
+        let removed = v.preview_audio();
+        v.mods.bypass = true;
+        let dry = v.preview_audio();
+        assert_eq!((result.len(), removed.len()), (dry.len(), dry.len()));
+        assert!(removed.iter().any(|s| s.abs() > 0.05), "the delta is not silence");
+        assert!(result.iter().zip(&removed).zip(&dry).all(|((r, d), x)| (r + d - x).abs() < 1e-5), "result + delta = original");
+    }
+
+    #[test]
+    fn with_no_audio_device_play_says_why_and_nothing_plays() {
+        let mut v = SpectralView::new();
+        v.playback.device = Some("weavecraft-no-such-device-for-tests".into());
+        assert!(v.play(Sound::Recording).unwrap_err().contains("Nothing"), "an empty recording");
+        v.ingest(&sine(300.0, 1.0, 48_000), 48_000);
+        assert!(v.play(Sound::Preview).is_err(), "no selection");
+        v.select(Selection::new(0.1, 0.9, 0.0, 24_000.0));
+        let e = v.play(Sound::Selection).unwrap_err();
+        assert!(e.starts_with("Could not play"), "{e}");
+        assert!(v.playback.playing().is_none() && v.playback.position().is_none());
+        assert!(v.tick().is_ok(), "nothing to keep current");
+    }
+
+    #[test]
+    fn stems_go_into_a_folder_under_clean_names_that_stay_inside_it() {
+        let dir = temp("stems");
+        let x = vec![0.1f32; 480];
+        let sounds = vec![("vocals".to_string(), x.as_slice()), ("../../escape".to_string(), x.as_slice()), (String::new(), x.as_slice())];
+        let out = export_folder(&dir.join("sub").display().to_string(), &sounds, 48_000).unwrap();
+        assert_eq!(out.len(), 3);
+        assert!(out.iter().all(|p| p.parent() == Some(dir.join("sub").as_path()) && p.exists()), "{out:?}");
+        assert!(out[0].ends_with("vocals.wav") && out[2].ends_with("stem-3.wav"));
+        assert!(export_folder("", &sounds, 48_000).is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

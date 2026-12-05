@@ -6,6 +6,7 @@ use weavecraft_spectral::separate::{Preset, stem_label};
 use weavecraft_spectral::stft::Stft;
 
 use crate::app::WeaveApp;
+use crate::spectral::Sound;
 
 /// Spectrogram image size.
 const SPEC_W: usize = 600;
@@ -37,10 +38,35 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     spectrogram(app, ui, &clip);
     let Some(stems) = app.clip.stems.clone() else { return };
     let len = clip.samples.len().max(1);
+    let mut play = None;
+    ui.horizontal_wrapped(|ui| {
+        let p = &app.clip.playback;
+        if crate::spectral_ui::play_button(ui, tl!("Play Mix"), tl!("Play Mix"), p.is(Sound::Mix), None) {
+            play = Some(Sound::Mix);
+        }
+        if matches!(p.playing(), Some(Sound::Mix | Sound::Stem(_)))
+            && let Some(t) = crate::spectral::playing_text(p)
+        {
+            ui.label(egui::RichText::new(t).color(pal.text));
+        }
+    });
+    let (mut mix_out, mut stems_out) = (false, false);
+    ui.horizontal_wrapped(|ui| {
+        crate::spectral_ui::path_field(ui, tl!("Mix file"), tl!("Path of a WAV file"), &mut app.clip.mix_path);
+        mix_out = ui.button(tl!("Export Mix")).on_hover_text(tl!("Write the mix, with mute and solo, as a WAV file")).clicked();
+    });
+    ui.horizontal_wrapped(|ui| {
+        crate::spectral_ui::path_field(ui, tl!("Stems folder"), tl!("Path of a folder"), &mut app.clip.stems_dir);
+        stems_out = ui.button(tl!("Export Stems")).on_hover_text(tl!("Write each stem into the folder as <stem>.wav")).clicked();
+    });
     for (i, s) in stems.stems.iter().enumerate() {
         ui.horizontal(|ui| {
             let name = tl!(stem_label(&s.id)).to_string();
             ui.add_sized(vec2(84.0, 18.0), egui::Label::new(egui::RichText::new(&name).color(pal.text)));
+            let playing = app.clip.playback.is(Sound::Stem(i));
+            if crate::spectral_ui::play_button(ui, tl!("Play"), &tlf!("Play {stem}", stem = name), playing, None) {
+                play = Some(Sound::Stem(i));
+            }
             if let Some(m) = app.clip.mute.get_mut(i) {
                 ui.checkbox(m, tl!("Mute")).on_hover_text(tlf!("Mute {stem}", stem = name));
             }
@@ -64,6 +90,19 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let peak = clip.samples.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-9);
     let db = weavecraft_spectral::db(f64::from(err / peak));
     ui.label(egui::RichText::new(tlf!("The stems sum back to the source within {db} dB of its peak.", db = format!("{db:.0}"))).color(pal.weak));
+    if let Some(what) = play {
+        crate::notes_view::toggle(app, what);
+    }
+    if mix_out {
+        let r = app.clip.export(Sound::Mix);
+        crate::notes_view::exported(app, r);
+    }
+    if stems_out {
+        app.clip.message = match app.clip.export_stems() {
+            Ok(files) => tlf!("Wrote {count} stems into {folder}", count = files.len(), folder = app.clip.stems_dir.trim()),
+            Err(e) => tlf!("Not exported: {error}", error = e),
+        };
+    }
 }
 
 /// One lane: the signal's peak envelope across the clip's length.
@@ -97,6 +136,12 @@ fn spectrogram(app: &mut WeaveApp, ui: &mut Ui, clip: &crate::clip::Clip) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 120.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Source spectrogram")));
     ui.painter_at(rect).image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    if matches!(app.clip.playback.playing(), Some(Sound::Mix | Sound::Stem(_)))
+        && let Some(t) = app.clip.playback.position()
+    {
+        let x = rect.left() + ((t / clip.seconds().max(1e-6)).clamp(0.0, 1.0) as f32) * rect.width();
+        ui.painter_at(rect).line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(2.0, pal.text));
+    }
 }
 
 fn image(x: &[f32], sr: u32, low: Color32, mid: Color32, high: Color32) -> ColorImage {
