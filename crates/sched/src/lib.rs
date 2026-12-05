@@ -226,6 +226,9 @@ pub struct Runner {
     midi_dropped: u64,
     /// The last controller that arrived: (channel, number, value), for learning a link.
     last_controller: Option<(u8, u8, u8)>,
+    /// Each controller's last value (0..1), for links: 128 numbers on any channel, then 128 on
+    /// each of the 16 channels.
+    midi_cc: Vec<Option<f64>>,
 }
 
 impl std::fmt::Debug for Runner {
@@ -290,6 +293,7 @@ impl Runner {
             midi_sent: Vec::new(),
             midi_dropped: 0,
             last_controller: None,
+            midi_cc: vec![None; 17 * 128],
         };
         r.update(doc);
         r
@@ -412,6 +416,7 @@ impl Runner {
             let node = match &l.source {
                 links::Source::Node(s, p) => self.slots.get(*s).and_then(|s| s.outputs.get(*p)).and_then(Value::control),
                 links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| c.at(cx.time - began)),
+                links::Source::Midi(channel, number) => self.midi_cc.get(usize::from(*channel) * 128 + usize::from(*number)).copied().flatten(),
                 _ => None,
             };
             let (param, v) = (l.param, l.value(cx, self.level, node));
@@ -688,6 +693,12 @@ impl Runner {
         for m in msgs {
             if let Some(Message::Controller { channel, number, value }) = m.message() {
                 self.last_controller = Some((channel, number, value));
+                let v = Some(f64::from(value) / 127.0);
+                for at in [usize::from(number), (usize::from(channel) + 1) * 128 + usize::from(number)] {
+                    if let Some(slot) = self.midi_cc.get_mut(at) {
+                        *slot = v;
+                    }
+                }
             }
             if self.midi_pending.len() < MAX_MIDI {
                 self.midi_pending.push(*m);
@@ -1298,6 +1309,27 @@ mod tests {
         let mut r = Runner::new(&d, 128);
         r.run_for(0.5);
         assert!(r.param(v, "value").unwrap() > 5.0, "a loud output lifts the value");
+    }
+
+    #[test]
+    fn a_midi_controller_link_follows_its_knob_across_the_range_on_its_channel_only() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("freq", 440.0)]);
+        d.extras.links = vec![link(osc, "freq", LinkSource::MidiController { channel: 2, number: 74 }, 1.0, true)];
+        let mut r = Runner::new(&d, 128);
+        r.set_midi_ports(true, false);
+        r.run_for(0.01);
+        assert_eq!(r.param(osc, "freq"), Some(440.0), "no knob turned yet: its own value");
+        r.push_midi(&[MidiMsg::controller(0, 74, 127)]);
+        r.run_for(0.01);
+        assert_eq!(r.param(osc, "freq"), Some(440.0), "the same knob on another channel");
+        r.push_midi(&[MidiMsg::controller(1, 74, 127)]);
+        r.run_for(0.01);
+        assert!(r.param(osc, "freq").unwrap() > 19_000.0, "turned fully up: the top of the range");
+        r.push_midi(&[MidiMsg::controller(1, 74, 0)]);
+        r.run_for(0.01);
+        assert!(r.param(osc, "freq").unwrap() < 2.0, "turned fully down: the bottom");
     }
 
     #[test]

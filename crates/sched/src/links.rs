@@ -24,6 +24,8 @@ pub(crate) enum Source {
     Expr(Program),
     /// A named channel of the document.
     Channel(String),
+    /// A MIDI controller: (channel 1..=16, or 0 for any; number).
+    Midi(u8, u8),
     /// A source that cannot run (its node is gone, its expression is wrong): the parameter keeps
     /// its own value.
     Off,
@@ -63,6 +65,7 @@ pub(crate) fn compile(
         },
         LinkSource::Channel { channel } if has_channel(channel) => Source::Channel(channel.clone()),
         LinkSource::Channel { channel } => return Err(format!("a link reads channel `{channel}`, which the document does not have")),
+        LinkSource::MidiController { channel, number } => Source::Midi((*channel).min(16), (*number).min(127)),
     })
 }
 
@@ -71,6 +74,13 @@ fn beat(cx: &Cx) -> f64 {
 }
 
 impl LinkRun {
+    /// `s` (0..1) as a point across the parameter's range, on its own scale.
+    fn across(&self, s: f64) -> f64 {
+        let s = s.clamp(0.0, 1.0);
+        let (lo, hi) = (self.def.min, self.def.max);
+        if self.def.log && lo > 0.0 && hi > lo { lo * (hi / lo).powf(s) } else { lo + (hi - lo) * s }
+    }
+
     /// The parameter's value at this tick: `level` is the output level (0..1) and `node` the
     /// value of a node source's output (or a channel's value), if it has one yet.
     pub(crate) fn value(&self, cx: &Cx, level: f64, node: Option<f64>) -> f64 {
@@ -83,6 +93,9 @@ impl LinkRun {
             }
             Source::Level => Some(level),
             Source::Node(..) | Source::Channel(_) => node,
+            // A replacing controller link spans the parameter's whole range, as a knob would.
+            Source::Midi(..) if self.replace => node.map(|s| self.across(s)),
+            Source::Midi(..) => node,
             Source::Expr(p) => Some(p.eval(&[cx.time, beat(cx), cx.bpm, level, self.base])),
             Source::Off => None,
         };

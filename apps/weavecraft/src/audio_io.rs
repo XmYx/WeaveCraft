@@ -79,6 +79,8 @@ pub struct MidiIo {
     /// Messages per second in and out, the counts they were measured from and when.
     rate: (f64, f64),
     counted: (u64, u64, Option<Instant>),
+    /// A parameter waiting to be linked to the next controller that moves.
+    pub learn: Option<(NodeId, String)>,
 }
 
 /// A running host: the audio clock and its open streams. Dropping it stops the sound.
@@ -416,7 +418,32 @@ impl WeaveApp {
         midi.on = false;
         midi.waiting_in = false;
         midi.waiting_out = false;
+        midi.learn = None;
         self.sync_midi();
+    }
+
+    /// Links parameter `key` of node `id` to the next controller (knob, fader) that moves on the
+    /// MIDI input; the link spans the parameter's range and is one undo step.
+    pub fn learn_midi(&mut self, id: NodeId, key: &str) {
+        if self.audio.midi.input.is_none() {
+            self.status = tl!("Start a MIDI input in the Devices pane first").to_string();
+            return;
+        }
+        self.audio.midi.learn = Some((id, key.to_string()));
+        self.status = tl!("Turn a knob or fader on the MIDI input to link the parameter").to_string();
+    }
+
+    /// The link a waiting learn makes from the controller that moved last in what arrived this
+    /// frame, if one did.
+    fn learned(&mut self) -> Option<Command> {
+        let midi = &mut self.audio.midi;
+        let (channel, number) = midi.scratch.iter().rev().find_map(|m| match m.message() {
+            Some(Message::Controller { channel, number, .. }) => Some((channel, number)),
+            _ => None,
+        })?;
+        let (node, key) = midi.learn.take()?;
+        let source = weavecraft_graph::LinkSource::MidiController { channel: channel + 1, number };
+        Some(Command::SetLink { link: weavecraft_graph::Link { node, key, source, depth: 1.0, replace: true } })
     }
 
     /// Tells the window's runner and the audio clock which MIDI ports are open, and gives the
@@ -447,6 +474,12 @@ impl WeaveApp {
                 self.runner.push_midi(&midi.scratch);
             }
         }
+        if self.audio.midi.learn.is_some()
+            && let Some(cmd) = self.learned()
+        {
+            self.apply(cmd);
+        }
+        let midi = &mut self.audio.midi;
         let now = Instant::now();
         let ins = midi.input.as_ref().map_or(0, |i| i.stats().messages());
         let outs = midi.output.as_ref().map_or(0, |o| o.stats().messages());

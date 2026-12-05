@@ -175,6 +175,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     };
     ui.add_space(6.0);
     let mut cmds = Vec::new();
+    let mut learn: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for p in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
             let mut v = node.params.get(&p.key).copied().unwrap_or(p.default);
@@ -196,6 +197,18 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                     let on_panel = app.session.document().extras.perform.iter().any(|c| c.source == crate::perform::param_control(id, &p.key).source);
                     if ui.add_enabled(!on_panel, egui::Button::new(tl!("Add to Perform"))).clicked() {
                         cmds.push(Command::AddPerformControl { control: crate::perform::param_control(id, &p.key) });
+                        ui.close();
+                    }
+                    if ui
+                        .button(tl!("Link to MIDI controller"))
+                        .on_hover_text(tl!("Turn a knob or fader on the MIDI input next; the parameter follows it"))
+                        .clicked()
+                    {
+                        learn = Some(p.key.clone());
+                        ui.close();
+                    }
+                    if app.session.document().extras.link(id, &p.key).is_some() && ui.button(tl!("Unlink")).clicked() {
+                        cmds.push(Command::RemoveLink { node: id, key: p.key.clone() });
                         ui.close();
                     }
                 });
@@ -268,6 +281,9 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     });
     for c in cmds {
         app.apply(c);
+    }
+    if let Some(key) = learn {
+        app.learn_midi(id, &key);
     }
 }
 

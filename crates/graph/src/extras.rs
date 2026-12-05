@@ -230,6 +230,13 @@ pub enum LinkSource {
     Expr { expr: String },
     /// A named channel of the document ([`Channel`]).
     Channel { channel: String },
+    /// A controller (knob, fader) on the MIDI input: `number` 0..=127 on MIDI `channel` 1..=16,
+    /// or on any channel when `channel` is 0 (0..1, the controller's last value).
+    MidiController {
+        #[serde(default)]
+        channel: u8,
+        number: u8,
+    },
 }
 
 /// A parameter that follows a source while the graph runs. The parameter's own value is the
@@ -266,6 +273,10 @@ impl Link {
             }
             LinkSource::Expr { expr } => *expr = expr.chars().filter(|c| !c.is_control()).take(MAX_LINK_EXPR).collect(),
             LinkSource::Channel { channel } => *channel = clean_name(channel),
+            LinkSource::MidiController { channel, number } => {
+                *channel = (*channel).min(16);
+                *number = (*number).min(127);
+            }
             LinkSource::Level | LinkSource::Node { .. } => {}
         }
         self
@@ -687,6 +698,11 @@ mod tests {
         assert_eq!(e.links[0].depth, 1.0);
         let too_many = Extras { links: (0..5000).map(|i| Link { node: NodeId(i), ..l(1.0) }).collect(), ..Extras::default() }.sanitized();
         assert_eq!(too_many.links.len(), MAX_LINKS);
+        // A MIDI controller link from a file: an unnamed channel is any channel; numbers are held.
+        let json = r#"{"links":[{"node":3,"key":"gain","source":"midi_controller","number":200},{"node":4,"key":"gain","source":"midi_controller","channel":99,"number":7}]}"#;
+        let e = serde_json::from_str::<Extras>(json).unwrap().sanitized();
+        assert_eq!(e.links[0].source, LinkSource::MidiController { channel: 0, number: 127 });
+        assert_eq!(e.links[1].source, LinkSource::MidiController { channel: 16, number: 7 });
     }
 
     #[test]

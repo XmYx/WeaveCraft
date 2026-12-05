@@ -797,6 +797,31 @@ fn the_midi_section_says_when_there_are_no_ports_and_reports_a_port_that_cannot_
 }
 
 #[test]
+fn a_parameter_learns_the_next_midi_controller_as_one_undo_step() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap();
+    app.learn_midi(id, "freq");
+    assert!(app.status.contains("Start a MIDI input"), "{}", app.status);
+    assert!(app.audio.midi.learn.is_none());
+    // A MIDI input with the tests playing the device.
+    let (input, mut feed) = weavecraft_rt_io::MidiIn::detached("test keys");
+    app.audio.midi.input = Some(input);
+    app.audio.midi.on = true;
+    app.learn_midi(id, "freq");
+    feed.feed(&[0x90, 60, 100]);
+    app.check_midi();
+    assert!(app.session.document().extras.link(id, "freq").is_none(), "a key is not a knob");
+    feed.feed(&[0xB3, 74, 64]);
+    app.check_midi();
+    let link = app.session.document().extras.link(id, "freq").cloned().unwrap();
+    assert_eq!(link.source, weavecraft_graph::LinkSource::MidiController { channel: 4, number: 74 });
+    assert!(app.audio.midi.learn.is_none(), "learning ends with the link");
+    app.undo();
+    assert!(app.session.document().extras.link(id, "freq").is_none());
+}
+
+#[test]
 fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     let d = weavecraft_graph::DeviceSettings {
