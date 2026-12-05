@@ -3,3 +3,4 @@
 - 2026-12-05: Spectral batch, tempo and cross synthesis: `weavecraft-cli spectral batch` runs a repair chain over many files, `spectral tempo` detects tempo and beats with an editable map, and the Cross Synthesis node imprints one sound's spectral envelope on another.
 - 2026-12-05: Splat data and colour: per-property histograms and range selection (`splat_histogram`), an Adjust Colour command and a Merge command; the existing PLY/SPZ round trip and web levels of detail recorded.
 - 2026-12-05: Track USD camera: `weavecraft-cli track` also writes the solve as an animated USD camera with its points (shot.usda); the refinement it already runs is recorded.
+- 2026-12-05: Document merge and existing features: `weavecraft-cli merge` merges .weave files three ways node by node (a git merge driver); snapshots with the morph pad and Foley automatic variations recorded as partial.

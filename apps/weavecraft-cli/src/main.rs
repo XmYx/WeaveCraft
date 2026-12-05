@@ -10,6 +10,9 @@
 //!                                                 (both carry the graph; --no-graph leaves it out)
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
 //! weavecraft-cli extract <render.png|wav> <out.weave>
+//! weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
+//!                                                 three-way merge node by node (a git merge driver:
+//!                                                 `merge %O %A %B`); exit 1 names the conflicts
 //!                                                 restore the graph a render carries
 //! weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X]
 //!                           [--name N] [--plain] [--category C --subcategory S] [--creator C]
@@ -85,6 +88,7 @@ const USAGE: &str = "usage:
   weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png] [--no-graph]
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
+  weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
   weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X] [--name N] [--plain]
                             [--category C --subcategory S] [--creator C] [--source S] [--peak P]
   weavecraft-cli package <file.weave> <out.zip>
@@ -262,6 +266,19 @@ fn run(args: &[String]) -> Result<u8, String> {
             s.save(Some(&out)).map_err(|e| e.to_string())?;
             println!("applied {n} commands, saved {}", out.display());
             Ok(0)
+        }
+        Some("merge") => {
+            // a version-control merge driver: `weavecraft-cli merge %O %A %B` writes over %A
+            let load = |i: usize| -> Result<weavecraft_graph::Document, String> {
+                let p = path(i)?;
+                weavecraft_format::load(&p).map_err(|e| format!("{}: {e}", p.display()))
+            };
+            let (base, ours, theirs) = (load(1)?, load(2)?, load(3)?);
+            let m = weavecraft_format::merge::merge(&base, &ours, &theirs);
+            let out = flag(args, "--out").map_or(path(2)?, PathBuf::from);
+            weavecraft_format::save(&m.doc, &out).map_err(|e| e.to_string())?;
+            println!("{}", json!({"out": out.display().to_string(), "nodes": m.doc.graph.node_count(), "conflicts": m.conflicts}));
+            Ok(if m.conflicts.is_empty() { 0 } else { 1 })
         }
         Some("extract") => {
             let bytes = std::fs::read(path(1)?).map_err(|e| e.to_string())?;
