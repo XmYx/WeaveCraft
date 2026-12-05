@@ -763,6 +763,40 @@ fn a_camera_source_without_a_camera_says_so_and_a_fed_frame_is_shown() {
 }
 
 #[test]
+fn the_midi_section_says_when_there_are_no_ports_and_reports_a_port_that_cannot_open() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node(weavecraft_nodes::midi_io::MIDI_INPUT);
+    // As on a machine with no MIDI device.
+    app.audio.midi.ports = weavecraft_rt_io::MidiPorts::default();
+    app.audio.midi.listed = true;
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("No MIDI ports found").next().is_some());
+    assert!(h.query_all_by_label_contains("MIDI input").next().is_some());
+    assert!(h.query_all_by_label_contains("MIDI output").next().is_some());
+    h.get_by_label("Start MIDI").click();
+    h.run();
+    assert!(h.state().status.contains("Pick a MIDI input or output port first"), "{}", h.state().status);
+    assert!(!h.state().audio.midi.on);
+    // A saved port that is not here: the reason in the status bar, started by keyboard, and
+    // the pane stays usable.
+    let d = weavecraft_graph::DeviceSettings { midi_input: "no such keyboard".into(), ..h.state().device_settings() };
+    h.state_mut().set_devices(d);
+    h.run();
+    let start = h.get_by_label("Start MIDI");
+    start.focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    assert!(h.state().status.contains("MIDI could not start"), "{}", h.state().status);
+    assert!(h.state().audio.midi.input.is_none() && !h.state().audio.midi.on);
+    assert!(h.query_all_by_label("Start MIDI").next().is_some(), "still off, and can be tried again");
+    // The MIDI In node says why it is silent.
+    h.state_mut().runner.run_for(0.01);
+    assert!(h.state().runner.problems().values().any(|p| p.text.contains("no MIDI input")));
+    assert_eq!(crate::audio_io::describe_midi(weavecraft_nodes::proto::midi::MidiMsg::note_on(0, 60, 100)), "Note on 60, velocity 100, channel 1");
+}
+
+#[test]
 fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     let d = weavecraft_graph::DeviceSettings {
@@ -771,6 +805,8 @@ fn device_choices_are_saved_with_the_document_and_undone_as_one_step() {
         input_channels: 8,
         buffer: 128,
         cameras: vec![weavecraft_graph::CameraSetting { source: 2, camera: "0".into(), width: 1280, height: 720, fps: 30, format: "MJPEG".into() }],
+        midi_input: "keyboard".into(),
+        midi_output: "sound module".into(),
         ..Default::default()
     };
     app.set_devices(d.clone());

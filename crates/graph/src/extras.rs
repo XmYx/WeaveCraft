@@ -333,6 +333,12 @@ pub struct DeviceSettings {
     pub buffer: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cameras: Vec<CameraSetting>,
+    /// The MIDI input port's name (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub midi_input: String,
+    /// The MIDI output port's name (empty: none).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub midi_output: String,
 }
 
 /// The camera one live video source uses, and how it runs.
@@ -368,6 +374,8 @@ impl DeviceSettings {
         let id = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(512).collect::<String>().trim().to_string() };
         self.audio_output = id(&self.audio_output);
         self.audio_input = id(&self.audio_input);
+        self.midi_input = id(&self.midi_input);
+        self.midi_output = id(&self.midi_output);
         self.input_channels = self.input_channels.min(64);
         self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
         self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
@@ -593,6 +601,7 @@ mod tests {
     fn hostile_device_settings_are_held_and_one_camera_per_source_is_kept() {
         let d = DeviceSettings {
             audio_output: "hw:1\u{0}\n".repeat(400),
+            midi_input: "keys\u{7}".repeat(300),
             input_channels: u16::MAX,
             buffer: 3,
             cameras: vec![
@@ -604,6 +613,7 @@ mod tests {
         }
         .sanitized();
         assert!(d.audio_output.len() <= 512 && !d.audio_output.chars().any(char::is_control));
+        assert!(d.midi_input.len() <= 512 && !d.midi_input.chars().any(char::is_control));
         assert!(d.input_channels <= 64 && d.buffer >= 16);
         assert_eq!(d.cameras.len(), 1, "source 1 twice keeps one; an empty camera is dropped");
         assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("b"));

@@ -16,8 +16,13 @@ use crate::flag;
 /// The longest live run, in seconds.
 const MAX_LIVE_SECONDS: f64 = 24.0 * 3600.0;
 
-/// `devices`: every audio device as JSON.
-pub fn devices() -> serde_json::Value {
+/// `devices`: every audio device as JSON; `devices --midi`: the MIDI input and output ports.
+pub fn devices(args: &[String]) -> serde_json::Value {
+    if args.iter().any(|a| a == "--midi") {
+        let p = weavecraft_rt_io::midi_ports();
+        let list = |ports: &[weavecraft_rt_io::MidiPort]| ports.iter().map(|p| json!({"id": p.id, "name": p.name})).collect::<Vec<_>>();
+        return json!({"inputs": list(&p.inputs), "outputs": list(&p.outputs), "error": p.error});
+    }
     let list: Vec<_> = weavecraft_rt_io::devices()
         .into_iter()
         .map(|d| json!({"id": d.id, "name": d.name, "inputs": d.inputs, "outputs": d.outputs, "default_input": d.default_input, "default_output": d.default_output, "rates": d.rates}))
@@ -52,8 +57,9 @@ fn num(args: &[String], name: &str) -> Result<Option<f64>, String> {
     flag(args, name).map(|v| v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("{name} takes a number"))).transpose()
 }
 
-/// `live <file> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]`:
-/// plays the document on the audio devices, feeding its live input nodes, and prints one JSON
+/// `live <file> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
+/// [--midi-in PORT] [--midi-out PORT]`: plays the document on the audio devices, feeding its live
+/// input nodes and, with MIDI ports named, its MIDI In and MIDI Out nodes, and prints one JSON
 /// status line a second. Returns the exit code: 0, or 4 when the device ran dry (xruns).
 pub fn run(file: &Path, args: &[String]) -> Result<u8, String> {
     let session = Session::open(file).map_err(|e| e.to_string())?;
@@ -73,11 +79,20 @@ pub fn run(file: &Path, args: &[String]) -> Result<u8, String> {
         ),
         None => None,
     };
+    let midi_in = flag(args, "--midi-in").map(|p| weavecraft_rt_io::MidiIn::open(&p)).transpose().map_err(|e| e.to_string())?;
+    let midi_out = flag(args, "--midi-out").map(|p| weavecraft_rt_io::MidiOut::open(&p)).transpose().map_err(|e| e.to_string())?;
+    if midi_in.is_some() {
+        clock.set_midi_input(midi_in.as_ref().and_then(weavecraft_rt_io::MidiIn::engine_queue));
+    }
+    if midi_out.is_some() {
+        clock.set_midi_output(midi_out.as_ref().and_then(weavecraft_rt_io::MidiOut::queue));
+    }
     let device_frames = output.info().buffer_frames.unwrap_or(0) + input.as_ref().and_then(|i| i.info().buffer_frames).unwrap_or(0);
     let latency_ms = (clock.latency_frames() as f64 + f64::from(device_frames)) * 1000.0 / f64::from(rate.max(1));
     println!(
         "{}",
-        json!({"output": output.info().device, "input": input.as_ref().map(|i| i.info().device.clone()), "sample_rate": rate, "latency_ms": latency_ms})
+        json!({"output": output.info().device, "input": input.as_ref().map(|i| i.info().device.clone()), "sample_rate": rate, "latency_ms": latency_ms,
+            "midi_in": midi_in.as_ref().map(|m| m.name().to_string()), "midi_out": midi_out.as_ref().map(|m| m.name().to_string())})
     );
     let started = Instant::now();
     while started.elapsed().as_secs_f64() < seconds {
@@ -86,7 +101,8 @@ pub fn run(file: &Path, args: &[String]) -> Result<u8, String> {
         let s = clock.stats().snapshot();
         println!(
             "{}",
-            json!({"t": started.elapsed().as_secs_f64(), "xruns": s.xruns, "overruns": s.overruns, "late_blocks": s.late_blocks, "load": s.load, "peak_in": s.peak_in, "peak_out": s.peak_out, "lost": s.lost})
+            json!({"t": started.elapsed().as_secs_f64(), "xruns": s.xruns, "overruns": s.overruns, "late_blocks": s.late_blocks, "load": s.load, "peak_in": s.peak_in, "peak_out": s.peak_out, "lost": s.lost,
+                "midi_in": midi_in.as_ref().map(|m| m.stats().messages()), "midi_out": midi_out.as_ref().map(|m| m.stats().messages())})
         );
         if s.lost {
             return Err("the audio device went away".into());
