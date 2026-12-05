@@ -39,6 +39,8 @@
 //! weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
 //!                                                 PJLink projector control (password from
 //!                                                 WEAVECRAFT_PJLINK_PASSWORD)
+//! weavecraft-cli lens choose <pairs.txt>          fit every lens model to point pairs (lines of
+//!                                                 ideal x y, observed x y, normalized) and pick one
 //! weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
 //!                                                 track and solve a shot; write a COLMAP text model and
 //!                                                 an animated USD camera (shot.usda)
@@ -111,6 +113,7 @@ const USAGE: &str = "usage:
   weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
                             [--stop-file F] [--out file.weave]
   weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
+  weavecraft-cli lens choose <pairs.txt>
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices
   weavecraft-cli cameras [--modes]
@@ -403,6 +406,7 @@ fn run(args: &[String]) -> Result<u8, String> {
             server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string()).map(|()| 0)
         }
         Some("serve") => serve(args),
+        Some("lens") => lens(args),
         Some("projector") => projector(args),
         Some("track") => {
             let num = |name: &str| flag(args, name).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite());
@@ -750,5 +754,29 @@ fn projector(args: &[String]) -> Result<u8, String> {
     let password = std::env::var("WEAVECRAFT_PJLINK_PASSWORD").ok();
     let answer = pjlink::request(addr, password.as_deref(), cmd, &param, std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
     println!("{}", json!({"command": cmd, "answer": answer}));
+    Ok(0)
+}
+
+/// `lens choose`: the lens model a set of point pairs supports best.
+fn lens(args: &[String]) -> Result<u8, String> {
+    let (Some("choose"), Some(file)) = (args.get(1).map(String::as_str), args.get(2)) else {
+        return Err(USAGE.to_string());
+    };
+    let len = std::fs::metadata(file).map_err(|e| format!("{file}: {e}"))?.len();
+    if len > 64 << 20 {
+        return Err(format!("{file} is larger than 64 MB"));
+    }
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let pairs: Vec<([f64; 2], [f64; 2])> = text
+        .lines()
+        .filter_map(|l| {
+            let v: Vec<f64> = l.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).map_while(|s| s.parse().ok()).collect();
+            (v.len() >= 4).then(|| ([v[0], v[1]], [v[2], v[3]]))
+        })
+        .collect();
+    let c = weavecraft_core::lens_auto::choose(&pairs).ok_or("need at least six readable point pairs (ideal x y, observed x y per line)")?;
+    let lens = |l: &weavecraft_core::lens::Lens| json!({"model": weavecraft_core::lens::Model::NAMES[usize::from(l.model == weavecraft_core::lens::Model::Division)], "k1": l.k1, "k2": l.k2, "k3": l.k3, "p1": l.p1, "p2": l.p2});
+    let all: Vec<_> = c.all.iter().map(|k| json!({"name": k.name, "rms": k.rms, "score": k.score, "lens": lens(&k.lens)})).collect();
+    println!("{}", json!({"best": c.best.name, "lens": lens(&c.best.lens), "rms": c.best.rms, "pairs": pairs.len(), "candidates": all}));
     Ok(0)
 }

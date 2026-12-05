@@ -10553,6 +10553,7 @@ dependencies = [
  "weavecraft-nodes",
  "weavecraft-sched",
  "weavecraft-splat",
+ "weavecraft-vision",
 ]
 
 [[package]]

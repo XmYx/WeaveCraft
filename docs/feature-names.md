@@ -103,6 +103,8 @@ suite and are checked there.
 | Shape Path, Path Resample, Draw Path | 2D path nodes | Generic words |
 | Make Record, Read Field | Record nodes on Data wires | Generic words |
 | Splat Dissolve, Splat Cross-dissolve | Splat effect nodes | Generic words |
+| Lens by Zoom and Focus | A node giving lens coefficients for the current zoom and focus | Generic words |
+| Import cameras (`splat_cameras_import`) | Camera poses from a photogrammetry model | Generic words |
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 
 ## AI features

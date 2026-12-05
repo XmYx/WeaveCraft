@@ -32,6 +32,7 @@ mod foley;
 mod fx;
 mod geometry;
 pub mod lens;
+mod lens_map;
 pub mod live;
 pub mod lut;
 pub mod mapping;
@@ -374,6 +375,7 @@ pub fn registry() -> &'static [NodeDef] {
         separation::defs(&mut v);
         track::defs(&mut v);
         lens::defs(&mut v);
+        lens_map::defs(&mut v);
         sensors::defs(&mut v);
         trackaid::defs(&mut v);
         trackerr::defs(&mut v);

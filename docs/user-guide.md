@@ -526,6 +526,13 @@ the graph's own pictures or a camera through **Live Camera In**. To solve a reco
 `weavecraft-cli track <frames-dir> --out <dir>`. There is no export to 3D packages beyond the
 COLMAP text model.
 
+To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
+observed x y (normalized: centred on the principal point, in units of the focal length, as from a
+grid shot), fits no distortion, three radial Brown-Conrady variants, the full Brown-Conrady model
+and two division models, and prints each one's error and score with the best first; the score is
+the Bayesian information criterion, so an extra coefficient must earn its place. Finding the grid
+in footage is not built yet: the pairs come from elsewhere.
+
 ## The Foley workspace
 
 ![The Foley workspace: the Bouncing Ball template playing](images/weavecraft-foley-dark.png)
@@ -771,10 +778,11 @@ View.
 | Live Dialogue | Keeps the voice in live input and turns the background around it down |
 | Live Split | Splits live input into its sustained (harmonic) and struck (percussive) parts |
 
-### Track (21 nodes)
+### Track (22 nodes)
 
 | Node | Does |
 |---|---|
+| Lens by Zoom and Focus | Gives k1, k2, k3, p1 and p2 at the current focal length and focus, blended from a table of measured rows (focal mm, focus m, coefficients), to wire or link into Lens Distortion |
 | Find Features | Finds the strongest corners in a frame |
 | Point Tracker | Follows one point from frame to frame by matching the patch around it |
 | Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again |
@@ -1218,6 +1226,7 @@ weavecraft-cli mcp --automation-read-root ~/weave/in --automation-write-root ~/w
 | `splat_collision` | Write collision voxels (.wcvx) |
 | `splat_web` | Write a standalone web viewer page |
 | `splat_render` | Render the scene to a PNG from an orbit camera |
+| `splat_cameras_import` | Add the camera poses of a COLMAP text model (a folder with cameras.txt and images.txt, as photogrammetry tools and `weavecraft-cli track` write) to the scene, one camera per image |
 
 The server also answers `splat_sample` (load the sample scene), though it is not in its tool
 list.

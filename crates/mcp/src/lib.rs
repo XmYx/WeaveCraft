@@ -534,6 +534,7 @@ impl WeaveTools {
     fn splat_paths(&self, tool: &str, args: &Value) -> Result<Value, String> {
         let (key, write) = match tool {
             "splat_open" => ("path", false),
+            "splat_cameras_import" => ("folder", false),
             "splat_export" | "splat_collision" | "splat_web" => ("path", true),
             "splat_render" => ("png", true),
             _ => return Ok(args.clone()),
