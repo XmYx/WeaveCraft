@@ -269,7 +269,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             (s.stage.clone(), s.job.as_ref().map(TrainJob::state), s.posed, s.dropped, s.alignment)
         };
         let text = match &stage {
-            Stage::Idle => tl!("Choose a folder, then Pose and train.").to_string(),
+            Stage::Idle => tl!("Choose a folder or a movie, then Pose and train.").to_string(),
             Stage::Loading => tl!("Loading photos…").to_string(),
             Stage::Posing(m) => tlf!("Posing: {progress}", progress = m),
             Stage::Training => tlf!("{posed} photos posed, {dropped} left out (blurred or repeated)", posed = posed, dropped = dropped),
