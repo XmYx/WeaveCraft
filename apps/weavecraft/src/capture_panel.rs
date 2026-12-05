@@ -116,24 +116,28 @@ impl Capture {
         Some(align(&splats, &al))
     }
 
-    /// Starts posing and training the folder's photos on a thread.
+    /// Starts posing and training the folder's photos, or the movie's frames, on a thread.
     pub fn start(&mut self) {
         let folder = PathBuf::from(self.folder.trim());
         if self.save_path.trim().is_empty() {
-            self.save_path = folder.join("splats.ply").display().to_string();
+            // beside a movie file, inside a folder of photos
+            let home = if folder.is_file() { folder.parent().map(PathBuf::from).unwrap_or_default() } else { folder.clone() };
+            self.save_path = home.join("splats.ply").display().to_string();
         }
         let (preset, video, opts) = (self.preset, self.video, self.options());
         let shared = Arc::new(Mutex::new(Shared { stage: Stage::Loading, ..Shared::default() }));
         self.shared = Arc::clone(&shared);
         self.preview_key = (u64::MAX, 0);
         let spawned = std::thread::Builder::new().name("capture".into()).spawn(move || {
-            let photos = match load_folder(&folder, 1600) {
+            let photos = match photos(&folder) {
                 Ok(p) => p,
                 Err(e) => {
-                    lock(&shared).stage = Stage::Failed(e.to_string());
+                    lock(&shared).stage = Stage::Failed(e);
                     return;
                 }
             };
+            // a movie's frames are one moving camera's, whatever the tick box says
+            let video = video || folder.is_file();
             let posed = solve(&photos, preset, video, &mut |p| {
                 let step = match p.stage {
                     weavecraft_sfm::Stage::Features => tl!("finding features"),
@@ -206,8 +210,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let mut open = false;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_enabled_ui(!running, |ui| {
-            let l = ui.label(tl!("Photo folder")).id;
-            ui.add(egui::TextEdit::singleline(&mut c.folder).hint_text(tl!("A folder of photos or video frames")).desired_width(f32::INFINITY)).labelled_by(l);
+            let l = ui.label(tl!("Photos or movie")).id;
+            ui.add(egui::TextEdit::singleline(&mut c.folder).hint_text(tl!("A folder of photos or frames, or a movie file")).desired_width(f32::INFINITY))
+                .labelled_by(l)
+                .on_hover_text(tl!("A movie file (ProRes or Motion JPEG) gives up to 300 frames spread over its length."));
             ui.checkbox(&mut c.video, tl!("Frames from a video"));
             ui.horizontal(|ui| {
                 ui.label(tl!("Pose quality"));
@@ -360,4 +366,14 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             app.status = tlf!("{count} trained splats are now the Splat View's scene", count = count);
         }
     }
+}
+
+/// The photos `path` names: a folder's pictures, or frames spread over a movie file.
+pub(crate) fn photos(path: &std::path::Path) -> Result<Vec<weavecraft_capture::Photo>, String> {
+    if !path.is_file() {
+        return load_folder(path, 1600).map_err(|e| e.to_string());
+    }
+    let movie = weavecraft_nodes::movie::Movie::open(path)?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("movie");
+    weavecraft_capture::movie_photos(name, movie.frames, 1600, |k| movie.frame(k).map(|i| (i.width, i.height, i.to_rgba8()))).map_err(|e| e.to_string())
 }

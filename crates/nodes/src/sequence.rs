@@ -1,5 +1,5 @@
-//! Image sequences: a numbered run of picture files (PNG, JPEG, EXR, TIFF and the other formats
-//! craft-image-codecs reads) played as a texture on the render clock, at its own frame rate,
+//! Image sequences: a numbered run of picture files (PNG, JPEG, EXR, TIFF, the other formats
+//! craft-image-codecs reads, and camera raw files) played as a texture on the render clock, at its own frame rate,
 //! against the transport or a time input.
 //!
 //! The frames are named by a folder (every picture in it, in name order) or by a file name with
@@ -41,8 +41,12 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
     );
 }
 
+fn is_raw(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(crate::raw::is_raw_ext)
+}
+
 fn is_picture(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXT.contains(&e.to_ascii_lowercase().as_str()))
+    is_raw(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| EXT.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// The frames `spec` names, in order.
@@ -90,12 +94,13 @@ pub fn list(spec: &str) -> Result<Vec<PathBuf>, String> {
     Ok(found.into_iter().map(|(_, p)| p).collect())
 }
 
-/// Reads one picture file into a linear-light texture.
+/// Reads one picture file into a linear-light texture. A camera raw file (by its extension) is
+/// developed; a DNG is a TIFF inside, and read as one it would give only its small preview.
 pub fn load(path: &Path) -> Result<Image, String> {
     let err = |e: String| format!("{}: {e}", path.display());
     let f = std::fs::File::open(path).map_err(|e| err(e.to_string()))?;
     let bytes = craft_image_codecs::read_bounded(f, MAX_FILE).map_err(|e| err(e.to_string()))?;
-    from_bytes(&bytes).map_err(err)
+    if is_raw(path) { crate::raw::from_bytes(&bytes).map_err(err) } else { from_bytes(&bytes).map_err(err) }
 }
 
 /// Decodes one picture file's bytes (any format craft-image-codecs reads) into a linear-light
@@ -245,6 +250,33 @@ mod tests {
         assert!(node.problem().is_some());
         node.set_texts(&[dir.display().to_string()]);
         assert!(node.problem().is_none(), "a folder of pictures works too");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_of_camera_raw_frames_plays_developed_not_as_previews() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-rawseq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in 1..=2 {
+            std::fs::write(dir.join(format!("clip_{n:04}.DNG")), crate::raw::tests::test_dng(64, 48)).unwrap();
+        }
+        assert_eq!(list(&dir.display().to_string()).unwrap().len(), 2);
+        let mut node = make(&Setup { sample_rate: 48_000.0, frame_rate: 24.0, seed: 1 });
+        node.set_texts(&[dir.display().to_string()]);
+        let mut o = vec![Value::None; 2];
+        node.process(&Cx::at(0.0, 1.0 / 24.0, 0), &[1.0, 0.0, 0.0], &[&crate::NONE], &mut o);
+        assert!(node.problem().is_none(), "{:?}", node.problem());
+        let img = o[0].texture().unwrap();
+        // the sensor's own size (less any border the developer trims), with its colours
+        assert!(img.width > 32 && img.height > 24);
+        let left = img.px[(img.height as usize / 2) * img.width as usize + img.width as usize / 4];
+        assert!(left[0] > left[2] * 2.0, "{left:?}");
+        // a raw file that is not one is the node's problem, not a crash
+        std::fs::write(dir.join("clip_0001.DNG"), b"not raw").unwrap();
+        node.set_texts(&[dir.join("clip_####.DNG").display().to_string()]);
+        node.process(&Cx::at(0.0, 1.0 / 24.0, 0), &[1.0, 0.0, 0.0], &[&crate::NONE], &mut o);
+        assert!(node.problem().is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

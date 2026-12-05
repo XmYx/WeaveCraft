@@ -25,6 +25,8 @@ serde_json = { workspace = true }
 craft-image-codecs = { workspace = true }
 craft-media = { workspace = true }
 craft-video = { workspace = true }
+craft-raw = { workspace = true }
+craft-develop = { workspace = true }
 
 [dev-dependencies]
 craft-png = { workspace = true }

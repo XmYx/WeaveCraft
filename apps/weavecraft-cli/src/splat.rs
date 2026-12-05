@@ -1,4 +1,4 @@
-//! `weavecraft-cli splat-train <folder> …`: poses a folder of photos (or a video's frames) with
+//! `weavecraft-cli splat-train <folder or movie> …`: poses a folder of photos (or a movie's frames) with
 //! structure from motion and trains splats on them, printing progress as JSON lines.
 
 use std::path::Path;
@@ -77,13 +77,21 @@ fn stage_name(s: Stage) -> &'static str {
 
 /// Runs the command: `args` starts after `splat-train`.
 pub fn train(args: &[String]) -> Result<(), String> {
-    let dir = args.first().ok_or("splat-train <folder> [--video] [--preset fast|balanced|accurate] [--iterations N] ...")?;
+    let dir = args.first().ok_or("splat-train <folder or movie> [--video] [--preset fast|balanced|accurate] [--iterations N] ...")?;
     let opts = options(args)?;
     let preset = preset(args)?;
     let max_side: u32 = number(args, "--max-side", 1600)?;
-    let photos = load_folder(Path::new(dir), max_side.clamp(64, 4096)).map_err(|e| e.to_string())?;
+    // a movie file gives frames spread over its length; they are one moving camera's
+    let (path, side) = (Path::new(dir), max_side.clamp(64, 4096));
+    let movie = path.is_file();
+    let photos = if movie {
+        let m = weavecraft_nodes::movie::Movie::open(path)?;
+        weavecraft_capture::movie_photos(dir, m.frames, side, |k| m.frame(k).map(|i| (i.width, i.height, i.to_rgba8()))).map_err(|e| e.to_string())?
+    } else {
+        load_folder(path, side).map_err(|e| e.to_string())?
+    };
     println!("{}", json!({"stage": "loaded", "photos": photos.len()}));
-    let posed = solve(&photos, preset, has(args, "--video"), &mut |p| {
+    let posed = solve(&photos, preset, movie || has(args, "--video"), &mut |p| {
         println!("{}", json!({"stage": stage_name(p.stage), "done": p.done, "total": p.total}));
         true
     })

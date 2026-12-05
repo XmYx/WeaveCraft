@@ -120,6 +120,39 @@ pub fn load(path: &Path, max_side: u32) -> Result<Photo, CaptureError> {
     Ok(Photo { name, width: w, height: h, rgba }.downscaled(max_side))
 }
 
+/// The most frames of one movie that become photos.
+pub const MAX_MOVIE_PHOTOS: usize = 300;
+
+/// Photos from a movie of `frames` frames: at most [`MAX_MOVIE_PHOTOS`] of them, spread evenly
+/// over its length, each scaled to at most `max_side`. `frame(k)` decodes frame `k` to its
+/// width, height and 8-bit RGBA. `name` is the movie's name, for errors and the photos' names.
+pub fn movie_photos(
+    name: &str,
+    frames: usize,
+    max_side: u32,
+    mut frame: impl FnMut(usize) -> Result<(u32, u32, Vec<u8>), String>,
+) -> Result<Vec<Photo>, CaptureError> {
+    if frames == 0 {
+        return Err(CaptureError::Empty(name.to_string()));
+    }
+    let count = frames.min(MAX_MOVIE_PHOTOS);
+    let mut photos = Vec::with_capacity(count);
+    for i in 0..count {
+        // u128: a hostile frame count times an index cannot wrap
+        let k = (i as u128 * frames as u128 / count as u128) as usize;
+        let err = |m: String| CaptureError::File { path: format!("{name}, frame {}", k + 1), message: m };
+        let (w, h, rgba) = frame(k).map_err(err)?;
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+            return Err(err(format!("{w}×{h} is not a usable size")));
+        }
+        if rgba.len() != (w as usize) * (h as usize) * 4 {
+            return Err(err("the decoded pixels do not match the size".into()));
+        }
+        photos.push(Photo { name: format!("frame {:06}", k + 1), width: w, height: h, rgba }.downscaled(max_side));
+    }
+    Ok(photos)
+}
+
 /// Every image in `dir`, scaled to at most `max_side`.
 pub fn load_folder(dir: &Path, max_side: u32) -> Result<Vec<Photo>, CaptureError> {
     image_files(dir)?.iter().map(|p| load(p, max_side)).collect()
@@ -390,6 +423,27 @@ mod tests {
             let _ = std::fs::remove_file(&path);
         }
         assert!(save(&[], Path::new("/tmp/never-written.ply")).is_err(), "nothing trained is an error, not an empty file");
+    }
+
+    #[test]
+    fn a_movie_gives_evenly_spread_photos_in_order_and_a_bad_frame_is_named() {
+        let grey = |k: usize| Ok((4u32, 2u32, vec![(k % 251) as u8; 32]));
+        let few = movie_photos("clip.mov", 5, 1600, grey).unwrap();
+        assert_eq!(few.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["frame 000001", "frame 000002", "frame 000003", "frame 000004", "frame 000005"]);
+        let mut asked = Vec::new();
+        let many = movie_photos("clip.mov", 10 * MAX_MOVIE_PHOTOS, 2, |k| {
+            asked.push(k);
+            grey(k)
+        })
+        .unwrap();
+        assert_eq!(many.len(), MAX_MOVIE_PHOTOS);
+        assert!(asked.windows(2).all(|w| w[1] > w[0]), "in order, none twice");
+        assert!(asked[asked.len() - 1] >= 9 * MAX_MOVIE_PHOTOS, "the end of the movie is covered");
+        assert!(many.iter().all(|p| p.width <= 2 && p.height <= 2), "scaled to the side asked for");
+        assert!(matches!(movie_photos("clip.mov", 0, 1600, grey), Err(CaptureError::Empty(_))));
+        let e = movie_photos("clip.mov", 3, 1600, |k| if k == 1 { Err("damaged".into()) } else { grey(k) }).unwrap_err().to_string();
+        assert!(e.contains("frame 2") && e.contains("damaged"), "{e}");
+        assert!(movie_photos("clip.mov", usize::MAX, 1600, |_| Ok((4, 2, vec![0; 3]))).is_err(), "a wrong pixel count is refused");
     }
 
     #[test]

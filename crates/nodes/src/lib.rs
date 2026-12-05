@@ -45,6 +45,7 @@ pub mod panorama;
 mod perform;
 mod physics;
 pub mod proto;
+pub mod raw;
 pub mod records;
 pub mod scene3d;
 mod script;
