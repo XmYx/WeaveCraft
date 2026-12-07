@@ -268,6 +268,8 @@ fn crop_and_remove_floaters_are_one_undo_step_each() {
     let mut h = splat();
     let total = h.state().splat.session.scene.splat_count();
     open_section(&mut h, "Splat Data");
+    h.get_by_label("Histogram").scroll_to_me();
+    h.run();
     let r = h.get_by_label("Histogram").rect();
     let s = &h.state().splat;
     let counts = weavecraft_splat::data::histogram(&s.session.scene.objects[0], s.data_property, s.data_bins).counts;
