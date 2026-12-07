@@ -297,6 +297,8 @@ fn a_shaped_selection_is_cut_to_a_layer_that_mixes_back_and_mutes() {
     h.get_by_label("Mute").click();
     h.run();
     assert!(level_at(&h.state().spectral.mix()[24_000..72_000], 3_000.0) < 0.05, "a muted layer leaves the mix");
+    h.get_by_label("Modules").click();
+    h.run();
     h.get_by_label("Undo Edit").click();
     h.run();
     assert!(h.state().spectral.layers.is_empty());
