@@ -609,13 +609,10 @@ fn select_controls(app: &mut WeaveApp, ui: &mut Ui) {
         SelectKind::Sphere => labelled(ui, tl!("Radius"), egui::DragValue::new(&mut s.sphere_radius).range(0.001..=1.0e4).speed(0.01)),
         SelectKind::Colour => labelled(ui, tl!("Tolerance"), egui::DragValue::new(&mut s.tolerance).range(0.0..=1.0).speed(0.005)),
         SelectKind::Polygon => {
-            if ui
+            s.close_polygon |= ui
                 .add_enabled(s.outline.len() >= 3, egui::Button::new(tl!("Close Polygon")))
                 .on_hover_text(tl!("Select inside the corners clicked so far (or double-click)"))
-                .clicked()
-            {
-                s.close_polygon = true;
-            }
+                .clicked();
         }
         _ => {}
     }
@@ -719,10 +716,12 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
     let primary = resp.dragged_by(egui::PointerButton::Primary);
     let selecting = app.splat.tool == Tool::Select && !mods.alt;
     let kind = app.splat.select_kind;
+    // a drag starts where the button went down, not where the pointer was when it counted as a drag
+    let origin = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
     if pan {
         let d = resp.drag_delta() * k;
         app.splat.view.pan(d.x, d.y, h);
-    } else if primary && resp.drag_started() && selecting && start_handle(app, rect, k, w, h, resp.interact_pointer_pos()) {
+    } else if primary && resp.drag_started() && selecting && start_handle(app, rect, k, w, h, origin) {
         // a handle took the drag
     } else if primary && app.splat.handle.is_some() {
         drag_handle(app, rect, k, w, h, resp.drag_delta());
@@ -730,31 +729,29 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
         orbit_by(&mut app.splat.view, resp.drag_delta());
     } else if primary && resp.drag_started() {
         match kind {
-            SelectKind::Lasso => app.splat.outline = resp.interact_pointer_pos().into_iter().collect(),
+            SelectKind::Lasso => app.splat.outline = origin.into_iter().chain(resp.interact_pointer_pos()).collect(),
             SelectKind::Brush => {
                 if mode_of(mods) == Mode::Replace {
                     select_all_objects(app, Shape::None);
                 }
             }
             SelectKind::Polygon | SelectKind::Sphere | SelectKind::Colour => {}
-            SelectKind::Box => app.splat.marquee = resp.interact_pointer_pos(),
+            SelectKind::Box => app.splat.marquee = origin,
         }
-    } else if primary {
-        if let Some(p) = resp.interact_pointer_pos() {
-            match kind {
-                SelectKind::Lasso => {
-                    if app.splat.outline.last().is_none_or(|q| q.distance(p) > 3.0) && app.splat.outline.len() < 2000 {
-                        app.splat.outline.push(p);
-                    }
+    } else if primary && let Some(p) = resp.interact_pointer_pos() {
+        match kind {
+            SelectKind::Lasso => {
+                if app.splat.outline.last().is_none_or(|q| q.distance(p) > 3.0) && app.splat.outline.len() < 2000 {
+                    app.splat.outline.push(p);
                 }
-                SelectKind::Brush => {
-                    let (c, r) = (to_px(p), app.splat.brush * k);
-                    let lists = inside_where(app, w, h, |q| q.distance(c) <= r);
-                    let mode = if mods.command { Mode::Remove } else { Mode::Add };
-                    select_lists(app, lists, mode);
-                }
-                _ => {}
             }
+            SelectKind::Brush => {
+                let (c, r) = (to_px(p), app.splat.brush * k);
+                let lists = inside_where(app, w, h, |q| q.distance(c) <= r);
+                let mode = if mods.command { Mode::Remove } else { Mode::Add };
+                select_lists(app, lists, mode);
+            }
+            _ => {}
         }
     }
     if resp.drag_stopped() {
@@ -1310,24 +1307,39 @@ fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
         painter.rect_filled(r, 0.0, if inside { pal.accent } else { pal.weak });
     }
     let mods = ui.input(|i| i.modifiers);
+    // a drag starts where the button went down; one that stays inside a bar picks that bar
     if resp.drag_started()
-        && let Some(p) = resp.interact_pointer_pos()
+        && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos())
     {
-        s.data_drag = Some(value_at(p.x));
+        s.data_drag = Some(p.x);
     }
+    let bin_at = |x: f32| hist.range((((x - rect.left()) / bar).max(0.0) as usize).min(n - 1));
     let mut pick = None;
     if let (Some(start), Some(p)) = (s.data_drag, resp.interact_pointer_pos())
         && resp.dragged()
     {
-        s.data_range = [start, value_at(p.x)];
+        s.data_range = [value_at(start), value_at(p.x)];
     }
-    if resp.drag_stopped() && s.data_drag.take().is_some() {
-        pick = Some((s.data_range[0], s.data_range[1]));
-    } else if resp.clicked()
-        && let Some(p) = resp.interact_pointer_pos()
+    let clicked_at = if resp.drag_stopped()
+        && let Some(start) = s.data_drag.take()
     {
-        let k = (((p.x - rect.left()) / bar) as usize).min(n - 1);
-        let (a, b) = hist.range(k);
+        let end = resp.interact_pointer_pos().map_or(start, |p| p.x);
+        if (end - start).abs() < bar * 0.5 {
+            Some(start)
+        } else {
+            pick = Some((s.data_range[0], s.data_range[1]));
+            None
+        }
+    } else if resp.clicked() {
+        resp.interact_pointer_pos().map(|p| p.x)
+    } else {
+        None
+    };
+    if let Some(x) = clicked_at {
+        // widened a hair so values the histogram counted on a bar's edge are picked with it
+        let eps = (hist.max - hist.min).abs() * 1.0e-5 + f32::EPSILON;
+        let (a, b) = bin_at(x);
+        let (a, b) = (a - eps, b + eps);
         s.data_range = [a, b];
         pick = Some((a, b));
     }
