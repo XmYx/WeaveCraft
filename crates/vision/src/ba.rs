@@ -296,7 +296,7 @@ fn layout(p: &Problem) -> Layout {
             size += 6;
         }
     }
-    Layout { view, tie, mount, size }
+    Layout { view, tie, mount, camera, size }
 }
 
 /// The residual of one observation for a candidate pose, camera and point.
