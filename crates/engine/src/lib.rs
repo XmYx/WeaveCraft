@@ -7,17 +7,20 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{DataKind, Workspace, clean_name, limits};
+use weavecraft_graph::cues::{MAX_CUES, MAX_FADE};
 use weavecraft_graph::extras::{
-    MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
+    MAX_BINDS, MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
 use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
 use weavecraft_graph::{
-    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, Graph, GraphError, Group, GroupId, Link, LinkSource, Macro,
-    MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket, Transport,
+    Bind, Bookmark, Channel, ChannelPreset, ChannelValue, Cue, DeviceSettings, Document, Edge, Extras, Fade, Graph, GraphError, Group, GroupId, Link,
+    LinkSource, Macro, MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket,
+    Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -99,8 +102,31 @@ pub enum Command {
         name: String,
     },
     /// Puts every parameter a snapshot holds back.
+    /// Puts a snapshot's values back; with `seconds`, the running graph glides there from where
+    /// each parameter was.
     RecallSnapshot {
         name: String,
+        #[serde(default)]
+        seconds: f64,
+    },
+    /// Puts `cue` at `index` in the cue list (replacing the cue there), or adds it at the end when
+    /// `index` is `None`.
+    SetCue {
+        #[serde(default)]
+        index: Option<usize>,
+        cue: Cue,
+    },
+    RemoveCue {
+        index: usize,
+    },
+    /// Moves the cue at `from` to `to`.
+    MoveCue {
+        from: usize,
+        to: usize,
+    },
+    /// Goes to the cue at `index`: recalls its snapshot and channel preset over its fade time.
+    GoCue {
+        index: usize,
     },
     /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
     /// bottom right); `None` empties the corner.
@@ -173,6 +199,24 @@ pub enum Command {
     },
     RemoveChannelPreset {
         name: String,
+    },
+    /// Ties two parameters together both ways (replacing a bind between the same two): setting
+    /// either one sets the other, `to = from × scale + offset`.
+    SetBind {
+        bind: Bind,
+    },
+    /// Unties two bound parameters (named either way round).
+    RemoveBind {
+        node: NodeId,
+        key: String,
+        to_node: NodeId,
+        to_key: String,
+    },
+    /// Binds a channel to a MIDI controller ([MIDI channel 1..=16 or 0 for any, controller
+    /// number]), or unbinds it with `None`.
+    SetChannelMidi {
+        name: String,
+        midi: Option<[u8; 2]>,
     },
     /// Moves the Perform panel's control at `from` to `to`.
     MovePerformControl {
@@ -350,6 +394,11 @@ impl Command {
             Command::SaveSnapshot { .. } => "Save Snapshot",
             Command::RemoveSnapshot { .. } => "Delete Snapshot",
             Command::RecallSnapshot { .. } => "Recall Snapshot",
+            Command::SetCue { index: None, .. } => "Add Cue",
+            Command::SetCue { index: Some(_), .. } => "Change Cue",
+            Command::RemoveCue { .. } => "Remove Cue",
+            Command::MoveCue { .. } => "Move Cue",
+            Command::GoCue { .. } => "Go to Cue",
             Command::SetMorphCorner { .. } => "Set Morph Corner",
             Command::SetMorphPoint { .. } => "Move Morph Point",
             Command::ToggleFavourite { .. } => "Toggle Favourite",
@@ -363,6 +412,10 @@ impl Command {
             Command::RemovePerformControl { .. } => "Remove Perform Control",
             Command::MovePerformControl { .. } => "Move Perform Control",
             Command::SetChannel { .. } => "Set Channel",
+            Command::SetBind { .. } => "Bind Parameters",
+            Command::RemoveBind { .. } => "Unbind Parameters",
+            Command::SetChannelMidi { midi: Some(_), .. } => "Link Channel to MIDI",
+            Command::SetChannelMidi { midi: None, .. } => "Unlink Channel from MIDI",
             Command::RemoveChannel { .. } => "Remove Channel",
             Command::SaveChannelPreset { .. } => "Save Channel Preset",
             Command::RecallChannelPreset { .. } => "Recall Channel Preset",
@@ -658,6 +711,8 @@ impl Session {
                 g.disconnect(edge)?;
                 (Applied::Done, Inverse::Connect(edge), cmd)
             }
+            // a bound parameter moves its partners in the same step
+            Command::SetParam { id, ref key, value: Some(v) } if !self.doc.extras.bound(id, &clean_name(key), v).is_empty() => self.run_extras(cmd)?,
             Command::SetParam { id, ref key, value } => {
                 let before = g.set_param(id, key, value)?;
                 (Applied::Done, Inverse::Param(id, clean_name(key), before), cmd)
@@ -838,13 +893,36 @@ impl Session {
         let glide = if seconds.is_finite() { seconds.clamp(0.0, MAX_GLIDE) } else { 0.0 };
         let ex = &mut self.doc.extras;
         if let Some(c) = ex.channels.iter_mut().find(|c| c.name == name) {
-            *c = Channel { name: c.name.clone(), from: c.value, value, glide };
+            *c = Channel { name: c.name.clone(), from: c.value, value, glide, midi: c.midi };
         } else if ex.channels.len() >= MAX_CHANNELS {
             return Err(EngineError::TooMany("channels"));
         } else {
-            ex.channels.push(Channel { name: name.to_string(), value, from: value, glide: 0.0 });
+            ex.channels.push(Channel { name: name.to_string(), value, from: value, glide: 0.0, midi: None });
         }
         Ok(())
+    }
+
+    /// Recalls snapshot `name`; with `seconds`, each parameter it moves fades there from where it
+    /// was. Returns what the parameters were, for undo.
+    fn recall(&mut self, name: &str, seconds: f64) -> Result<Vec<(NodeId, String, Option<f64>)>, EngineError> {
+        let snap = self.doc.extras.snapshot(name).cloned().ok_or_else(|| EngineError::NoName("snapshot", name.to_string()))?;
+        let values: Vec<(NodeId, String, f64)> = snap.values.into_iter().map(|v| (v.node, v.key, v.value)).collect();
+        let to: BTreeMap<(NodeId, String), f64> = values.iter().map(|(n, k, v)| ((*n, clean_name(k)), *v)).collect();
+        let before = self.set_many(values)?;
+        let secs = if seconds.is_finite() { seconds.clamp(0.0, MAX_FADE) } else { 0.0 };
+        let fades = &mut self.doc.extras.fades;
+        let serial = fades.iter().map(|f| f.serial).max().unwrap_or(0).wrapping_add(1);
+        for (node, key, old) in &before {
+            fades.retain(|f| !(f.node == *node && f.key == *key));
+            let target = to.get(&(*node, key.clone())).copied();
+            if let (Some(from), Some(target)) = (old, target)
+                && secs > 0.0
+                && (from - target).abs() > 1.0e-12
+            {
+                fades.push(Fade { node: *node, key: key.clone(), from: *from, seconds: secs, serial });
+            }
+        }
+        Ok(before)
     }
 
     fn set_many(&mut self, values: Vec<(NodeId, String, f64)>) -> Result<Vec<(NodeId, String, Option<f64>)>, EngineError> {
@@ -944,10 +1022,99 @@ impl Session {
                 let at = ex.snapshots.iter().position(|s| s.name == name).ok_or(EngineError::NoName("snapshot", name))?;
                 ex.snapshots.remove(at);
             }
-            Command::RecallSnapshot { name } => {
+            Command::SetParam { id, key, value: Some(v) } => {
+                let key = clean_name(key);
+                if self.doc.graph.node(*id).is_none() {
+                    return Err(GraphError::Invalid("node").into());
+                }
+                let mut values = vec![(*id, key.clone(), *v)];
+                values.extend(self.doc.extras.bound(*id, &key, *v));
+                params = Some(self.set_many(values)?);
+            }
+            Command::SetBind { bind } => {
+                let bind = bind.clone().sanitized();
+                for (node, key) in [(bind.node, &bind.key), (bind.to_node, &bind.to_key)] {
+                    let n = self.doc.graph.node(node).ok_or(GraphError::Invalid("bind node"))?;
+                    if key.is_empty() {
+                        return Err(EngineError::NoNameGiven);
+                    }
+                    if !n.params.contains_key(key) {
+                        return Err(EngineError::NoName("parameter", key.clone()));
+                    }
+                }
+                if bind.node == bind.to_node && bind.key == bind.to_key {
+                    return Err(GraphError::Invalid("bind: a parameter to itself").into());
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.binds.iter_mut().find(|b| b.same_pair(&bind)) {
+                    *slot = bind;
+                } else if ex.binds.len() >= MAX_BINDS {
+                    return Err(EngineError::TooMany("binds"));
+                } else {
+                    ex.binds.push(bind);
+                }
+            }
+            Command::RemoveBind { node, key, to_node, to_key } => {
+                let probe = Bind { node: *node, key: clean_name(key), to_node: *to_node, to_key: clean_name(to_key), scale: 1.0, offset: 0.0 };
+                let ex = &mut self.doc.extras;
+                let at = ex.binds.iter().position(|b| b.same_pair(&probe)).ok_or(EngineError::NoName("bind", probe.key.clone()))?;
+                ex.binds.remove(at);
+            }
+            Command::SetChannelMidi { name, midi } => {
                 let name = named(name)?;
-                let snap = self.doc.extras.snapshot(&name).cloned().ok_or(EngineError::NoName("snapshot", name))?;
-                params = Some(self.set_many(snap.values.into_iter().map(|v| (v.node, v.key, v.value)).collect())?);
+                let c = self.doc.extras.channels.iter_mut().find(|c| c.name == name).ok_or(EngineError::NoName("channel", name))?;
+                c.midi = midi.map(|[ch, n]| [ch.min(16), n.min(127)]);
+            }
+            Command::RecallSnapshot { name, seconds } => {
+                let name = named(name)?;
+                params = Some(self.recall(&name, *seconds)?);
+            }
+            Command::SetCue { index, cue } => {
+                let cue = cue.clone().sanitized();
+                if cue.name.is_empty() {
+                    return Err(EngineError::NoNameGiven);
+                }
+                let ex = &mut self.doc.extras;
+                match index {
+                    Some(i) => *ex.cues.get_mut(*i).ok_or(GraphError::Invalid("cue index"))? = cue,
+                    None if ex.cues.len() >= MAX_CUES => return Err(EngineError::TooMany("cues")),
+                    None => ex.cues.push(cue),
+                }
+            }
+            Command::RemoveCue { index } => {
+                let ex = &mut self.doc.extras;
+                if *index >= ex.cues.len() {
+                    return Err(GraphError::Invalid("cue index").into());
+                }
+                ex.cues.remove(*index);
+                ex.cue_at = match ex.cue_at {
+                    Some(at) if at == *index => None,
+                    Some(at) if at > *index => Some(at - 1),
+                    other => other,
+                };
+            }
+            Command::MoveCue { from, to } => {
+                let ex = &mut self.doc.extras;
+                let n = ex.cues.len();
+                if *from >= n || *to >= n {
+                    return Err(GraphError::Invalid("cue index").into());
+                }
+                let c = ex.cues.remove(*from);
+                ex.cues.insert(*to, c);
+            }
+            Command::GoCue { index } => {
+                let cue = self.doc.extras.cues.get(*index).cloned().ok_or(GraphError::Invalid("cue index"))?;
+                if let Some(p) = &cue.channels {
+                    let p = self.doc.extras.channel_presets.iter().find(|x| x.name == *p).cloned().ok_or(EngineError::NoName("channel preset", p.clone()))?;
+                    for v in &p.values {
+                        self.set_channel(&v.name, v.value, cue.fade)?;
+                    }
+                }
+                params = match &cue.snapshot {
+                    Some(name) => Some(self.recall(name, cue.fade)?),
+                    None => Some(Vec::new()),
+                };
+                self.doc.extras.cue_at = Some(*index);
             }
             Command::SetMorphCorner { corner, snapshot } => {
                 if *corner > 3 {
@@ -1424,6 +1591,48 @@ mod tests {
     }
 
     #[test]
+    fn a_recall_with_a_fade_leaves_a_glide_and_cues_go_in_order() {
+        let mut s = Session::new("Show");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![]));
+        s.apply(Command::SetParam { id: a, key: "rate".into(), value: Some(1.0) }).unwrap();
+        s.apply(Command::SaveSnapshot { name: "calm".into() }).unwrap();
+        s.apply(Command::SetChannel { name: "Energy".into(), value: 0.1, seconds: 0.0 }).unwrap();
+        s.apply(Command::SaveChannelPreset { name: "low".into() }).unwrap();
+        s.apply(Command::SetParam { id: a, key: "rate".into(), value: Some(9.0) }).unwrap();
+        s.apply(Command::SaveSnapshot { name: "wild".into() }).unwrap();
+        s.apply(Command::RecallSnapshot { name: "calm".into(), seconds: 4.0 }).unwrap();
+        let fades = s.document().extras.fades.clone();
+        assert_eq!(fades, vec![Fade { node: a, key: "rate".into(), from: 9.0, seconds: 4.0, serial: 1 }], "it glides from where it was");
+        s.undo().unwrap();
+        assert!(s.document().extras.fades.is_empty(), "undo takes the glide back with the values");
+        // the cue list
+        s.apply(Command::SetCue {
+            index: None,
+            cue: Cue { name: "Open".into(), snapshot: Some("calm".into()), channels: Some("low".into()), fade: 2.0, follow: None },
+        })
+        .unwrap();
+        s.apply(Command::SetCue { index: None, cue: Cue { name: "Drop".into(), snapshot: Some("wild".into()), ..Cue::default() } }).unwrap();
+        assert!(s.apply(Command::SetCue { index: Some(5), cue: Cue { name: "x".into(), ..Cue::default() } }).is_err());
+        s.apply(Command::GoCue { index: 0 }).unwrap();
+        let doc = s.document();
+        assert_eq!(doc.graph.node(a).and_then(|n| n.params.get("rate").copied()), Some(1.0));
+        assert_eq!(doc.extras.cue_at, Some(0));
+        assert_eq!(doc.extras.channel("Energy").map(|c| (c.value, c.glide)), Some((0.1, 2.0)), "the channel preset glides over the cue's fade");
+        assert!(!doc.extras.fades.is_empty());
+        s.apply(Command::MoveCue { from: 1, to: 0 }).unwrap();
+        assert_eq!(s.document().extras.cues.first().map(|c| c.name.as_str()), Some("Drop"));
+        s.apply(Command::RemoveCue { index: 0 }).unwrap();
+        assert_eq!(s.document().extras.cues.len(), 1);
+        s.apply(Command::SetCue { index: Some(0), cue: Cue { name: "Gone".into(), snapshot: Some("nope".into()), ..Cue::default() } }).unwrap();
+        assert!(s.apply(Command::GoCue { index: 0 }).is_err(), "a cue whose snapshot is gone says so");
+        assert!(s.apply(Command::GoCue { index: 9 }).is_err());
+        let c: Command = serde_json::from_str(r#"{"cmd":"recall_snapshot","name":"calm"}"#).unwrap();
+        assert!(matches!(c, Command::RecallSnapshot { seconds, .. } if seconds == 0.0));
+        let saved = serde_json::to_string(s.document()).unwrap();
+        assert!(!saved.contains("\"fades\""), "glides are show state, not saved");
+    }
+
+    #[test]
     fn macros_snapshots_and_the_morph_pad_undo_exactly() {
         let mut s = Session::new("Set");
         let a = add(&mut s, spec("live.lfo", vec![], vec![]));
@@ -1440,7 +1649,7 @@ mod tests {
         assert_eq!(rate(&s), Some(5.0));
         s.undo().unwrap();
         assert_eq!(rate(&s), Some(9.0));
-        s.apply(Command::RecallSnapshot { name: "low".into() }).unwrap();
+        s.apply(Command::RecallSnapshot { name: "low".into(), seconds: 0.0 }).unwrap();
         assert_eq!(rate(&s), Some(1.0));
         s.apply(Command::SetMacro { name: "Energy".into(), targets: vec![MacroTarget { node: a, key: "rate".into(), from: 0.0, to: 10.0 }] }).unwrap();
         let before = s.document().clone();
@@ -1507,6 +1716,28 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_parameter_moves_its_partner_in_one_undo_step() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        let a = add(&mut s, osc.clone());
+        let b = add(&mut s, osc);
+        let bind = Bind { node: a, key: "freq".into(), to_node: b, to_key: "freq".into(), scale: 2.0, offset: 0.0 };
+        s.apply(Command::SetBind { bind: bind.clone() }).unwrap();
+        s.apply(Command::SetParam { id: b, key: "freq".into(), value: Some(880.0) }).unwrap();
+        let p = |s: &Session, id: NodeId| s.document().graph.node(id).and_then(|n| n.params.get("freq").copied()).unwrap();
+        assert_eq!((p(&s, a), p(&s, b)), (440.0, 880.0), "setting either end moves the other");
+        s.undo().unwrap();
+        assert_eq!((p(&s, a), p(&s, b)), (220.0, 220.0), "both come back in one step");
+        assert!(s.apply(Command::SetBind { bind: Bind { to_node: a, ..bind.clone() } }).is_err(), "not to itself");
+        assert!(s.apply(Command::SetBind { bind: Bind { to_key: "nope".into(), ..bind.clone() } }).is_err());
+        s.apply(Command::RemoveBind { node: b, key: "freq".into(), to_node: a, to_key: "freq".into() }).unwrap();
+        s.apply(Command::SetParam { id: a, key: "freq".into(), value: Some(100.0) }).unwrap();
+        assert_eq!(p(&s, b), 220.0, "unbound, it stays");
+        assert!(s.apply(Command::SetParam { id: NodeId(77), key: "freq".into(), value: Some(1.0) }).is_err());
+    }
+
+    #[test]
     fn channels_glide_save_and_recall_as_commands_that_undo() {
         let mut s = Session::new("Set");
         let ch = |s: &Session, n: &str| s.document().extras.channel(n).cloned().unwrap();
@@ -1528,6 +1759,9 @@ mod tests {
         assert!(ch(&s, "Wild").value == 1.0 && ch(&s, "Wild").glide <= MAX_GLIDE);
         s.apply(Command::RemoveChannel { name: "Wild".into() }).unwrap();
         assert!(s.document().extras.channel("Wild").is_none());
+        s.apply(Command::SetChannelMidi { name: "Energy".into(), midi: Some([99, 200]) }).unwrap();
+        assert_eq!(ch(&s, "Energy").midi, Some([16, 127]), "held to MIDI's ranges");
+        assert!(s.apply(Command::SetChannelMidi { name: "Nope".into(), midi: None }).is_err());
         let c: Command = serde_json::from_str(r#"{"cmd":"set_channel","name":"Energy","value":0.5}"#).unwrap();
         assert!(matches!(c, Command::SetChannel { seconds, .. } if seconds == 0.0));
         let l: Link = serde_json::from_str(r#"{"node":1,"key":"freq","source":"channel","channel":"Energy"}"#).unwrap();
