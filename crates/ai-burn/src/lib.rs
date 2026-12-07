@@ -2,7 +2,7 @@
 //! card through wgpu (Vulkan, Metal, DirectX 12) or on the processor when none answers.
 //!
 //! Weights are the publishers' own files, read as they are at load time (`.safetensors`, and for
-//! the one model published only so, a TFLite bundle: [`tflite`]); nothing is converted or hosted
+//! the models published only so, a TFLite bundle: [`tflite`]); nothing is converted or hosted
 //! by us, and nothing is committed (docs/SPEC.md §8). Each architecture
 //! names its parameters exactly as the publisher's checkpoint does, so a load is complete or
 //! refused, never half-filled.
@@ -14,6 +14,7 @@
 
 pub mod depth;
 pub mod device;
+pub mod faces;
 pub mod hands;
 pub mod image;
 pub mod nn;
@@ -37,5 +38,6 @@ pub fn install(rt: &Runtime) -> Result<(), AiError> {
     rt.register(Arc::new(image::ImageRunner))?;
     rt.register(Arc::new(stems::StemsRunner))?;
     rt.register(Arc::new(hands::HandsRunner))?;
+    rt.register(Arc::new(faces::FacesRunner))?;
     Ok(())
 }
