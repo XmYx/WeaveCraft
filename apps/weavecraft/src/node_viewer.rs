@@ -23,12 +23,18 @@ const HISTORY: usize = 96;
 const THUMB_W: u32 = 96;
 
 /// What the viewers remember between frames.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct State {
     /// Recent values of each node's first output, and the engine time of the newest.
     history: BTreeMap<NodeId, (f64, VecDeque<f32>)>,
     /// Each texture node's thumbnail and the picture it was made from.
     thumbs: BTreeMap<NodeId, (usize, egui::TextureHandle)>,
+}
+
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State").field("history", &self.history.len()).field("thumbs", &self.thumbs.len()).finish()
+    }
 }
 
 impl State {
@@ -107,7 +113,7 @@ pub fn draw(app: &mut WeaveApp, ui: &Ui, painter: &Painter, pal: &Palette, spot:
             text
         }
     };
-    let resp = ui.interact(r, ui.id().with(("node viewer", node.0)), Sense::hover());
+    let resp = ui.interact(r, ui.scope_id().with(("node viewer", node.0)), Sense::hover());
     let label = crate::tlf!("{node} viewer: {value}", node = name, value = said);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
 }
