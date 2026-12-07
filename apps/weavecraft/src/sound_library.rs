@@ -50,7 +50,7 @@ pub fn default_dir() -> String {
 
 /// Reads the library again (built-in entries and the saved patches) and starts the map.
 pub fn reload(app: &mut WeaveApp) {
-    let lib = &mut app.ui.library;
+    let lib = &mut app.ui.sound_library;
     if lib.dir.trim().is_empty() {
         lib.dir = default_dir();
     }
@@ -82,7 +82,7 @@ pub fn visible(lib: &LibraryUi) -> Vec<usize> {
 
 /// Adds entry `i` to the graph as one step and selects it.
 pub fn add_entry(app: &mut WeaveApp, i: usize) {
-    let Some(entry) = app.ui.library.entries.get(i).cloned() else { return };
+    let Some(entry) = app.ui.sound_library.entries.get(i).cloned() else { return };
     add_patch(app, &entry);
 }
 
@@ -106,15 +106,15 @@ pub fn save_selected(app: &mut WeaveApp) {
         return;
     };
     let patch = Patch { kind: node.kind.clone(), name: node.name.clone(), params: node.params.clone() };
-    let tags = catalog::parse_tags(&app.ui.library.save_tags);
-    if app.ui.library.dir.trim().is_empty() {
-        app.ui.library.dir = default_dir();
+    let tags = catalog::parse_tags(&app.ui.sound_library.save_tags);
+    if app.ui.sound_library.dir.trim().is_empty() {
+        app.ui.sound_library.dir = default_dir();
     }
-    let dir = PathBuf::from(app.ui.library.dir.trim());
+    let dir = PathBuf::from(app.ui.sound_library.dir.trim());
     match catalog::save(&dir, &patch, &tags) {
         Ok(path) => {
             reload(app);
-            let lib = &mut app.ui.library;
+            let lib = &mut app.ui.sound_library;
             lib.selected = lib.entries.iter().position(|e| e.origin == Origin::Saved(path.clone()));
             app.status = tlf!("Saved {name} to the library", name = node.name);
         }
@@ -124,9 +124,10 @@ pub fn save_selected(app: &mut WeaveApp) {
 
 /// Ranks the library's sound sources by how close each sounds to the example recording.
 pub fn find_by_recording(app: &mut WeaveApp) {
-    let path = PathBuf::from(app.ui.library.recording.trim());
-    let sources: Vec<(usize, Patch)> = app.ui.library.entries.iter().enumerate().filter(|(_, e)| e.is_source()).map(|(i, e)| (i, e.patch.clone())).collect();
-    app.ui.library.find_job = Some(Job::spawn(sources.len(), move |progress| {
+    let path = PathBuf::from(app.ui.sound_library.recording.trim());
+    let sources: Vec<(usize, Patch)> =
+        app.ui.sound_library.entries.iter().enumerate().filter(|(_, e)| e.is_source()).map(|(i, e)| (i, e.patch.clone())).collect();
+    app.ui.sound_library.find_job = Some(Job::spawn(sources.len(), move |progress| {
         let rec = read_recording(&path)?;
         let target = describe(&rec.samples, rec.rate);
         let times = onsets(&rec.samples, rec.rate);
@@ -146,7 +147,7 @@ pub fn find_by_recording(app: &mut WeaveApp) {
 
 /// Fits the selected entry (or the example's best match) to the recording and adds the result.
 pub fn fit_to_recording(app: &mut WeaveApp) {
-    let lib = &app.ui.library;
+    let lib = &app.ui.sound_library;
     let chosen = lib.selected.and_then(|i| lib.entries.get(i)).filter(|e| e.is_source());
     let start = chosen.or_else(|| lib.ranked.first().and_then(|(i, _)| lib.entries.get(*i))).map(|e| e.patch.clone());
     let Some(start) = start else {
@@ -154,7 +155,7 @@ pub fn fit_to_recording(app: &mut WeaveApp) {
         return;
     };
     let path = PathBuf::from(lib.recording.trim());
-    app.ui.library.fit_job = Some(Job::spawn(1, move |progress| {
+    app.ui.sound_library.fit_job = Some(Job::spawn(1, move |progress| {
         let rec = read_recording(&path)?;
         let fitted = weavecraft_foley_match::fit(&rec, &start, 24);
         progress.fetch_add(1, Ordering::Relaxed);
@@ -168,23 +169,23 @@ pub fn fit_to_recording(app: &mut WeaveApp) {
 /// Polls the panel's jobs; call every frame.
 pub fn poll(app: &mut WeaveApp, ctx: &egui::Context) {
     let mut busy = false;
-    if let Some(job) = app.ui.library.map_job.as_mut() {
+    if let Some(job) = app.ui.sound_library.map_job.as_mut() {
         match job.poll() {
             Some(Ok(map)) => {
-                app.ui.library.map = map;
-                app.ui.library.map_job = None;
+                app.ui.sound_library.map = map;
+                app.ui.sound_library.map_job = None;
             }
             Some(Err(e)) => {
                 app.status = tlf!("The sound map failed: {error}", error = e);
-                app.ui.library.map_job = None;
+                app.ui.sound_library.map_job = None;
             }
             None => busy = true,
         }
     }
-    if let Some(job) = app.ui.library.find_job.as_mut() {
+    if let Some(job) = app.ui.sound_library.find_job.as_mut() {
         match job.poll() {
             Some(Ok(ranked)) => {
-                let lib = &mut app.ui.library;
+                let lib = &mut app.ui.sound_library;
                 lib.selected = ranked.first().map(|(i, _)| *i);
                 let best = lib.selected.and_then(|i| lib.entries.get(i)).map(|e| e.patch.name.clone()).unwrap_or_default();
                 lib.ranked = ranked;
@@ -193,20 +194,20 @@ pub fn poll(app: &mut WeaveApp, ctx: &egui::Context) {
             }
             Some(Err(e)) => {
                 app.status = tlf!("Could not use the recording: {error}", error = e);
-                app.ui.library.find_job = None;
+                app.ui.sound_library.find_job = None;
             }
             None => busy = true,
         }
     }
-    if let Some(job) = app.ui.library.fit_job.as_mut() {
+    if let Some(job) = app.ui.sound_library.fit_job.as_mut() {
         match job.poll() {
             Some(Ok(patch)) => {
-                app.ui.library.fit_job = None;
+                app.ui.sound_library.fit_job = None;
                 add_patch(app, &Entry { patch, tags: Vec::new(), origin: Origin::Model });
             }
             Some(Err(e)) => {
                 app.status = tlf!("Could not use the recording: {error}", error = e);
-                app.ui.library.fit_job = None;
+                app.ui.sound_library.fit_job = None;
             }
             None => busy = true,
         }
@@ -228,15 +229,15 @@ struct Asked {
 
 /// The Sound Library panel.
 pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
-    if !app.ui.library.loaded {
+    if !app.ui.sound_library.loaded {
         reload(app);
     }
     let pal = app.theme.palette(app.light);
-    let total = app.ui.library.entries.len();
-    let shown = visible(&app.ui.library);
+    let total = app.ui.sound_library.entries.len();
+    let shown = visible(&app.ui.sound_library);
     let mut asked = Asked::default();
     egui::ScrollArea::vertical().id_salt("sound-library").auto_shrink([false, false]).show(ui, |ui| {
-        let lib = &mut app.ui.library;
+        let lib = &mut app.ui.sound_library;
         ui.horizontal(|ui| {
             let l = ui.label(tl!("Search sounds")).id;
             ui.add(egui::TextEdit::singleline(&mut lib.query).hint_text(tl!("Name or tag")).desired_width((ui.available_width() - 90.0).clamp(80.0, 220.0)))

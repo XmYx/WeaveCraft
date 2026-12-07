@@ -105,14 +105,14 @@ fn library(dir: &std::path::Path) -> Harness<'static, WeaveApp> {
         &egui::Context::default(),
         Cli { workspace: Some(weavecraft_core::Workspace::Foley), panel: Some(crate::dock::Pane::Library), ..Cli::default() },
     );
-    app.ui.library.dir = dir.display().to_string();
+    app.ui.sound_library.dir = dir.display().to_string();
     let mut h = crate::framework::kittest()
         .with_size(vec2(1600.0, 1100.0))
         .with_accessibility_check(true)
         .with_max_steps(8)
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.step();
-    wait(&mut h, |a| a.ui.library.loaded && a.ui.library.map_job.is_none());
+    wait(&mut h, |a| a.ui.sound_library.loaded && a.ui.sound_library.map_job.is_none());
     h
 }
 
@@ -121,7 +121,7 @@ fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
     let dir = std::env::temp_dir().join(format!("weavecraft-ui-lib-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut h = library(&dir);
-    let lib = &h.state().ui.library;
+    let lib = &h.state().ui.sound_library;
     assert_eq!(lib.map.len(), lib.entries.len(), "every entry has a place on the map");
     assert!(h.query_by_label("Similarity map").is_some());
     // a word typed into the search narrows the list
@@ -129,10 +129,10 @@ fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
     h.step();
     h.event(Event::Text("metal".into()));
     h.step();
-    let shown = crate::sound_library::visible(&h.state().ui.library);
-    assert!(!shown.is_empty() && shown.len() < h.state().ui.library.entries.len());
+    let shown = crate::sound_library::visible(&h.state().ui.sound_library);
+    assert!(!shown.is_empty() && shown.len() < h.state().ui.sound_library.entries.len());
     press_on(&mut h, "Impact · Metal", Key::Enter);
-    let picked = h.state().ui.library.selected.map(|i| h.state().ui.library.entries[i].patch.name.clone());
+    let picked = h.state().ui.sound_library.selected.map(|i| h.state().ui.sound_library.entries[i].patch.name.clone());
     assert_eq!(picked.as_deref(), Some("Impact · Metal"));
     press_on(&mut h, "Add to Graph", Key::Enter);
     let doc = h.state().session.document();
@@ -140,12 +140,12 @@ fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
     assert_eq!(added.params.get("material").copied(), Some(1.0), "with its material");
     assert!(h.state().can_undo(), "one undo step");
     // a tag filter by keyboard: only voice presets are left
-    h.state_mut().ui.library.query.clear();
+    h.state_mut().ui.sound_library.query.clear();
     h.step();
     press_on(&mut h, "Tag voice", Key::Space);
-    let shown = crate::sound_library::visible(&h.state().ui.library);
+    let shown = crate::sound_library::visible(&h.state().ui.sound_library);
     assert!(!shown.is_empty());
-    assert!(shown.iter().all(|i| h.state().ui.library.entries[*i].patch.kind.starts_with("voice.")));
+    assert!(shown.iter().all(|i| h.state().ui.sound_library.entries[*i].patch.kind.starts_with("voice.")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -168,20 +168,20 @@ fn a_recording_finds_its_model_and_fits_it_into_the_graph() {
     h.event(Event::Text(wav.display().to_string()));
     h.step();
     press_on(&mut h, "Find by Recording", Key::Enter);
-    wait(&mut h, |a| a.ui.library.find_job.is_none());
-    let lib = &h.state().ui.library;
+    wait(&mut h, |a| a.ui.sound_library.find_job.is_none());
+    let lib = &h.state().ui.sound_library;
     let best = lib.ranked.first().map(|(i, _)| lib.entries[*i].patch.name.clone());
     assert_eq!(best.as_deref(), Some("Impact · Glass"), "{}", h.state().status);
     assert_eq!(lib.selected, lib.ranked.first().map(|(i, _)| *i), "the best match is selected");
     press_on(&mut h, "Fit to Recording", Key::Enter);
-    wait(&mut h, |a| a.ui.library.fit_job.is_none());
+    wait(&mut h, |a| a.ui.sound_library.fit_job.is_none());
     let doc = h.state().session.document();
     assert!(doc.graph.nodes().any(|n| n.kind == "foley.impact" && n.name.ends_with("(fitted)")), "{}", h.state().status);
     // saving the fitted node puts it in the library folder and the list
-    h.state_mut().ui.library.save_tags = "glass, mine".into();
+    h.state_mut().ui.sound_library.save_tags = "glass, mine".into();
     press_on(&mut h, "Save Selected Node", Key::Enter);
-    wait(&mut h, |a| a.ui.library.map_job.is_none());
-    assert!(h.state().ui.library.entries.iter().any(|e| e.tags.contains(&"mine".to_string())), "{}", h.state().status);
+    wait(&mut h, |a| a.ui.sound_library.map_job.is_none());
+    assert!(h.state().ui.sound_library.entries.iter().any(|e| e.tags.contains(&"mine".to_string())), "{}", h.state().status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -159,7 +159,7 @@ pub struct UiState {
     pub render: RenderUi,
     pub variations: VariationsUi,
     pub picture: PictureUi,
-    pub library: crate::sound_library::LibraryUi,
+    pub sound_library: crate::sound_library::LibraryUi,
     pub console_filter: String,
     pub new_macro: String,
     pub snapshot_name: String,
