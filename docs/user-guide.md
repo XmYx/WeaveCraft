@@ -731,6 +731,19 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   **Render chord edits** renders them (each edited note is lifted out with a harmonic mask, moved
   and added back, so the other notes stay as recorded); **Play Edit** and **Export Edit** then
   play and write the result. **Undo chord edit** and **Redo chord edit** step through the edits.
+- **Tracks and guide** holds more takes beside the clip (up to 16): type a **Track file** and
+  **Add Track** (its notes are detected in the background), or **Make Double** to add a double
+  of the clip (the same performance with a slow wander of up to **Double width** × 25 ms in
+  timing and × 12 cents in pitch). Their notes are drawn faintly behind the clip's own. One take
+  is the **Guide**; **Edit** swaps a take with the clip, so any take can be edited, and
+  **Remove** drops it. **Match Pitch to Guide** moves each note that sounds in unison (or
+  octaves) with a guide note to the guide's pitch centre and vibrato, by **Amount**, and leaves
+  harmonies at their own pitch; **Quantise to Guide** moves note starts toward the guide's note
+  starts. With **All tracks** both work on every take, not only the clip (**Undo Track Edit**
+  takes back the other takes' edits; the clip's go through Undo note edit). **Protect** leaves a
+  stretch (from, to, seconds) as recorded. **Align to Guide** plays the clip in time with the
+  guide (dynamic time warping on the sound itself, as tight as **Tightness**, protected stretches
+  kept), and Play Edit and Export Edit use the result.
 
 Limits: note edits are not part of the document or its undo history. Playback uses the default
 output device (see [Spectrogram](#spectrogram)).

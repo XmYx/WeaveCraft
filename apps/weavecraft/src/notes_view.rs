@@ -136,6 +136,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         }
     });
     crate::notes_tools::scale_rows(app, ui, &notes);
+    crate::tracks_view::section(app, ui);
     canvas(app, ui, &notes);
     crate::notes_tools::lanes(app, ui, &notes);
     inspector(app, ui);
@@ -227,6 +228,12 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
         m += 1.0;
     }
     let row = (rect.height() / (hi - lo).max(1.0) as f32).clamp(4.0, 18.0);
+    // the other tracks' notes, faint behind the clip's own
+    for (_, s0, s1, p) in app.tracks.ghosts() {
+        let y = y_of(p);
+        let r = Rect::from_min_max(pos2(x_of(s0), y - row / 3.0), pos2(x_of(s1).max(x_of(s0) + 2.0), y + row / 3.0));
+        painter.rect_stroke(r, row / 3.0, Stroke::new(1.0, pal.weak), StrokeKind::Inside);
+    }
     let mut clicked = None;
     for n in &notes.notes {
         let e = n.edit;

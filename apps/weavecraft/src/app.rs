@@ -53,6 +53,8 @@ pub struct WeaveApp {
     pub notes_tools: crate::notes_tools::NotesTools,
     /// The Notes pane's chords mode.
     pub poly: crate::poly_view::PolyEditor,
+    /// The Notes pane's other tracks and guide.
+    pub tracks: crate::tracks_view::Tracks,
     /// The node library's search text.
     pub lib_filter: String,
     /// The Capture panel: photos to splats.
@@ -151,6 +153,7 @@ impl WeaveApp {
             words: crate::words_ui::Words::default(),
             notes_tools: crate::notes_tools::NotesTools::default(),
             poly: crate::poly_view::PolyEditor::default(),
+            tracks: crate::tracks_view::Tracks::default(),
             lib_filter: String::new(),
             capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,

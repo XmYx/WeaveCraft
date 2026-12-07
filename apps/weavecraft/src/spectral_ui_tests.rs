@@ -457,3 +457,51 @@ fn a_note_inside_a_chord_is_edited_assigned_and_rendered_by_keys() {
     h.run();
     assert_eq!(pitch(&h), Some(0.0), "undo takes every edit back");
 }
+
+#[test]
+fn a_take_is_matched_quantised_and_aligned_to_a_guide_track() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-tracks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let demo = crate::clip::Clip::demo();
+    // the guide: the same performance 40 ms later
+    let mut late = vec![0.0f32; 1_920];
+    late.extend(demo.samples.iter().copied());
+    let bytes = craft_audio::pcm_export::write_wav(&late, 1, demo.sample_rate, craft_audio::pcm_export::SampleFormat::Float32).unwrap();
+    std::fs::write(dir.join("guide.wav"), bytes).unwrap();
+    let mut h = harness();
+    h.get_by_label("Notes").click();
+    h.run();
+    h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
+    h.run();
+    h.get_by_label("Detect notes").click();
+    settle(&mut h);
+    h.get_by_label("Tracks and guide").click();
+    h.run();
+    h.state_mut().tracks.path = dir.join("guide.wav").display().to_string();
+    h.get_by_label("Add Track").click();
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().tracks.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(h.state().tracks.items.first().is_some_and(|t| t.notes.is_some()), "{}", h.state().clip.message);
+    h.get_by_label("Quantise to Guide").click();
+    h.run();
+    let shifts: Vec<f64> = h.state().clip.notes.as_ref().map(|n| n.notes.iter().map(|m| m.edit.shift).collect()).unwrap_or_default();
+    assert!(shifts.iter().any(|s| *s > 0.02), "the notes move toward the later guide: {shifts:?}");
+    h.get_by_label("Match Pitch to Guide").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    assert!(h.state().clip.message.ends_with("notes edited"), "{}", h.state().clip.message);
+    h.get_by_label("Align to Guide").click();
+    h.run();
+    assert_eq!(h.state().clip.rendered.as_ref().map(|r| r.len()), Some(late.len()), "{}", h.state().clip.message);
+    h.get_by_label("Make Double").click();
+    h.run();
+    assert_eq!(h.state().tracks.items.len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}

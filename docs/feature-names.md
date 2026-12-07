@@ -98,6 +98,7 @@ suite and are checked there.
 | Batch | Run a repair over many files | Generic word |
 | Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
 | Correct Pitch to Scale, Level Notes, Quantise to Beats | Note macros | Generic words |
+| Tracks and guide, Match Pitch to Guide, Quantise to Guide, Align to Guide, Make Double | Several takes against a guide | Generic words |
 | One voice, Chords | The Notes pane's two editors | Generic words |
 | Assign as Overtone, Free Overtone, Overtone levels | Chord note corrections and timbre | Generic words |
 | Detect Tempo, Tempo lane | The recording's beats, edited | Generic words |

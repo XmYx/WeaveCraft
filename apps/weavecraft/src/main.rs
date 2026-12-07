@@ -62,6 +62,7 @@ mod theme;
 mod timeline;
 mod toolbar;
 mod track_errors;
+mod tracks_view;
 #[cfg(test)]
 mod ui_pass_tests;
 #[cfg(test)]
