@@ -334,8 +334,7 @@ mod tests {
 
     #[test]
     fn a_corner_pin_puts_the_corners_on_its_points_and_keeps_straight_lines_straight() {
-        let mut m = Mapping::default();
-        m.points = vec![[0.1, 0.2], [0.8, 0.0], [0.0, 1.0], [1.0, 0.7]];
+        let m = Mapping { points: vec![[0.1, 0.2], [0.8, 0.0], [0.0, 1.0], [1.0, 0.7]], ..Mapping::default() };
         for (u, v, k) in [(0.0, 0.0, 0), (1.0, 0.0, 1), (0.0, 1.0, 2), (1.0, 1.0, 3)] {
             assert!(close(m.warp(u, v), m.points[k]), "corner {k}");
         }
