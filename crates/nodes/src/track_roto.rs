@@ -173,7 +173,7 @@ impl Processor for Roto {
             _ => base,
         };
         let n = out.len();
-        let corners = |c: &[(f64, f64)]| tracks(c.iter().enumerate().map(|(k, q)| (k as u32, q.0, q.1, 1.0)).collect(), w, h);
+        let corners = |c: &[(f64, f64)]| tracks(c.iter().enumerate().map(|(k, q)| (k as u32, q.0, q.1, 1.0)), w, h);
         set(o, 0, Value::Texture(Arc::new(mask_image(&mask))));
         set(o, 1, tracks(shape_points(&out), w, h));
         set(o, 2, Value::Control(n as f64));
