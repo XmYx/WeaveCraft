@@ -64,6 +64,7 @@ suite and are checked there.
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
+| Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 
 ## Commands and tools
 
