@@ -11069,12 +11069,15 @@ dependencies = [
 name = "weavecraft-splat"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-png",
  "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "weavecraft-nodes",
  "weavecraft-splat-format",
+ "weavecraft-splat-gpu",
  "weavecraft-vision",
 ]
 
