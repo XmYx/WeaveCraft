@@ -1201,11 +1201,12 @@ a value, draw a trigger in the air, grip the whole graph to move it. Every gestu
 command the app already has, so the keyboard and the mouse keep working, History names each step
 and one undo takes it back.
 
-> **Not yet reading a camera.** This version has everything of Hands mode except the hand model:
-> the mode, its gestures, its settings and the two hand nodes are here and tested with drawn
-> hands, but AI Hand Tracking (the local model that finds hands in the camera picture) is not
-> installed yet. Until it is, turning Hands on says so in the status bar, in the strip and in the
-> Devices pane, and no hands are read.
+Hands are read by **AI Hand Tracking**, a local model (8 MB, Apache-2.0; see [AI](#ai) and
+[models.md](models.md)). Like every model it is downloaded once, after you agree: with a hands
+camera picked in the Devices pane, **File ▸ Check Models…** offers it, and so does the **Check
+Models…** button in the Devices pane's Hands part. Until it is there, turning Hands on says so in
+the status bar, in the strip and in the Devices pane, and no hands are read. Nothing leaves the
+computer: the camera picture goes to the model on this machine and nowhere else.
 
 ### Turning it on
 
@@ -1318,7 +1319,9 @@ crossing the string, fires its **enter** trigger; **inside**, **x** and **y** fo
 **note** is a MIDI note number that drops an octave for each doubling of the string's length (or
 the region's width). They also run on the audio clock while audio is on.
 
-Limits: no hand model yet (above); no layered 3D view; the pen does not draw Curve Editor keys;
+Limits: up to two hands are followed, and reading two takes about as long as one frame of a
+60 fps camera on a graphics card (see [performance.md](performance.md)), longer on the processor;
+no layered 3D view; the pen does not draw Curve Editor keys;
 pull apart opens the ring of node families and then the ordinary node search, not yet large tiles, and does not open a subgraph; no interface
 sounds; one performer (the first left and right hands in the work box).
 

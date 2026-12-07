@@ -427,11 +427,12 @@ impl Graph {
         Ok(Graph { steps, tensors: tensors.len(), input, size, outputs })
     }
 
-    /// Runs the graph on one picture, `[1, 3, height, width]` in 0..1, and returns each output's
-    /// values in the file's own order.
+    /// Runs the graph on a few pictures at once, `[pictures, 3, height, width]` in 0..1, and
+    /// returns each output's values in the file's own order, one picture after the other.
     pub(crate) fn run(&self, picture: Tensor<4>) -> Result<Vec<Vec<f32>>, String> {
         let wrong = || "the model's graph does not fit together".to_string();
-        if picture.dims() != [1, 3, self.size[0], self.size[1]] {
+        let [pictures, planes, height, width] = picture.dims();
+        if !(1..=8).contains(&pictures) || [planes, height, width] != [3, self.size[0], self.size[1]] {
             return Err(wrong());
         }
         let mut vals: Vec<Option<Val>> = vec![None; self.tensors];
@@ -495,11 +496,11 @@ impl Graph {
                 Step::Rows { x, shape } => {
                     let x = map(&vals, *x)?;
                     let [b, c, h, w] = x.dims();
-                    if b * c * h * w != shape.iter().product::<usize>() {
+                    if c * h * w != shape[1] * shape[2] {
                         return Err(wrong());
                     }
                     // back to the file's channels-last order before the rows are cut
-                    Val::Rows(x.permute([0, 2, 3, 1]).reshape(*shape))
+                    Val::Rows(x.permute([0, 2, 3, 1]).reshape([b, shape[1], shape[2]]))
                 }
                 Step::Concat { a, b } => match (vals.get(*a), vals.get(*b)) {
                     (Some(Some(Val::Rows(a))), Some(Some(Val::Rows(b)))) if a.dims()[2] == b.dims()[2] => Val::Rows(Tensor::cat(vec![a.clone(), b.clone()], 1)),

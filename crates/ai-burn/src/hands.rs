@@ -14,8 +14,9 @@
 //! together (the anchor grid, the box scales, the crop's size and shift) are the ones published
 //! with the model.
 //!
-//! The picture is taken as the camera saw it, not mirrored; the model's left and right assume a
-//! mirrored picture, so its answer is swapped here to give the person's own hand.
+//! The picture is taken as the camera saw it, not mirrored. The hand graph's left-or-right number
+//! is high for what a mirror would call a left hand, which in such a picture is the person's own
+//! right hand (checked on a photograph of a right hand, seen from both sides).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -293,9 +294,10 @@ impl Hands {
         Ok(Hands { palm, marks, anchors: anchors(), device, place, following: Vec::new(), pictures: 0 })
     }
 
-    fn forward(&self, graph: &Graph, planes: Vec<f32>) -> Result<Vec<Vec<f32>>, String> {
+    /// Runs `graph` on `pictures` crops laid end to end.
+    fn forward(&self, graph: &Graph, planes: Vec<f32>, pictures: usize) -> Result<Vec<Vec<f32>>, String> {
         let n = graph.size[0];
-        guarded(|| graph.run(Tensor::<4>::from_data(TensorData::new(planes, [1, 3, n, n]), &self.device))).ok_or("the engine stopped while running")?
+        guarded(|| graph.run(Tensor::<4>::from_data(TensorData::new(planes, [pictures, 3, n, n]), &self.device))).ok_or("the engine stopped while running")?
     }
 
     /// The palms in the whole picture, as crops.
@@ -303,7 +305,7 @@ impl Hands {
         let (w, h) = (p.width as f32, p.height as f32);
         let n = self.palm.size[0];
         let whole = Roi { cx: w / 2.0, cy: h / 2.0, size: w.max(h), rot: 0.0 };
-        let outs = self.forward(&self.palm, crop(p, &whole, n))?;
+        let outs = self.forward(&self.palm, crop(p, &whole, n), 1)?;
         let (Some(boxes), Some(scores)) = (outs.first(), outs.get(1)) else { return Err("the palm graph gave no boxes".into()) };
         if boxes.len() != self.anchors.len() * 18 || scores.len() != self.anchors.len() {
             return Err("the palm graph's boxes do not match its anchors".into());
@@ -311,20 +313,35 @@ impl Hands {
         Ok(decode(boxes, scores, &self.anchors, n as f32).iter().map(|palm| roi_of_palm(palm, w, h)).filter(|r| r.sound(w, h)).collect())
     }
 
-    /// The hand in one crop, and the crop that follows it; nothing when no hand is there.
-    fn read_hand(&self, p: &Picture, roi: &Roi) -> Result<Option<(Found, Roi)>, String> {
-        let n = self.marks.size[0];
-        let outs = self.forward(&self.marks, crop(p, roi, n))?;
-        let (Some(marks), Some(there), Some(handed)) = (outs.first(), outs.get(1).and_then(|v| v.first()), outs.get(2).and_then(|v| v.first())) else {
-            return Err("the hand graph gave no points".into());
-        };
-        if marks.len() != 3 * POINTS || marks.iter().any(|v| !v.is_finite()) || there.is_nan() || *there < THRESHOLD {
-            return Ok(None);
+    /// The hand in each crop, read in one run, with the crop that follows it; nothing for a crop
+    /// with no hand in it.
+    fn read_hands(&self, p: &Picture, crops: &[Roi]) -> Result<Vec<Option<(Found, Roi)>>, String> {
+        if crops.is_empty() {
+            return Ok(Vec::new());
         }
-        let points = project(roi, marks, n as f32);
-        let next = roi_of_points(&points);
-        // the model names the hand as a mirror would show it
-        Ok(next.sound(p.width as f32, p.height as f32).then_some((Found { left: *handed > 0.5, score: there.clamp(0.0, 1.0), points }, next)))
+        let n = self.marks.size[0];
+        let mut planes = Vec::with_capacity(crops.len() * 3 * n * n);
+        for roi in crops {
+            planes.extend(crop(p, roi, n));
+        }
+        let outs = self.forward(&self.marks, planes, crops.len())?;
+        let (Some(marks), Some(there), Some(handed)) = (outs.first(), outs.get(1), outs.get(2)) else { return Err("the hand graph gave no points".into()) };
+        if marks.len() != crops.len() * 3 * POINTS || there.len() != crops.len() || handed.len() != crops.len() {
+            return Err("the hand graph's points do not match its crops".into());
+        }
+        let mut out = Vec::with_capacity(crops.len());
+        for (((roi, marks), there), handed) in crops.iter().zip(marks.chunks(3 * POINTS)).zip(there).zip(handed) {
+            if marks.iter().any(|v| !v.is_finite()) || there.is_nan() || *there < THRESHOLD {
+                out.push(None);
+                continue;
+            }
+            let points = project(roi, marks, n as f32);
+            let next = roi_of_points(&points);
+            // high for a mirror's left hand: in a picture as the camera saw it, the right one
+            let found = Found { left: *handed < 0.5, score: there.clamp(0.0, 1.0), points };
+            out.push(next.sound(p.width as f32, p.height as f32).then_some((found, next)));
+        }
+        Ok(out)
     }
 
     fn infer(&mut self, p: &Picture, want: usize, cx: &RunCx) -> Result<Vec<Found>, AiError> {
@@ -340,12 +357,11 @@ impl Hands {
                 }
             }
         }
+        cx.check()?;
+        crops.truncate(want);
         let mut found = Vec::new();
-        for roi in crops.iter().take(want) {
-            cx.check()?;
-            if let Some((hand, next)) = self.read_hand(p, roi).map_err(fail)?
-                && self.following.iter().all(|k| !same_hand(k, &next))
-            {
+        for (hand, next) in self.read_hands(p, &crops).map_err(fail)?.into_iter().flatten() {
+            if self.following.iter().all(|k| !same_hand(k, &next)) {
                 self.following.push(next);
                 found.push(hand);
             }
@@ -504,7 +520,7 @@ mod tests {
         let hands = Hands::read(&bundle, processor(), "processor").unwrap();
         // the same pattern a separate reference run was given: ((3·row + 5·column + 7·channel) mod 11) / 10
         let pattern = |n: usize| -> Vec<f32> { (0..3 * n * n).map(|k| (((k / n % n) * 3 + (k % n) * 5 + (k / (n * n)) * 7) % 11) as f32 / 10.0).collect() };
-        let palm = hands.forward(&hands.palm, pattern(192)).unwrap();
+        let palm = hands.forward(&hands.palm, pattern(192), 1).unwrap();
         let best = (0..2016).max_by(|a, b| palm[1][*a].total_cmp(&palm[1][*b])).unwrap();
         assert_eq!(best, 0);
         assert!((palm[1][0] + 5.0109).abs() < 0.02, "{}", palm[1][0]);
@@ -513,21 +529,60 @@ mod tests {
         for (got, want) in palm[0][..4].iter().zip([0.889, 1.539, 17.005, 17.004]) {
             assert!((got - want).abs() < 0.02, "{got} for {want}");
         }
-        let marks = hands.forward(&hands.marks, pattern(224)).unwrap();
+        let marks = hands.forward(&hands.marks, pattern(224), 1).unwrap();
         assert!((marks[1][0] - 0.00142).abs() < 0.001 && (marks[2][0] - 0.76401).abs() < 0.005, "{} {}", marks[1][0], marks[2][0]);
         for (got, want) in marks[0][..6].iter().zip([122.797, 165.62, 0.0, 123.265, 147.457, 2.327]) {
             assert!((got - want).abs() < 0.1, "{got} for {want}");
         }
-        // how long one run of each graph takes here, for docs/performance.md (printed, not judged)
+        // two crops in one run give each crop the numbers it gets alone
+        let two = hands.forward(&hands.marks, [pattern(224), vec![0.5; 3 * 224 * 224]].concat(), 2).unwrap();
+        assert_eq!((two[0].len(), two[1].len()), (126, 2));
+        assert!((two[0][0] - marks[0][0]).abs() < 0.05 && (two[1][0] - marks[1][0]).abs() < 0.001, "{} {}", two[0][0], two[1][0]);
+        // how long a run takes here, for docs/performance.md (printed, not judged)
         let (device, place) = pick();
-        let timed = Hands::read(&bundle, device, place).unwrap();
-        for (name, graph, n) in [("palm graph", &timed.palm, 192), ("hand graph", &timed.marks, 224)] {
-            timed.forward(graph, pattern(n)).unwrap();
-            let started = std::time::Instant::now();
-            for _ in 0..10 {
-                timed.forward(graph, pattern(n)).unwrap();
+        let card = Hands::read(&bundle, device, place).unwrap();
+        for (on, model) in [("processor", &hands), (place, &card)] {
+            for (name, graph, n, crops) in
+                [("palm graph", &model.palm, 192, 1), ("hand graph, one hand", &model.marks, 224, 1), ("hand graph, two hands", &model.marks, 224, 2)]
+            {
+                let planes: Vec<f32> = (0..crops).flat_map(|_| pattern(n)).collect();
+                model.forward(graph, planes.clone(), crops).unwrap();
+                let started = std::time::Instant::now();
+                for _ in 0..10 {
+                    model.forward(graph, planes.clone(), crops).unwrap();
+                }
+                eprintln!("AI Hand Tracking, {name} on the {on}: {:.1} ms a run", started.elapsed().as_secs_f64() * 100.0);
             }
-            eprintln!("AI Hand Tracking, {name} on the {place}: {:.1} ms a run", started.elapsed().as_secs_f64() * 100.0);
+        }
+    }
+
+    #[test]
+    fn a_photograph_of_two_hands_gives_two_hands_where_they_are() {
+        let (Some(bundle), Some(path)) = (bundle(), std::env::var_os("WEAVECRAFT_HANDS_PHOTO")) else {
+            eprintln!("skipped: set WEAVECRAFT_HANDS_BUNDLE and WEAVECRAFT_HANDS_PHOTO (960×640 raw RGB bytes of the test photograph)");
+            return;
+        };
+        // the photograph (a right hand seen from both sides) is not in the repository
+        let bytes = std::fs::read(path).unwrap();
+        assert_eq!(bytes.len(), 960 * 640 * 3);
+        let rgba = bytes.chunks(3).map(|c| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, 1.0]).collect();
+        let p = Picture::new(960, 640, rgba).unwrap();
+        let mut hands = Hands::read(&bundle, processor(), "processor").unwrap();
+        // found by the palm graph in the first picture, then followed from their own points
+        for round in 0..4 {
+            let mut found = hands.infer(&p, 2, &RunCx::detached()).unwrap();
+            assert_eq!(found.len(), 2, "round {round}");
+            found.sort_by(|a, b| a.points[0][0].total_cmp(&b.points[0][0]));
+            // where a separate reference run of the same file put the wrist and two fingertips
+            for (hand, wrist, index, little) in
+                [(&found[0], [209.3, 517.3], [307.2, 81.8], [94.6, 148.6]), (&found[1], [743.0, 539.5], [670.9, 83.1], [877.6, 165.1])]
+            {
+                assert!(!hand.left && hand.score > 0.9, "round {round}: a right hand, surely a hand: {} {}", hand.left, hand.score);
+                for (i, want) in [(0, wrist), (8, index), (20, little)] {
+                    let far = (hand.points[i][0] - want[0]).hypot(hand.points[i][1] - want[1]);
+                    assert!(far < 12.0, "round {round}, point {i}: {:?} for {want:?}", hand.points[i]);
+                }
+            }
         }
     }
 
