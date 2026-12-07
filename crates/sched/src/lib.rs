@@ -32,6 +32,9 @@ pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
 /// Audio frames per block unless the caller asks for another size.
 pub const DEFAULT_BLOCK: usize = 128;
+/// Inputs (ports and live channels) a node's tick gathers on the stack; a node with more uses
+/// the heap.
+const STACK_INPUTS: usize = 96;
 /// The longest stretch of captured audio a runner keeps (ten minutes at 48 kHz).
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
@@ -872,18 +875,27 @@ impl Runner {
                 Live::MidiOut => std::slice::from_ref(&self.midi_out_open),
                 Live::No => &[],
             };
-            let mut inputs: Vec<&Value> = slot
-                .inputs
-                .iter()
-                .map(|src| match *src {
+            let resolve = |src: &Src| -> &Value {
+                match *src {
                     Src::None => &NONE,
                     Src::Direct(s, p) => slots.get(s).and_then(|s| s.outputs.get(p)).unwrap_or(&NONE),
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
-                })
-                .collect();
-            inputs.extend(live.iter());
+                }
+            };
+            let n = slot.inputs.len() + live.len();
             let t = Instant::now();
-            proc.process(cx, &slot.params, &inputs, &mut outputs);
+            if n <= STACK_INPUTS {
+                // The inputs are gathered on the stack, so a tick never allocates (the audio
+                // clock must not).
+                let mut buf: [&Value; STACK_INPUTS] = [&NONE; STACK_INPUTS];
+                for (d, v) in buf.iter_mut().zip(slot.inputs.iter().map(resolve).chain(live.iter())) {
+                    *d = v;
+                }
+                proc.process(cx, &slot.params, buf.get(..n).unwrap_or(&[]), &mut outputs);
+            } else {
+                let inputs: Vec<&Value> = slot.inputs.iter().map(resolve).chain(live.iter()).collect();
+                proc.process(cx, &slot.params, &inputs, &mut outputs);
+            }
             cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
         let said = proc.problem();
