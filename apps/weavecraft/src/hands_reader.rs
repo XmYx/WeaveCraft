@@ -90,7 +90,7 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Scene {
-            screen: Rect::NOTHING,
+            screen: Rect::ZERO,
             graph: None,
             nodes: Vec::new(),
             wires: Vec::new(),
