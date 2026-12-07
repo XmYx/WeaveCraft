@@ -191,3 +191,23 @@ fn the_audio_generators_are_found_by_name_and_sound_in_the_app() {
     assert!(heard_voice > 0.01 && heard_drum > 0.01, "the beat plays the voice and the drum: {heard_voice} {heard_drum}");
     assert!(heard_grains > 0.001, "the granular player replays the voice: {heard_grains}");
 }
+
+#[test]
+fn particles_emit_from_a_shape_and_burst_in_the_app() {
+    let mut h = harness();
+    let swarm = add_by_search(&mut h, "particles", "physics.particles", [300.0, 200.0]);
+    h.state_mut().selected = Some(swarm);
+    h.run();
+    assert!(h.query_by_label("Emitter").is_some(), "the Inspector offers the emitter shapes");
+    set(&mut h, swarm, "shape", 2.0);
+    set(&mut h, swarm, "size", 2.0);
+    set(&mut h, swarm, "wind_x", 4.0);
+    run(&mut h, 0.5);
+    match h.state().runner.output(swarm, 0) {
+        Some(Value::Geometry(g)) => {
+            assert!(g.pos.len() > 50, "{} particles", g.pos.len());
+            assert!(g.pos.iter().any(|q| q[2].abs() > 0.5), "born across the disc");
+        }
+        other => panic!("no particles: {other:?}"),
+    }
+}

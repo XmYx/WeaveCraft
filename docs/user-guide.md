@@ -1173,7 +1173,7 @@ View.
 | Node | Does |
 |---|---|
 | Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
-| Particles | Emits particles that fly, fall and fade |
+| Particles | Emits particles from a point, line, disc, sphere or the emitter input's points, steadily (rate) or in bursts (a trigger on burst adds Burst count); gravity, wind, drag, turbulence and an attractor move them; they fade over their life in fire colours or from a start to an end colour; at most 20,000 live at once |
 
 ### Foley (4 nodes)
 
