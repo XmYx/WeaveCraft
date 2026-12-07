@@ -24,6 +24,7 @@ craft-png = { workspace = true }
 craft-exr = { workspace = true }
 craft-atomic = { workspace = true }
 serde_json = { workspace = true }
+socket2 = { workspace = true }
 craft-mcp-server = { workspace = true }
 
 [dev-dependencies]

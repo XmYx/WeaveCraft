@@ -189,6 +189,26 @@ From the command line or an agent, the same edits are the `collapse_to_subgraph`
 them with examples), and the MCP `describe` tool lists what is inside each subgraph. A file with a
 subgraph needs this version of WeaveCraft or newer to open.
 
+### Modules, components and packages
+
+A subgraph is also a **module**: select it and the Inspector shows its **Module panel**, the inner
+parameters it plays from outside. **Expose** lists every number inside it; pick one to put it on
+the panel, **Hide** takes it off. Moving a panel slider moves the parameter inside, one undo step
+(`set_module_panel`).
+
+**Save as Component** (in the Inspector, under the module panel) keeps the module, its inner graph
+and its panel, in the library as a `.weavecomp` file. The **Components** panel (beside the Browser)
+is the palette: it lists **My components** and every installed package's components, searchable by
+name or package; **Insert** puts one into the document where the editor is looking, every node in it
+with a fresh id, so the same component can be used many times (`insert_component`, one undo step).
+
+A **package** is a folder holding a `package.json` (`{"name": "Wobbles", "version": "1.0", "about":
+"…"}`) and component files. Type its folder under **Package folder** and **Install Package** to
+copy it into the library (each component is checked first); **Remove** takes an installed package
+out after asking. The library is `weavecraft/library` in the user's settings folder. Limits:
+packages are installed from a folder (not a zip or a download), and hold components only, no code;
+there is no version check between packages.
+
 ### Files
 
 Documents are `.weave` files (UTF-8 JSON). They hold the title, the transport (sample rate,
@@ -476,12 +496,21 @@ of parameter lanes.
 
 ### Learn
 
-Beside the Browser. A start-up **Tip** (**Next Tip** shows another), the example documents (each
-template, opened with **Open Example …**, which replaces the document), and **Node help**: a page
-for every node type with what it does, its family and clock, its inputs and outputs with their
-kinds, and each parameter's range and default. **Search help** keeps the types whose name, type,
-family or description holds every word typed. Limits: no tutorial videos ship with the app, and
-the pages are generated from the node library, not written guides.
+Beside the Browser. A start-up **Tip** (**Next Tip** shows another), then:
+
+- **Tutorials**: **Start Tutorial …** puts its steps at the top of the panel, each marked **Done**,
+  **Now** or **Next**. The app watches what you do and ticks a step off when it is done (a node
+  added, a wire made, a cue gone to), saying so in the status bar; **Stop Tutorial** puts it away.
+  Three ship: *Make a first sound*, *Play a parameter live* and *Build a show with cues*.
+- The example documents (each template, opened with **Open Example …**, which replaces the
+  document).
+- **Node help**: a page for every node type with what it does, its family and clock, its inputs and
+  outputs with their kinds, and each parameter's range and default.
+- **User guide**: this guide, built in, one section per heading.
+
+**Search help** keeps the node types and guide sections that hold every word typed. Limits: the
+tutorials take the place of videos (no video ships with the app); node pages are generated from the
+node library.
 
 ### Curve Editor
 
@@ -614,10 +643,23 @@ checkbox per output to watch it. A watched output gets **Stop at**: tick it, set
 wire from it) reaches the limit, and the status bar says which output, its value and the time.
 **Step One Block** (F8, Engine menu, beside Play) runs the stopped engine for one audio block and
 checks the watchpoints again, so you can walk a patch forward and read the Console between steps.
-Limits: watchpoints are not saved, and wires do not yet animate the values or events moving
-along them. **Monitor** shows the engine's load, the window's frame time
+Watchpoints are saved with the document (`set_watchpoint`, `remove_watchpoint`, one undo step
+each). **Show Flow** (Shift+W in the node editor, or its menu) animates what moves along the
+wires: dots travel from each output to the inputs it feeds, faster for a louder sound, a control
+wire shows the number it carries at its middle, and a ring flashes on a wire that carried events or
+notes in the last tick; with the engine stopped, each **Step One Block** moves them on. **Monitor** shows the engine's load, the window's frame time
 (average and slowest), and **Nodes by cost**, dearest first; **Reset** forgets the measured times.
 Press Play first: both read the running engine.
+
+**Compute only what is seen** (in the Monitor, `{"cmd":"set_lazy","on":true}`, saved with the
+document) runs only the nodes that feed an output (a node with no outputs of its own, such as an
+output or a sender), the selected node, a watched or probed output, a watchpoint or a link, and what
+feeds those; the rest stay idle and the Console says so. Steady nodes (Solid Colour, Gradient,
+Circle, Blend, Transform, Levels, Crossfader), whose result depends only on what they read, keep
+their last result while their inputs and parameters are unchanged, so only the changed branch runs
+again. The Monitor counts the idle nodes and the results reused. Limits: a node that talks to the
+outside but has outputs (an OSC Out with a status output) counts as unseen unless something reads
+it; leave the switch off for such patches.
 
 ### Perform
 
@@ -635,8 +677,18 @@ document into a small control app: the window shows only its Perform controls be
 output, with Play, Rewind and the switch to go back. The choice is saved with the document, so
 it opens that way next time; `weavecraft --app` opens any document like this.
 
+A Crossfader's **Position** added to Perform is drawn as an A/B crossfader: its ends are marked
+**A** and **B** and its middle is marked; Home puts it on A and End on B.
+
+The control app shows more than the main picture when asked: tick **In app** beside an output in
+the Inspector and it appears in a strip under the picture (a picture as a small view, a number in
+large type, a sound as its level; `set_app_outputs`). **Export Launcher** (on the Perform strip)
+writes a launcher beside the saved document, `<name> control app.sh` (or `.cmd` on Windows), that
+opens it as a control app with one click.
+
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
-custom layouts yet), and the control app is the same window, not a separate exported program.
+custom layouts yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not
+a separate program.
 
 ### Network video
 
@@ -930,7 +982,88 @@ when there is none) and lists the tracks with **{n} tracks, {bad} above the limi
 says whether the track is within the limit and has a bar of its worst error against it. The
 chosen track (the one picked here or in the footage) is graphed over time against the limit;
 hover the graph to read a frame's error. Fix or drop a bad track in the graph; the node's tracks
-output can leave the bad ones out.
+output can leave the bad ones out. Once the camera is solved, **Tracker jumps** and **Solve
+error** switch the list between the Track Error Browser's jumps and the solve's reprojection
+error: how far, in pixels, each solved point lands from its track in every frame, against the
+Camera Solve's **Max error (px)**.
+
+**Refine Solve** (once solved) works on the kept solve: it drops the observations above the error
+limit, solves again the frames whose error is above **Refine: max frame error (px)** from their
+neighbours, and fits everything again, without collecting or solving the shot from the start. Each
+press is one undo step (it counts up the node's **Refinements**). While it runs the last solve
+stays shown; if it fails, the last solve is kept and the node says why.
+
+**Survey** gives the solve known geometry. Pick a track in the footage, type its **X**, **Y** and
+**Z** and press **Survey Track**: three or more surveyed tracks place the solve in your world
+(position, turn and scale) and hold it there in the adjustment. **Add Distance** sets a measured
+distance between the picked track and the **Other track**, which gives the solve its scale. Each
+entry is listed with **Remove**. The survey is the Camera Solve's **Survey** text, one line each
+(`point <track> <x> <y> <z> [accuracy]` or `distance <track> <track> <length>`), editable in the
+inspector too; a change solves the kept shot again at once, and lines that are not understood are
+named on the node.
+
+**Lens.** Wire a **Camera Sensor**'s `fov` into the Camera Solve's `fov` input and the solve
+starts from that camera and lens instead of **Field of view guess (°)**; turn **Solve focal
+length** off to hold it. **Choose lens model** fits seven distortion models (none, three radial
+Brown-Conrady variants, the full Brown-Conrady model, two division models) to the shot's own
+tracks after the first solve, keeps the one the information criterion prefers and refines with it;
+the Tracks panel names it (**Lens model: …**), or says it was not used when the refit came out
+worse. **Zooming lens** gives every run of **Zoom: frames per focal length** frames a focal
+length (and, with **Solve distortion**, a distortion) of its own, so a zoom is solved; the `fov`
+output follows it frame by frame and can drive **Lens by Zoom and Focus**.
+
+**Printed markers.** Wire a **Marker Finder**'s `corners` into the Camera Solve's `markers`
+input and set **Printed marker size (units)**: the lowest-numbered marker seen whole in two or
+more frames becomes the ground (lying flat, centred on the origin, its top edge along X) and
+gives the solve its scale, so the camera comes out in real units. A survey of three or more
+points takes its place.
+
+**Moving objects.** Wire a tracker that follows only the object (a Plane or Mesh Warp Tracker on
+it, or Auto Track under the object's matte) into the Camera Solve's **object** input. After the
+camera, the solve finds the object's motion against it: **object_x/y/z** and **object_pan/tilt/
+roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
+alone; **Object scale** sets it.
+
+### Export Shot
+
+**Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
+apps into a folder named `<document>-export` next to the saved document, one preset at a time:
+**Blender (script and USD)** (a Python script to run in Blender's Scripting workspace that builds
+the animated camera and the points, with the USD layer beside it), **USD camera and points**,
+**Nuke camera** (a camera node whose transform is an animated matrix, with focal length and film
+back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's cloud, dense when
+Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
+(from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
+focal lengths are given against. The camera presets wait for the solve; the others say what they
+need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+
+### Handles on the footage
+
+Select a **Plane Tracker** and its four start corners appear on the footage as numbered
+handles; a **Face Tracker** or **Mesh Warp Tracker** shows its box, a **Prompted Cut-out** its
+subject point, background point and box. Drag a handle to place it. From the keyboard, focus the
+footage, choose a handle with **[** and **]** and move it with the arrows (**Shift** moves
+further). Each move is one undo step.
+
+A **Matte to Shapes** node shows every point of its shapes as a handle. Moving one keeps the
+change as the node's **Point edits**, in the frame the shapes were traced in, so with a plane to
+follow the moved point rides the plane like the rest of the shape. Shapes are traced once when
+they follow a plane or when **Keep traced shapes** is on; edit them then (otherwise they are
+traced again every frame).
+
+### Track Curves
+
+The last part of the Tracks panel. With a **Track Corrections** node in the graph (**Add Track
+Corrections** adds one fed by the picked track's tracker; wire its output on to what used the
+tracker) and a track picked, it draws the track's **X** and **Y** over the frames as they come out
+of the node while the graph plays, with each correction key as a diamond. Drag a curve at a frame
+to put the track there: that sets a key at the frame. Click to move the frame cursor. From the
+keyboard, focus the curves: the left and right arrows move the cursor, up and down nudge x,
+**Shift** with up and down nudge y, **Delete** removes the key at the cursor. Between a track's
+keys the correction changes in a straight line, before the first and after the last it holds;
+set a key of no correction to end one. Each change is one undo step on the node's **Keys** text
+(`<track> <frame> <dx> <dy>` per line). A roto shape's points are tracks too: put Track
+Corrections after Matte to Shapes to key them over time.
 
 ### Working with the Track nodes
 
@@ -949,8 +1082,8 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. There is no export to 3D
-packages beyond the COLMAP text model.
+movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
+a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -1028,7 +1161,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
   click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
-  **Bounding box**, **Camera poses** and **Tint selection**.
+  **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
+  **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
+  **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
+  thinned evenly).
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -1037,7 +1173,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
 The panel beside the view, in sections:
 
 - **Objects**: show, hide and pick the object to **Work on**, with counts of hidden and locked
-  splats.
+  splats. For the active object: **Object name** and **Rename Object**, **Merge into** another
+  object and **Merge Objects** (moves every splat across), **Remove Object**, and **Add file** with
+  **Add as Object** to bring a second `.ply`, `.compressed.ply` or `.spz` scene in beside the first.
+  Each is one undo step.
 - **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
   (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
   **Larger than**).
@@ -1046,8 +1185,15 @@ The panel beside the view, in sections:
   **Undo Edit**, **Redo Edit**.
 - **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
   selection's centre; each splat and its view-dependent colour turn with it).
+- **Adjust Colour**: **Brightness**, **Saturation**, **Hue turn (°)** and **Tint red**, **green**
+  and **blue**, then **Apply Colour** for the selection (the whole active object when nothing is
+  selected), one undo step; **Reset Sliders** puts them back.
 - **Measure and Notes**: the picked points, **Clear Measurement**, **Note text**, the notes, and
-  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour).
+  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour). The
+  cameras are listed with a remove button each. **Import Cameras** reads the folder in **Camera
+  model folder**: a COLMAP text model (`cameras.txt` and `images.txt`), as photogrammetry tools
+  and `weavecraft-cli track` write it, one camera per photo with its field of view, all in one
+  undo step (at most 1000 cameras in a scene).
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
@@ -1071,7 +1217,9 @@ as that without the tick. Choose **Pose quality** (**Fast**, **Balanced**,
 **Even out exposure between photos**, **Remove lens vignetting**, **Densify** (**Clone and
 split** or **Relocate**) and the **Splat budget** (it can change while training). **Pose and
 train** finds features, matches the photos and solves the cameras, leaves out blurred or repeated
-photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
+photos, then trains on the graphics card (or the processor). Transparent pixels in PNG photos are
+masks: whatever is painted out (people walking through, the sky, a turntable) is left out of
+training. **Pause**, **Resume** and **Stop**
 control it; the preview turns when dragged and shows the loss and the splat count.
 
 **Save Splats** writes the splats trained so far to the file named in **Save splats to** (`splats.ply` in the photo folder, or beside the movie, unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file
@@ -1199,10 +1347,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
-| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
+| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
 | Footage Chain | Plays the document's footage chain (the Track footage bin's clips in order, each from its in to its out frame) at a frame rate against the transport or a time input; loop, hold or end; outputs the chain frame, which entry and which frame of its clip, the clip's camera, a `cut` that is 1 on the first frame of each new shot, and the chain's length; a clip that cannot be read, or a picture size that changes within one camera, is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
-| Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
+| Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical, radial, angular or diamond, turned by an angle; past its ends it repeats, mirrors or holds |
@@ -1340,7 +1488,7 @@ View.
 | Live Dialogue | Keeps the voice in live input and turns the background around it down |
 | Live Split | Splits live input into its sustained (harmonic) and struck (percussive) parts |
 
-### Track (22 nodes)
+### Track (23 nodes)
 
 | Node | Does |
 |---|---|
@@ -1357,13 +1505,14 @@ View.
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
 | Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
 | Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
-| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
-| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason |
+| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle; its `corners` output gives the Camera Solve the ground and the scale |
+| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason. Its `object` input solves a moving object against the camera; Refinements refines the kept solve; the Survey text gives known positions and distances; `report` lists each track's reprojection error. |
 | Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
-| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
+| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame. With **Whole shot (frames, 0 = live)** set to the shot's length, the first pass records the move and from then on every frame is smoothed both ways (no lag) |
 | Clean Plate | Builds a clean plate from the frames, leaving out what the matte covers, and paints it over the matte |
-| Matte to Shapes | Refines a matte's edges and traces it into editable Bézier shapes; a plane track makes them follow |
+| Matte to Shapes | Refines a matte's edges and traces it into Bézier shapes whose points are moved on the footage (kept as its Point edits); a plane track makes them follow, Keep traced shapes holds them without one |
+| Track Corrections | Moves tracks (or shape points) by hand corrections keyed over frames, made on the Tracks panel's curves |
 | Prompted Cut-out | Cuts out the region around a point by its colour (no model needed): a point on the subject, one on the background and a box |
 | Matte Layers | Gathers up to four mattes into coloured layers, ready to export as one multi-layer EXR |
 
@@ -1614,6 +1763,21 @@ runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds"
 "take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
+
+**Remote control from the app.** The **Remote** panel (Live lower tabs) serves the open document
+the same way from the window itself: tick **Serve remote control**. A browser on this machine opens
+the address the panel shows (`http://127.0.0.1:7700/remote`) to get the **web remote**: plain forms
+(no scripts) with a slider and **Set** for each Perform control, macro and channel (channels with
+a glide), and **Go**, **Back** and a button per cue. Control apps read the OSCQuery tree at `/` and
+send OSC to the OSC port; scripts post engine commands to `/command`. Each change is applied in the
+window as one undo step, as if made in a panel. With **Other devices** ticked (before starting) it
+takes requests from other machines on the network, and the panel shows the address a phone uses;
+**Announce** then makes it discoverable on the local network as an OSCQuery service (DNS-SD,
+`_oscjson._tcp`), so control apps list it without an address typed in. Ports are set in the panel.
+`weavecraft-cli serve` has the same web remote at `/remote` and takes `--lan` and `--announce`.
+Limits: the app serves the document's controls, not the agent tools (`/tool/…` and `/mcp` stay with
+`weavecraft-cli serve`); there is no password, so use **Other devices** only on a network you trust;
+the network switch turns all of it off.
 
 The **WebSocket** node (Data) talks to a WebSocket server over plain `ws://` (no `wss://`): it
 sends its text input and its number input as messages when they change, and gives the latest

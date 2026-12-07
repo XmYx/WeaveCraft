@@ -201,9 +201,12 @@ fn the_panel_hides_locks_splits_and_duplicates_the_selection() {
     h.run();
     assert_eq!(h.state().splat.session.scene.objects.len(), 2);
     assert_eq!(h.state().splat.session.scene.splat_count(), 2 * total);
+    // the second object's row pushes the button down: bring it into view first
+    h.get_by_label("Split Selection").scroll_to_me();
+    h.run();
     h.get_by_label("Split Selection").click();
     h.run();
-    assert_eq!(h.state().splat.session.scene.objects.len(), 3, "the original's selection moved to a new object");
+    assert_eq!(h.state().splat.session.scene.objects.len(), 3, "the original's selection moved to a new object: {}", h.state().status);
     h.get_by_label("Select All").click();
     h.run();
     h.get_by_label("Lock Selection").click();

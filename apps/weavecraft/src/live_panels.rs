@@ -76,7 +76,11 @@ pub fn console(app: &mut WeaveApp, ui: &mut Ui) {
                         toggles.push((id, k));
                     }
                     ui.label(egui::RichText::new(&label).color(pal.text));
-                    let v = app.runner.output(id, k).map_or_else(|| "-".to_string(), |v| v.describe());
+                    let v = if app.runner.is_idle(id) {
+                        tl!("idle: nothing shown needs it").to_string()
+                    } else {
+                        app.runner.output(id, k).map_or_else(|| "-".to_string(), |v| v.describe())
+                    };
                     ui.label(egui::RichText::new(v).monospace().color(pal.weak));
                     if app.runner.is_watched(id, k) {
                         let hist = app.runner.probe(id, k);
@@ -104,17 +108,19 @@ pub fn console(app: &mut WeaveApp, ui: &mut Ui) {
 
 /// The watchpoint of a watched output: stop the engine when its value passes a limit.
 fn stop_at(app: &mut WeaveApp, ui: &mut Ui, id: NodeId, k: usize, node: &str, port: &str) {
-    let current = app.ui.debug.get(id, k).copied();
+    let current = crate::debugger::get(app, id, k);
     let mut on = current.is_some();
     let cb = ui.add(egui::Checkbox::new(&mut on, tl!("Stop at")));
     let a11y = tlf!("Stop at {node} {port}", node = node, port = port);
     cb.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, a11y.clone()));
-    let mut w = current.unwrap_or(crate::debugger::Watchpoint { node: id, port: k, limit: 0.5, above: true });
+    let port16 = u16::try_from(k).unwrap_or(u16::MAX);
+    let mut w = current.unwrap_or(crate::debugger::Watchpoint { node: id, port: port16, limit: 0.5, above: true });
     let mut changed = cb.changed();
     if on {
         let dir = if w.above { tl!("or more") } else { tl!("or less") };
         let r = ui.add(egui::DragValue::new(&mut w.limit).speed(0.01).range(-1.0e9..=1.0e9)).labelled_by(cb.id);
-        changed |= r.changed();
+        // a drag is one step when it ends
+        changed |= r.drag_stopped() || (r.changed() && !r.dragged());
         if ui.small_button(dir).on_hover_text(tl!("Stop when the value rises to the limit, or when it falls to it")).clicked() {
             w.above = !w.above;
             changed = true;
@@ -122,11 +128,9 @@ fn stop_at(app: &mut WeaveApp, ui: &mut Ui, id: NodeId, k: usize, node: &str, po
     }
     if changed {
         if on {
-            if !app.ui.debug.set(w) {
-                app.status = tl!("Too many watchpoints").to_string();
-            }
+            crate::debugger::set(app, w);
         } else {
-            app.ui.debug.clear(id, k);
+            crate::debugger::clear(app, id, k);
         }
     }
 }
@@ -154,6 +158,19 @@ pub fn monitor(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.button(tl!("Reset")).on_hover_text(tl!("Forget the measured times")).clicked() {
             app.runner.reset_cook();
             app.ui.frame_ms.clear();
+        }
+    });
+    ui.horizontal(|ui| {
+        let mut lazy = app.session.document().extras.lazy;
+        let r = ui
+            .checkbox(&mut lazy, tl!("Compute only what is seen"))
+            .on_hover_text(tl!("Leave out nodes that feed no output, viewer, watch or link, and keep steady nodes' results while nothing they read changes"));
+        if r.changed() {
+            app.apply(weavecraft_engine::Command::SetLazy { on: lazy });
+        }
+        if lazy {
+            let (idle, reused) = app.runner.lazy_stats();
+            ui.label(egui::RichText::new(tlf!("{idle} nodes idle, {reused} results reused", idle = idle, reused = reused)).color(pal.weak));
         }
     });
     ui.label(

@@ -191,6 +191,10 @@ pub struct UiState {
     pub channels: crate::channels::ChannelsUi,
     /// The Cue List panel.
     pub cues: crate::cue_list::CueUi,
+    /// The Remote panel and the server it runs.
+    pub remote: crate::remote_host::RemoteUi,
+    /// The component library and the Components panel.
+    pub library: crate::library::LibraryUi,
     /// Seconds a snapshot recalled from the Morph Pad fades over.
     pub snapshot_fade: f64,
     /// Watchpoints on wires.

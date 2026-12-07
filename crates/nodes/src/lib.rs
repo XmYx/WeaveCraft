@@ -63,6 +63,7 @@ pub mod sensors;
 mod separation;
 pub mod sequence;
 pub mod shapes;
+pub mod solve_report;
 mod spectral;
 pub mod spectral_models;
 mod splat;
@@ -70,11 +71,12 @@ mod splatfx;
 pub mod stream_out;
 mod texture;
 mod track;
+pub mod track_fix;
 mod track_head;
 mod track_klt;
 mod track_plane;
 mod track_plate;
-mod track_roto;
+pub mod track_roto;
 pub mod track_solve;
 mod trackaid;
 pub mod trackerr;
@@ -298,7 +300,14 @@ pub struct NodeDef {
     /// The name of the suite icon that stands for the type ([`icons`]).
     pub icon: &'static str,
     pub maker: Maker,
+    /// Its outputs depend only on its inputs and parameters (not on time or its own history),
+    /// so with lazy evaluation on, a tick whose inputs and parameters did not change keeps the
+    /// last result instead of running ([`STEADY`]).
+    pub steady: bool,
 }
+
+/// The node types whose outputs depend only on their inputs and parameters.
+pub const STEADY: &[&str] = &["texture.solid", "texture.gradient", "texture.shape", "texture.blend", "texture.transform", "texture.levels", "texture.xfade"];
 
 impl std::fmt::Debug for NodeDef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -328,6 +337,7 @@ impl NodeDef {
             about,
             icon: icons::icon_of(kind, place.family),
             maker: Maker::Native(make),
+            steady: STEADY.contains(&kind),
         }
     }
 
@@ -439,6 +449,7 @@ pub fn registry() -> &'static [NodeDef] {
         sensors::defs(&mut v);
         trackaid::defs(&mut v);
         trackerr::defs(&mut v);
+        track_fix::defs(&mut v);
         fiducial::defs(&mut v);
         matte::defs(&mut v);
         track_klt::defs(&mut v);
