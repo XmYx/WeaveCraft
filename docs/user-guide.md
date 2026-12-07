@@ -614,10 +614,23 @@ checkbox per output to watch it. A watched output gets **Stop at**: tick it, set
 wire from it) reaches the limit, and the status bar says which output, its value and the time.
 **Step One Block** (F8, Engine menu, beside Play) runs the stopped engine for one audio block and
 checks the watchpoints again, so you can walk a patch forward and read the Console between steps.
-Limits: watchpoints are not saved, and wires do not yet animate the values or events moving
-along them. **Monitor** shows the engine's load, the window's frame time
+Watchpoints are saved with the document (`set_watchpoint`, `remove_watchpoint`, one undo step
+each). **Show Flow** (Shift+W in the node editor, or its menu) animates what moves along the
+wires: dots travel from each output to the inputs it feeds, faster for a louder sound, a control
+wire shows the number it carries at its middle, and a ring flashes on a wire that carried events or
+notes in the last tick; with the engine stopped, each **Step One Block** moves them on. **Monitor** shows the engine's load, the window's frame time
 (average and slowest), and **Nodes by cost**, dearest first; **Reset** forgets the measured times.
 Press Play first: both read the running engine.
+
+**Compute only what is seen** (in the Monitor, `{"cmd":"set_lazy","on":true}`, saved with the
+document) runs only the nodes that feed an output (a node with no outputs of its own, such as an
+output or a sender), the selected node, a watched or probed output, a watchpoint or a link, and what
+feeds those; the rest stay idle and the Console says so. Steady nodes (Solid Colour, Gradient,
+Circle, Blend, Transform, Levels, Crossfader), whose result depends only on what they read, keep
+their last result while their inputs and parameters are unchanged, so only the changed branch runs
+again. The Monitor counts the idle nodes and the results reused. Limits: a node that talks to the
+outside but has outputs (an OSC Out with a status output) counts as unseen unless something reads
+it; leave the switch off for such patches.
 
 ### Perform
 

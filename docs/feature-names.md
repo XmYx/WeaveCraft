@@ -34,6 +34,8 @@ suite and are checked there.
 | Learn | Tips, example documents and node help | Generic |
 | Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
+| Show Flow | Animates values and events moving along the wires | Generic words |
+| Compute only what is seen | Lazy evaluation: idle unseen nodes, reuse steady results | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
 | Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |

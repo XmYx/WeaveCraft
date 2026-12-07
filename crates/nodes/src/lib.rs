@@ -297,7 +297,14 @@ pub struct NodeDef {
     /// The name of the suite icon that stands for the type ([`icons`]).
     pub icon: &'static str,
     pub maker: Maker,
+    /// Its outputs depend only on its inputs and parameters (not on time or its own history),
+    /// so with lazy evaluation on, a tick whose inputs and parameters did not change keeps the
+    /// last result instead of running ([`STEADY`]).
+    pub steady: bool,
 }
+
+/// The node types whose outputs depend only on their inputs and parameters.
+pub const STEADY: &[&str] = &["texture.solid", "texture.gradient", "texture.shape", "texture.blend", "texture.transform", "texture.levels", "texture.xfade"];
 
 impl std::fmt::Debug for NodeDef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -327,6 +334,7 @@ impl NodeDef {
             about,
             icon: icons::icon_of(kind, place.family),
             maker: Maker::Native(make),
+            steady: STEADY.contains(&kind),
         }
     }
 

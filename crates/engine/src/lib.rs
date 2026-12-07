@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{DataKind, Workspace, clean_name, limits};
-use weavecraft_graph::cues::{MAX_CUES, MAX_FADE};
+use weavecraft_graph::cues::{MAX_CUES, MAX_FADE, MAX_WATCHPOINTS};
 use weavecraft_graph::extras::{
     MAX_BINDS, MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
@@ -20,7 +20,7 @@ use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
 use weavecraft_graph::{
     Bind, Bookmark, Channel, ChannelPreset, ChannelValue, Cue, DeviceSettings, Document, Edge, Extras, Fade, Graph, GraphError, Group, GroupId, Link,
     LinkSource, Macro, MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket,
-    Transport,
+    Transport, Watchpoint,
 };
 
 pub use weavecraft_format::FormatError;
@@ -127,6 +127,18 @@ pub enum Command {
     /// Goes to the cue at `index`: recalls its snapshot and channel preset over its fade time.
     GoCue {
         index: usize,
+    },
+    /// Sets the watchpoint on an output (replacing the one there).
+    SetWatchpoint {
+        watchpoint: Watchpoint,
+    },
+    RemoveWatchpoint {
+        node: NodeId,
+        port: u16,
+    },
+    /// Computes only what is seen (`true`), or every node on every tick.
+    SetLazy {
+        on: bool,
     },
     /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
     /// bottom right); `None` empties the corner.
@@ -399,6 +411,10 @@ impl Command {
             Command::RemoveCue { .. } => "Remove Cue",
             Command::MoveCue { .. } => "Move Cue",
             Command::GoCue { .. } => "Go to Cue",
+            Command::SetWatchpoint { .. } => "Set Watchpoint",
+            Command::RemoveWatchpoint { .. } => "Remove Watchpoint",
+            Command::SetLazy { on: true } => "Compute Only What Is Seen",
+            Command::SetLazy { on: false } => "Compute Every Node",
             Command::SetMorphCorner { .. } => "Set Morph Corner",
             Command::SetMorphPoint { .. } => "Move Morph Point",
             Command::ToggleFavourite { .. } => "Toggle Favourite",
@@ -1102,6 +1118,27 @@ impl Session {
                 let c = ex.cues.remove(*from);
                 ex.cues.insert(*to, c);
             }
+            Command::SetWatchpoint { watchpoint } => {
+                let w = *watchpoint;
+                let n = self.doc.graph.node(w.node).ok_or(GraphError::Invalid("watchpoint node"))?;
+                if usize::from(w.port) >= n.outputs.len() {
+                    return Err(GraphError::Invalid("watchpoint output").into());
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.watchpoints.iter_mut().find(|x| x.node == w.node && x.port == w.port) {
+                    *slot = w;
+                } else if ex.watchpoints.len() >= MAX_WATCHPOINTS {
+                    return Err(EngineError::TooMany("watchpoints"));
+                } else {
+                    ex.watchpoints.push(w);
+                }
+            }
+            Command::RemoveWatchpoint { node, port } => {
+                let ex = &mut self.doc.extras;
+                let at = ex.watchpoints.iter().position(|x| x.node == *node && x.port == *port).ok_or(EngineError::NoName("watchpoint", node.to_string()))?;
+                ex.watchpoints.remove(at);
+            }
+            Command::SetLazy { on } => self.doc.extras.lazy = *on,
             Command::GoCue { index } => {
                 let cue = self.doc.extras.cues.get(*index).cloned().ok_or(GraphError::Invalid("cue index"))?;
                 if let Some(p) = &cue.channels {
@@ -1588,6 +1625,25 @@ mod tests {
         let opened = Session::open(&p).unwrap();
         assert_eq!(opened.document().title, "B");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watchpoints_and_lazy_evaluation_are_saved_one_undo_step_each() {
+        let mut s = Session::new("Debug");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let w = Watchpoint { node: a, port: 0, limit: 0.5, above: true };
+        s.apply(Command::SetWatchpoint { watchpoint: w }).unwrap();
+        s.apply(Command::SetWatchpoint { watchpoint: Watchpoint { limit: f64::NAN, ..w } }).unwrap();
+        assert_eq!(s.document().extras.watchpoints.len(), 1, "one per output");
+        assert_eq!(s.document().extras.watchpoints[0].limit, 0.0, "a limit that is not a number is held");
+        assert!(s.apply(Command::SetWatchpoint { watchpoint: Watchpoint { port: 3, ..w } }).is_err(), "no such output");
+        s.apply(Command::SetLazy { on: true }).unwrap();
+        let saved: Document = serde_json::from_str(&serde_json::to_string(s.document()).unwrap()).unwrap();
+        assert!(saved.extras.lazy && saved.extras.watchpoints.len() == 1, "both are saved");
+        s.undo().unwrap();
+        assert!(!s.document().extras.lazy);
+        s.apply(Command::RemoveWatchpoint { node: a, port: 0 }).unwrap();
+        assert!(s.apply(Command::RemoveWatchpoint { node: a, port: 0 }).is_err());
     }
 
     #[test]

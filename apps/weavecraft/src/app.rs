@@ -448,6 +448,9 @@ impl WeaveApp {
         self.check_audio();
         self.feed_cameras();
         crate::remote_host::tick(self);
+        // lazy evaluation keeps what the window shows running
+        let shown: Vec<NodeId> = self.selected.into_iter().chain(self.session.document().extras.watchpoints.iter().map(|w| w.node)).collect();
+        self.runner.set_views(shown);
         if !self.playing {
             return;
         }

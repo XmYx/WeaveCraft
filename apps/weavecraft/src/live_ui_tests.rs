@@ -322,3 +322,43 @@ fn the_app_serves_its_document_to_a_web_remote_and_applies_what_it_sends() {
     press(&mut h, Key::Space);
     assert!(h.state().ui.remote.host.is_none(), "Space again stops it");
 }
+
+#[test]
+fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_seen() {
+    let app =
+        WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("synth".into()), play: true, panel: Some(Pane::Monitor), ..Cli::default() });
+    // a playing app repaints every frame, so this test steps frames instead of waiting to settle
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run_steps(4);
+    assert!(!h.state().ui.debug.flow);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, Key::W);
+    h.run_steps(4);
+    assert!(h.state().ui.debug.flow, "Shift+W shows the flow on the wires");
+    for _ in 0..4 {
+        h.step();
+    }
+    // a node nothing reads, then lazy evaluation switched on from the Monitor by keyboard
+    h.state_mut().add_node("texture.noise");
+    let stray = h.state().selected.unwrap_or(NodeId(0));
+    h.state_mut().selected = None;
+    h.run_steps(4);
+    let lazy = h.get_by_label("Compute only what is seen");
+    lazy.focus();
+    h.run_steps(4);
+    h.key_press(Key::Space);
+    h.run_steps(4);
+    assert!(h.state().session.document().extras.lazy, "Space switched it on, saved with the document");
+    for _ in 0..4 {
+        h.step();
+    }
+    assert!(h.state().runner.is_idle(stray), "the stray noise feeds nothing shown");
+    assert!(h.query_all_by_label_contains("nodes idle").next().is_some());
+    // selecting it shows it, so it runs again
+    h.state_mut().selected = Some(stray);
+    h.step();
+    h.step();
+    assert!(!h.state().runner.is_idle(stray));
+    h.state_mut().undo();
+    assert!(!h.state().session.document().extras.lazy, "one undo step");
+}
