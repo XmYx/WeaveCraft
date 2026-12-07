@@ -422,6 +422,7 @@ impl Solver {
             options: SolveOptions { refine_focal: pv(p, 2) >= 0.5, refine_distortion: pv(p, 3) >= 0.5, max_error: pv(p, 4), ..SolveOptions::default() },
             survey: self.survey.points.clone(),
             distances: self.survey.distances.clone(),
+            ..Input::default()
         };
         // a printed marker seen whole sets the ground, the origin and the scale, unless the
         // survey already places the solve
