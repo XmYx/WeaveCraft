@@ -6,7 +6,7 @@ use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use weavecraft_engine::Command;
-use weavecraft_graph::NodeId;
+use weavecraft_graph::{NodeId, Socket};
 use weavecraft_nodes::Value;
 
 use crate::Cli;
@@ -161,4 +161,82 @@ fn the_test_card_and_test_signal_are_found_by_name_and_run_in_the_app() {
         }
         other => panic!("no sound: {other:?}"),
     }
+}
+
+#[test]
+fn the_audio_generators_are_found_by_name_and_sound_in_the_app() {
+    let mut h = harness();
+    let metro = add_by_search(&mut h, "metronome", "events.metro", [100.0, 200.0]);
+    let voice = add_by_search(&mut h, "synth voice", "audio.voice", [400.0, 120.0]);
+    let drum = add_by_search(&mut h, "drum hit", "audio.drum", [400.0, 360.0]);
+    let grains = add_by_search(&mut h, "granular", "audio.granular", [700.0, 120.0]);
+    for to in [voice, drum] {
+        let edge = weavecraft_graph::Edge { from: Socket { node: metro, port: 0 }, to: Socket { node: to, port: 0 } };
+        assert!(h.state_mut().apply(Command::Connect { edge }).is_some(), "the metronome wires to the trigger");
+    }
+    let edge = weavecraft_graph::Edge { from: Socket { node: voice, port: 0 }, to: Socket { node: grains, port: 0 } };
+    assert!(h.state_mut().apply(Command::Connect { edge }).is_some());
+    h.run();
+    let loudest = |h: &Harness<'static, WeaveApp>, id: NodeId| match h.state().runner.output(id, 0) {
+        Some(Value::Audio(a)) => a.iter().fold(0.0f32, |m, s| m.max(s.abs())),
+        _ => 0.0,
+    };
+    let (mut heard_voice, mut heard_drum, mut heard_grains) = (0.0f32, 0.0f32, 0.0f32);
+    for _ in 0..300 {
+        h.state_mut().runner.step();
+        heard_voice = heard_voice.max(loudest(&h, voice));
+        heard_drum = heard_drum.max(loudest(&h, drum));
+        heard_grains = heard_grains.max(loudest(&h, grains));
+    }
+    assert!(heard_voice > 0.01 && heard_drum > 0.01, "the beat plays the voice and the drum: {heard_voice} {heard_drum}");
+    assert!(heard_grains > 0.001, "the granular player replays the voice: {heard_grains}");
+}
+
+#[test]
+fn particles_emit_from_a_shape_and_burst_in_the_app() {
+    let mut h = harness();
+    let swarm = add_by_search(&mut h, "particles", "physics.particles", [300.0, 200.0]);
+    h.state_mut().selected = Some(swarm);
+    h.run();
+    assert!(h.query_all_by_label("Emitter").next().is_some(), "the Inspector offers the emitter shapes");
+    set(&mut h, swarm, "shape", 2.0);
+    set(&mut h, swarm, "size", 2.0);
+    set(&mut h, swarm, "wind_x", 4.0);
+    run(&mut h, 0.5);
+    match h.state().runner.output(swarm, 0) {
+        Some(Value::Geometry(g)) => {
+            assert!(g.pos.len() > 50, "{} particles", g.pos.len());
+            assert!(g.pos.iter().any(|q| q[2].abs() > 0.5), "born across the disc");
+        }
+        other => panic!("no particles: {other:?}"),
+    }
+}
+
+#[test]
+fn typed_text_is_drawn_in_an_embedded_font_in_the_app() {
+    let mut h = harness();
+    let text = add_by_search(&mut h, "text font", "texture.text", [300.0, 200.0]);
+    h.state_mut().selected = Some(text);
+    h.run();
+    assert!(h.query_all_by_label("Font family").next().is_some(), "the Inspector offers the font family");
+    let typed = Command::SetText { id: text, key: "text".into(), value: Some("Hello\nworld".into()) };
+    assert!(h.state_mut().apply(typed).is_some());
+    h.run();
+    set(&mut h, text, "width", 1024.0);
+    set(&mut h, text, "height", 512.0);
+    run(&mut h, 0.1);
+    let ink = |h: &Harness<'static, WeaveApp>| match h.state().runner.output(text, 0) {
+        Some(Value::Texture(t)) => t.px.iter().map(|q| q[3]).sum::<f32>(),
+        other => panic!("no picture: {other:?}"),
+    };
+    if weavecraft_nodes::text::face_names().is_empty() {
+        // a build without craft-fonts says why it draws nothing
+        assert!(h.state().runner.problems().contains_key(&text), "no fonts and no mark");
+        return;
+    }
+    let small = ink(&h);
+    assert!(small > 10.0, "the text is drawn: {small}");
+    set(&mut h, text, "size", 96.0);
+    run(&mut h, 0.1);
+    assert!(ink(&h) > small * 2.5, "twice the size is about four times the ink");
 }

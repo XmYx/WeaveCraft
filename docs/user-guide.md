@@ -1358,11 +1358,14 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (21 nodes)
+### Audio (24 nodes)
 
 | Node | Does |
 |---|---|
 | Test Signal | A test sound: a sine at a level in dB full scale, white or pink noise, a logarithmic or linear sweep between two frequencies over a time (once or repeating; the restart input starts it again), or an impulse train |
+| Synth Voice | One synth voice: two detuned oscillators (sine, saw, square, triangle) through a resonant low-pass filter with its own envelope, and a level envelope; each trigger plays the note (parameter or note input) for the gate time, its value the velocity |
+| Drum Hit | A synthesised kick, snare, closed or open hat, clap or tom, struck by each trigger (its value is the velocity), with tune, decay and tone |
+| Granular | Records the last ten seconds of its input and plays them back as overlapping grains: size, grains per second, how far back (or the position input), spray, pitch and pitch spread; Freeze stops recording so the grains keep playing what is held |
 | Oscillator | A band-limited oscillator; its frequency follows the freq input when connected |
 | Noise | White or pink noise |
 | Gain | Scales a signal; the gain input multiplies the parameter |
@@ -1453,7 +1456,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (34 nodes)
+### Texture (35 nodes)
 
 | Node | Does |
 |---|---|
@@ -1473,6 +1476,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
 | Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Test Card | A test picture to line up outputs and projectors: colour bars at a level, a grey ramp, grey steps, a grid chart with a centre cross and circle, or red, green and blue ramps |
+| Text | Draws typed text, or text from a Data wire, in one of the app's fonts (by family name) or a font file: size in pixels, alignment, position, letter and line spacing, colour (see [Text](#text)) |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
@@ -1495,6 +1499,18 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### Text
+
+The **Text** node draws its **Text** (several lines with line breaks), or the text on its Data
+input when one is wired (from Value to Text, say, to show a number). **Font family** picks one of
+the fonts built into the app by the start of its name (Inter when empty); **Font file** reads a
+TrueType or OpenType file of your own instead, up to 64 MB, and the node's mark names a file it
+cannot read. A build without the suite's fonts, such as the command line, needs a font file and
+marks the node until it has one. **Size** is the font size in pixels, **Align** left, centre or
+right about **X** and **Y** (a share of the picture), **Letter spacing** and **Line spacing** are
+shares of the size. The drawing is kept until the text or a setting changes, so still text costs
+nothing per frame.
 
 ### Shapes and patterns
 
@@ -1641,7 +1657,7 @@ View.
 | Node | Does |
 |---|---|
 | Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
-| Particles | Emits particles that fly, fall and fade |
+| Particles | Emits particles from a point, line, disc, sphere or the emitter input's points, steadily (rate) or in bursts (a trigger on burst adds Burst count); gravity, wind, drag, turbulence and an attractor move them; they fade over their life in fire colours or from a start to an end colour; at most 20,000 live at once |
 
 ### Foley (9 nodes)
 

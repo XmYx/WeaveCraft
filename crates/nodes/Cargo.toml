@@ -28,6 +28,8 @@ craft-video = { workspace = true }
 weavecraft-splat4d = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
+craft-font-catalog = { workspace = true }
+skrifa = { workspace = true }
 
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so the audio-clock test needs no `unsafe`.
