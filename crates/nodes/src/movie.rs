@@ -425,9 +425,7 @@ mod tests {
             let mut w = MovieWriter::create(&path, codec, 32, 16, 24).unwrap();
             for level in [0.05f32, 0.3, 0.8] {
                 let mut img = Image::new(32, 16);
-                for p in &mut img.px {
-                    *p = [level, level * 0.5, level * 0.25, 1.0];
-                }
+                img.px.fill([level, level * 0.5, level * 0.25, 1.0]);
                 w.write(&img).unwrap();
             }
             assert!(w.write(&Image::new(8, 8)).is_err(), "a frame of the wrong size is refused");
