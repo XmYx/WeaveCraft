@@ -17,7 +17,7 @@ pub mod extras;
 pub mod footage;
 pub mod layout;
 pub mod subgraph;
-pub use cues::{Cue, Fade};
+pub use cues::{Cue, Fade, Watchpoint};
 pub use extras::{
     BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,
     MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
