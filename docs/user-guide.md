@@ -544,6 +544,21 @@ it opens that way next time; `weavecraft --app` opens any document like this.
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
 custom layouts yet), and the control app is the same window, not a separate exported program.
 
+### Network video
+
+**Video Stream Out** puts its picture on the network for another machine: a browser, a media
+player, a media server or a projector that reads Motion JPEG over HTTP. Fill in **Listen on**: a
+bare port (`8090`) serves this machine only; `0.0.0.0:8090` serves the network. Then open
+`http://<machine>:8090/` to watch, or `/frame.jpg` for the latest still. **Frames per second**,
+**Quality** and **Largest width** trade picture for bandwidth. The JPEG is made on a thread of
+its own only while someone watches, so the show never waits on the network; at most eight
+watchers are served, and the network switch stops it.
+
+Limits: Motion JPEG is not a broadcast format: there is no audio, timing or alpha in the
+stream. NDI is not offered, because its SDK and runtime are proprietary and the project only
+links openly licensed code; SMPTE ST 2110, shared GPU textures between programs and capture-card
+outputs are not offered yet.
+
 ### Devices
 
 Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
@@ -1010,10 +1025,11 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (20 nodes)
+### Texture (21 nodes)
 
 | Node | Does |
 |---|---|
+| Video Stream Out | Streams its picture on the network as Motion JPEG over HTTP (`http://machine:port/`, or `/frame.jpg` for a still) for browsers, media players and media servers; the JPEG is made on its own thread only while someone watches, at most eight watchers (see [Network video](#network-video)) |
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |

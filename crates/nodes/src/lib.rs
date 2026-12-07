@@ -59,6 +59,7 @@ mod spectral;
 pub mod spectral_models;
 mod splat;
 mod splatfx;
+pub mod stream_out;
 mod texture;
 mod track;
 mod track_head;
@@ -409,6 +410,7 @@ pub fn registry() -> &'static [NodeDef] {
         live::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
+        stream_out::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);
