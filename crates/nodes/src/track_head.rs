@@ -58,7 +58,7 @@ impl Processor for Head {
         let Some(pose) = self.pose else { return };
         self.mesh.follow(&lm, &k, &pose, 0.025);
         let cam = self.mesh.posed(&pose);
-        let pts = Points { pos: cam.iter().map(|v| [v.x as f32, v.y as f32, v.z as f32]).collect(), color: vec![[0.9, 0.75, 0.65, 1.0]; cam.len()] };
+        let pts = Points::new(cam.iter().map(|v| [v.x as f32, v.y as f32, v.z as f32]).collect(), vec![[0.9, 0.75, 0.65, 1.0]; cam.len()]);
         set(o, 0, Value::Geometry(Arc::new(pts)));
         let c = pose.t;
         let fwd = pose.r.column(2);

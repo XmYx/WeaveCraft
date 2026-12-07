@@ -68,7 +68,26 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("b", K::Texture)
             .i("amount", K::Control)
             .o("out", K::Texture)
-            .c("mode", "Mode", 0, &["Over", "Add", "Multiply", "Screen", "Difference"])
+            .c(
+                "mode",
+                "Mode",
+                0,
+                &[
+                    "Over",
+                    "Add",
+                    "Multiply",
+                    "Screen",
+                    "Difference",
+                    "Overlay",
+                    "Soft light",
+                    "Hard light",
+                    "Lighten",
+                    "Darken",
+                    "Subtract",
+                    "Colour dodge",
+                    "Colour burn",
+                ],
+            )
             .p("amount", "Amount", 1.0, 0.0, 1.0),
     );
     v.push(
@@ -290,7 +309,7 @@ impl Processor for Blend {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let (a, b) = (input(i, 0).texture(), input(i, 1).texture());
         let amount = ctl(i, 2, pv(p, 1)).clamp(0.0, 1.0) as f32;
-        let mode = count(pv(p, 0), 4);
+        let mode = count(pv(p, 0), 12);
         let Some(base) = a.or(b) else { return };
         let (w, h) = (base.width, base.height);
         let mut img = Image::new(w, h);
@@ -301,13 +320,7 @@ impl Processor for Blend {
             let t = pb[3] * amount;
             let mut out = [0.0; 4];
             for ((o, x), y) in out.iter_mut().zip(pa).zip(pb).take(3) {
-                let mixed = match mode {
-                    0 => y,
-                    1 => x + y,
-                    2 => x * y,
-                    3 => 1.0 - (1.0 - x) * (1.0 - y),
-                    _ => (x - y).abs(),
-                };
+                let mixed = blend_mode(mode, x, y);
                 *o = lerp(x, mixed, t);
             }
             out[3] = (pa[3] + t * (1.0 - pa[3])).clamp(0.0, 1.0);
@@ -315,6 +328,39 @@ impl Processor for Blend {
         }
         emit(o, img);
     }
+}
+
+/// Blend mode `mode` (the Blend node's choice order) of a base channel `x` under `y`.
+pub(crate) fn blend_mode(mode: usize, x: f32, y: f32) -> f32 {
+    let hard = |x: f32, y: f32| if y <= 0.5 { 2.0 * x * y } else { 1.0 - 2.0 * (1.0 - x) * (1.0 - y) };
+    let r = match mode {
+        0 => y,
+        1 => x + y,
+        2 => x * y,
+        3 => 1.0 - (1.0 - x) * (1.0 - y),
+        4 => (x - y).abs(),
+        5 => hard(y, x),
+        6 => (1.0 - 2.0 * y) * x * x + 2.0 * y * x,
+        7 => hard(x, y),
+        8 => x.max(y),
+        9 => x.min(y),
+        10 => (x - y).max(0.0),
+        11 => {
+            if y >= 1.0 {
+                if x > 0.0 { 1.0 } else { 0.0 }
+            } else {
+                (x / (1.0 - y)).min(1.0)
+            }
+        }
+        _ => {
+            if y <= 0.0 {
+                if x < 1.0 { 0.0 } else { 1.0 }
+            } else {
+                1.0 - ((1.0 - x) / y).min(1.0)
+            }
+        }
+    };
+    if r.is_finite() { r } else { 0.0 }
 }
 
 /// A move, a scale and a rotation (radians) about the centre.
@@ -552,6 +598,21 @@ impl Processor for Out {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blend_modes_stay_in_range_and_lighten_and_darken_bracket_the_inputs() {
+        for mode in 0..13 {
+            for (x, y) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0), (0.3, 0.7), (0.9, 0.2)] {
+                let r = blend_mode(mode, x, y);
+                assert!(r.is_finite() && (-1.0..=2.0).contains(&r), "mode {mode}: {x} {y} → {r}");
+            }
+        }
+        assert!(blend_mode(8, 0.3, 0.7) >= 0.7 && blend_mode(9, 0.3, 0.7) <= 0.3);
+        // overlay keeps the base's darks dark and lights light against a mid grey
+        assert!(blend_mode(5, 0.2, 0.5) < 0.5 && blend_mode(5, 0.8, 0.5) > 0.5);
+        assert!(blend_mode(11, 0.4, 0.5) > 0.4, "dodge brightens");
+        assert!(blend_mode(12, 0.4, 0.5) < 0.4, "burn darkens");
+    }
 
     fn run(f: fn(&Setup) -> Box<dyn Processor>, p: &[f64], ins: &[&Value]) -> Value {
         let mut proc = f(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
