@@ -186,7 +186,8 @@ pub fn to_fbx(sol: &Solution, o: &ExportOptions) -> Option<Vec<u8>> {
     let k = sol.camera_of(first)?;
     let fps = o.fps();
     let tick = |frame: usize| (frame as f64 / fps * KTIME_PER_SECOND).round() as i64;
-    let times: Vec<i64> = all.iter().map(|f| tick(f.0 + 1)).collect();
+    // time 0 is the first frame of the importing app (view 0)
+    let times: Vec<i64> = all.iter().map(|f| tick(f.0)).collect();
     // a quarter turn about Y takes the camera's +X (FBX's view axis) to -Z
     let quarter = Matrix3::new(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0);
     let rots: Vec<Matrix3<f64>> = all.iter().map(|f| f.1 * quarter).collect();
@@ -194,7 +195,7 @@ pub fn to_fbx(sol: &Solution, o: &ExportOptions) -> Option<Vec<u8>> {
     let inch = 25.4;
     let mm = o.sensor() / k.width.max(1.0);
     let back = o.sensor() * k.height / k.width.max(1.0) / k.aspect.max(1e-6);
-    let (start, stop) = (tick(first + 1), tick(last + 1));
+    let (start, stop) = (tick(first), tick(last));
 
     let (attr, model, stack, layer, cn_t, cn_r, cn_f, geo, pts) =
         (1_000_001, 1_000_002, 1_000_003, 1_000_004, 1_000_005, 1_000_006, 1_000_007, 1_000_008, 1_000_009);
