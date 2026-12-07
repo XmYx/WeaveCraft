@@ -76,6 +76,9 @@ nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 burn = { version = "=0.22.1", default-features = false, features = ["std", "ndarray", "wgpu", "rayon", "simd"] }
 burn-store = "=0.22.1"
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
+# The WGSL checker wgpu itself uses (same version), to check a user's shader and name its line
+# before the device sees it.
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # real time: only weavecraft-rt-io may depend on these (AGENTS.md §0)
