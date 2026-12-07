@@ -18,7 +18,6 @@ weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }
 weavecraft-nodes = { workspace = true }
-weavecraft-mcp = { workspace = true }
 weavecraft-vision = { workspace = true }
 weavecraft-capture = { workspace = true }
 weavecraft-sfm = { workspace = true }
