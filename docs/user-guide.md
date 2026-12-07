@@ -1804,6 +1804,7 @@ View.
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
 | Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
+| Laser Out | Draws its points as one path on a network laser projector over the ILDA Digital Network (IDN, UDP port 7255), at a set scan rate, with the beam off on the way back to the start (see [MIDI and OSC](#midi-and-osc)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
@@ -2142,6 +2143,15 @@ timecode nodes talk to other programs and devices. A network node is off until i
 filled in; a bare port number (`9000`) means the loopback interface of this computer only, and
 another machine is reached only when its address is typed in (`192.168.1.20:9000`). A node that
 cannot open its socket or send says why on its error mark.
+
+The **Laser Out** node (Data) draws its points on a laser projector that speaks the ILDA Digital
+Network: connect a shape, a text outline or any points, type the projector's address, and the
+points are scanned in order as one path at **Points per second** (the beam is off for **Blanked
+points between passes** on the return to the start). Each point keeps its colour and alpha; **Size**
+and **Brightness** scale the whole drawing. The node sends only the samples due since its last tick,
+so the projector always holds the next stretch of the path, and closes the channel (the projector
+blanks) when its input empties. It was checked against the published IDN-Hello and IDN-Stream
+layouts on the loopback interface, not on a physical projector.
 
 From outside, `weavecraft-cli serve` lets other programs play and build the graph: an HTTP server
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree

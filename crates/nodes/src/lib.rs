@@ -36,6 +36,7 @@ mod fx;
 mod gensound;
 mod geometry;
 pub mod hands;
+mod laser;
 pub mod icons;
 pub mod lens;
 mod lens_map;
@@ -474,6 +475,7 @@ pub fn registry() -> &'static [NodeDef] {
         net::defs(&mut v);
         stream_out::defs(&mut v);
         pixelmap::defs(&mut v);
+        laser::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);
