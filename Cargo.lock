@@ -10813,6 +10813,7 @@ dependencies = [
  "weavecraft-spectral",
  "weavecraft-splat",
  "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "winresource",
 ]
 
@@ -10989,6 +10990,7 @@ dependencies = [
 name = "weavecraft-nodes"
 version = "0.2.0"
 dependencies = [
+ "allocation-counter",
  "craft-audio-dsp",
  "craft-develop",
  "craft-image-codecs",
@@ -11005,6 +11007,7 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-spectral",
  "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "weavecraft-vision",
 ]
 
@@ -11069,12 +11072,17 @@ dependencies = [
 name = "weavecraft-splat"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-png",
+ "craft-zip",
  "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "weavecraft-nodes",
  "weavecraft-splat-format",
+ "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "weavecraft-vision",
 ]
 
@@ -11084,6 +11092,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "proptest",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

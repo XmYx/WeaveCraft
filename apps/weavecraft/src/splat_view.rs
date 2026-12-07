@@ -1742,6 +1742,16 @@ fn add_clip_to_graph(app: &mut WeaveApp, file: &str) {
 }
 
 fn clip_section(app: &mut WeaveApp, ui: &mut Ui) {
+    clip_controls(app, ui);
+    // the viewer picks up an opened clip or an edit on the next frame: make sure there is one
+    if let Some(c) = &app.splat.clip
+        && c.shown != Some((c.time, c.show, c.generation))
+    {
+        ui.ctx().request_repaint();
+    }
+}
+
+fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
     use weavecraft_splat::clip4d::{Editor, Show};
     use weavecraft_splat4d::{EditOp, Selection, TimeRange, Transform};
     let pal = app.theme.palette(app.light);

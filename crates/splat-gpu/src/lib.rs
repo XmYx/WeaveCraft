@@ -150,6 +150,16 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared { renderer: None, failed: None 
 /// every frame.
 const RETRY: Duration = Duration::from_secs(30);
 
+static DEVICE: Mutex<()> = Mutex::new(());
+
+/// Held while a renderer of this process is opened, used or dropped. Some drivers (OpenGL ES over
+/// EGL) fail inside wgpu when two threads drive devices at once, so every renderer in the process
+/// takes turns.
+pub fn device_turn() -> std::sync::MutexGuard<'static, ()> {
+    // a panic elsewhere while holding the lock leaves nothing behind to repair
+    DEVICE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Whether the GPU renderer is switched off (`WEAVECRAFT_SPLAT_GPU=off`).
 pub fn disabled() -> bool {
     std::env::var("WEAVECRAFT_SPLAT_GPU").is_ok_and(|v| v.eq_ignore_ascii_case("off") || v == "0")
@@ -163,6 +173,7 @@ pub fn with_shared<T>(f: impl FnOnce(&mut Renderer) -> Result<T, Error>) -> Resu
     }
     // a panic elsewhere while holding the lock leaves usable state behind
     let mut shared = SHARED.lock().unwrap_or_else(|p| p.into_inner());
+    let _turn = device_turn();
     if shared.renderer.as_ref().is_some_and(Renderer::is_lost) {
         log::warn!("splat renderer: the GPU was lost; reopening");
         shared.renderer = None;

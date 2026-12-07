@@ -267,20 +267,26 @@ mod tests {
 
     /// Twenty splats in a row drifting along +x for a second.
     fn drifting() -> Clip {
-        let frames: Vec<Vec<Gaussian>> = (0..10)
-            .map(|f| {
-                (0..20)
-                    .map(|k| Gaussian {
-                        pos: [k as f32 * 0.2 + f as f32 * 0.01, 0.0, 0.0],
-                        scale: [0.05; 3],
-                        rot: [1.0, 0.0, 0.0, 0.0],
-                        color: [0.6, 0.3, 0.1],
-                        opacity: 0.9,
+        use weavecraft_splat4d::clip::{Key, Track};
+        let tracks: Vec<Track> = (0..20u32)
+            .map(|k| Track {
+                id: SplatId(k),
+                keys: (0..10)
+                    .map(|f| Key {
+                        t: f64::from(f) / 10.0,
+                        g: Gaussian {
+                            pos: [k as f32 * 0.2 + f as f32 * 0.01, 0.0, 0.0],
+                            scale: [0.05; 3],
+                            rot: [1.0, 0.0, 0.0, 0.0],
+                            color: [0.6, 0.3, 0.1],
+                            opacity: 0.9,
+                        },
                     })
-                    .collect()
+                    .collect(),
+                end: 1.0,
             })
             .collect();
-        Clip::from_frames(&frames, 10.0).unwrap()
+        Clip::from_tracks(10.0, 1.0, tracks).unwrap()
     }
 
     #[test]
