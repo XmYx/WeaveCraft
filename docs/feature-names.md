@@ -63,6 +63,8 @@ suite and are checked there.
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
+| Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
+| Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 
 ## Commands and tools
 
@@ -95,6 +97,7 @@ suite and are checked there.
 | Add Track Error Browser | Add the error-ranking node | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
+| Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
 | Orbit Tool, Select Tool, Measure Tool, Note Tool | Splat View tools | Generic |
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |

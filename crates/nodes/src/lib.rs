@@ -43,6 +43,8 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod ops_texture;
+mod ops_value;
 pub mod panorama;
 mod perform;
 mod physics;
@@ -374,6 +376,7 @@ pub fn registry() -> &'static [NodeDef] {
         let mut v = Vec::new();
         audio::defs(&mut v);
         control::defs(&mut v);
+        ops_value::defs(&mut v);
         script::defs(&mut v);
         curve::defs(&mut v);
         perform::defs(&mut v);
@@ -382,6 +385,7 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        ops_texture::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
