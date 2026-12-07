@@ -24,3 +24,23 @@ Measured, never claimed (docs/SPEC.md §12). Each entry says how it was measured
 | `fx.voice_pitch` | 8.9 | 30.1 | 0.3% |
 
 Every other node averages under 1% of the block. The slowest blocks of the spectral nodes are their FFT frames, which fall on some blocks only. A quiet-machine run and the 30-minute no-xrun run on a device (SPEC §12) are still to do.
+
+## AI Hand Tracking (2026-12-07)
+
+`WEAVECRAFT_HANDS_BUNDLE=<hand_landmarker.task> cargo test -p weavecraft-ai-burn hands -- --nocapture`
+(the test profile, other tests running beside it): ten runs of each graph after one warm-up run,
+on a fixed pattern, including the copy of the result back from the device. Machine: Intel Core
+i9-12900K, NVIDIA GeForce RTX 4090.
+
+| Run | Graphics card (ms) | Processor (ms) |
+|---|---|---|
+| Palm graph (192 × 192), looks for new hands | 6.9 | 124.4 |
+| Hand graph (224 × 224), one hand | 9.0 | 71.7 |
+| Hand graph, two hands in one run | 18.7 | 175.5 |
+
+While hands are followed only the hand graph runs; the palm graph runs when none is followed, and
+on every third picture while fewer are followed than asked for. So on this card a picture costs
+about 9 ms with one hand and 19 ms with two, plus 7 ms when the palm graph looks. Reading two hands
+in one run saves nothing over two runs. Not measured: smaller graphics cards (this is a fast one),
+the cropping of the camera picture on the processor before each run, and the whole path from camera
+to cursor, which the design wants under 80 ms. On the processor the model is too slow to steer by.

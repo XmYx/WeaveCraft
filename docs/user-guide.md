@@ -1319,8 +1319,9 @@ crossing the string, fires its **enter** trigger; **inside**, **x** and **y** fo
 **note** is a MIDI note number that drops an octave for each doubling of the string's length (or
 the region's width). They also run on the audio clock while audio is on.
 
-Limits: up to two hands are followed, and reading two takes about as long as one frame of a
-60 fps camera on a graphics card (see [performance.md](performance.md)), longer on the processor;
+Limits: up to two hands are followed; on a graphics card reading one hand takes about 9 ms and two
+about 19 ms, and on the processor five to ten times as long, which is too slow to steer by (see
+[performance.md](performance.md));
 no layered 3D view; the pen does not draw Curve Editor keys;
 pull apart opens the ring of node families and then the ordinary node search, not yet large tiles, and does not open a subgraph; no interface
 sounds; one performer (the first left and right hands in the work box).
