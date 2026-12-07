@@ -632,7 +632,7 @@ impl WeaveApp {
             menu_entry(self, ui, Action::Save);
             menu_entry(self, ui, Action::SaveAs);
             ui.separator();
-            for a in [Action::Render, Action::Package, Action::CheckModels] {
+            for a in [Action::Render, Action::Record, Action::Package, Action::CheckModels] {
                 menu_entry(self, ui, a);
             }
             ui.separator();
@@ -670,7 +670,7 @@ impl WeaveApp {
                     menu_entry(self, ui, a);
                 }
                 ui.separator();
-                for a in [Action::CycleWires, Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap] {
+                for a in [Action::CycleWires, Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap, Action::ToggleViewers] {
                     menu_entry(self, ui, a);
                 }
             });

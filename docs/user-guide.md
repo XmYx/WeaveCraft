@@ -230,9 +230,22 @@ file is refused with a message; it never crashes the app.
   file while the document has changes that are not in its file asks first: **Save Changes** (through
   Save As when there is no file yet, then it carries on), **Discard Changes** or **Keep Editing**.
   A new document or a template nobody has changed has nothing to lose and is not asked about.
-- **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
-  600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
-  the files** on, both carry the graph, so opening the render restores the patch.
+- **Render to Files…** (Ctrl+Shift+R) runs the graph offline for a length (up to 600 seconds) and
+  writes the sound to a `.wav`. **Pictures** picks what else: the last frame as one `.png`, every
+  frame as a **PNG sequence**, an **OpenEXR sequence** (half-float, linear light, so values brighter
+  than white are kept for grading) or a **ProRes movie** (`.mov`, ProRes 422 with the sound as
+  PCM), at the **Frames per second** set. Numbered files go next to the name given
+  (`shot` writes `shot_00001.png`, …). Every frame is computed however long it takes, so a light
+  graph renders much faster than real time and a heavy one slower, never dropping a frame; the
+  status bar says how many times real time it ran. The render runs in the background with a
+  progress bar and **Cancel Render**; a cancelled movie leaves no half-written file. With **Keep the
+  graph inside the files** on, the sound and the first picture carry the graph, so opening the
+  render restores the patch.
+- **Record Live Picture** (F9, also in the Render window) writes the live picture, as it plays, to
+  a ProRes movie or a PNG or OpenEXR sequence on a thread of its own; F9 again stops and closes the
+  file. When the disk cannot keep up, pictures are skipped and counted rather than slowing the
+  show; a full disk stops the recording with a message. The recording has no sound: render the
+  sound offline, or record it from the Spectral workspace.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
@@ -306,7 +319,7 @@ label and number.
 | Where | Keys |
 |---|---|
 | Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
-| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap, V node viewers |
 | Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
 | Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
 | Foley workspace | Alt+R Render Variations |
@@ -393,9 +406,13 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
   zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
   (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
-  live output drawn behind the graph), **Snap to Grid** (G); and **Bookmarks**: name a place with
+  live output drawn behind the graph), **Snap to Grid** (G), **Node Viewers** (V); and **Bookmarks**: name a place with
   **Add Bookmark**, click it to go back, × to delete it. The single-letter keys listen everywhere
   in the Live workspace, and in the other workspaces while the pointer is over the editor.
+- **Node Viewers** (V, also in View): a live viewer under every node shows its first output
+  while the graph runs: a texture as a thumbnail, audio as its waveform, points seen from above
+  with their count, and any other value as its number with a sparkline of its recent history.
+  Each viewer reads out as "*node* viewer: *value*" to a screen reader.
 - **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
   hover it to read what is wrong. The Inspector shows the same text.
 
@@ -499,13 +516,32 @@ is one undo step on the node's typed keys. Limits: the editor writes one value c
 edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
 workspace.
 
-### Output window
+### Outputs and mapping
 
-View ▸ Output Window ▸ **Show Output Window** opens the live output picture in a window of its
-own; **Full Screen Output** makes it fill a display, chosen under **Output Display** by its
-number in the system's order (Escape in the window leaves full screen). Limits: one output
-window; the displays are offered by number, not by name, and a number past the last display is
-ignored; there is no frame lock between displays.
+View ▸ Output Window ▸ **Outputs and Mapping** (Ctrl+Shift+U) opens the Outputs window. Each
+output is a window of its own: **Add Output** makes one (on the next display), **Open** shows or
+hides it, **Full screen** fills the display picked under **Display** (by its number in the
+system's order; Escape in the window leaves full screen), and **Shows** picks the main picture
+or any node's texture output, so one graph can feed a different picture to each projector. Up to
+16 outputs are kept with the document and open again with it. **Show Output Window** (Ctrl+Shift+O)
+and **Full Screen Output** (Ctrl+Shift+F) work on the first output.
+
+Each output has its own projection mapping:
+
+- **Warp**: a corner pin (four points, with perspective) or a mesh of 3 × 3 up to 9 × 9 points.
+  **Edit Mapping** puts handles on the points in the output window: drag them, or Tab to one
+  and move it with the arrow keys (Shift moves ten times as far). Escape ends editing. Changing
+  the mesh size keeps the picture where it is. **Reset Mapping** starts again.
+- **Slice**: the part of the picture this output shows, so two projectors can each take half.
+- **Soft edges**: each side fades to black over the width set, with a blend curve and a gamma,
+  so where two projectors overlap the light adds up to one even picture.
+- **Masks**: rectangles and ellipses painted black, with a soft feather, or inverted to keep
+  only the inside.
+
+An unmapped output keeps the picture's shape; once mapped, the points are fractions of the
+output window. Every change is one undo step (a drag counts when it ends). Limits: displays are
+offered by number, not by name; a number past the last display leaves the window where it is,
+so a display unplugged during a show never stops it; there is no frame lock between displays.
 
 ### Dashboard
 
@@ -638,10 +674,59 @@ A Crossfader's **Position** added to Perform is drawn as an A/B crossfader: its 
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
 custom layouts yet), and the control app is the same window, not a separate exported program.
 
+### Network video
+
+**Video Stream Out** puts its picture on the network for another machine: a browser, a media
+player, a media server or a projector that reads Motion JPEG over HTTP. Fill in **Listen on**: a
+bare port (`8090`) serves this machine only; `0.0.0.0:8090` serves the network. Then open
+`http://<machine>:8090/` to watch, or `/frame.jpg` for the latest still. **Frames per second**,
+**Quality** and **Largest width** trade picture for bandwidth. The JPEG is made on a thread of
+its own only while someone watches, so the show never waits on the network; at most eight
+watchers are served, and the network switch stops it.
+
+Limits: Motion JPEG is not a broadcast format: there is no audio, timing or alpha in the
+stream. NDI is not offered, because its SDK and runtime are proprietary and the project only
+links openly licensed code; SMPTE ST 2110, shared GPU textures between programs and capture-card
+outputs are not offered yet.
+### Pixel mapping
+
+The **Pixel Map Out** node sends its picture to lighting: LED walls, strips and colour lamps on
+DMX over Art-Net or E1.31 (sACN), one packet per universe, up to 64 universes. Its **Fixture
+patch** (in the Inspector, one group of fixtures per line) says where each group sits in the
+picture and on which channels:
+
+```text
+universe 1 channel 1 grid 16x8 at 0 0 0.5 1 order grb snake
+strip 60 at 0.5 0.9 0.5 0.1 order rgbw
+universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
+```
+
+- `universe` and `channel`: where the group's first fixture starts. Left out, a group starts
+  where the line before ended.
+- `grid W×H` or `strip N`: how many fixtures; a group that does not fit in its universe carries
+  on at channel 1 of the next one (170 RGB fixtures to a universe), never splitting a fixture.
+- `at x y w h`: the part of the picture the group covers, as fractions of it.
+- `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
+  for strips wired back and forth.
+
+**Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
+and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
+error mark. The node reports how many fixtures and universes it fills and how many packets it has
+sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
+
 ### Devices
 
 Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
 [MIDI devices](#midi-devices).
+
+**Output channels** sets how many channels the output device plays (1 to 64; two by default),
+saved with the document. Each **Audio Out** node picks where its sound goes with **Channels**:
+**All** (the same sound on every channel, as before), **One** channel or a **Pair** of neighbouring
+channels, starting at **First channel**. Several Audio Out nodes on different channels make a
+multichannel show: front and rear speakers, a click track for the drummer on its own output, or
+one sound per loudspeaker of an installation. A channel past the device's last is silent. The
+routing happens on the audio clock with no allocation. `weavecraft-cli live --outputs N` does the
+same without a window.
 
 ## The Spectral workspace
 
@@ -1048,7 +1133,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (19 nodes)
+### Audio (20 nodes)
 
 | Node | Does |
 |---|---|
@@ -1067,7 +1152,8 @@ the same list. Below, each family's nodes as the app names them.
 | DC Block | Removes a constant offset and drift below a set cutoff |
 | Saturate | Drives a signal into a soft curve, a hard clip or a wavefold, with output level and a mix with the clean sound |
 | Control to Audio | Turns a control value into an audio signal, glided so it never clicks |
-| Audio Out | The document's audio output; several outputs are summed |
+| Audio Expression | Runs a typed program once per sample, allocation-free on the audio clock. It reads `x` (the input), `y` (its own last output), `x1`..`x4` (the last four inputs), `t`, `sr`, `beat`, the controls `a` and `b`, and eight state registers `s0`..`s7` that keep their values from sample to sample. Write one statement a line (or split with `;`): `s0 = …` sets a register, `out = …` or a bare expression gives the output; up to 32 lines, `//` starts a comment. A two-pole low-pass is `s0 = s0 + 0.1 * (x - s0)` then `s1 = s1 + 0.1 * (s0 - s1)` then `out = s1`. A line that does not compile is named in the node's mark and the input passes through |
+| Audio Out | The document's audio output, on every channel, one channel or a pair; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
@@ -1091,12 +1177,13 @@ short spikes against the recent curvature of the sound and bridges them, 64 samp
 **Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
 voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
-### Control (19 nodes)
+### Control (20 nodes)
 
 | Node | Does |
 |---|---|
 | Value | A constant you can set, map and automate |
-| LFO | A low-frequency oscillator: offset plus depth times the wave |
+| LFO | A low-frequency oscillator: offset plus depth times a sine, triangle, saw, square (with pulse width), random, smooth random or sample-and-hold wave; free in hertz or locked to the beat by a note length; a reset trigger restarts the cycle (see [LFOs](#lfos)) |
+| Noise Channel | A value that wanders smoothly along any [noise](#noise) kind, free in hertz or synced in cycles per beat; offset plus depth times the noise |
 | Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
 | Map Range | Maps a value from one range to another |
 | Math | Combines two values: add, subtract, multiply, divide, min, max, power, modulo, average, distance, or the angle from b to a in turns; each input falls back to its parameter |
@@ -1139,10 +1226,12 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (29 nodes)
+### Texture (32 nodes)
 
 | Node | Does |
 |---|---|
+| Fulldome Master | Turns a 360° equirectangular picture into a square fisheye dome master (the front at the bottom), for a dome angle of 90° to 230°, tilted toward the front and turned; put it on an output for a dome projector, or render it for a dome player |
+| Video Stream Out | Streams its picture on the network as Motion JPEG over HTTP (`http://machine:port/`, or `/frame.jpg` for a still) for browsers, media players and media servers; the JPEG is made on its own thread only while someone watches, at most eight watchers (see [Network video](#network-video)) |
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
@@ -1153,9 +1242,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
-| Noise | Animated fractal value noise |
+| Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
+| Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
@@ -1173,10 +1263,44 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Texture Out | The document's video output |
 | Live Camera In | Pictures from one of eight live video sources (a webcam or USB camera), newest frame each tick; the last frame holds; can mirror |
 
-Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
-there is no shader node.
+Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
+not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
+graphics device is opened again.
 
-### Geometry (14 nodes)
+### LFOs
+
+The LFO's **Wave** is one of seven: Sine, Triangle, Saw, Square, Random (a new random value
+each cycle), Smooth random (glides from one random value to the next) and Sample and hold (reads
+its **in** input once a cycle and holds it; with nothing wired it holds a random value). The
+value is **Offset** plus **Depth** times the wave; **Range** 0 to 1 makes the wave unipolar.
+**Phase** shifts the wave within the cycle and **Pulse width** sets how long the square stays
+high.
+
+With **Tempo sync** on, **Length** locks one cycle to a note length at the document's tempo: 4, 2
+or 1 bars, 1/2 down to 1/32, dotted 1/4 and 1/8, and triplet 1/4 and 1/8 (a bar is four beats).
+The cycle counts beats from the start or the last trigger on the **reset** input, so the wave
+stays on the beat as the tempo changes. Length "Rate per beat" keeps the older behaviour: the
+Rate is then in cycles per beat.
+
+### Noise
+
+The Noise texture, the Noise Channel and the Noise Field and Displace geometry nodes share one
+noise, so a pattern on screen, a wandering value and a cloud of points can come from the same
+field:
+
+- **Kind**: *Value* (soft blobs), *Gradient* (smooth hills and valleys), *Simplex* (like
+  Gradient, with fewer grid-shaped streaks), *Cellular* (the distance to the nearest of scattered
+  cell points: cells and bubbles) and *Cell edges* (bright lines where two cells meet).
+- **Layering** adds octaves, each smaller and fainter by **Lacunarity** and **Roughness**:
+  *Smooth* sums them, *Ridged* turns each into sharp ridges, *Turbulence* folds them into billows.
+- **Seed** picks another noise of the same kind; the same seed always gives the same noise.
+- **Speed** moves through the noise over time; the Noise texture's x and y inputs pan it, and the
+  Noise Field's x, y, z inputs read the field at a point as a control.
+
+The Noise Field keeps at most a 64 × 64 × 64 lattice. To make a value wander in time with the
+music, turn on Tempo sync on the Noise Channel: its rate is then in cycles per beat.
+
+### Geometry (15 nodes)
 
 | Node | Does |
 |---|---|
@@ -1192,7 +1316,8 @@ there is no shader node.
 | Instance | Copies a shape to every point of a point set, sized and turned by the points' `scale` and `turn` attributes, coloured by either |
 | Merge | Joins up to four point sets; an attribute missing from one set reads 0 there |
 | Colour by Attribute | Colours points along a two-colour ramp by an attribute between a low and a high end |
-| Displace | Pushes points along their direction from the origin by animated noise |
+| Displace | Pushes points along their direction from the origin by animated noise of any [noise](#noise) kind |
+| Noise Field | A 3D noise field: a lattice of points (or the input points) coloured by the noise, those below a threshold left out, and the field's value at the x, y, z probe as a control |
 | Render Points | Draws points through a perspective camera |
 
 Points carry up to 16 named attributes, one number per point, which travel through every geometry
@@ -1283,7 +1408,7 @@ View.
 | Fire | A low roar with crackles and the odd pop |
 | Water | Running water: bubbles over a wash; flow sets how many |
 
-### Data (6 nodes)
+### Data (7 nodes)
 
 | Node | Does |
 |---|---|
@@ -1291,6 +1416,7 @@ View.
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
@@ -1461,6 +1587,13 @@ removes the link. The link is saved with the document as a link source of its ow
 controller, channel 1 to 16 or any, number 0 to 127), so it also works from files and agents.
 Without a MIDI input running the menu entry says to start one first.
 
+**Learning an OSC control:** the same menu's **Link to OSC message** waits for the next OSC
+message any **OSC In** node in the graph hears: move a fader in a control app or a lighting desk
+that sends OSC to that node's port. The OSC In node that heard it narrows its address pattern to
+that message's address (when it had none) and the parameter follows its first number across the
+parameter's range: two undo steps, the pattern and the link. With no OSC In node in the graph the
+entry says to add one first.
+
 Incoming MIDI is read by the device's own thread into a lock-free queue and reaches the engine at
 the next block, on the audio clock when audio is on (no window involved), or with the window's
 frames when audio is off. What MIDI Out makes is sent from a thread of its own, one block late at
@@ -1571,7 +1704,7 @@ standard output.
 | `nodes [family]` | List the node types as JSON |
 | `info <file.weave>` | The document's title, workspace, transport and node and wire counts |
 | `run <file.weave> <commands.jsonl> [--out F]` | Apply engine commands, one JSON object per line, then save |
-| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame |
+| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph] [--frames F --format png\|exr\|prores --fps N]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame, or with `--frames` every frame as a picture sequence or ProRes movie |
 | `extract <render.png\|wav> <out.weave>` | Restore the graph a render carries |
 | `variations <file.weave> --dir D …` | Batch-render named, tagged variations |
 | `package <file.weave> <out.zip>` | A project and its media in one zip |

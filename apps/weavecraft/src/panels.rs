@@ -177,6 +177,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     let mut cmds = Vec::new();
     let mut learn: Option<String> = None;
+    let mut learn_osc: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for p in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
             let mut v = node.params.get(&p.key).copied().unwrap_or(p.default);
@@ -212,6 +213,14 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         .clicked()
                     {
                         learn = Some(p.key.clone());
+                        ui.close();
+                    }
+                    if ui
+                        .button(tl!("Link to OSC message"))
+                        .on_hover_text(tl!("Move a control that sends OSC to an OSC In node next; the parameter follows it"))
+                        .clicked()
+                    {
+                        learn_osc = Some(p.key.clone());
                         ui.close();
                     }
                     if app.session.document().extras.link(id, &p.key).is_some() && ui.button(tl!("Unlink")).clicked() {
@@ -295,6 +304,9 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     }
     if let Some(key) = learn {
         app.learn_midi(id, &key);
+    }
+    if let Some(key) = learn_osc {
+        app.learn_osc(id, &key);
     }
 }
 
