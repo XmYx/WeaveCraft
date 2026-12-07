@@ -44,13 +44,18 @@ mod node_viewer;
 mod notes_view;
 #[cfg(test)]
 mod ops_ui_tests;
+mod osc_learn;
 mod output_window;
+#[cfg(test)]
+mod outputs_ui_tests;
 mod palette;
 mod panels;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
 mod radial;
+#[cfg(test)]
+mod render_ui_tests;
 mod shortcut_overlay;
 mod spectral;
 mod spectral_ui;

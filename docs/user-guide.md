@@ -210,9 +210,22 @@ file is refused with a message; it never crashes the app.
   file while the document has changes that are not in its file asks first: **Save Changes** (through
   Save As when there is no file yet, then it carries on), **Discard Changes** or **Keep Editing**.
   A new document or a template nobody has changed has nothing to lose and is not asked about.
-- **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
-  600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
-  the files** on, both carry the graph, so opening the render restores the patch.
+- **Render to Files…** (Ctrl+Shift+R) runs the graph offline for a length (up to 600 seconds) and
+  writes the sound to a `.wav`. **Pictures** picks what else: the last frame as one `.png`, every
+  frame as a **PNG sequence**, an **OpenEXR sequence** (half-float, linear light, so values brighter
+  than white are kept for grading) or a **ProRes movie** (`.mov`, ProRes 422 with the sound as
+  PCM), at the **Frames per second** set. Numbered files go next to the name given
+  (`shot` writes `shot_00001.png`, …). Every frame is computed however long it takes, so a light
+  graph renders much faster than real time and a heavy one slower, never dropping a frame; the
+  status bar says how many times real time it ran. The render runs in the background with a
+  progress bar and **Cancel Render**; a cancelled movie leaves no half-written file. With **Keep the
+  graph inside the files** on, the sound and the first picture carry the graph, so opening the
+  render restores the patch.
+- **Record Live Picture** (F9, also in the Render window) writes the live picture, as it plays, to
+  a ProRes movie or a PNG or OpenEXR sequence on a thread of its own; F9 again stops and closes the
+  file. When the disk cannot keep up, pictures are skipped and counted rather than slowing the
+  show; a full disk stops the recording with a message. The recording has no sound: render the
+  sound offline, or record it from the Spectral workspace.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
@@ -483,13 +496,32 @@ is one undo step on the node's typed keys. Limits: the editor writes one value c
 edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
 workspace.
 
-### Output window
+### Outputs and mapping
 
-View ▸ Output Window ▸ **Show Output Window** opens the live output picture in a window of its
-own; **Full Screen Output** makes it fill a display, chosen under **Output Display** by its
-number in the system's order (Escape in the window leaves full screen). Limits: one output
-window; the displays are offered by number, not by name, and a number past the last display is
-ignored; there is no frame lock between displays.
+View ▸ Output Window ▸ **Outputs and Mapping** (Ctrl+Shift+U) opens the Outputs window. Each
+output is a window of its own: **Add Output** makes one (on the next display), **Open** shows or
+hides it, **Full screen** fills the display picked under **Display** (by its number in the
+system's order; Escape in the window leaves full screen), and **Shows** picks the main picture
+or any node's texture output, so one graph can feed a different picture to each projector. Up to
+16 outputs are kept with the document and open again with it. **Show Output Window** (Ctrl+Shift+O)
+and **Full Screen Output** (Ctrl+Shift+F) work on the first output.
+
+Each output has its own projection mapping:
+
+- **Warp**: a corner pin (four points, with perspective) or a mesh of 3 × 3 up to 9 × 9 points.
+  **Edit Mapping** puts handles on the points in the output window: drag them, or Tab to one
+  and move it with the arrow keys (Shift moves ten times as far). Escape ends editing. Changing
+  the mesh size keeps the picture where it is. **Reset Mapping** starts again.
+- **Slice**: the part of the picture this output shows, so two projectors can each take half.
+- **Soft edges**: each side fades to black over the width set, with a blend curve and a gamma,
+  so where two projectors overlap the light adds up to one even picture.
+- **Masks**: rectangles and ellipses painted black, with a soft feather, or inverted to keep
+  only the inside.
+
+An unmapped output keeps the picture's shape; once mapped, the points are fractions of the
+output window. Every change is one undo step (a drag counts when it ends). Limits: displays are
+offered by number, not by name; a number past the last display leaves the window where it is,
+so a display unplugged during a show never stops it; there is no frame lock between displays.
 
 ### Dashboard
 
@@ -547,6 +579,32 @@ it opens that way next time; `weavecraft --app` opens any document like this.
 
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
 custom layouts yet), and the control app is the same window, not a separate exported program.
+
+### Pixel mapping
+
+The **Pixel Map Out** node sends its picture to lighting: LED walls, strips and colour lamps on
+DMX over Art-Net or E1.31 (sACN), one packet per universe, up to 64 universes. Its **Fixture
+patch** (in the Inspector, one group of fixtures per line) says where each group sits in the
+picture and on which channels:
+
+```text
+universe 1 channel 1 grid 16x8 at 0 0 0.5 1 order grb snake
+strip 60 at 0.5 0.9 0.5 0.1 order rgbw
+universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
+```
+
+- `universe` and `channel`: where the group's first fixture starts. Left out, a group starts
+  where the line before ended.
+- `grid W×H` or `strip N`: how many fixtures; a group that does not fit in its universe carries
+  on at channel 1 of the next one (170 RGB fixtures to a universe), never splitting a fixture.
+- `at x y w h`: the part of the picture the group covers, as fractions of it.
+- `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
+  for strips wired back and forth.
+
+**Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
+and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
+error mark. The node reports how many fixtures and universes it fills and how many packets it has
+sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
 
 ### Devices
 
@@ -1196,7 +1254,7 @@ View.
 | Fire | A low roar with crackles and the odd pop |
 | Water | Running water: bubbles over a wash; flow sets how many |
 
-### Data (6 nodes)
+### Data (7 nodes)
 
 | Node | Does |
 |---|---|
@@ -1204,6 +1262,7 @@ View.
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
@@ -1374,6 +1433,13 @@ removes the link. The link is saved with the document as a link source of its ow
 controller, channel 1 to 16 or any, number 0 to 127), so it also works from files and agents.
 Without a MIDI input running the menu entry says to start one first.
 
+**Learning an OSC control:** the same menu's **Link to OSC message** waits for the next OSC
+message any **OSC In** node in the graph hears: move a fader in a control app or a lighting desk
+that sends OSC to that node's port. The OSC In node that heard it narrows its address pattern to
+that message's address (when it had none) and the parameter follows its first number across the
+parameter's range: two undo steps, the pattern and the link. With no OSC In node in the graph the
+entry says to add one first.
+
 Incoming MIDI is read by the device's own thread into a lock-free queue and reaches the engine at
 the next block, on the audio clock when audio is on (no window involved), or with the window's
 frames when audio is off. What MIDI Out makes is sent from a thread of its own, one block late at
@@ -1469,7 +1535,7 @@ standard output.
 | `nodes [family]` | List the node types as JSON |
 | `info <file.weave>` | The document's title, workspace, transport and node and wire counts |
 | `run <file.weave> <commands.jsonl> [--out F]` | Apply engine commands, one JSON object per line, then save |
-| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame |
+| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph] [--frames F --format png\|exr\|prores --fps N]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame, or with `--frames` every frame as a picture sequence or ProRes movie |
 | `extract <render.png\|wav> <out.weave>` | Restore the graph a render carries |
 | `variations <file.weave> --dir D …` | Batch-render named, tagged variations |
 | `package <file.weave> <out.zip>` | A project and its media in one zip |
