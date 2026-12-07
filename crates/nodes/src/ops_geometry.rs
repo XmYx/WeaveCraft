@@ -186,7 +186,7 @@ impl Processor for AttrCreate {
                 let z = ((cx.time * pv(p, 4)) % 65_536.0) as f32;
                 let z = fin(z);
                 let seed = pv(p, 5) as u64;
-                src.pos.iter().map(|q| span(crate::texture::fractal(q[0] * scale + q[2] * 0.37 * scale, q[1] * scale, z, 3, seed))).collect()
+                src.pos.iter().map(|q| span(crate::noise::fractal(q[0] * scale + q[2] * 0.37 * scale, q[1] * scale, z, 3, seed))).collect()
             }
             _ => src.pos.iter().map(|q| fin((q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt())).collect(),
         };
