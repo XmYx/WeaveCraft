@@ -97,6 +97,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.stereo_join", "link"),
     ("texture.stereo_split", "split_vertical"),
     ("texture.test_card", "crop_overlay_grid"),
+    ("texture.text", "text"),
     ("texture.transform", "move"),
     ("texture.warp", "perspective_crop"),
     ("texture.xfade", "swap_horizontal"),

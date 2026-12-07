@@ -159,6 +159,7 @@ suite and are checked there.
 | Test Card, Test Signal | Test picture and test sound nodes | Generic broadcast and audio terms |
 | Synth Voice, Drum Hit, Granular | Audio generator nodes | Generic synthesis terms |
 | Emitter, Burst count, Turbulence, Attractor pull | Particle settings | Generic simulation terms |
+| Text, Font family, Font file, Letter spacing, Line spacing | The text generator node and its settings | Generic typography terms |
 | Colour bars, Grey ramp, Grey steps, Grid chart, Colour ramps; Sweep, Impulses | Test card and test signal kinds | Generic technical terms |
 | Rounded rectangle, Ring, Polygon, Star; Grid, Checker, Stripes, Rings, Dots; Angular, Diamond | Shape, pattern and gradient kinds | Generic geometry words |
 | Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |

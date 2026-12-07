@@ -63,6 +63,7 @@ pub mod spectral_models;
 mod splat;
 mod splatfx;
 mod testsignal;
+pub mod text;
 mod texture;
 mod track;
 mod track_head;
@@ -388,6 +389,7 @@ pub fn registry() -> &'static [NodeDef] {
         patterns::defs(&mut v);
         testsignal::defs(&mut v);
         gensound::defs(&mut v);
+        text::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);

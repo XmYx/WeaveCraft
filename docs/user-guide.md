@@ -1015,7 +1015,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (22 nodes)
+### Texture (23 nodes)
 
 | Node | Does |
 |---|---|
@@ -1033,6 +1033,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
 | Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Test Card | A test picture to line up outputs and projectors: colour bars at a level, a grey ramp, grey steps, a grid chart with a centre cross and circle, or red, green and blue ramps |
+| Text | Draws typed text, or text from a Data wire, in one of the app's fonts (by family name) or a font file: size in pixels, alignment, position, letter and line spacing, colour (see [Text](#text)) |
 | Blend | Composites b over a with a blend mode and amount |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
@@ -1044,6 +1045,18 @@ Devices pane (see [MIDI devices](#midi-devices)).
 
 Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
 there is no shader node.
+
+### Text
+
+The **Text** node draws its **Text** (several lines with line breaks), or the text on its Data
+input when one is wired (from Value to Text, say, to show a number). **Font family** picks one of
+the fonts built into the app by the start of its name (Inter when empty); **Font file** reads a
+TrueType or OpenType file of your own instead, up to 64 MB, and the node's mark names a file it
+cannot read. A build without the suite's fonts, such as the command line, needs a font file and
+marks the node until it has one. **Size** is the font size in pixels, **Align** left, centre or
+right about **X** and **Y** (a share of the picture), **Letter spacing** and **Line spacing** are
+shares of the size. The drawing is kept until the text or a setting changes, so still text costs
+nothing per frame.
 
 ### Shapes and patterns
 

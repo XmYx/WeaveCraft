@@ -27,6 +27,8 @@ craft-media = { workspace = true }
 craft-video = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
+craft-font-catalog = { workspace = true }
+skrifa = { workspace = true }
 
 [dev-dependencies]
 craft-png = { workspace = true }

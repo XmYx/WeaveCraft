@@ -49,6 +49,7 @@ pub static CRAFT_FONTS: &[EmbeddedFace] = include!(concat!(env!("OUT_DIR"), "/cr
 /// The craft-fonts faces the build embedded, with the suite's interface face (Inter, as every
 /// ArtCraft app) leading the proportional stack; egui's own faces stay behind for other scripts.
 pub fn install_fonts(ctx: &egui::Context) {
+    install_text_faces();
     if CRAFT_FONTS.is_empty() {
         return;
     }
@@ -68,4 +69,16 @@ pub fn install_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
+}
+
+/// Hands the embedded faces to the Text node, the interface face first so it is the default.
+fn install_text_faces() {
+    let mut faces: Vec<weavecraft_nodes::text::Face> = CRAFT_FONTS
+        .iter()
+        .map(|f| weavecraft_nodes::text::Face { name: f.name(), bytes: std::sync::Arc::new(std::borrow::Cow::Borrowed(f.bytes)), index: f.index })
+        .collect();
+    if let Some(k) = CRAFT_FONTS.iter().position(|f| f.family == "Inter" && f.style == "Regular") {
+        faces.swap(0, k);
+    }
+    weavecraft_nodes::text::install_faces(faces);
 }
