@@ -996,16 +996,15 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
-/// Escape drops a half-made wire, or else clears the selection: read, not taken, so the node
-/// search and other closers still see it, and only while no text field has the keyboard.
+/// Escape drops a half-made wire, or else clears the selection. The suite's runtime routes
+/// Escape as a Cancel intent; the editor takes the one no dialog, menu or field took first.
 fn escape(app: &mut WeaveApp, ctx: &egui::Context, over: bool) {
     let listening = crate::dock::main_view(app.workspace) == crate::dock::Pane::Graph || over;
-    if listening
-        && !ctx.text_edit_focused()
-        && app.ui.palette.mode().is_none()
-        && ctx.input(|i| i.key_pressed(egui::Key::Escape))
-        && Action::SelectNone.enabled(app)
-    {
+    if !listening || app.ui.palette.mode().is_some() || !Action::SelectNone.enabled(app) {
+        return;
+    }
+    let cancel = craft_ui::runtime::keys::with_canvas_window_intents(ctx, false, |i| i.take(craft_behavior::Intent::Cancel));
+    if cancel {
         app.act(ctx, Action::SelectNone);
     }
 }
