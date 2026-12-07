@@ -534,6 +534,14 @@ fn mode_of(m: egui::Modifiers) -> Mode {
     }
 }
 
+/// Picture pixels per screen point for a viewport of `rect`: the graphics card draws a larger
+/// picture than the processor.
+pub(crate) fn picture_scale(app: &WeaveApp, rect: Rect) -> f32 {
+    let on_gpu = app.splat.settings.use_gpu && app.splat.gpu.failure().is_none();
+    let most = if on_gpu { MAX_GPU_PICTURE } else { MAX_PICTURE };
+    (most / rect.width().max(rect.height()).max(1.0)).min(1.0)
+}
+
 /// The viewer: the toolbar over the picture, or the empty state.
 pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
@@ -546,11 +554,12 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
         };
     }
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| toolbar(app, ui));
+    // an opened clip fills the empty scene with its first frame
+    advance_clip(app, ui);
     if !app.splat.has_scene() {
         empty_state(app, ui);
         return;
     }
-    advance_clip(app, ui);
     if let Some(t) = app.splat.path_play {
         let d = app.splat.session.scene.bounds().map_or(1.0, |(lo, hi)| 0.25 * weavecraft_splat::math::len(weavecraft_splat::math::sub(hi, lo)));
         match weavecraft_splat::render::path_view(&app.splat.session.scene.cameras, t, d) {
@@ -570,9 +579,7 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Splat viewport")));
     ui.painter().rect_filled(rect, 0.0, Color32::from_gray((app.splat.settings.background * 255.0) as u8));
-    let on_gpu = app.splat.settings.use_gpu && app.splat.gpu.failure().is_none();
-    let most = if on_gpu { MAX_GPU_PICTURE } else { MAX_PICTURE };
-    let k = (most / rect.width().max(rect.height()).max(1.0)).min(1.0);
+    let k = picture_scale(app, rect);
     let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
     input(app, ui, &resp, rect, k, w, h);
     let moving = resp.dragged() || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
