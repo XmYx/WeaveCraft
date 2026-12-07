@@ -130,6 +130,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.spectrum", "chart_line"),
     ("texture.stereo_join", "link"),
     ("texture.stereo_split", "split_vertical"),
+    ("texture.stream_out", "radio"),
     ("texture.threshold", "adjustment_threshold"),
     ("texture.tile", "layout_grid"),
     ("texture.transform", "move"),
