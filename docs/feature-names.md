@@ -36,6 +36,8 @@ suite and are checked there.
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
+| Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |
+| Edit Mapping, Soft edges, Warp, Mask | The output mapping's controls | Generic technical words (checked 2026-12-07) |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
