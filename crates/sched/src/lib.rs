@@ -182,6 +182,9 @@ struct Slot {
     fades: Vec<(usize, f64, f64, f64, f64)>,
 }
 
+/// A running parameter fade: its serial, start value, seconds, target and the time it began.
+type RunningFade = (u64, f64, f64, f64, f64);
+
 /// One compiled graph running in time.
 pub struct Runner {
     transport: Transport,
@@ -222,7 +225,7 @@ pub struct Runner {
     channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
     /// Each parameter fade that is running: its start value, seconds and target, and the time it
     /// began, so an unrelated edit does not start it again.
-    fades: BTreeMap<(NodeId, String), (u64, f64, f64, f64, f64)>,
+    fades: BTreeMap<(NodeId, String), RunningFade>,
     /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
     midi_pending: Vec<MidiMsg>,
     /// This block's MIDI for the MIDI In nodes, as packed events; `None` without an input port.
