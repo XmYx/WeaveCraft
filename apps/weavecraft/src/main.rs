@@ -40,6 +40,8 @@ mod node_search;
 mod node_search_tests;
 mod notes_view;
 mod output_window;
+#[cfg(test)]
+mod outputs_ui_tests;
 mod palette;
 mod panels;
 #[cfg(test)]

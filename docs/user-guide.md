@@ -479,13 +479,32 @@ is one undo step on the node's typed keys. Limits: the editor writes one value c
 edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
 workspace.
 
-### Output window
+### Outputs and mapping
 
-View ▸ Output Window ▸ **Show Output Window** opens the live output picture in a window of its
-own; **Full Screen Output** makes it fill a display, chosen under **Output Display** by its
-number in the system's order (Escape in the window leaves full screen). Limits: one output
-window; the displays are offered by number, not by name, and a number past the last display is
-ignored; there is no frame lock between displays.
+View ▸ Output Window ▸ **Outputs and Mapping** (Ctrl+Shift+U) opens the Outputs window. Each
+output is a window of its own: **Add Output** makes one (on the next display), **Open** shows or
+hides it, **Full screen** fills the display picked under **Display** (by its number in the
+system's order; Escape in the window leaves full screen), and **Shows** picks the main picture
+or any node's texture output, so one graph can feed a different picture to each projector. Up to
+16 outputs are kept with the document and open again with it. **Show Output Window** (Ctrl+Shift+O)
+and **Full Screen Output** (Ctrl+Shift+F) work on the first output.
+
+Each output has its own projection mapping:
+
+- **Warp**: a corner pin (four points, with perspective) or a mesh of 3 × 3 up to 9 × 9 points.
+  **Edit Mapping** puts handles on the points in the output window: drag them, or Tab to one
+  and move it with the arrow keys (Shift moves ten times as far). Escape ends editing. Changing
+  the mesh size keeps the picture where it is. **Reset Mapping** starts again.
+- **Slice**: the part of the picture this output shows, so two projectors can each take half.
+- **Soft edges**: each side fades to black over the width set, with a blend curve and a gamma,
+  so where two projectors overlap the light adds up to one even picture.
+- **Masks**: rectangles and ellipses painted black, with a soft feather, or inverted to keep
+  only the inside.
+
+An unmapped output keeps the picture's shape; once mapped, the points are fractions of the
+output window. Every change is one undo step (a drag counts when it ends). Limits: displays are
+offered by number, not by name; a number past the last display leaves the window where it is,
+so a display unplugged during a show never stops it; there is no frame lock between displays.
 
 ### Dashboard
 

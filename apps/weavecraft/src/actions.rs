@@ -89,6 +89,7 @@ pub enum Action {
     StepBlock,
     OutputWindow,
     OutputFullscreen,
+    Outputs,
     WorkspaceLive,
     WorkspaceSpectral,
     WorkspaceTrack,
@@ -226,6 +227,7 @@ impl Action {
         Action::StepBlock,
         Action::OutputWindow,
         Action::OutputFullscreen,
+        Action::Outputs,
         Action::WorkspaceLive,
         Action::WorkspaceSpectral,
         Action::WorkspaceTrack,
@@ -322,6 +324,7 @@ impl Action {
             Action::StepBlock => "Step One Block",
             Action::OutputWindow => "Show Output Window",
             Action::OutputFullscreen => "Full Screen Output",
+            Action::Outputs => "Outputs and Mapping",
             Action::WorkspaceLive => "Live Workspace",
             Action::WorkspaceSpectral => "Spectral Workspace",
             Action::WorkspaceTrack => "Track Workspace",
@@ -389,6 +392,7 @@ impl Action {
             Action::NextPanel | Action::PrevPanel => "Moves the panel shortcuts to another panel of this workspace",
             Action::OutputWindow => "The live output in a window of its own, for a second display",
             Action::OutputFullscreen => "The output window fills the chosen display; Escape in it leaves full screen",
+            Action::Outputs => "Several output windows, each on its own display, with warps, soft edges and masks for projectors",
             Action::StepBlock => "Runs the stopped engine for one audio block, then checks the watchpoints",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
             Action::SpectralSimilar => "Find the events that look like this one",
@@ -459,6 +463,7 @@ impl Action {
             Action::StepBlock => "step_forward",
             Action::OutputWindow => "monitor",
             Action::OutputFullscreen => "maximize_2",
+            Action::Outputs => "layers",
             Action::WorkspaceLive => "radio",
             Action::WorkspaceSpectral => "chart_line",
             Action::WorkspaceTrack => "scan",
@@ -588,6 +593,7 @@ impl Action {
             Action::StepBlock => (none, Key::F8),
             Action::OutputWindow => (cmd | shift, Key::O),
             Action::OutputFullscreen => (cmd | shift, Key::F),
+            Action::Outputs => (cmd | shift, Key::U),
             Action::WorkspaceLive => (cmd, Key::Num1),
             Action::WorkspaceSpectral => (cmd, Key::Num2),
             Action::WorkspaceTrack => (cmd, Key::Num3),
@@ -691,8 +697,9 @@ impl Action {
             Action::ToggleSnap => Some(app.graph.snap),
             Action::ToggleLight => Some(app.light),
             Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
-            Action::OutputWindow => Some(app.ui.output_window.open),
-            Action::OutputFullscreen => Some(app.ui.output_window.fullscreen),
+            Action::OutputWindow => Some(crate::output_window::first_open(app)),
+            Action::OutputFullscreen => Some(crate::output_window::first_fullscreen(app)),
+            Action::Outputs => Some(app.ui.output_window.panel),
             Action::TrackOverlay => Some(app.footage_overlay),
             Action::TrackNumbers => Some(app.ui.track.ids),
             Action::TrackTrails => Some(app.ui.track.trails),
@@ -925,12 +932,9 @@ impl WeaveApp {
             Action::NextPanel => self.cycle_panel(true),
             Action::PrevPanel => self.cycle_panel(false),
             Action::StepBlock => crate::debugger::step(self),
-            Action::OutputWindow => self.ui.output_window.open = !self.ui.output_window.open,
-            Action::OutputFullscreen => {
-                let w = &mut self.ui.output_window;
-                w.fullscreen = !w.fullscreen;
-                w.open |= w.fullscreen;
-            }
+            Action::OutputWindow => crate::output_window::toggle_first(self),
+            Action::OutputFullscreen => crate::output_window::toggle_first_fullscreen(self),
+            Action::Outputs => self.ui.output_window.panel = !self.ui.output_window.panel,
             Action::ToggleAppMode => {
                 let on = !self.session.document().extras.app_mode;
                 self.apply(Command::SetAppMode { on });
