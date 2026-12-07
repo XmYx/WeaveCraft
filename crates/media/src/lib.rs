@@ -22,6 +22,7 @@ pub mod models;
 pub mod package;
 pub mod queue;
 pub mod render;
+pub mod sequence;
 pub mod sfx;
 pub mod variations;
 pub mod wide_wav;

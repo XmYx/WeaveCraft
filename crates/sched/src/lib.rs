@@ -32,6 +32,9 @@ pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
 /// Audio frames per block unless the caller asks for another size.
 pub const DEFAULT_BLOCK: usize = 128;
+/// Inputs (ports and live channels) a node's tick gathers on the stack; a node with more uses
+/// the heap.
+const STACK_INPUTS: usize = 96;
 /// The longest stretch of captured audio a runner keeps (ten minutes at 48 kHz).
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
@@ -177,7 +180,18 @@ struct Slot {
     proc_problem: bool,
     /// The parameters linked to a source, worked out before each tick.
     links: Vec<links::LinkRun>,
+    /// Parameters gliding to their values after a recall with a fade: (parameter index, start
+    /// value, target, the time the fade began, seconds).
+    fades: Vec<(usize, f64, f64, f64, f64)>,
+    /// Its outputs depend only on its inputs and parameters ([`weavecraft_nodes::STEADY`]).
+    steady: bool,
+    /// What a steady node last ran on (its inputs and parameters), while lazy evaluation keeps
+    /// its result; `None` until it ran.
+    seen: Option<(Vec<Value>, Vec<f64>)>,
 }
+
+/// A running parameter fade: its serial, start value, seconds, target and the time it began.
+type RunningFade = (u64, f64, f64, f64, f64);
 
 /// One compiled graph running in time.
 pub struct Runner {
@@ -198,6 +212,9 @@ pub struct Runner {
     probe: Option<Option<NodeId>>,
     probed: Vec<f32>,
     last_block: Vec<f32>,
+    /// The last block on each output channel, interleaved (see [`Runner::set_output_channels`]).
+    bus: Vec<f32>,
+    bus_channels: usize,
     frame: Option<Arc<Image>>,
     frames: u64,
     dropped: u64,
@@ -213,8 +230,22 @@ pub struct Runner {
     video: Vec<Value>,
     /// The output level parameter links read (0..1), smoothed over the blocks.
     level: f64,
+    /// Octave bands of the output for audio-band links: each band's filter and smoothed level.
+    bands: Bands,
     /// The document's named channels and the time each one's glide began.
     channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
+    /// Each parameter fade that is running: its start value, seconds and target, and the time it
+    /// began, so an unrelated edit does not start it again.
+    fades: BTreeMap<(NodeId, String), RunningFade>,
+    /// Compute only what is seen ([`weavecraft_graph::Extras::lazy`]).
+    lazy: bool,
+    /// The nodes a window shows (selected, watched, probed): with lazy evaluation they and what
+    /// feeds them run even when no output needs them.
+    views: BTreeSet<NodeId>,
+    /// Nodes left out of every plan by lazy evaluation.
+    idle: BTreeSet<NodeId>,
+    /// Ticks a steady node skipped because nothing it reads had changed.
+    reused: u64,
     /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
     midi_pending: Vec<MidiMsg>,
     /// This block's MIDI for the MIDI In nodes, as packed events; `None` without an input port.
@@ -275,6 +306,8 @@ impl Runner {
             probe: None,
             probed: Vec::new(),
             last_block: Vec::new(),
+            bus: Vec::new(),
+            bus_channels: 0,
             frame: None,
             frames: 0,
             dropped: 0,
@@ -286,7 +319,13 @@ impl Runner {
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
             level: 0.0,
+            bands: Bands::default(),
             channels: BTreeMap::new(),
+            fades: BTreeMap::new(),
+            lazy: false,
+            views: BTreeSet::new(),
+            idle: BTreeSet::new(),
+            reused: 0,
             midi_pending: Vec::new(),
             midi_in: Value::None,
             midi_out_open: Value::None,
@@ -304,6 +343,7 @@ impl Runner {
     /// edited without a jump.
     pub fn update(&mut self, doc: &Document) {
         self.transport = doc.transport.sanitized();
+        self.lazy = doc.extras.lazy;
         let old_cook: BTreeMap<NodeId, Cook> = self.slots.iter().map(|s| (s.id, s.cook)).collect();
         let mut old: BTreeMap<NodeId, Slot> = self.slots.drain(..).map(|s| (s.id, s)).collect();
         self.index.clear();
@@ -369,6 +409,9 @@ impl Runner {
                 },
                 proc_problem: false,
                 links: Vec::new(),
+                fades: Vec::new(),
+                steady: def.is_some_and(|d| d.steady),
+                seen: None,
             });
         }
         // A channel whose value changed starts its glide now; the others keep gliding.
@@ -382,6 +425,7 @@ impl Runner {
             channels.insert(c.name.clone(), (c.clone(), began));
         }
         self.channels = channels;
+        self.fade(doc, now);
         self.link(doc);
         self.wire(&flat);
         self.plan();
@@ -390,6 +434,41 @@ impl Runner {
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
+    }
+
+    /// Puts the document's parameter fades on their slots. A fade that was already running keeps
+    /// its start time; one whose parameter was set to something else since ends (it jumps).
+    fn fade(&mut self, doc: &Document, now: f64) {
+        let mut kept = BTreeMap::new();
+        for f in &doc.extras.fades {
+            let Some(&k) = self.index.get(&f.node) else { continue };
+            let Some(slot) = self.slots.get(k) else { continue };
+            let Some(def) = weavecraft_nodes::def(&slot.kind) else { continue };
+            let Some(param) = def.params.iter().position(|p| p.key == f.key) else { continue };
+            let Some(&to) = slot.params.get(param) else { continue };
+            let began = match self.fades.get(&(f.node, f.key.clone())) {
+                Some(&(serial, from, secs, old_to, began)) if serial == f.serial && from == f.from && secs == f.seconds => {
+                    if old_to != to {
+                        continue;
+                    }
+                    began
+                }
+                _ => now,
+            };
+            if now - began >= f.seconds {
+                continue;
+            }
+            kept.insert((f.node, f.key.clone()), (f.serial, f.from, f.seconds, to, began));
+            if let Some(slot) = self.slots.get_mut(k) {
+                slot.fades.push((param, f.from, to, began, f.seconds));
+            }
+        }
+        // a finished fade is remembered, so the same fade in the document does not run again
+        for (key, v) in std::mem::take(&mut self.fades) {
+            kept.entry(key).or_insert(v);
+        }
+        kept.retain(|(node, key), _| doc.extras.fades.iter().any(|f| f.node == *node && f.key == *key));
+        self.fades = kept;
     }
 
     /// Compiles the document's parameter links onto their slots; a link that cannot run marks
@@ -423,7 +502,14 @@ impl Runner {
             let Some(l) = self.slots.get(k).and_then(|s| s.links.get(li)) else { continue };
             let node = match &l.source {
                 links::Source::Node(s, p) => self.slots.get(*s).and_then(|s| s.outputs.get(*p)).and_then(Value::control),
-                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| c.at(cx.time - began)),
+                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| match c.midi {
+                    // a channel bound to a controller reads it once it has moved
+                    Some([ch, n]) => {
+                        self.midi_cc.get(usize::from(ch.min(16)) * 128 + usize::from(n.min(127))).copied().flatten().unwrap_or_else(|| c.at(cx.time - began))
+                    }
+                    None => c.at(cx.time - began),
+                }),
+                links::Source::Band(b) => self.bands.level.get(*b).copied(),
                 links::Source::Midi(channel, number) => self.midi_cc.get(usize::from(*channel) * 128 + usize::from(*number)).copied().flatten(),
                 _ => None,
             };
@@ -466,10 +552,50 @@ impl Runner {
     }
 
     /// One plan per clock, in the topological order of that clock's own wires.
+    /// The slots lazy evaluation runs: every node with no outputs (a sink: an output, a sender),
+    /// every node a window shows, and everything that feeds them by wire, queue or link.
+    fn needed(&self) -> BTreeSet<usize> {
+        let mut need: BTreeSet<usize> = BTreeSet::new();
+        let mut todo: Vec<usize> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.outputs.is_empty() || self.views.contains(&s.id) || self.probes.keys().any(|(id, _)| *id == s.id) || self.probe == Some(Some(s.id))
+            })
+            .map(|(k, _)| k)
+            .collect();
+        while let Some(k) = todo.pop() {
+            if !need.insert(k) {
+                continue;
+            }
+            let Some(slot) = self.slots.get(k) else { continue };
+            for src in &slot.inputs {
+                match *src {
+                    Src::Direct(from, _) => todo.push(from),
+                    Src::Queue(q) => todo.extend(self.queues.get(q).map(|q| q.from.0)),
+                    Src::None => {}
+                }
+            }
+            for l in &slot.links {
+                if let links::Source::Node(from, _) = l.source {
+                    todo.push(from);
+                }
+            }
+        }
+        need
+    }
+
     fn plan(&mut self) {
         self.plans.clear();
+        let need = if self.lazy { Some(self.needed()) } else { None };
+        self.idle = match &need {
+            Some(n) => self.slots.iter().enumerate().filter(|(k, _)| !n.contains(k)).map(|(_, s)| s.id).collect(),
+            None => BTreeSet::new(),
+        };
         for clock in Clock::ALL {
-            let members: Vec<usize> = self.slots.iter().enumerate().filter(|(_, s)| s.clock == clock).map(|(k, _)| k).collect();
+            let members: Vec<usize> =
+                self.slots.iter().enumerate().filter(|(k, s)| s.clock == clock && need.as_ref().is_none_or(|n| n.contains(k))).map(|(k, _)| k).collect();
             if members.is_empty() {
                 continue;
             }
@@ -561,12 +687,18 @@ impl Runner {
         if self.probes.len() >= MAX_PROBES && !self.probes.contains_key(&(id, port)) {
             return false;
         }
+        let new = !self.probes.contains_key(&(id, port));
         self.probes.entry((id, port)).or_default();
+        if new && self.lazy {
+            self.plan();
+        }
         true
     }
 
     pub fn unwatch(&mut self, id: NodeId, port: usize) {
-        self.probes.remove(&(id, port));
+        if self.probes.remove(&(id, port)).is_some() && self.lazy {
+            self.plan();
+        }
     }
 
     pub fn is_watched(&self, id: NodeId, port: usize) -> bool {
@@ -583,6 +715,28 @@ impl Runner {
         self.frame.as_ref()
     }
 
+    /// Tells lazy evaluation which nodes a window shows; they run with what feeds them.
+    pub fn set_views(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+        let views: BTreeSet<NodeId> = ids.into_iter().collect();
+        if views != self.views {
+            self.views = views;
+            if self.lazy {
+                self.plan();
+            }
+        }
+    }
+
+    /// Whether lazy evaluation leaves this node out (nothing seen needs it).
+    pub fn is_idle(&self, id: NodeId) -> bool {
+        self.idle.contains(&id)
+    }
+
+    /// How many nodes lazy evaluation leaves out, and how many ticks steady nodes kept their last
+    /// result.
+    pub fn lazy_stats(&self) -> (usize, u64) {
+        (self.idle.len(), self.reused)
+    }
+
     /// Frames the render clock has produced.
     pub fn frames(&self) -> u64 {
         self.frames
@@ -591,6 +745,18 @@ impl Runner {
     /// The last block every audio output played, summed.
     pub fn last_block(&self) -> &[f32] {
         &self.last_block
+    }
+
+    /// Mixes each block onto `channels` output channels as the Audio Out nodes route them (at
+    /// most 64; 0 stops). Allocates once here, never in [`Runner::step`].
+    pub fn set_output_channels(&mut self, channels: usize) {
+        self.bus_channels = channels.min(64);
+        self.bus = vec![0.0; self.block * self.bus_channels];
+    }
+
+    /// The last block on each output channel, interleaved frame by frame.
+    pub fn last_bus(&self) -> &[f32] {
+        &self.bus
     }
 
     /// The current value on a node's output, for viewers and agents.
@@ -822,19 +988,35 @@ impl Runner {
     }
 
     fn run_clock(&mut self, clock: Clock, time: f64, dt: f64, frames: usize) {
-        let Some(plan) = self.plans.get(&clock).cloned() else { return };
+        // The plan is lent out while its nodes tick and put back after, so a block never copies
+        // it (the audio clock must not allocate).
+        let Some(plan) = self.plans.get_mut(&clock).map(std::mem::take) else { return };
         let cx = Cx { sample_rate: f64::from(self.transport.sample_rate), frame_rate: self.transport.frame_rate, bpm: self.transport.bpm, time, dt, frames };
-        for k in plan {
-            self.tick(k, &cx);
+        for k in &plan {
+            self.tick(*k, &cx);
+        }
+        if let Some(slot) = self.plans.get_mut(&clock) {
+            *slot = plan;
         }
     }
 
     fn tick(&mut self, k: usize, cx: &Cx) {
+        if let Some(slot) = self.slots.get_mut(k)
+            && !slot.fades.is_empty()
+        {
+            let Slot { fades, params, .. } = slot;
+            for &(param, from, to, began, seconds) in fades.iter() {
+                if let Some(p) = params.get_mut(param) {
+                    *p = weavecraft_graph::cues::fade_at(from, to, seconds, cx.time - began);
+                }
+            }
+        }
         self.modulate(k, cx);
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
         let mut cost = 0.0f32;
+        let (mut reused, mut seen) = (false, None);
         let queued: Vec<usize> = slot.inputs.iter().filter_map(|i| if let Src::Queue(q) = i { Some(*q) } else { None }).collect();
         for q in &queued {
             if let Some(queue) = self.queues.get_mut(*q) {
@@ -850,19 +1032,46 @@ impl Runner {
                 Live::MidiOut => std::slice::from_ref(&self.midi_out_open),
                 Live::No => &[],
             };
-            let mut inputs: Vec<&Value> = slot
-                .inputs
-                .iter()
-                .map(|src| match *src {
+            let resolve = |src: &Src| -> &Value {
+                match *src {
                     Src::None => &NONE,
                     Src::Direct(s, p) => slots.get(s).and_then(|s| s.outputs.get(p)).unwrap_or(&NONE),
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
-                })
-                .collect();
-            inputs.extend(live.iter());
-            let t = Instant::now();
-            proc.process(cx, &slot.params, &inputs, &mut outputs);
-            cost = t.elapsed().as_secs_f32() * 1.0e6;
+                }
+            };
+            let n = slot.inputs.len() + live.len();
+            // The inputs are gathered on the stack, so a tick never allocates (the audio clock
+            // must not); only a node with more inputs than that takes the heap.
+            let mut buf: [&Value; STACK_INPUTS] = [&NONE; STACK_INPUTS];
+            let heap: Vec<&Value>;
+            let inputs: &[&Value] = if n <= STACK_INPUTS {
+                for (d, v) in buf.iter_mut().zip(slot.inputs.iter().map(resolve).chain(live.iter())) {
+                    *d = v;
+                }
+                buf.get(..n).unwrap_or(&[])
+            } else {
+                heap = slot.inputs.iter().map(resolve).chain(live.iter()).collect();
+                &heap
+            };
+            // a steady node whose inputs and parameters are what it last ran on keeps its result
+            let same = self.lazy
+                && slot.steady
+                && slot.seen.as_ref().is_some_and(|(vals, params)| {
+                    *params == slot.params && vals.len() == inputs.len() && vals.iter().zip(inputs).all(|(a, b)| same_value(a, b))
+                });
+            if same {
+                reused = true;
+            } else {
+                let t = Instant::now();
+                proc.process(cx, &slot.params, inputs, &mut outputs);
+                cost = t.elapsed().as_secs_f32() * 1.0e6;
+                if self.lazy && slot.steady {
+                    seen = Some((inputs.iter().map(|v| (*v).clone()).collect(), slot.params.clone()));
+                }
+            }
+        }
+        if reused {
+            self.reused += 1;
         }
         let said = proc.problem();
         // what a MIDI Out node sent waits for the host
@@ -897,6 +1106,9 @@ impl Runner {
             slot.proc = Some(proc);
             slot.outputs = outputs;
             slot.ticks += 1;
+            if seen.is_some() {
+                slot.seen = seen;
+            }
             slot.cook.add(cost);
             if bad {
                 let id = slot.id;
@@ -916,6 +1128,30 @@ impl Runner {
         }
     }
 
+    /// Sums each audio output's block onto the channels it is routed to.
+    fn mix_bus(&mut self) {
+        let ch = self.bus_channels;
+        if ch == 0 {
+            return;
+        }
+        self.bus.fill(0.0);
+        for k in self.plans.get(&Clock::Audio).map(Vec::as_slice).unwrap_or(&[]) {
+            let Some(p) = self.slots.get(*k).and_then(|s| s.proc.as_ref()) else { continue };
+            let Some(a) = p.tap().and_then(Value::audio) else { continue };
+            let route = p.route();
+            for c in (0..ch).filter(|c| route.plays_on(*c, ch)) {
+                for (f, s) in a.iter().enumerate().take(self.block) {
+                    if let Some(d) = self.bus.get_mut(f * ch + c) {
+                        *d += if s.is_finite() { *s } else { 0.0 };
+                    }
+                }
+            }
+        }
+        for s in self.bus.iter_mut() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+    }
+
     fn collect_audio(&mut self) {
         self.last_block.clear();
         self.last_block.resize(self.block, 0.0);
@@ -928,12 +1164,14 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        self.mix_bus();
         // The output level parameter links read: RMS scaled so a full-scale sine reads 1,
         // smoothed over about a tenth of a second.
         let n = self.last_block.len().max(1) as f64;
         let rms = (self.last_block.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / n).sqrt();
         let k = 1.0 - (-(self.block as f64) / f64::from(self.transport.sample_rate.max(1)) / 0.1).exp();
         self.level += ((rms * std::f64::consts::SQRT_2).min(1.0) - self.level) * k;
+        self.bands.run(&self.last_block, f64::from(self.transport.sample_rate.max(1)), k);
         if let Some(watch) = self.probe {
             let room = MAX_CAPTURE.saturating_sub(self.probed.len());
             match watch {
@@ -957,6 +1195,74 @@ impl Runner {
         let shown = plan.iter().find_map(|k| self.slots.get(*k).and_then(|s| s.proc.as_ref()).and_then(|p| p.tap()).and_then(Value::texture).cloned());
         if shown.is_some() {
             self.frame = shown;
+        }
+    }
+}
+
+/// Whether two input values are the same for a steady node: the same shared picture, geometry or
+/// text (one allocation, so it cannot have changed), or the same number; streams of audio, events
+/// and notes are never the same, so a node fed one always runs.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::None, Value::None) => true,
+        (Value::Control(x), Value::Control(y)) => x.to_bits() == y.to_bits(),
+        (Value::Texture(x), Value::Texture(y)) => Arc::ptr_eq(x, y),
+        (Value::Geometry(x), Value::Geometry(y)) => Arc::ptr_eq(x, y),
+        (Value::Splat(x), Value::Splat(y)) => Arc::ptr_eq(x, y),
+        (Value::Track(x), Value::Track(y)) => Arc::ptr_eq(x, y),
+        (Value::Spectrum(x), Value::Spectrum(y)) => Arc::ptr_eq(x, y),
+        (Value::Data(x), Value::Data(y)) => Arc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+/// Octave-band levels of the output, for audio-band links: a band-pass filter per band (RBJ
+/// cookbook, constant 0 dB peak gain, one octave wide) and an RMS level smoothed like the output
+/// level. Fixed size; nothing allocates.
+#[derive(Clone, Debug, Default)]
+struct Bands {
+    /// The sample rate the coefficients are for.
+    rate: f64,
+    /// Per band: b0, b2 (b1 is 0), a1, a2.
+    coef: [[f64; 4]; weavecraft_graph::BANDS],
+    /// Per band: x1, x2, y1, y2.
+    state: [[f64; 4]; weavecraft_graph::BANDS],
+    level: [f64; weavecraft_graph::BANDS],
+}
+
+impl Bands {
+    fn tune(&mut self, rate: f64) {
+        self.rate = rate;
+        for (c, hz) in self.coef.iter_mut().zip(weavecraft_graph::BAND_HZ) {
+            let w = std::f64::consts::TAU * (hz / rate).min(0.49);
+            // one octave: alpha = sin w * sinh(ln 2 / 2 * bw * w / sin w)
+            let alpha = w.sin() * ((std::f64::consts::LN_2 / 2.0) * w / w.sin()).sinh();
+            let a0 = 1.0 + alpha;
+            *c = [alpha / a0, -alpha / a0, -2.0 * w.cos() / a0, (1.0 - alpha) / a0];
+        }
+        self.state = Default::default();
+    }
+
+    /// Runs one block through every band; `k` is the smoothing step of the output level.
+    fn run(&mut self, block: &[f32], rate: f64, k: f64) {
+        if (self.rate - rate).abs() > 0.5 {
+            self.tune(rate);
+        }
+        let n = block.len().max(1) as f64;
+        for ((c, st), level) in self.coef.iter().zip(self.state.iter_mut()).zip(self.level.iter_mut()) {
+            let [b0, b2, a1, a2] = *c;
+            let [mut x1, mut x2, mut y1, mut y2] = *st;
+            let mut sum = 0.0;
+            for &x in block {
+                let x = f64::from(x);
+                let y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+                (x2, x1, y2, y1) = (x1, x, y1, y);
+                sum += y * y;
+            }
+            let fix = |v: f64| if v.is_finite() { v } else { 0.0 };
+            *st = [fix(x1), fix(x2), fix(y1), fix(y2)];
+            let rms = fix((sum / n).sqrt());
+            *level += ((rms * std::f64::consts::SQRT_2).min(1.0) - *level) * k;
         }
     }
 }
@@ -1372,6 +1678,103 @@ mod tests {
     }
 
     #[test]
+    fn a_fade_glides_once_survives_other_edits_and_ends_when_the_value_is_set() {
+        use weavecraft_graph::Fade;
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 1.0)]);
+        d.extras.fades = vec![Fade { node: v, key: "value".into(), from: 0.0, seconds: 1.0, serial: 1 }];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let mid = r.param(v, "value").unwrap();
+        assert!(mid > 0.2 && mid < 0.8, "half way: {mid}");
+        d.title = "edited".into();
+        r.update(&d);
+        r.run_for(0.2);
+        let later = r.param(v, "value").unwrap();
+        assert!(later > mid && later < 1.0, "an edit elsewhere does not restart it: {later}");
+        r.run_for(0.5);
+        assert_eq!(r.param(v, "value"), Some(1.0));
+        r.update(&d);
+        r.run_for(0.01);
+        assert_eq!(r.param(v, "value"), Some(1.0), "a finished fade does not run again");
+        // the same values recalled again later are a new fade
+        d.extras.fades[0].serial = 2;
+        r.update(&d);
+        r.run_for(0.1);
+        assert!(r.param(v, "value").unwrap() < 0.5);
+        // set to something else, it jumps there
+        d.graph.set_param(v, "value", Some(0.3)).unwrap();
+        r.update(&d);
+        r.run_for(0.01);
+        assert_eq!(r.param(v, "value"), Some(0.3));
+    }
+
+    #[test]
+    fn lazy_evaluation_runs_only_what_is_seen_and_reuses_steady_results() {
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("r", 0.8)]);
+        let levels = add(&mut d, "texture.levels", &[]);
+        let out = add(&mut d, "texture.out", &[]);
+        wire(&mut d, solid, 0, levels, 0);
+        wire(&mut d, levels, 0, out, 0);
+        let stray = add(&mut d, "texture.noise", &[]);
+        let mut r = Runner::new(&d, 256);
+        r.run_for(0.1);
+        assert!(!r.is_idle(stray) && r.ticks(stray) > 0, "off: every node runs");
+        d.extras.lazy = true;
+        r.update(&d);
+        let before = r.ticks(stray);
+        r.run_for(0.2);
+        assert!(r.is_idle(stray) && r.ticks(stray) == before, "the noise feeds nothing seen");
+        assert!(r.frame().is_some(), "the output still shows");
+        let (idle, reused) = r.lazy_stats();
+        assert_eq!(idle, 1);
+        assert!(reused > 0, "the steady chain kept its result while nothing changed");
+        // a window showing the noise brings it back
+        r.set_views([stray]);
+        r.run_for(0.05);
+        assert!(!r.is_idle(stray) && r.ticks(stray) > before);
+        // a changed parameter runs the steady node again
+        let shown = r.frame().cloned();
+        d.graph.set_param(solid, "r", Some(0.1)).unwrap();
+        r.update(&d);
+        r.run_for(0.05);
+        assert!(r.frame().is_some_and(|f| shown.as_ref().is_none_or(|s| !Arc::ptr_eq(f, s))), "a new picture after the change");
+    }
+
+    #[test]
+    fn a_band_link_hears_its_own_octave_and_not_the_others() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 1.0), ("freq", 1000.0)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let near = add(&mut d, "control.value", &[("value", 0.0)]);
+        let far = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(near, "value", LinkSource::Band { band: 4 }, 1.0, true), link(far, "value", LinkSource::Band { band: 0 }, 1.0, true)];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let (n, f) = (r.param(near, "value").unwrap(), r.param(far, "value").unwrap());
+        assert!(n > 0.3 && n > f * 5.0, "a 1 kHz tone fills the 1 kHz band ({n}) far more than the 63 Hz one ({f})");
+    }
+
+    #[test]
+    fn a_channel_bound_to_a_controller_reads_it_once_it_moves() {
+        use weavecraft_graph::{Channel, LinkSource};
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.25, from: 0.25, glide: 0.0, midi: Some([0, 20]) }];
+        let mut r = Runner::new(&d, 128);
+        r.set_midi_ports(true, false);
+        r.run_for(0.01);
+        assert!((r.param(v, "value").unwrap() - 0.25).abs() < 1e-9, "no knob turned yet: the channel's own value");
+        r.push_midi(&[MidiMsg::controller(3, 20, 127)]);
+        r.run_for(0.01);
+        assert!(r.param(v, "value").unwrap() > 0.9, "the knob turned fully up");
+    }
+
+    #[test]
     fn a_midi_controller_link_follows_its_knob_across_the_range_on_its_channel_only() {
         use weavecraft_graph::LinkSource;
         let mut d = Document::new("t");
@@ -1398,11 +1801,11 @@ mod tests {
         let mut d = Document::new("t");
         let v = add(&mut d, "control.value", &[("value", 0.0)]);
         d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
-        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0 }];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0, midi: None }];
         let mut r = Runner::new(&d, 128);
         r.run_for(0.1);
         assert!((r.param(v, "value").unwrap() - 0.8).abs() < 1e-9);
-        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0 }];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0, midi: None }];
         r.update(&d);
         r.run_for(0.5);
         let mid = r.param(v, "value").unwrap();

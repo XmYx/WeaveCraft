@@ -26,6 +26,7 @@ use egui::{Color32, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, ve
 use weavecraft_core::{Clock, DataKind};
 use weavecraft_engine::Command;
 use weavecraft_graph::{Bookmark, Edge, Group, GroupId, Node, NodeId, NodeMove, Socket};
+use weavecraft_nodes::Value;
 
 use crate::actions::Action;
 use crate::app::WeaveApp;
@@ -310,6 +311,46 @@ fn wire(painter: &egui::Painter, a: Pos2, b: Pos2, color: Color32, width: f32) {
         Stroke::new(width, color),
     );
     painter.add(shape);
+}
+
+/// The point `t` (0..1) along a wire drawn by [`wire`].
+fn along(a: Pos2, b: Pos2, t: f32) -> Pos2 {
+    let bend = ((b.x - a.x).abs() * 0.5).clamp(30.0, 160.0);
+    let (p1, p2) = (a + vec2(bend, 0.0), b - vec2(bend, 0.0));
+    let u = 1.0 - t;
+    let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+    pos2(w[0] * a.x + w[1] * p1.x + w[2] * p2.x + w[3] * b.x, w[0] * a.y + w[1] * p1.y + w[2] * p2.y + w[3] * b.y)
+}
+
+/// What flows along a wire while the engine runs: dots that travel from the output to the input
+/// (faster for a louder sound or a busier stream), the value a control wire carries written at its
+/// middle, and a flash for each event or note that passed in the last tick.
+fn flow(painter: &egui::Painter, app: &WeaveApp, a: Pos2, b: Pos2, from: Socket, pal: &crate::theme::Palette, z: f32) {
+    let Some(v) = app.runner.output(from.node, usize::from(from.port)) else { return };
+    let time = app.runner.time() as f32;
+    let (speed, events) = match v {
+        Value::None => return,
+        Value::Audio(s) => (0.3 + s.iter().fold(0.0f32, |m, x| m.max(x.abs())).min(1.0) * 1.5, 0),
+        Value::Events(e) => (0.6, e.len()),
+        Value::Midi(n) => (0.6, n.len()),
+        _ => (0.6, 0),
+    };
+    let r = (2.5 * z).clamp(1.5, 4.0);
+    for k in 0..3 {
+        let t = (time * speed + k as f32 / 3.0).fract();
+        painter.circle_filled(along(a, b, t), r, pal.text);
+    }
+    if events > 0 {
+        painter.circle_stroke(along(a, b, 0.5), r * 3.0, Stroke::new(2.0, pal.accent));
+    }
+    if let Value::Control(c) = v {
+        let at = along(a, b, 0.5);
+        let font = egui::FontId::proportional((11.0 * z).clamp(8.0, 14.0));
+        let text = painter.layout_no_wrap(format!("{c:.3}"), font, pal.text);
+        let rect = Rect::from_center_size(at - vec2(0.0, 10.0 * z), text.size() + vec2(6.0, 2.0));
+        painter.rect_filled(rect, 3.0, pal.raised);
+        painter.galley(rect.min + vec2(3.0, 1.0), text, pal.text);
+    }
 }
 
 /// Whether an output of kind `from` may feed an input of kind `to`.
@@ -692,7 +733,11 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         }
         let (Some(a), Some(b)) = (find(e.from.node), find(e.to.node)) else { continue };
         let width = if mine { 3.0 } else { 2.0 };
-        wire(&painter, out_port(a.rect, usize::from(e.from.port), z), in_port(b.rect, usize::from(e.to.port), z), pal.clock(a.clock), width);
+        let (pa, pb) = (out_port(a.rect, usize::from(e.from.port), z), in_port(b.rect, usize::from(e.to.port), z));
+        wire(&painter, pa, pb, pal.clock(a.clock), width);
+        if app.ui.debug.flow {
+            flow(&painter, app, pa, pb, e.from, &pal, z);
+        }
     }
     let pending_kind = app.graph.pending.and_then(|s| find(s.node).and_then(|d| d.outs.get(usize::from(s.port)).map(|o| o.1)));
     if let (Some(from), Some(pointer)) = (app.graph.pending, ctx.pointer_latest_pos())

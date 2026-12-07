@@ -256,6 +256,13 @@ fn fader(app: &mut WeaveApp, ui: &mut Ui, i: usize, count: usize, c: &PerformCon
     p.rect_filled(bar, 4.0, pal.sunken);
     let fill = Rect::from_min_size(bar.min, vec2(bar.width() * u as f32, bar.height()));
     p.rect_filled(fill, 4.0, pal.accent);
+    if is_crossfader(app, c) {
+        // an A/B crossfader: its ends named, its middle marked
+        let small = egui::TextStyle::Small.resolve(ui.style());
+        p.text(bar.left_top() + vec2(0.0, -2.0), egui::Align2::LEFT_BOTTOM, tl!("A"), small.clone(), pal.text);
+        p.text(bar.right_top() + vec2(0.0, -2.0), egui::Align2::RIGHT_BOTTOM, tl!("B"), small, pal.text);
+        p.line_segment([pos2(bar.center().x, bar.top()), pos2(bar.center().x, bar.bottom())], Stroke::new(1.0, pal.line));
+    }
     let x = bar.left() + bar.width() * u as f32;
     p.line_segment([pos2(x, bar.top() - 3.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(3.0, pal.text));
     let resp = resp.on_hover_text(tl!("Drag, or focus and use the arrow keys, Page Up and Down, Home and End"));
@@ -273,6 +280,14 @@ fn fader(app: &mut WeaveApp, ui: &mut Ui, i: usize, count: usize, c: &PerformCon
             ui.close();
         }
     });
+}
+
+/// Whether `c` moves a Crossfader's position (drawn as an A/B crossfader).
+fn is_crossfader(app: &WeaveApp, c: &PerformControl) -> bool {
+    match &c.source {
+        PerformSource::Param { node, key } => key == "position" && app.session.document().graph.node(*node).is_some_and(|n| n.kind == "texture.xfade"),
+        PerformSource::Macro { .. } => false,
+    }
 }
 
 /// The Perform control for a node's parameter, for the Inspector's menu.

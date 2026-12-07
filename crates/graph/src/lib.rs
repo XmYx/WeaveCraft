@@ -12,22 +12,52 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
+pub mod component;
+pub mod cues;
 pub mod extras;
 pub mod footage;
 pub mod layout;
+pub mod outputs;
 pub mod subgraph;
+pub use component::{Component, ModulePanel, PanelParam};
+pub use cues::{Cue, Fade, Watchpoint};
 pub use extras::{
-    Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget, MediaKind, MediaRef, Morph,
-    ParamValue, PerformControl, PerformSource, Snapshot, Wave,
+    BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,
+    MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
 pub use layout::{Group, GroupId, NodeFrame, NodeMove};
+pub use outputs::{Mapping, Mask, MaskShape, Output, OutputSource};
 pub use subgraph::{Flat, INPUTS, OUTPUTS, SUBGRAPH, Subgraph};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(transparent)]
 pub struct NodeId(pub u64);
+
+/// Read from a number, or from the digits of one: a map keyed by node id (a subgraph's nodes)
+/// reaches it as text when it travels inside a tagged command.
+impl<'de> Deserialize<'de> for NodeId {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Id;
+        impl serde::de::Visitor<'_> for Id {
+            type Value = NodeId;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a node id")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<NodeId, E> {
+                Ok(NodeId(v))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<NodeId, E> {
+                u64::try_from(v).map(NodeId).map_err(|_| E::custom("a node id is not negative"))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<NodeId, E> {
+                v.parse().map(NodeId).map_err(|_| E::custom("a node id is a whole number"))
+            }
+        }
+        d.deserialize_any(Id)
+    }
+}
 
 impl std::fmt::Display for NodeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
