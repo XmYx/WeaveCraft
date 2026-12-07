@@ -1808,9 +1808,10 @@ View.
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
-### AI (3 nodes)
+### AI (6 nodes)
 
-**AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
+**AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image** and **AI Cloud
+Text**; see [AI](#ai).
 
 ## AI
 
@@ -1832,9 +1833,26 @@ not accepted or a failed job is the node's problem mark, never a quiet fallback.
 | AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
 | AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
 
-Limits: the only image model makes 256 × 256 pictures of cats with no text prompt; the **Text**
-node's text is not read by any AI node yet. AI Select works on single pictures; it does not
-follow an object through a shot by itself (wire tracked points to follow one).
+Limits: the only built-in image model makes 256 × 256 pictures of cats with no text prompt (for
+text prompts use **AI Image Server** below). AI Select works on single pictures; it does not follow
+an object through a shot by itself (wire tracked points to follow one).
+
+**Text prompts through an image server.** **AI Image Server** makes a picture from a text prompt
+with an image server you run yourself, on this computer by default: type the server's port (`8080`
+means this computer) or address, and a prompt (or wire a **Text** node into **prompt**). It speaks
+the widely used JSON API for image generation (`POST /v1/images/generations`, the picture returned
+as base64), which many local model servers offer. **Width**, **Height** and **Seed** go with the
+request; **Model name on the server** is sent when filled in. A new prompt or setting asks once;
+the picture is held until the next answer, and **busy** is 1 while a request is out. The server's
+own model and its licence are yours to choose: WeaveCraft downloads nothing for this node.
+
+**Cloud models (optional).** **AI Cloud Image** (a picture from a prompt) and **AI Cloud Text** (an
+answer to a prompt, with optional **Instructions**, as text on a Data wire) use a hosted model
+service through the same JSON API. They share **one** endpoint and **one** key, entered under
+**Cloud models** in the **Devices** pane (**Use cloud key**) or set with `WEAVECRAFT_CLOUD_URL` and
+`WEAVECRAFT_CLOUD_KEY`. The key stays in memory: it is never saved in a document or a settings file
+and never shown again; **Forget cloud key** drops it. The endpoint must be `https://`. Until a key
+is set the nodes do nothing and say so; the network switch turns them off with everything else.
 
 ### The model catalogue
 
@@ -2321,7 +2339,11 @@ Spectral workspace still works on a mono or stereo clip.
 `weavecraft-cli` command line turns off all network access: the OSC, DMX, touch and WebSocket nodes
 close their sockets and say why on their error marks, `serve` and `projector` refuse to start, the
 editor bridge stays quiet and models do not download. Loopback counts too, so no socket opens at
-all. Limits: there is no switch in the app's settings yet, and WeaveCraft has no cloud-model nodes.
+all. In the app the same switch is **Network access** in the **Devices** pane (under **Network**):
+untick it and every network node closes its socket at once, the remote control, image servers and
+cloud models refuse, and models do not download; tick it to turn the network back on (a node opens
+its socket again when its address is next edited). The switch belongs to the running app, not to a
+document.
 
 ### Playing a patch inside a game
 

@@ -18,6 +18,7 @@ use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
 mod ai;
+mod ai_remote;
 pub mod analysis;
 mod audio;
 pub mod chain;
@@ -483,6 +484,7 @@ pub fn registry() -> &'static [NodeDef] {
         splatfx::defs(&mut v);
         clip4d::defs(&mut v);
         ai::defs(&mut v);
+        ai_remote::defs(&mut v);
         fx::defs(&mut v);
         v
     })

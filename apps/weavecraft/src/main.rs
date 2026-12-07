@@ -72,6 +72,7 @@ mod parity_ui_tests;
 mod perform;
 mod poly_view;
 mod radial;
+mod network_ui;
 mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;

@@ -259,6 +259,9 @@ suite and are checked there.
 | AI Select (fast) | The smaller segmentation model | "AI …" label; generic words |
 | AI Image | A picture from a local diffusion model | "AI …" label; generic word |
 | AI Image (cats) | The one image model in the catalogue | "AI …" label; generic words |
+| AI Image Server | A node that asks a local image server for a picture from a text prompt | "AI …" label; generic words (checked 2026-12-08) |
+| AI Cloud Image, AI Cloud Text | Nodes that use a hosted model service with the one cloud key | "AI …" label; generic words (checked 2026-12-08) |
+| Network access, Cloud models, Use cloud key, Forget cloud key | The network switch and the cloud key in the Devices pane | Generic words (checked 2026-12-08) |
 | AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
 
 ## Notes

@@ -36,4 +36,5 @@ skrifa = { workspace = true }
 allocation-counter = { workspace = true }
 proptest = { workspace = true }
 craft-png = { workspace = true }
+base64 = "0.22"
 weavecraft-ai = { workspace = true, features = ["fake"] }
