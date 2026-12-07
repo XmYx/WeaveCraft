@@ -177,6 +177,7 @@ pub fn controls(app: &mut WeaveApp, ui: &mut Ui, cmds: &mut Vec<Command>) {
 fn fader(app: &mut WeaveApp, ui: &mut Ui, i: usize, count: usize, c: &PerformControl, w: f32, cmds: &mut Vec<Command>) {
     let pal = app.theme.palette(app.light);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 72.0), Sense::click_and_drag());
+    app.hands.note_play(rect);
     let Some(s) = shown(app, c) else {
         // the node or macro it moved is gone: say so, and offer to take it off
         ui.painter().rect_filled(rect, 6.0, pal.sunken);

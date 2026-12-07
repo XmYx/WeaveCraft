@@ -431,8 +431,8 @@ custom layouts yet), and the control app is the same window, not a separate expo
 
 ### Devices
 
-Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
-[MIDI devices](#midi-devices).
+Audio, cameras, hand tracking and MIDI ports for the show; see [Live input devices](#live-input-devices),
+[Hands mode](#hands-mode) and [MIDI devices](#midi-devices).
 
 ## The Spectral workspace
 
@@ -859,7 +859,7 @@ short spikes against the recent curvature of the sound and bridges them, 64 samp
 **Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
 voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
-### Control (10 nodes)
+### Control (12 nodes)
 
 | Node | Does |
 |---|---|
@@ -873,6 +873,8 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | OSC In | Listens for OSC messages on a port and gives the first number of the latest one matching an address pattern (`*`, `?`, `[a-z]`, `{a,b}`), as a value, events and the message text |
 | OSC Out | Sends its input as an OSC message to a port or address, when it changes or every time, at most a set number of times a second |
 | Touch In | Reads fingers and tagged objects from a TUIO touch surface or tracker, as points (the surface spans -1..1) and the first touch's position |
+| AI Hands | The performer's hands from the camera: the points of both hands, and each hand's pinch amount and palm position (see [Hands mode](#hands-mode)) |
+| Hand Zone | A region or a string in the camera picture; a hand entering or crossing it fires a trigger, and its size gives a note |
 
 ### Events (4 nodes)
 
@@ -1124,6 +1126,134 @@ In this build only the Song preset has a model card. Dialogue isolation, inpaint
 and dialogue presets name models that are not in the catalogue, so they always use signal
 processing, and `spectral transcript` (which has no signal-processing method) always reports
 that no speech model is available.
+
+## Hands mode
+
+Play and edit a patch with bare hands in front of a camera: pinch to grab, turn the wrist to turn
+a value, draw a trigger in the air, grip the whole graph to move it. Every gesture ends in a
+command the app already has, so the keyboard and the mouse keep working, History names each step
+and one undo takes it back.
+
+> **Not yet reading a camera.** This version has everything of Hands mode except the hand model:
+> the mode, its gestures, its settings and the two hand nodes are here and tested with drawn
+> hands, but AI Hand Tracking (the local model that finds hands in the camera picture) is not
+> installed yet. Until it is, turning Hands on says so in the status bar, in the strip and in the
+> Devices pane, and no hands are read.
+
+### Turning it on
+
+**View ▸ Hands** (Ctrl+Shift+H), or **Hands mode** in the Devices pane. A strip appears under the
+toolbar: it says whether the hands are **asleep** or **awake** and whether the mode is **Edit** or
+**Show lock**, and carries the **Lock** switch and the **Hold to play** and **Hold to rewind**
+chips. While Hands is on the node editor is drawn 1.4 times larger, so ports and rows are large
+enough to pinch. The camera inset in the bottom left shows the hands as the tracker sees them and
+the work box; **Show skeleton** in the Devices pane hides it.
+
+Hands start asleep: nothing they do acts. An open palm held still towards the camera for 0.6 s
+wakes them (a ring fills round the palm). They go back to sleep after three seconds with no hand
+in the work box, or when the back of a hand is shown for a second.
+
+### The cursor
+
+Each hand has a cursor. It moves with the hand's motion, not its position, like a mouse: a slow
+hand moves it one to one across the work box and a fast hand moves it farther. An open hand lifts
+it, so to reach farther open the hand, bring it back, close it and carry on. Near a port the
+cursor snaps to it. Moving the real mouse takes the pointer back for a second.
+
+A pinch is the mouse button: whatever a mouse can click or drag, a pinch can (nodes, wires,
+Perform controls, the Morph Pad, buttons, menus).
+
+### Gestures
+
+| Gesture | Pose and motion | What it does | Tier |
+|---|---|---|---|
+| Wake | Open palm toward the camera, held 0.6 s | Hands wake | Free |
+| Sleep | Hands down for 3 s, or the back of the hand for 1 s | Hands sleep | Free |
+| Show lock | Both palms up toward the camera, held 1.5 s | Switches Edit and Show lock (also Ctrl+Shift+K) | Guarded |
+| Clutch | The other hand's open palm, low at the side; or Space held; or a pedal | Allows edits in Show lock | Free |
+| Aim | Index finger out | Moves the cursor | Free |
+| Pinch tap | Thumb to index and apart | Clicks | Free |
+| Grab and move | Pinch a node and drag | Move Node on release | Edit |
+| Wire | Pinch an output, drag to an input | Connect; on empty canvas, the list of nodes that fit | Edit |
+| Snip | Two fingers in a V, closed across a wire | Disconnect | Edit |
+| Pull apart | Two pinches on empty canvas, pulled apart | The node search between the hands | Edit |
+| Push together | Two pinches pushed together | Closes a search or a menu (Escape) | Free |
+| Copy off | Hold a node, pinch it with the other hand and pull | Duplicates it where the second hand lets go | Edit |
+| Throw away | Hold a node over the bin at the bottom of the editor for 0.8 s | Delete Node | Guarded |
+| Grab and turn | Pinch a parameter in the Inspector, roll the wrist | Change Parameter on release | Edit |
+| Fader | Pinch a Perform control, move the hand | Change Parameter or Move Macro | Edit, plays |
+| Steer the pad | Pinch the Morph Pad's point, move the hand | Move Morph Point | Edit, plays |
+| Pen | Index and middle fingers out together | Draws; a closed loop or a straight line becomes a Hand Zone | Edit |
+| Stretch a string | Two pinches away from the graph, pulled apart and let go | A Hand Zone string | Edit |
+| Grip the world | One or both fists, moved | Pans the graph; two fists also zoom | Free |
+| Part the curtain | Both palms swept apart fast | Fit View | Free |
+| Swipe | Open hand swept to one side | The next or previous bookmark | Free |
+| Wipe | Open hand swept there and back | Escape; also throws away a ghost zone | Free |
+| Rewind circle | Index finger circles anticlockwise; clockwise to redo | Undo or Redo | Edit |
+| Play, Stop, Rewind | Pinch and hold a chip of the strip for 1 s | Play, Stop or Rewind | Guarded |
+
+Help ▸ Keyboard Shortcuts lists them too while Hands is on. One gesture of the design is not
+read yet: **Push and pull** (a node pushed to a deeper layer) waits for the layered 3D view.
+
+**Grab and turn.** A dial appears where the pinch started. A quarter turn of the wrist sweeps the
+whole range; pulling the hand away from the dial makes the steps finer (×0.5 past the first ring,
+then ×0.25 down to ×0.1). The value is heard as it moves, a grey tick marks where it started, and
+letting go is one undo step.
+
+**Drawing zones.** With index and middle fingers out together the fingertip draws in the camera
+picture, wherever the cursor is; folding the middle finger lifts the pen. Coming back to the
+start closes the loop. A closed loop becomes a ghost region and a straight line a ghost string;
+the ghost is kept after 0.8 s, and a wipe or a fist of the other hand throws it away first. Kept
+zones are **Hand Zone** nodes and stay drawn, faint, with their names, while the hands are awake.
+
+### Show lock, the clutch and what cannot go wrong
+
+A performer waves, dances and points at the audience, so the mode is built to ignore all of it.
+
+- **Tiers.** *Free* gestures change nothing in the document. *Edit* gestures are one undo step.
+  *Guarded* gestures are destructive or heard by the audience, and need a hold: the ring must
+  fill, and moving away empties it.
+- **Show lock** (the Lock switch, Ctrl+Shift+K, or both palms held up). Only Free gestures and
+  the ones that play the patch (Perform controls, the Morph Pad) are live. Every other edit
+  needs the **clutch** while it is made: the other hand's open palm held low at the side, Space
+  held down, or a MIDI pedal learned with **Learn clutch pedal** in the Devices pane. A tap still
+  selects. Without the clutch the cursor wears a lock and the status bar says which gesture was
+  refused.
+- **Cancel.** A fist of the other hand drops an unfinished drag or turn, as Escape does. So does
+  a hand lost for 300 ms, and letting the clutch go in Show lock. None of them commits anything.
+- **A pinch has two thresholds** (it closes at 0.25 palm widths and opens at 0.40), so a hand
+  that is nearly pinching does not flicker, and only hands inside the work box count.
+- A closed hand is never a click, so gripping the view cannot edit.
+
+### One hand, no pinch, left hand
+
+The Devices pane's **Hands profile**: **Two hands** (the default); **One hand**, where the clutch
+is Space or the pedal and a pinch held still on empty canvas opens the node search; and **Dwell
+(no pinch)**, where holding the cursor still for 0.8 s clicks. **Editing hand** picks left or
+right; **Reduce motion** turns off trails and the glide after a pan.
+
+### Setting up
+
+In the Devices pane, under **Hands**: **Hands camera** picks which of the eight live video sources
+the hands are read from (the same source a Live Camera In node can show, or a second camera aimed
+at the hands), **Mirror** shows left and right as in a mirror, and **Calibrate work box** sets the
+box to where both hands are now, so hold them at two opposite corners of the space you want to
+work in. Keep the box low, between waist and chest, elbows near the body: raised arms are for the
+show. All of it is saved with the document.
+
+### Hands in the patch
+
+The same tracked hands feed two nodes, so a hand can steer the app and play the patch at once:
+**AI Hands** gives both hands' points, and for each hand its pinch amount (0 open to 1 closed)
+and its palm's place in the picture (x from the left, y from the bottom, as shown on screen).
+**Hand Zone** is a region or a string in the camera picture: a palm entering the region, or
+crossing the string, fires its **enter** trigger; **inside**, **x** and **y** follow the palm;
+**note** is a MIDI note number that drops an octave for each doubling of the string's length (or
+the region's width). They also run on the audio clock while audio is on.
+
+Limits: no hand model yet (above); no layered 3D view; the pen does not draw Curve Editor keys;
+pull apart opens the node search, not yet a ring of node families or a subgraph; no interface
+sounds; one performer (the first left and right hands in the work box).
 
 ## Live input devices
 

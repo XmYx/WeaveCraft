@@ -83,6 +83,16 @@ pub struct MidiIo {
     pub learn: Option<(NodeId, String)>,
 }
 
+impl MidiIo {
+    /// The controller messages that arrived this frame: channel (0-based), number, value.
+    pub fn controllers(&self) -> impl Iterator<Item = (u8, u8, u8)> + '_ {
+        self.scratch.iter().filter_map(|m| match m.message() {
+            Some(Message::Controller { channel, number, value }) => Some((channel, number, value)),
+            _ => None,
+        })
+    }
+}
+
 /// A running host: the audio clock and its open streams. Dropping it stops the sound.
 pub struct Live {
     pub clock: AudioClock,
@@ -350,6 +360,7 @@ impl WeaveApp {
                 continue;
             }
             if let Some(frame) = feed.latest() {
+                self.hands.offer(k, &self.session.document().extras.devices.hands, &frame);
                 self.runner.set_live_video(k, Some(frame));
             }
         }
@@ -680,6 +691,7 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     audio_readout(app, ui);
     cameras_section(app, ui);
+    crate::hands::devices_section(app, ui);
     midi_section(app, ui);
 }
 

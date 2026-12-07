@@ -154,6 +154,8 @@ enum Live {
     MidiIn,
     /// MIDI Out: whether an output port is open; what it sends is collected after its tick.
     MidiOut,
+    /// AI Hands and Hand Zone: the tracked hands, the left then the right.
+    Hands,
 }
 
 struct Slot {
@@ -211,6 +213,8 @@ pub struct Runner {
     live: Vec<Value>,
     /// The newest frame of each live video source (a texture, or none yet).
     video: Vec<Value>,
+    /// The tracked hands, the left then the right (none while no hand is seen).
+    hands: Vec<Value>,
     /// The output level parameter links read (0..1), smoothed over the blocks.
     level: f64,
     /// The document's named channels and the time each one's glide began.
@@ -285,6 +289,7 @@ impl Runner {
             monitor: Monitor::default(),
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
+            hands: vec![Value::None; weavecraft_nodes::hands::LIVE_HANDS],
             level: 0.0,
             channels: BTreeMap::new(),
             midi_pending: Vec::new(),
@@ -360,6 +365,7 @@ impl Runner {
                 live: match node.kind.as_str() {
                     weavecraft_nodes::live::AUDIO_INPUT => Live::Audio,
                     weavecraft_nodes::live::CAMERA_INPUT => Live::Video,
+                    weavecraft_nodes::hands::HANDS_INPUT | weavecraft_nodes::hands::HAND_ZONE => Live::Hands,
                     weavecraft_nodes::midi_io::MIDI_INPUT => Live::MidiIn,
                     weavecraft_nodes::midi_io::MIDI_OUTPUT => Live::MidiOut,
                     _ => Live::No,
@@ -667,6 +673,15 @@ impl Runner {
         }
     }
 
+    /// Hands the tracked hands to the AI Hands and Hand Zone nodes: the left hand, then the
+    /// right, each packed by `weavecraft_nodes::hands::live_value` (anything else reads as no
+    /// hand). They stay until replaced, so a host whose tracker stopped passes none.
+    pub fn set_live_hands(&mut self, hands: &[Value]) {
+        for (k, slot) in self.hands.iter_mut().enumerate() {
+            *slot = hands.get(k).cloned().unwrap_or(Value::None);
+        }
+    }
+
     /// Removes the live input: live input nodes go silent.
     pub fn clear_live_input(&mut self) {
         self.live.clear();
@@ -843,6 +858,7 @@ impl Runner {
             let live: &[Value] = match slot.live {
                 Live::Audio => &self.live,
                 Live::Video => &self.video,
+                Live::Hands => &self.hands,
                 Live::MidiIn => std::slice::from_ref(&self.midi_in),
                 Live::MidiOut => std::slice::from_ref(&self.midi_out_open),
                 Live::No => &[],
@@ -1236,6 +1252,25 @@ mod tests {
         r.set_live_video(99, None);
         r.run_for(0.05);
         assert_eq!(r.frame().map(|f| (f.width, f.height)), Some((8, 4)), "source 3 is shown");
+    }
+
+    #[test]
+    fn tracked_hands_reach_the_hand_nodes_and_a_hand_entering_a_zone_fires() {
+        let mut d = Document::new("t");
+        let hands = add(&mut d, weavecraft_nodes::hands::HANDS_INPUT, &[]);
+        let zone = add(&mut d, weavecraft_nodes::hands::HAND_ZONE, &[("x", 0.5), ("y", 0.5), ("rx", 0.1), ("ry", 0.1)]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.05);
+        assert_eq!(r.output(hands, 1).and_then(|v| v.scalar()), Some(0.0), "no tracker: no hands");
+        assert_eq!(r.output(zone, 1).and_then(|v| v.scalar()), Some(0.0));
+        r.set_live_hands(&[Value::None, weavecraft_nodes::hands::live_hand_at([0.52, 0.5], 1.0)]);
+        r.run_for(0.05);
+        assert_eq!(r.output(hands, 1).and_then(|v| v.scalar()), Some(1.0));
+        assert_eq!(r.output(hands, 5).and_then(|v| v.scalar()), Some(1.0), "the right hand's pinch");
+        assert_eq!(r.output(zone, 1).and_then(|v| v.scalar()), Some(1.0), "the palm is in the region");
+        r.set_live_hands(&[]);
+        r.run_for(0.05);
+        assert_eq!(r.output(zone, 1).and_then(|v| v.scalar()), Some(0.0), "the hand is gone");
     }
 
     #[test]

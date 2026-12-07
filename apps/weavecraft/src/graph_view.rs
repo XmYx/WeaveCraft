@@ -159,6 +159,18 @@ impl GraphView {
         self.centre_on(c);
     }
 
+    /// The node a pointer is dragging, if any.
+    pub fn dragging(&self) -> Option<NodeId> {
+        self.drag.map(|d| d.0)
+    }
+
+    /// Drops an unfinished node drag or wire, as Escape does: nothing is moved or connected.
+    pub fn cancel_drag(&mut self) {
+        self.drag = None;
+        self.pending = None;
+        self.wire_drag = false;
+    }
+
     /// `pos` on the snap grid when snapping is on, unchanged otherwise.
     pub fn snapped(&self, pos: [f32; 2]) -> [f32; 2] {
         if self.snap { [(pos[0] / SNAP).round() * SNAP, (pos[1] / SNAP).round() * SNAP] } else { pos }
@@ -520,6 +532,17 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     // wires dragged from inputs, and a wire let go on empty canvas opens the node search
     let loose = if app.graph.wire_drag && released { app.graph.pending.zip(pending_kind) } else { None };
     let nodes: Vec<Rect> = drawn.iter().map(|d| d.rect).collect();
+    // what the hand cursor can reach (Hands mode)
+    if app.hands.on {
+        let ports = |d: &Drawn, n: usize, at: fn(Rect, usize, f32) -> Pos2| -> Vec<Pos2> { (0..n).map(|k| at(d.rect, k, z)).collect() };
+        let reach = drawn
+            .iter()
+            .map(|d| crate::hands_reader::SceneNode { id: d.id, rect: d.rect, ins: ports(d, d.ins.len(), in_port), outs: ports(d, d.outs.len(), out_port) })
+            .collect();
+        let ends =
+            |e: &Edge| Some((*e, out_port(find(e.from.node)?.rect, usize::from(e.from.port), z), in_port(find(e.to.node)?.rect, usize::from(e.to.port), z)));
+        app.hands.note_graph(rect, reach, edges.iter().filter_map(ends).collect());
+    }
     let gesture = crate::node_search::Drawn { canvas: rect, nodes: &nodes, outs: &outs_at, released, loose };
     crate::node_search::wires(app, &ctx, &painter, &gesture, &mut cmds);
     // a dragged wire let go anywhere else is dropped

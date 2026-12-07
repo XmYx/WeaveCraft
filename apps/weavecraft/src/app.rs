@@ -61,6 +61,8 @@ pub struct WeaveApp {
     pub audio: crate::audio_io::AudioIo,
     /// The cameras feeding the live video sources.
     pub video: crate::audio_io::VideoIo,
+    /// Hands mode: the tracked hands, their cursors and the gesture reader.
+    pub hands: crate::hands::Hands,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -147,6 +149,7 @@ impl WeaveApp {
             clip_spec: None,
             audio: crate::audio_io::AudioIo::default(),
             video: crate::audio_io::VideoIo::default(),
+            hands: crate::hands::Hands::default(),
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
@@ -509,6 +512,9 @@ impl WeaveApp {
     /// The whole window, one pass.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let screen = ui.max_rect();
+        // before the keys: in Show lock the hands take Space as their clutch
+        crate::hands::frame(self, &ctx, screen);
         self.shortcuts(&ctx);
         self.advance(&ctx);
         self.ui.note_frame(ctx.input(|i| i.unstable_dt));
@@ -535,6 +541,7 @@ impl WeaveApp {
         crate::palette::show(self, &ctx);
         crate::node_search::show(self, &ctx);
         crate::output_window::show(self, &ctx);
+        crate::hands_overlay::show(self, &ctx, screen);
     }
 
     /// The toolbar under the menus: the file, the history and the transport as icon buttons with
@@ -656,6 +663,8 @@ impl WeaveApp {
             ui.menu_button(tl!("Panels"), |ui| self.panel_rows(ui));
             menu_entry(self, ui, Action::ResetPanels);
             menu_entry(self, ui, Action::ToggleAppMode);
+            menu_entry(self, ui, Action::ToggleHands);
+            menu_entry(self, ui, Action::ShowLock);
             ui.separator();
             ui.menu_button(tl!("Node Editor"), |ui| {
                 for a in [Action::FitView, Action::FrameSelected, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset] {
@@ -810,6 +819,7 @@ impl eframe::App for WeaveApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.before_input(ctx);
         self.ui.node_search.take_tab(raw_input);
+        crate::hands::before_input(self, raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

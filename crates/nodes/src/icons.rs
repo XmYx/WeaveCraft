@@ -23,6 +23,8 @@ const BY_KIND: &[(&str, &str)] = &[
     ("control.adsr", "spline"),
     ("control.curve", "spline"),
     ("control.expr", "fx"),
+    ("control.hand_zone", "target"),
+    ("control.hands_in", "hand"),
     ("control.lfo", "chart_line"),
     ("control.map", "scaling"),
     ("control.math", "plus"),

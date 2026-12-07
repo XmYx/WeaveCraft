@@ -350,6 +350,91 @@ pub struct DeviceSettings {
     /// The MIDI output port's name (empty: none).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub midi_output: String,
+    /// How the performer's hands are read from a camera.
+    #[serde(default, skip_serializing_if = "HandsSetting::is_default")]
+    pub hands: HandsSetting,
+}
+
+/// Who steers with their hands, and how.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandsProfile {
+    /// Both hands: one edits, the other is the clutch and joins in two-hand gestures.
+    #[default]
+    TwoHands,
+    /// One hand: two-hand gestures have one-hand stand-ins, and the clutch is a key or a pedal.
+    OneHand,
+    /// For hands that cannot pinch: holding the cursor still clicks.
+    Dwell,
+}
+
+/// The hand-tracking setup a show uses: which live video source the hands are read from, and
+/// how the picture maps to the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HandsSetting {
+    /// The live video source, 1..=[`MAX_CAMERA_SOURCES`]; 0 for none.
+    pub source: u8,
+    /// Left and right as in a mirror, so moving right moves right.
+    pub mirror: bool,
+    /// The editing hand is the left one.
+    pub left_handed: bool,
+    /// The camera inset with the skeleton is shown.
+    pub skeleton: bool,
+    pub profile: HandsProfile,
+    /// The work box in the camera picture, as fractions of its size: left, top, right, bottom.
+    /// Only hands inside it count.
+    pub work_box: [f32; 4],
+    /// The palm's size, as a fraction of the picture's height, at the near and far ends of the
+    /// reach (set when the work box is calibrated).
+    pub near: f32,
+    pub far: f32,
+    /// The MIDI controller that is the clutch while it is held down: channel (1..=16) and
+    /// number.
+    pub pedal: Option<[u8; 2]>,
+    /// No trails, and no glide after a pan.
+    pub reduce_motion: bool,
+}
+
+impl Default for HandsSetting {
+    fn default() -> Self {
+        // a low box, between waist and chest for a performer framed from the hips up
+        HandsSetting {
+            source: 0,
+            mirror: true,
+            left_handed: false,
+            skeleton: true,
+            profile: HandsProfile::TwoHands,
+            work_box: [0.1, 0.4, 0.9, 0.98],
+            near: 0.22,
+            far: 0.08,
+            pedal: None,
+            reduce_motion: false,
+        }
+    }
+}
+
+impl HandsSetting {
+    pub fn is_default(&self) -> bool {
+        *self == HandsSetting::default()
+    }
+
+    /// The same setting with every value held to what the tracker supports.
+    pub fn sanitized(mut self) -> HandsSetting {
+        let d = HandsSetting::default();
+        self.source = self.source.min(MAX_CAMERA_SOURCES as u8);
+        let b = self.work_box;
+        let sound = b.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)) && b[2] - b[0] >= 0.1 && b[3] - b[1] >= 0.1;
+        if !sound {
+            self.work_box = d.work_box;
+        }
+        let sizes = self.near.is_finite() && self.far.is_finite() && self.far >= 0.01 && self.near <= 2.0 && self.near > self.far;
+        if !sizes {
+            (self.near, self.far) = (d.near, d.far);
+        }
+        self.pedal = self.pedal.map(|[channel, number]| [channel.clamp(1, 16), number.min(127)]);
+        self
+    }
 }
 
 /// The camera one live video source uses, and how it runs.
@@ -387,6 +472,7 @@ impl DeviceSettings {
         self.audio_input = id(&self.audio_input);
         self.midi_input = id(&self.midi_input);
         self.midi_output = id(&self.midi_output);
+        self.hands = self.hands.sanitized();
         self.input_channels = self.input_channels.min(64);
         self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
         self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
@@ -610,6 +696,26 @@ mod tests {
         assert_eq!(x.channels.len(), 1, "one per name, none unnamed");
         let a = x.channel("a").unwrap();
         assert!(a.value == 0.0 && a.from <= 1.0e12 && a.glide == 0.0);
+    }
+
+    #[test]
+    fn hostile_hands_settings_fall_back_and_a_default_setting_is_not_written() {
+        let odd =
+            HandsSetting { source: 200, work_box: [0.9, f32::NAN, 0.1, 2.0], near: -1.0, far: f32::INFINITY, pedal: Some([0, 250]), ..Default::default() }
+                .sanitized();
+        let d = HandsSetting::default();
+        assert!(usize::from(odd.source) <= MAX_CAMERA_SOURCES);
+        assert_eq!((odd.work_box, odd.near, odd.far), (d.work_box, d.near, d.far), "a box that is not a box and sizes that are not sizes are the defaults");
+        assert_eq!(odd.pedal, Some([1, 127]));
+        let kept = HandsSetting { work_box: [0.2, 0.5, 0.8, 0.9], near: 0.3, far: 0.1, left_handed: true, ..Default::default() };
+        assert_eq!(kept.sanitized(), kept, "sound values pass unchanged");
+        let json = serde_json::to_string(&DeviceSettings::default()).unwrap();
+        assert!(!json.contains("hands"), "{json}");
+        let with = DeviceSettings { hands: kept, ..Default::default() };
+        let back: DeviceSettings = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back, with);
+        let old: DeviceSettings = serde_json::from_str("{\"hands\":{\"source\":2}}").unwrap();
+        assert!(old.hands.mirror && old.hands.source == 2, "fields a file leaves out take their defaults");
     }
 
     #[test]

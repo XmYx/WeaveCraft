@@ -370,6 +370,7 @@ pub fn morph(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     let side = ui.available_width().min(ui.available_height()).clamp(80.0, 360.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click_and_drag());
+    app.hands.note_play(rect);
     let (x0, y0) = (app.session.document().extras.morph.x, app.session.document().extras.morph.y);
     let [mut x, mut y] = app.ui.morph_drag.unwrap_or([x0, y0]);
     let label = tlf!("Morph pad, x {x}, y {y}", x = format!("{x:.2}"), y = format!("{y:.2}"));

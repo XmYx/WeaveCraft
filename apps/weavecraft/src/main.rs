@@ -27,7 +27,13 @@ mod footage_bin_tests;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
+mod gestures;
 mod graph_view;
+mod hands;
+mod hands_overlay;
+mod hands_reader;
+#[cfg(test)]
+mod hands_tests;
 mod learn;
 mod live_panels;
 mod node_search;

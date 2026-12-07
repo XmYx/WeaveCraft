@@ -45,6 +45,8 @@ pub enum Action {
     StepBlock,
     OutputWindow,
     OutputFullscreen,
+    ToggleHands,
+    ShowLock,
 }
 
 /// Where an action's shortcut is listened for.
@@ -59,7 +61,7 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 35] = [
         Action::New,
         Action::Open,
         Action::SaveAs,
@@ -93,6 +95,8 @@ impl Action {
         Action::StepBlock,
         Action::OutputWindow,
         Action::OutputFullscreen,
+        Action::ToggleHands,
+        Action::ShowLock,
     ];
 
     /// The English name (the caller translates it).
@@ -133,6 +137,8 @@ impl Action {
             Action::StepBlock => "Step One Block",
             Action::OutputWindow => "Show Output Window",
             Action::OutputFullscreen => "Full Screen Output",
+            Action::ToggleHands => "Hands",
+            Action::ShowLock => "Show Lock",
         }
     }
 
@@ -155,6 +161,8 @@ impl Action {
             Action::OutputFullscreen => "The output window fills the chosen display; Escape in it leaves full screen",
             Action::StepBlock => "Runs the stopped engine for one audio block, then checks the watchpoints",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
+            Action::ToggleHands => "Play and edit with bare hands in front of the camera picked in the Devices pane; the keyboard and the mouse keep working",
+            Action::ShowLock => "While Hands is on: only gestures that play the patch are live, and editing by hand needs the clutch",
             _ => "",
         }
     }
@@ -196,6 +204,9 @@ impl Action {
             Action::StepBlock => "step_forward",
             Action::OutputWindow => "monitor",
             Action::OutputFullscreen => "maximize_2",
+            Action::ToggleHands => "hand",
+            Action::ShowLock if app.hands.reader.show_lock => "locked",
+            Action::ShowLock => "unlocked",
         })
     }
 
@@ -245,6 +256,8 @@ impl Action {
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
             Action::ToggleAppMode => (none, Key::F11),
+            Action::ToggleHands => (cmd | shift, Key::H),
+            Action::ShowLock => (cmd | shift, Key::K),
             Action::StepBlock => (none, Key::F8),
             // New has none: it replaces the document, and nothing asks first yet.
             Action::OutputWindow | Action::OutputFullscreen => return None,
@@ -269,6 +282,7 @@ impl Action {
             // and nothing has the keyboard
             Action::NodeSearch => app.ui.node_search.ready(),
             Action::StepBlock => !app.playing,
+            Action::ShowLock => app.hands.on,
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             _ => true,
         }
@@ -283,6 +297,8 @@ impl Action {
             Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
             Action::OutputWindow => Some(app.ui.output_window.open),
             Action::OutputFullscreen => Some(app.ui.output_window.fullscreen),
+            Action::ToggleHands => Some(app.hands.on),
+            Action::ShowLock => Some(app.hands.reader.show_lock),
             _ => None,
         }
     }
@@ -330,7 +346,7 @@ impl WeaveApp {
             }
             Action::NodeSearch => crate::node_search::open_at_pointer(self, ctx),
             Action::Shortcuts => self.ui.shortcuts_open = !self.ui.shortcuts_open,
-            Action::Duplicate => self.duplicate_selected(),
+            Action::Duplicate => self.duplicate_at(None),
             Action::Delete => {
                 if let Some(id) = self.selected.take() {
                     self.apply(Command::RemoveNode { id });
@@ -362,12 +378,14 @@ impl WeaveApp {
                 let on = !self.session.document().extras.app_mode;
                 self.apply(Command::SetAppMode { on });
             }
+            Action::ToggleHands => self.set_hands(!self.hands.on),
+            Action::ShowLock => self.set_show_lock(!self.hands.reader.show_lock),
         }
     }
 
-    /// A copy of the selected node beside it, with its parameters and texts, selected. The
-    /// wires are not copied.
-    fn duplicate_selected(&mut self) {
+    /// A copy of the selected node beside it, or at the editor point `at`, with its parameters
+    /// and texts, selected. The wires are not copied.
+    pub(crate) fn duplicate_at(&mut self, at: Option<[f32; 2]>) {
         let Some(node) = self.selected.and_then(|id| self.session.document().graph.node(id).cloned()) else { return };
         let spec = weavecraft_graph::NodeSpec {
             kind: node.kind.clone(),
@@ -376,7 +394,7 @@ impl WeaveApp {
             inputs: node.inputs.clone(),
             outputs: node.outputs.clone(),
             params: node.params.clone(),
-            pos: [node.pos[0] + 24.0, node.pos[1] + 24.0],
+            pos: at.filter(|p| p[0].is_finite() && p[1].is_finite()).map_or([node.pos[0] + 24.0, node.pos[1] + 24.0], |p| self.graph.snapped(p)),
         };
         let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) else { return };
         for (key, value) in &node.texts {
@@ -455,6 +473,7 @@ pub fn shortcuts_window(app: &mut WeaveApp, ctx: &egui::Context) {
                         ui.end_row();
                     }
                     for (name, keys) in [
+                        ("The clutch, while Hands is awake in Show lock", "Space (held)"),
                         ("Play or stop, with nothing focused", "Space"),
                         ("Workspaces", "Ctrl+1 … Ctrl+5"),
                         ("Context menu of the focused item", "Menu, Shift+F10"),
@@ -468,6 +487,9 @@ pub fn shortcuts_window(app: &mut WeaveApp, ctx: &egui::Context) {
                         ui.end_row();
                     }
                 });
+                if app.hands.on {
+                    crate::gestures::list(app, ui, pal.weak);
+                }
             });
         },
     );

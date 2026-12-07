@@ -183,6 +183,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
             let label = tl!(p.label.as_str()).to_string();
             if p.choices.is_empty() {
                 let resp = ui.add(egui::Slider::new(&mut v, p.min..=p.max).logarithmic(p.log).clamping(egui::SliderClamping::Always).text(label));
+                app.hands.note_param(id, &p.key, resp.rect);
                 if resp.changed() {
                     app.param_live(id, &p.key, v);
                 }
