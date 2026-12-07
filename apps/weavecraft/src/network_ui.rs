@@ -80,9 +80,9 @@ mod tests {
 
     /// Focuses the text field labelled `label` and types `text` into it.
     fn type_into(h: &mut Harness<'static, WeaveApp>, label: &str, text: &str) {
-        h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").focus();
+        h.get_all_by_label(label).find(|n| matches!(n.accesskit_node().role(), Role::TextInput | Role::PasswordInput)).expect("a text field").focus();
         h.run();
-        h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").type_text(text);
+        h.get_all_by_label(label).find(|n| matches!(n.accesskit_node().role(), Role::TextInput | Role::PasswordInput)).expect("a text field").type_text(text);
         h.run();
     }
 
