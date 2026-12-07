@@ -95,6 +95,7 @@ suite and are checked there.
 | Add Track Error Browser | Add the error-ranking node | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
+| Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
 | Orbit Tool, Select Tool, Measure Tool, Note Tool | Splat View tools | Generic |
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
