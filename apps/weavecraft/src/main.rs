@@ -80,6 +80,9 @@ mod splat_view;
 mod state;
 mod stems_view;
 mod store;
+mod subgraph_ui;
+#[cfg(test)]
+mod subgraph_ui_tests;
 mod theme;
 mod timeline;
 mod toolbar;

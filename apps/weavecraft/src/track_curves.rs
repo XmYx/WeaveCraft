@@ -64,8 +64,11 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             let port = u16::try_from(l.port).unwrap_or(0);
             let pos = app.graph.next_pos(app.session.document().graph.node_count());
             if let Some(spec) = weavecraft_nodes::spec(KIND, pos)
-                && let Some(weavecraft_engine::Applied::Node(id)) =
-                    app.apply(Command::AddWired { node: spec, wire: NewWire::FromOutput { from: Socket { node: l.node, port }, port: 0 } })
+                && let Some(weavecraft_engine::Applied::Node(id)) = app.apply(Command::AddWired {
+                    node: spec,
+                    wire: NewWire::FromOutput { from: Socket { node: l.node, port }, port: 0 },
+                    parent: app.session.document().graph.parent_of(l.node).flatten(),
+                })
             {
                 app.selected = Some(id);
                 app.status = tl!("Track Corrections added; wire its output on to what used the tracker").to_string();

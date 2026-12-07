@@ -11,7 +11,8 @@
 //! its edges (once it is selected) to resize it, right-click its title to rename, recolour or
 //! ungroup it. A double click on the background, Shift+A or the context menu opens the node
 //! search and puts the new node where the pointer is. A right click (or the Menu key on a
-//! focused node) opens the context menu of a node or of the editor.
+//! focused node) opens the context menu of a node or of the editor. A double click on a
+//! subgraph opens it: the editor then shows its inside (see [`crate::subgraph_ui`]).
 //!
 //! The strip above the editor adds a node, fits and zooms the view, chooses which wires show,
 //! shows the minimap, puts the live output behind the graph (the output backdrop), snaps moved
@@ -19,7 +20,7 @@
 //! hover to read what is wrong. Every node, port, resize handle and group title is a labelled
 //! control for assistive technology.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use craft_ui::contract::{Props as _, Show as _};
 use egui::{Color32, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -191,6 +192,10 @@ pub struct GraphView {
     marquee: Option<Marquee>,
     resize: Option<Resize>,
     group_drag: Option<GroupDrag>,
+    /// The subgraph whose inside is shown; the main graph for `None`.
+    pub scope: Option<NodeId>,
+    /// Where the view was on each graph last seen, so going back out lands where it was.
+    views: BTreeMap<Option<NodeId>, (Vec2, f32)>,
 }
 
 impl Default for GraphView {
@@ -221,11 +226,37 @@ impl Default for GraphView {
             marquee: None,
             resize: None,
             group_drag: None,
+            scope: None,
+            views: BTreeMap::new(),
         }
     }
 }
 
 impl GraphView {
+    /// Shows graph `scope` (the main graph for `None`) with the view it was last seen with, or
+    /// fitted the first time; gestures in progress are dropped.
+    pub fn set_scope(&mut self, scope: Option<NodeId>) {
+        if scope == self.scope {
+            return;
+        }
+        self.views.insert(self.scope, (self.pan, self.zoom));
+        self.scope = scope;
+        match self.views.get(&scope) {
+            Some(&(pan, zoom)) => {
+                self.pan = pan;
+                self.zoom = zoom;
+            }
+            None => self.fit = true,
+        }
+        self.drag = None;
+        self.pending = None;
+        self.wire_drag = false;
+        self.marquee = None;
+        self.resize = None;
+        self.group_drag = None;
+        self.group = None;
+    }
+
     /// Where the `count`-th new node lands: on a grid from the top left of what is shown, so new
     /// nodes never cover each other's ports.
     pub fn next_pos(&self, count: usize) -> [f32; 2] {
@@ -286,6 +317,8 @@ struct Drawn {
     min: Vec2,
     ins: Vec<(String, DataKind)>,
     outs: Vec<(String, DataKind)>,
+    /// A subgraph node: drawn as a stack and opened by a double click.
+    sub: bool,
 }
 
 impl Drawn {
@@ -451,8 +484,7 @@ pub fn swatch(pal: &crate::theme::Palette, colour: u8) -> Color32 {
 
 /// The box around every node, in editor units.
 fn bounds(app: &WeaveApp) -> Option<([f32; 2], [f32; 2])> {
-    let g = &app.session.document().graph;
-    box_of(g.nodes())
+    box_of(app.shown_graph().nodes())
 }
 
 fn box_of<'a>(nodes: impl Iterator<Item = &'a Node>) -> Option<([f32; 2], [f32; 2])> {
@@ -476,6 +508,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let mut cmds: Vec<Command> = Vec::new();
     header(app, ui, &mut cmds);
+    crate::subgraph_ui::breadcrumbs(app, ui);
     let rect = ui.available_rect_before_wrap();
     app.graph.size = rect.size();
     if app.graph.fit {
@@ -608,8 +641,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         a + b
     };
     let doc = app.session.document();
-    let drawn: Vec<Drawn> = doc
-        .graph
+    let shown = doc.graph.scope(app.graph.scope).unwrap_or(&doc.graph);
+    let drawn: Vec<Drawn> = shown
         .nodes()
         .map(|n| {
             let dims = node_dims(n);
@@ -631,11 +664,13 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 min,
                 ins: n.inputs.iter().map(|p| (p.name.clone(), p.kind)).collect(),
                 outs: n.outputs.iter().map(|p| (p.name.clone(), p.kind)).collect(),
+                sub: n.subgraph.is_some(),
             }
         })
         .collect();
-    let groups: Vec<Group> = doc.extras.groups.clone();
-    let edges: Vec<Edge> = doc.graph.edges().to_vec();
+    // groups belong to the main graph
+    let groups: Vec<Group> = if app.graph.scope.is_none() { doc.extras.groups.clone() } else { Vec::new() };
+    let edges: Vec<Edge> = shown.edges().to_vec();
     let find = |id: NodeId| drawn.iter().find(|d| d.id == id);
     let mut small = egui::TextStyle::Small.resolve(ui.style());
     let mut body = egui::TextStyle::Body.resolve(ui.style());
@@ -747,6 +782,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
 
     let mut clicks: Vec<(NodeId, egui::Modifiers)> = Vec::new();
+    let mut open_sub: Option<NodeId> = None;
     let mut probe_toggles: Vec<(NodeId, usize)> = Vec::new();
     let mut watch_all: Option<(NodeId, usize, bool)> = None;
     // the clock legend, under the nodes, when the panel has room for it
@@ -775,7 +811,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             continue;
         }
         let resp = ui.interact(d.rect, id.with(("node", d.id.0)), Sense::click_and_drag());
-        let label = tlf!("{name} node", name = d.name);
+        let label = if d.sub { tlf!("{name} subgraph", name = d.name) } else { tlf!("{name} node", name = d.name) };
         let selected = app.is_selected(d.id);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.clone()));
         if resp.drag_started_by(PointerButton::Primary) {
@@ -803,6 +839,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         if resp.clicked() {
             clicks.push((d.id, mods));
         }
+        if d.sub && resp.double_clicked() {
+            open_sub = Some(d.id);
+        }
         // the node's context menu acts on the selection, so asking for it selects the node
         let req = crate::context_menu::requested(ui, &resp);
         if req != Request::None && !app.is_selected(d.id) {
@@ -815,6 +854,12 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         let clock = pal.clock(d.clock);
         let problem = app.runner.problems().get(&d.id).cloned();
         let radius = 6.0 * z;
+        if d.sub {
+            // a subgraph is drawn as a stack: the node with another behind it
+            let behind = d.rect.translate(vec2(5.0, 5.0) * z.max(0.5));
+            painter.rect_filled(behind, radius, pal.raised);
+            painter.rect_stroke(behind, radius, Stroke::new(1.0, clock), egui::StrokeKind::Inside);
+        }
         painter.rect_filled(d.rect, radius, pal.raised);
         let head = Rect::from_min_size(d.rect.min, vec2(d.rect.width(), HEAD * z));
         painter.rect_filled(head, egui::CornerRadius { nw: radius as u8, ne: radius as u8, sw: 0, se: 0 }, clock.gamma_multiply(0.28));
@@ -993,6 +1038,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             app.select_only(id);
         }
     }
+    if let Some(sg) = open_sub {
+        app.select_only(sg);
+        app.act(&ctx, Action::EnterSubgraph);
+    }
     if let Some((gr, e)) = group_edit {
         match e {
             GroupEdit::Rename(name) => {
@@ -1068,16 +1117,18 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
-/// Escape drops a half-made wire, or else clears the selection. The suite's runtime routes
+/// Escape drops a half-made wire, or else clears the selection, or else leaves the open subgraph. The suite's runtime routes
 /// Escape as a Cancel intent; the editor takes the one no dialog, menu or field took first.
 fn escape(app: &mut WeaveApp, ctx: &egui::Context, over: bool) {
     let listening = crate::dock::main_view(app.workspace) == crate::dock::Pane::Graph || over;
-    if !listening || app.ui.palette.mode().is_some() || app.ui.node_search.is_open() || !Action::SelectNone.enabled(app) {
+    // with nothing to drop or clear, Escape goes back out of an open subgraph
+    let a = if Action::SelectNone.enabled(app) { Action::SelectNone } else { Action::LeaveSubgraph };
+    if !listening || app.ui.palette.mode().is_some() || app.ui.node_search.is_open() || !a.enabled(app) {
         return;
     }
     let cancel = craft_ui::runtime::keys::with_canvas_window_intents(ctx, false, |i| i.take(craft_behavior::Intent::Cancel));
     if cancel {
-        app.act(ctx, Action::SelectNone);
+        app.act(ctx, a);
     }
 }
 
@@ -1218,6 +1269,7 @@ fn node_menu(app: &WeaveApp, ui: &mut Ui, d: &Drawn, picked: &mut Vec<Action>, w
         picked.push(Action::GroupSelection);
         ui.close();
     }
+    crate::subgraph_ui::menu_entries(app, ui, picked);
     if crate::toolbar::entry(app, ui, Action::FrameSelected) {
         picked.push(Action::FrameSelected);
         ui.close();
@@ -1239,6 +1291,10 @@ fn canvas_menu(app: &WeaveApp, ui: &mut Ui, picked: &mut Vec<Action>, wires: &mu
             picked.push(a);
             ui.close();
         }
+    }
+    if app.graph.scope.is_some() && crate::toolbar::entry(app, ui, Action::LeaveSubgraph) {
+        picked.push(Action::LeaveSubgraph);
+        ui.close();
     }
     ui.separator();
     for a in [Action::FitView, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset] {

@@ -233,7 +233,12 @@ pub fn header_icon(app: &WeaveApp, ui: &mut Ui, clip: Rect, id: NodeId, head: Re
 pub fn track_canvas(app: &mut WeaveApp, ctx: &Context, canvas: Rect, over: bool) {
     // Tab was taken from the raw input before the frame ([`NodeSearch::take_tab`])
     if std::mem::take(&mut app.ui.node_search.tab) {
-        open_at_pointer(app, ctx);
+        // Tab on one selected subgraph opens it instead
+        if crate::actions::Action::EnterSubgraph.enabled(app) && app.selection().len() == 1 {
+            app.enter_subgraph();
+        } else {
+            open_at_pointer(app, ctx);
+        }
     }
     let pointer = ctx.pointer_hover_pos();
     let s = &mut app.ui.node_search;
@@ -374,7 +379,7 @@ pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: 
             let Some(p) = pointer else { return };
             if let Some(o) = drawn.outs.iter().find(|o| o.at.distance(p) <= 12.0 * z) {
                 if fits(o) {
-                    if let Some(old) = app.session.document().graph.edges().iter().find(|e| e.to == to).copied() {
+                    if let Some(old) = app.shown_graph().edges().iter().find(|e| e.to == to).copied() {
                         cmds.push(Command::Disconnect { edge: old });
                     }
                     cmds.push(Command::Connect { edge: Edge { from: o.socket, to } });
@@ -432,9 +437,9 @@ impl WeaveApp {
         };
         let spec = def.spec(self.graph.snapped(corner));
         let cmd = match (wire, port) {
-            (Some(Loose::Output(from, _)), Some(port)) => Command::AddWired { node: spec, wire: NewWire::FromOutput { from, port } },
-            (Some(Loose::Input(to, _)), Some(port)) => Command::AddWired { node: spec, wire: NewWire::ToInput { to, port } },
-            _ => Command::AddNode { node: spec },
+            (Some(Loose::Output(from, _)), Some(port)) => Command::AddWired { node: spec, wire: NewWire::FromOutput { from, port }, parent: self.graph.scope },
+            (Some(Loose::Input(to, _)), Some(port)) => Command::AddWired { node: spec, wire: NewWire::ToInput { to, port }, parent: self.graph.scope },
+            _ => self.add_here(spec),
         };
         if let Some(Applied::Node(id)) = self.apply(cmd) {
             self.selected = Some(id);

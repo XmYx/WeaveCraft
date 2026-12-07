@@ -69,6 +69,7 @@ pub mod spectral_models;
 mod splat;
 mod splatfx;
 pub mod stream_out;
+mod testsignal;
 mod texture;
 mod track;
 pub mod track_fix;
@@ -431,6 +432,7 @@ pub fn registry() -> &'static [NodeDef] {
         cross::defs(&mut v);
         texture::defs(&mut v);
         patterns::defs(&mut v);
+        testsignal::defs(&mut v);
         ops_texture::defs(&mut v);
         ops_shader::defs(&mut v);
         panorama::defs(&mut v);

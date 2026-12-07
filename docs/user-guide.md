@@ -167,8 +167,21 @@ of nodes as one. Inside it, an **Inputs** node stands for the subgraph's inputs 
 node for its outputs: a wire into the subgraph's input carries on from the Inputs node's output
 of the same name, and whatever feeds the Outputs node leaves through the subgraph's output.
 
-The node editor does not open subgraphs yet: for now they are made and changed with the commands
-at the end of this section, and the editor shows a subgraph as one node.
+In the node editor a subgraph is drawn as a stack of two nodes:
+
+- **Collapse to Subgraph** (Ctrl+E, the Edit menu or a node's context menu) moves the selected
+  nodes into a new subgraph in their place, and selects it.
+- **Open Subgraph**: double-click it, press Tab with the pointer over the editor while it is
+  selected, or press Ctrl+Down. The editor then shows its inside, and a bar above it shows the way
+  down from the main graph. Each step of the bar goes back out to that graph; so do **Leave
+  Subgraph** (Ctrl+Up) and Escape when nothing is selected. Nodes added, pasted or dropped while a
+  subgraph is open go inside it. Groups belong to the main graph.
+- **Expand Subgraph** (Ctrl+Shift+E) puts its nodes back and selects them.
+- The **Inspector** of a subgraph, or of the Inputs or Outputs node inside one, names it and lists
+  its exposed inputs and outputs: type in a port's field to rename it, use its bin button to remove
+  it with its wires, and **Add Input** or **Add Output** to add one of the kind you pick.
+- Copying a subgraph (Ctrl+C, Ctrl+D, or cut) copies everything inside it; the copy is a separate
+  subgraph that runs beside the original.
 
 - **Collapse to Subgraph** moves chosen nodes (all from one graph) into a new subgraph in their
   place. Every wire that crossed the edge of the selection now goes through a new port: one input
@@ -179,7 +192,8 @@ at the end of this section, and the editor shows a subgraph as one node.
   ports again. If a port of the "any" kind sits between two kinds that do not fit, the expand is
   refused and says which; disconnect that wire first.
 - **Ports**: add an input or output (pick its kind), rename one, or remove one together with the
-  wires on it. The Inputs and Outputs nodes cannot be deleted; remove their ports instead.
+  wires on it. The Inputs and Outputs nodes cannot be deleted or copied; remove their ports
+  instead.
 - Subgraphs nest, up to 16 deep. They run on every clock exactly as their nodes would outside, are
   saved with the document, and each of these edits is one undo step.
 
@@ -1351,10 +1365,11 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (20 nodes)
+### Audio (21 nodes)
 
 | Node | Does |
 |---|---|
+| Test Signal | A test sound: a sine at a level in dB full scale, white or pink noise, a logarithmic or linear sweep between two frequencies over a time (once or repeating; the restart input starts it again), or an impulse train |
 | Oscillator | A band-limited oscillator; its frequency follows the freq input when connected |
 | Noise | White or pink noise |
 | Gain | Scales a signal; the gain input multiplies the parameter |
@@ -1444,7 +1459,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (33 nodes)
+### Texture (34 nodes)
 
 | Node | Does |
 |---|---|
@@ -1463,6 +1478,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
 | Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
 | Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
+| Test Card | A test picture to line up outputs and projectors: colour bars at a level, a grey ramp, grey steps, a grid chart with a centre cross and circle, or red, green and blue ramps |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |

@@ -404,10 +404,10 @@ impl WeaveApp {
     pub fn add_node_at(&mut self, kind: &str, at: Option<[f32; 2]>) {
         let pos = match at {
             Some(p) if p[0].is_finite() && p[1].is_finite() => self.graph.snapped(p),
-            _ => self.graph.next_pos(self.session.document().graph.node_count()),
+            _ => self.graph.next_pos(self.shown_graph().node_count()),
         };
         let Some(spec) = weavecraft_nodes::spec(kind, pos) else { return };
-        if let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) {
+        if let Some(Applied::Node(id)) = self.apply(self.add_here(spec)) {
             self.selected = Some(id);
         }
     }
