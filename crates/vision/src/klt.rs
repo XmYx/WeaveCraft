@@ -342,6 +342,13 @@ impl PointTracker {
         self.prev = None;
     }
 
+    /// Starts over with new settings: every point and the previous frame are forgotten, but new
+    /// points keep getting new numbers, so a track after a cut is never taken for one before it.
+    pub fn renew(&mut self, params: TrackerParams) {
+        self.params = params;
+        self.reset();
+    }
+
     /// Adds a point on the current frame (call after [`PointTracker::step`] has seen a frame);
     /// returns its id.
     pub fn add(&mut self, x: f64, y: f64) -> Option<u32> {

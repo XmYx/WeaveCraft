@@ -15,6 +15,41 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn the_footage_bin_and_chain_are_edited_from_the_command_line() {
+    let d = scratch("footage");
+    let shots = d.join("shots");
+    std::fs::create_dir_all(&shots).unwrap();
+    let mut png = Vec::new();
+    craft_png::write_8bit(&mut png, 8, 4, craft_png::Layout::Rgba, &[90u8; 8 * 4 * 4]).unwrap();
+    for k in 1..=4 {
+        std::fs::write(shots.join(format!("plate_{k:04}.png")), &png).unwrap();
+    }
+    let file = d.join("shot.weave");
+    assert!(cli().args(["new", file.to_str().unwrap()]).output().unwrap().status.success());
+    let run = |args: &[&str]| {
+        let out = cli().arg("footage").arg(&file).args(args).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    };
+    let pattern = shots.join("plate_####.png");
+    let (ok, text) = run(&["add", pattern.to_str().unwrap(), "--name", "plate", "--chain"]);
+    assert!(ok, "{text}");
+    let (ok, text) = run(&["add", shots.to_str().unwrap(), "--name", "plate", "--camera", "2"]);
+    assert!(ok, "{text}");
+    let (ok, text) = run(&["chain", "plate:2-3", "plate 2", "plate:1-1+"]);
+    assert!(ok && text.contains(r#""frames":7"#), "{text}");
+    let (ok, text) = run(&["list"]);
+    assert!(ok && text.contains(r#""camera":1"#) && text.contains("plate 2"), "{text}");
+    // a bad entry or unreadable footage changes nothing and says why
+    let (ok, text) = run(&["chain", "nope"]);
+    assert!(!ok && text.contains("nope"), "{text}");
+    let (ok, _) = run(&["add", "/no/such/footage"]);
+    assert!(!ok);
+    let (_, text) = run(&["list"]);
+    assert!(text.contains(r#""frames":7"#), "{text}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn creates_edits_and_reads_a_document() {
     let d = scratch("doc");
     let file = d.join("set.weave");

@@ -112,6 +112,10 @@ suite and are checked there.
 | Save As | Writes the document to a file you name, which becomes its file | Generic |
 | Unsaved Changes (Save Changes, Discard Changes, Keep Editing) | The question asked before unsaved work would be lost | Generic words |
 | Footage File, Open Footage | Brings a movie or a picture sequence into the Track workspace's graph | Generic words |
+| Footage Bin, Add to Bin, Remove from Bin, Move Up, Move Down | The Track workspace's list of the shot's footage and its buttons | Generic words |
+| Chain, Add to Chain, Use Chain, Copy Entry, Remove from Chain, Earlier, Later, In, Out, Continues the shot | The footage chain: clips played one after the other, and its buttons | Generic words |
+| Chain strip | The bar under the footage that spans the chain | Generic words |
+| Footage Chain | The node that plays the footage chain as one texture | Generic words |
 | Movie File | The node that plays a QuickTime or MP4 movie as a texture | Generic words |
 | Save Splats, Open in Splat View | Keep the Capture panel's trained splats as a file or as the viewer's scene | Generic words |
 | Photos or movie | The Capture panel's field for a photo folder or a movie file | Generic words |

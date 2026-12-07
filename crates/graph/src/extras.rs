@@ -443,6 +443,9 @@ pub struct Extras {
     pub channels: Vec<Channel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channel_presets: Vec<ChannelPreset>,
+    /// The Track workspace's footage bin and chain.
+    #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
+    pub footage: crate::Footage,
 }
 
 impl Extras {
@@ -532,6 +535,7 @@ impl Extras {
         }
         self.media.retain(|m| !m.name.is_empty() && !m.path.is_empty());
         self.devices = std::mem::take(&mut self.devices).sanitized();
+        self.footage = std::mem::take(&mut self.footage).sanitized();
         // One link per parameter: the last one wins.
         self.links.truncate(MAX_LINKS * 4);
         let mut kept: Vec<Link> = Vec::new();

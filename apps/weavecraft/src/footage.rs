@@ -145,6 +145,8 @@ pub struct TrackUi {
     pub only_bad: bool,
     /// The Footage File field: a movie, a folder of pictures or a numbered name.
     pub footage_path: String,
+    /// The footage bin, the chain and the chain strip.
+    pub bin: crate::footage_bin::BinUi,
 }
 
 impl Default for TrackUi {
@@ -160,6 +162,7 @@ impl Default for TrackUi {
             sort: crate::track_errors::Sort::default(),
             only_bad: false,
             footage_path: String::new(),
+            bin: crate::footage_bin::BinUi::default(),
         }
     }
 }
@@ -263,6 +266,10 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
         }
         ui.label(egui::RichText::new(format!("{:.0}%", app.ui.track.zoom * 100.0)).monospace().color(pal.weak));
         crate::toolbar::rule(ui);
+        let tip = tl!("Shows the footage bin and the chain: several clips played one after the other");
+        if crate::toolbar::icon_toggle(ui, "footage-bin", "folder", tl!("Footage Bin"), tip, app.ui.track.bin.open) {
+            app.ui.track.bin.open = !app.ui.track.bin.open;
+        }
         // both menus hold fields and boxes, so they stay open until a click outside
         let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         let stays_open = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -417,14 +424,27 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
     let all = layers(app);
     let solve = Solve::of(app);
     header(app, ui, &all, &solve);
-    let rect = ui.available_rect_before_wrap();
+    let mut rect = ui.available_rect_before_wrap();
+    // the bin beside the picture, the chain strip under it
+    if app.ui.track.bin.open {
+        let left = Rect::from_min_size(rect.min, vec2((rect.width() * 0.45).min(320.0), rect.height()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(left.shrink(4.0)), |ui| crate::footage_bin::bin(app, ui));
+        rect.min.x = left.right() + 4.0;
+    }
+    if !app.session.document().extras.footage.chain.is_empty() && rect.height() > 80.0 {
+        let strip = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 30.0), rect.max);
+        crate::footage_bin::strip(app, ui, strip);
+        rect.max.y = strip.top() - 4.0;
+    }
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     let shown = all.iter().map(|l| l.points.len()).sum::<usize>();
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tlf!("Footage with {count} tracked points", count = shown)));
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, Color32::BLACK);
     let small = egui::TextStyle::Small.resolve(ui.style());
-    let Some((tex, size)) = app.preview_texture(ui.ctx()) else {
+    // while stopped, a frame picked on the chain strip is shown instead of the run's picture
+    let scrubbed = crate::footage_bin::scrub_texture(app, ui.ctx());
+    let Some((tex, size)) = scrubbed.or_else(|| app.preview_texture(ui.ctx())) else {
         let hint = if app.playing { tl!("Nothing on a Texture Out node yet.") } else { tl!("Press Play to run the graph.") };
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, hint, egui::TextStyle::Body.resolve(ui.style()), pal.weak);
         return;
@@ -473,7 +493,8 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
     if fit {
         app.ui.track.reset_view();
     }
-    if !app.footage_overlay {
+    // the tracks belong to the run's frame, not to a scrubbed one
+    if !app.footage_overlay || scrubbed.is_some() {
         return;
     }
     let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());

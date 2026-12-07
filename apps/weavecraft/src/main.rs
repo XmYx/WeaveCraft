@@ -21,6 +21,9 @@ mod dialogs;
 mod dock;
 mod foley_panels;
 mod footage;
+mod footage_bin;
+#[cfg(test)]
+mod footage_bin_tests;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;

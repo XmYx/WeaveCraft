@@ -5,7 +5,7 @@ use weavecraft_core::{Clock, DataKind as K, Workspace};
 use weavecraft_vision::klt::{KltParams, PointTracker, State, TrackerParams};
 
 use crate::vis::{Fresh, deadline, tracks, work_gray};
-use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, count, input, pv, set};
+use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, count, ctl, input, pv, set};
 
 const fn place() -> Place {
     Place { family: Family::Track, workspace: Workspace::Track, clock: Clock::Render }
@@ -15,6 +15,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
     v.push(
         NodeDef::new("track.auto", "Auto Track", place(), "Finds and follows many features with pyramidal Lucas-Kanade; points hidden by something in front coast on their motion and are picked up again when they reappear.", auto)
             .i("in", K::Texture)
+            .i("cut", K::Control)
             .o("tracks", K::Track)
             .o("count", K::Control)
             .o("cx", K::Control)
@@ -59,9 +60,11 @@ impl Processor for Auto {
             levels,
             ..TrackerParams::default()
         };
-        // a new frame size starts over
-        if self.size != (g.width, g.height) || self.tracker.params != params {
-            self.tracker = PointTracker::new(params);
+        // a new frame size, new settings or a cut in the footage (a Footage Chain's `cut`) start
+        // over; the point numbers carry on, so the solve never joins tracks across the cut
+        let cut = ctl(i, 1, 0.0) >= 0.5;
+        if self.size != (g.width, g.height) || self.tracker.params != params || cut {
+            self.tracker.renew(params);
             self.size = (g.width, g.height);
         }
         self.tracker.step_within(&g, deadline(pv(p, 7)));
@@ -140,5 +143,21 @@ mod tests {
             n.process(&Cx::at(0.0, 0.03, 0), &params, &[&held], &mut o);
         }
         assert_eq!(o[4].control().unwrap(), once);
+    }
+
+    #[test]
+    fn a_cut_starts_over_with_new_point_numbers() {
+        let mut n = auto(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
+        let params = [40.0, 10.0, 7.0, 3.0, 30.0, 0.85, 1.0, 0.0, 640.0];
+        let mut o = vec![Value::None; 6];
+        let ids = |o: &[Value]| o[0].track().map(|t| t.points.iter().map(|p| p.id).collect::<Vec<u32>>()).unwrap_or_default();
+        let (no, yes) = (Value::Control(0.0), Value::Control(1.0));
+        n.process(&Cx::at(0.0, 0.03, 0), &params, &[&frame(0.0), &no], &mut o);
+        n.process(&Cx::at(0.0, 0.03, 0), &params, &[&frame(1.0), &no], &mut o);
+        let before = ids(&o);
+        n.process(&Cx::at(0.0, 0.03, 0), &params, &[&frame(40.0), &yes], &mut o);
+        let after = ids(&o);
+        assert!(!before.is_empty() && !after.is_empty());
+        assert!(after.iter().all(|a| !before.contains(a)), "no point is carried over the cut, and no number is used again");
     }
 }
