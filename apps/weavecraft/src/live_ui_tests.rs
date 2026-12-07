@@ -157,3 +157,82 @@ fn a_parameter_follows_an_audio_band_picked_from_its_mode_menu() {
     assert!(h.query_all_by_label("Linked").next().is_some());
     assert!(h.query_all_by_label("Replace").next().is_some(), "the link's own settings show under the slider");
 }
+
+fn freq(h: &Harness<'static, WeaveApp>, id: NodeId) -> f64 {
+    param(h, id, "freq")
+}
+
+#[test]
+fn the_cue_list_saves_the_state_and_goes_and_backs_by_keys() {
+    let mut app = app_with(Pane::Cues);
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap_or(NodeId(0));
+    app.apply(Command::SetParam { id, key: "freq".into(), value: Some(220.0) });
+    app.apply(Command::SaveSnapshot { name: "low".into() });
+    app.apply(Command::SetParam { id, key: "freq".into(), value: Some(880.0) });
+    let mut h = harness(app);
+    let save = h.get_by_label("Save State as Cue");
+    save.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert_eq!(h.state().session.document().extras.cues.len(), 1, "Space saved the state as a cue");
+    // a second cue from the form: its snapshot picked, its name typed, Enter adds it
+    h.state_mut().ui.cues.snapshot = Some("low".into());
+    let name = h.get_all_by_label("New cue").find(|n| n.accesskit_node().role() == Role::TextInput).expect("the cue name field");
+    name.focus();
+    h.run();
+    name.type_text("Low");
+    h.run();
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().session.document().extras.cues.len(), 2, "Enter added the cue");
+    // with the panel's keys: G goes, B goes back
+    h.get_by_label("Save State as Cue").focus();
+    h.run();
+    press(&mut h, Key::G);
+    assert_eq!(h.state().session.document().extras.cue_at, Some(0));
+    press(&mut h, Key::G);
+    assert_eq!(h.state().session.document().extras.cue_at, Some(1));
+    assert_eq!(freq(&h, id), 220.0, "the second cue recalled the low snapshot");
+    assert!(h.query_all_by_label_contains("End of the list").next().is_some());
+    press(&mut h, Key::B);
+    assert_eq!(freq(&h, id), 880.0, "back to the first cue");
+    h.state_mut().undo();
+    assert_eq!(h.state().session.document().extras.cue_at, Some(1), "a go is one undo step");
+}
+
+#[test]
+fn a_recall_with_a_fade_glides_and_a_cue_follows_on_by_itself() {
+    let mut app = app_with(Pane::Morph);
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap_or(NodeId(0));
+    app.apply(Command::SetParam { id, key: "freq".into(), value: Some(200.0) });
+    app.apply(Command::SaveSnapshot { name: "low".into() });
+    app.apply(Command::SetParam { id, key: "freq".into(), value: Some(1000.0) });
+    app.apply(Command::SaveSnapshot { name: "high".into() });
+    app.ui.snapshot_fade = 2.0;
+    let mut h = harness(app);
+    let recall = h.get_by_label("Recall low");
+    recall.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert_eq!(freq(&h, id), 200.0, "the document holds the target at once");
+    h.state_mut().runner.run_for(1.0);
+    let mid = h.state().runner.param(id, "freq").unwrap_or(f64::NAN);
+    assert!(mid > 200.0 && mid < 1000.0, "the running graph is on its way: {mid}");
+    h.state_mut().runner.run_for(1.5);
+    assert_eq!(h.state().runner.param(id, "freq"), Some(200.0));
+    // a cue that follows on: its time up while playing, the next cue goes
+    let app = h.state_mut();
+    app.apply(Command::SetCue {
+        index: None,
+        cue: weavecraft_graph::Cue { name: "A".into(), snapshot: Some("high".into()), follow: Some(0.5), ..Default::default() },
+    });
+    app.apply(Command::SetCue { index: None, cue: weavecraft_graph::Cue { name: "B".into(), snapshot: Some("low".into()), ..Default::default() } });
+    app.playing = true;
+    crate::cue_list::go(app, 0);
+    crate::cue_list::follow(app);
+    assert_eq!(app.session.document().extras.cue_at, Some(0), "not yet");
+    app.runner.run_for(0.6);
+    crate::cue_list::follow(app);
+    assert_eq!(app.session.document().extras.cue_at, Some(1), "the follow time passed and the next cue went");
+}

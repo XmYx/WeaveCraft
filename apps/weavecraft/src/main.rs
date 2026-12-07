@@ -16,6 +16,7 @@ mod capture_panel;
 mod channels;
 mod clip;
 mod context_menu;
+mod cue_list;
 mod curve_editor;
 mod debugger;
 mod dialogs;

@@ -503,6 +503,15 @@ pub struct Extras {
     /// Two-way parameter binds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub binds: Vec<Bind>,
+    /// Parameters gliding to their values after a recall with a fade time (show state, not saved).
+    #[serde(default, skip_serializing)]
+    pub fades: Vec<crate::Fade>,
+    /// The cue list, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cues: Vec<crate::Cue>,
+    /// The cue that went last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue_at: Option<usize>,
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
@@ -646,6 +655,9 @@ impl Extras {
         }
         binds.reverse();
         self.binds = binds;
+        self.fades = crate::cues::sanitized_fades(std::mem::take(&mut self.fades));
+        self.cues = crate::cues::sanitized_cues(std::mem::take(&mut self.cues));
+        self.cue_at = self.cue_at.filter(|&i| i < self.cues.len());
         self
     }
 

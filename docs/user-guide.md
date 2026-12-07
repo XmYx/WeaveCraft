@@ -496,9 +496,35 @@ node in the graph and **Add a parameter of the selected node**; set each paramet
 ### Morph Pad
 
 Snapshots of every parameter, blended on a square. Name a snapshot and **Save Snapshot**;
-**Recall** puts one back. Pick a snapshot for each corner (**Top left**, **Top right**, **Bottom
+**Recall** puts one back, over the **Fade** time: with a fade, each parameter the snapshot moves
+glides there from where it is, eased at both ends, while the graph runs (`{"cmd":"recall_snapshot",
+"name":"Calm","seconds":4}`); the document holds the new values at once, so the recall is one undo
+step and a save keeps the target. Pick a snapshot for each corner (**Top left**, **Top right**, **Bottom
 left**, **Bottom right**), then drag the point on the pad, or Tab to the pad and use the arrow
 keys. The pad's point and corners are saved with the document.
+
+### Cue List
+
+The show as numbered cues (Live lower tabs). Each cue recalls a parameter snapshot, a channel
+preset or both, over its **Fade** time. **Go** recalls the next cue and **Back** the one before; with
+the panel's keys (point at it, or Tab into it) they are **G** and **B**. Each cue's own **Go** jumps
+to it, **Up** and **Down** reorder it and **Remove** deletes it. A cue with **Follow** ticked goes on
+to the next cue by itself the set seconds after it went, while the graph plays. The cue that went
+last is marked **Now**, and the strip says which cue is next.
+
+**Save State as Cue** snapshots every parameter now and adds a cue that recalls it. To build a
+cue from saved parts, type its name under **New cue**, pick a **Snapshot** and/or **Channel preset**
+and a fade, and **Add Cue** (or Enter).
+
+Parameter timelines are the Curve node and the Curve Editor: a Curve plays timed keys against the
+transport and drives any parameter by wire or link.
+
+Each change is one undo step: `set_cue` (`{"cmd":"set_cue","cue":{"name":"Drop","snapshot":"Wild",
+"channels":"Peak","fade":2,"follow":8}}`, with `index` to replace a cue), `remove_cue`, `move_cue` and
+`go_cue` (`{"cmd":"go_cue","index":0}`), from `weavecraft-cli run`, the MCP `apply` tool and `serve`.
+Limits: follow times run in the app while it plays (from the command line, `go_cue` steps one cue
+at a time); a fade moves numbers, not choices, and a parameter that is linked keeps following its
+link.
 
 ### Parameter modes
 

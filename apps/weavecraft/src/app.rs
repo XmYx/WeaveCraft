@@ -457,6 +457,7 @@ impl WeaveApp {
         self.runner.set_probe(record.then_some(self.spectral.source));
         self.advance_runner(dt);
         crate::debugger::check(self);
+        crate::cue_list::follow(self);
         if record {
             let heard = self.runner.take_probe();
             self.spectral.ingest(&heard, self.runner.sample_rate());
