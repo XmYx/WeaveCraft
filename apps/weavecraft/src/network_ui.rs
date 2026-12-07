@@ -74,7 +74,17 @@ pub fn section(app: &mut WeaveApp, ui: &mut Ui) {
 mod tests {
     use super::*;
     use crate::Cli;
-    use egui_kittest::kittest::Queryable;
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    /// Focuses the text field labelled `label` and types `text` into it.
+    fn type_into(h: &mut Harness<'static, WeaveApp>, label: &str, text: &str) {
+        h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").focus();
+        h.run();
+        h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").type_text(text);
+        h.run();
+    }
 
     #[test]
     fn the_cloud_key_is_entered_in_the_devices_pane_and_never_saved() {
@@ -89,14 +99,8 @@ mod tests {
             .build_ui_state(|ui, app: &mut WeaveApp| section(app, ui), app);
         h.run();
         assert!(h.query_all_by_label_contains("Network access").next().is_some());
-        h.get_by_label("Cloud endpoint").click();
-        h.run();
-        h.get_by_label("Cloud endpoint").type_text("https://models.example/v1");
-        h.run();
-        h.get_by_label("Cloud key").click();
-        h.run();
-        h.get_by_label("Cloud key").type_text("test-key-1");
-        h.run();
+        type_into(&mut h, "Cloud endpoint", "https://models.example/v1");
+        type_into(&mut h, "Cloud key", "test-key-1");
         h.get_by_label("Use cloud key").click();
         h.run();
         let c = remote::cloud();
