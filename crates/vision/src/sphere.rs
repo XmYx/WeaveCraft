@@ -192,5 +192,18 @@ mod tests {
         let truth = (poses[15].r * poses[0].r.transpose()).trace();
         assert!((turn - truth).abs() < 1e-3, "{turn} vs {truth}");
         assert!(sol.rms < 1.0, "{}", sol.rms);
+        // and the path: the camera's steps keep their lengths relative to each other
+        let raw = solve(&input).unwrap();
+        let c: Vec<Vector3<f64>> = sol.poses.iter().map(|p| p.unwrap().center()).collect();
+        let truth: Vec<Vector3<f64>> = poses.iter().map(Pose::center).collect();
+        let (whole, whole_t) = ((c[15] - c[0]).norm(), (truth[15] - truth[0]).norm());
+        let (half, half_t) = ((c[8] - c[0]).norm(), (truth[8] - truth[0]).norm());
+        let faces: Vec<usize> = (0..FACES).map(|f| raw.poses.iter().skip(f).step_by(FACES).filter(|p| p.is_some()).count()).collect();
+        assert!(
+            whole > 1e-6 && (half / whole - half_t / whole_t).abs() < 0.02,
+            "path {half}/{whole} vs {half_t}/{whole_t}; centres {c:?}; faces solved {faces:?}; rejected {}; points {}",
+            raw.rejected.len(),
+            raw.points.len()
+        );
     }
 }
