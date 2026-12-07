@@ -62,6 +62,8 @@ suite and are checked there.
 | Parameter modes (Constant, Expression, Follow, Export from, Bind to) | How a parameter's value is made, from its mode button in the Inspector | Generic words |
 | Audio band (link source) | An octave band of the document's sound that a parameter follows | Generic technical term |
 | Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
+| Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
+| Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |

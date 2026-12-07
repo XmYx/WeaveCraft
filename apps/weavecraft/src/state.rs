@@ -189,6 +189,10 @@ pub struct UiState {
     pub learn: crate::learn::LearnUi,
     /// The Channels panel.
     pub channels: crate::channels::ChannelsUi,
+    /// The Cue List panel.
+    pub cues: crate::cue_list::CueUi,
+    /// Seconds a snapshot recalled from the Morph Pad fades over.
+    pub snapshot_fade: f64,
     /// Watchpoints on wires.
     pub debug: crate::debugger::DebugUi,
     /// The output picture's own window.

@@ -180,7 +180,13 @@ struct Slot {
     proc_problem: bool,
     /// The parameters linked to a source, worked out before each tick.
     links: Vec<links::LinkRun>,
+    /// Parameters gliding to their values after a recall with a fade: (parameter index, start
+    /// value, target, the time the fade began, seconds).
+    fades: Vec<(usize, f64, f64, f64, f64)>,
 }
+
+/// A running parameter fade: its serial, start value, seconds, target and the time it began.
+type RunningFade = (u64, f64, f64, f64, f64);
 
 /// One compiled graph running in time.
 pub struct Runner {
@@ -223,6 +229,9 @@ pub struct Runner {
     bands: Bands,
     /// The document's named channels and the time each one's glide began.
     channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
+    /// Each parameter fade that is running: its start value, seconds and target, and the time it
+    /// began, so an unrelated edit does not start it again.
+    fades: BTreeMap<(NodeId, String), RunningFade>,
     /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
     midi_pending: Vec<MidiMsg>,
     /// This block's MIDI for the MIDI In nodes, as packed events; `None` without an input port.
@@ -298,6 +307,7 @@ impl Runner {
             level: 0.0,
             bands: Bands::default(),
             channels: BTreeMap::new(),
+            fades: BTreeMap::new(),
             midi_pending: Vec::new(),
             midi_in: Value::None,
             midi_out_open: Value::None,
@@ -380,6 +390,7 @@ impl Runner {
                 },
                 proc_problem: false,
                 links: Vec::new(),
+                fades: Vec::new(),
             });
         }
         // A channel whose value changed starts its glide now; the others keep gliding.
@@ -393,6 +404,7 @@ impl Runner {
             channels.insert(c.name.clone(), (c.clone(), began));
         }
         self.channels = channels;
+        self.fade(doc, now);
         self.link(doc);
         self.wire(&flat);
         self.plan();
@@ -401,6 +413,41 @@ impl Runner {
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
+    }
+
+    /// Puts the document's parameter fades on their slots. A fade that was already running keeps
+    /// its start time; one whose parameter was set to something else since ends (it jumps).
+    fn fade(&mut self, doc: &Document, now: f64) {
+        let mut kept = BTreeMap::new();
+        for f in &doc.extras.fades {
+            let Some(&k) = self.index.get(&f.node) else { continue };
+            let Some(slot) = self.slots.get(k) else { continue };
+            let Some(def) = weavecraft_nodes::def(&slot.kind) else { continue };
+            let Some(param) = def.params.iter().position(|p| p.key == f.key) else { continue };
+            let Some(&to) = slot.params.get(param) else { continue };
+            let began = match self.fades.get(&(f.node, f.key.clone())) {
+                Some(&(serial, from, secs, old_to, began)) if serial == f.serial && from == f.from && secs == f.seconds => {
+                    if old_to != to {
+                        continue;
+                    }
+                    began
+                }
+                _ => now,
+            };
+            if now - began >= f.seconds {
+                continue;
+            }
+            kept.insert((f.node, f.key.clone()), (f.serial, f.from, f.seconds, to, began));
+            if let Some(slot) = self.slots.get_mut(k) {
+                slot.fades.push((param, f.from, to, began, f.seconds));
+            }
+        }
+        // a finished fade is remembered, so the same fade in the document does not run again
+        for (key, v) in std::mem::take(&mut self.fades) {
+            kept.entry(key).or_insert(v);
+        }
+        kept.retain(|(node, key), _| doc.extras.fades.iter().any(|f| f.node == *node && f.key == *key));
+        self.fades = kept;
     }
 
     /// Compiles the document's parameter links onto their slots; a link that cannot run marks
@@ -865,6 +912,16 @@ impl Runner {
     }
 
     fn tick(&mut self, k: usize, cx: &Cx) {
+        if let Some(slot) = self.slots.get_mut(k)
+            && !slot.fades.is_empty()
+        {
+            let Slot { fades, params, .. } = slot;
+            for &(param, from, to, began, seconds) in fades.iter() {
+                if let Some(p) = params.get_mut(param) {
+                    *p = weavecraft_graph::cues::fade_at(from, to, seconds, cx.time - began);
+                }
+            }
+        }
         self.modulate(k, cx);
         let Some(slot) = self.slots.get_mut(k) else { return };
         let Some(mut proc) = slot.proc.take() else { return };
@@ -1490,6 +1547,38 @@ mod tests {
         let mut r = Runner::new(&d, 128);
         r.run_for(0.5);
         assert!(r.param(v, "value").unwrap() > 5.0, "a loud output lifts the value");
+    }
+
+    #[test]
+    fn a_fade_glides_once_survives_other_edits_and_ends_when_the_value_is_set() {
+        use weavecraft_graph::Fade;
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 1.0)]);
+        d.extras.fades = vec![Fade { node: v, key: "value".into(), from: 0.0, seconds: 1.0, serial: 1 }];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let mid = r.param(v, "value").unwrap();
+        assert!(mid > 0.2 && mid < 0.8, "half way: {mid}");
+        d.title = "edited".into();
+        r.update(&d);
+        r.run_for(0.2);
+        let later = r.param(v, "value").unwrap();
+        assert!(later > mid && later < 1.0, "an edit elsewhere does not restart it: {later}");
+        r.run_for(0.5);
+        assert_eq!(r.param(v, "value"), Some(1.0));
+        r.update(&d);
+        r.run_for(0.01);
+        assert_eq!(r.param(v, "value"), Some(1.0), "a finished fade does not run again");
+        // the same values recalled again later are a new fade
+        d.extras.fades[0].serial = 2;
+        r.update(&d);
+        r.run_for(0.1);
+        assert!(r.param(v, "value").unwrap() < 0.5);
+        // set to something else, it jumps there
+        d.graph.set_param(v, "value", Some(0.3)).unwrap();
+        r.update(&d);
+        r.run_for(0.01);
+        assert_eq!(r.param(v, "value"), Some(0.3));
     }
 
     #[test]
