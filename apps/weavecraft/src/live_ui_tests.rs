@@ -276,3 +276,51 @@ fn a_clip_deck_hands_over_by_its_follow_action_and_an_ab_crossfader_moves_by_key
     press(&mut h, Key::Home);
     assert_eq!(param(&h, xf, "position"), 0.0, "Home puts it on A");
 }
+
+#[test]
+fn the_app_serves_its_document_to_a_web_remote_and_applies_what_it_sends() {
+    use std::io::{Read, Write};
+    let mut app = app_with(Pane::Remote);
+    (app.ui.remote.port, app.ui.remote.osc_port) = (0, 0);
+    app.apply(Command::SetChannel { name: "Energy".into(), value: 0.1, seconds: 0.0 });
+    let mut h = harness(app);
+    let serve = h.get_by_label("Serve remote control");
+    serve.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    let addr = h.state().ui.remote.host.as_ref().map(|s| s.http).expect("serving");
+    assert!(crate::remote_host::remote_url(h.state()).is_some_and(|u| u.ends_with("/remote")));
+    let ask = |raw: String| {
+        let mut c = std::net::TcpStream::connect(addr).unwrap();
+        c.write_all(raw.as_bytes()).unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        out
+    };
+    let page = ask("GET /remote HTTP/1.1\r\n\r\n".into());
+    assert!(page.contains("text/html") && page.contains("Energy"), "{page}");
+    let body = "path=%2Fchannel%2FEnergy&value=0.6";
+    let sent = ask(format!("POST /remote/set HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+    assert!(sent.starts_with("HTTP/1.1 303"), "{sent}");
+    let energy = |h: &Harness<'static, WeaveApp>| h.state().session.document().extras.channel("Energy").map(|c| c.value);
+    for _ in 0..200 {
+        h.run();
+        if energy(&h) == Some(0.6) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(energy(&h), Some(0.6), "the window applied what the remote sent");
+    h.state_mut().undo();
+    assert_eq!(energy(&h), Some(0.1), "as one undo step");
+    // the next page shows the window's document as it is now
+    for _ in 0..3 {
+        h.run();
+    }
+    assert!(ask("GET /channel/Energy HTTP/1.1\r\n\r\n".into()).contains("[0.1]"));
+    let serve = h.get_by_label("Serve remote control");
+    serve.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert!(h.state().ui.remote.host.is_none(), "Space again stops it");
+}

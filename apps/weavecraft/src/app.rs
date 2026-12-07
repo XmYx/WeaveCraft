@@ -364,6 +364,7 @@ impl WeaveApp {
 
     /// Brings the engine up to date with the document.
     fn sync(&mut self) {
+        self.ui.remote.dirty = true;
         self.runner.update(self.session.document());
         self.audio_sync();
         if self.selected.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
@@ -446,6 +447,7 @@ impl WeaveApp {
     fn advance(&mut self, ctx: &egui::Context) {
         self.check_audio();
         self.feed_cameras();
+        crate::remote_host::tick(self);
         if !self.playing {
             return;
         }

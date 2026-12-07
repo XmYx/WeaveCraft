@@ -62,6 +62,7 @@ suite and are checked there.
 | Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
 | Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
 | Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
+| Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |

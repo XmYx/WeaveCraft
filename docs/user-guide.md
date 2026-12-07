@@ -1402,6 +1402,21 @@ runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds"
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
 
+**Remote control from the app.** The **Remote** panel (Live lower tabs) serves the open document
+the same way from the window itself: tick **Serve remote control**. A browser on this machine opens
+the address the panel shows (`http://127.0.0.1:7700/remote`) to get the **web remote**: plain forms
+(no scripts) with a slider and **Set** for each Perform control, macro and channel (channels with
+a glide), and **Go**, **Back** and a button per cue. Control apps read the OSCQuery tree at `/` and
+send OSC to the OSC port; scripts post engine commands to `/command`. Each change is applied in the
+window as one undo step, as if made in a panel. With **Other devices** ticked (before starting) it
+takes requests from other machines on the network, and the panel shows the address a phone uses;
+**Announce** then makes it discoverable on the local network as an OSCQuery service (DNS-SD,
+`_oscjson._tcp`), so control apps list it without an address typed in. Ports are set in the panel.
+`weavecraft-cli serve` has the same web remote at `/remote` and takes `--lan` and `--announce`.
+Limits: the app serves the document's controls, not the agent tools (`/tool/…` and `/mcp` stay with
+`weavecraft-cli serve`); there is no password, so use **Other devices** only on a network you trust;
+the network switch turns all of it off.
+
 The **WebSocket** node (Data) talks to a WebSocket server over plain `ws://` (no `wss://`): it
 sends its text input and its number input as messages when they change, and gives the latest
 message it received, a number read from it (the first number in the text, or a JSON field such as

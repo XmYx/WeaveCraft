@@ -51,6 +51,7 @@ mod param_modes;
 mod parity_ui_tests;
 mod perform;
 mod radial;
+mod remote_host;
 mod shortcut_overlay;
 mod spectral;
 mod spectral_ui;
