@@ -99,7 +99,7 @@ pub fn path_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
 }
 
 /// Starts `what` in the Spectrogram and Modules panes, or stops it when it is playing.
-fn toggle(app: &mut WeaveApp, what: Sound) {
+pub(crate) fn toggle(app: &mut WeaveApp, what: Sound) {
     if app.spectral.playback.is(what) {
         app.spectral.playback.stop();
         app.status = tl!("Playback stopped").to_string();
@@ -522,7 +522,7 @@ fn advance_preview(app: &mut WeaveApp, ui: &Ui) {
     }
 }
 
-fn apply_module(app: &mut WeaveApp) {
+pub(crate) fn apply_module(app: &mut WeaveApp) {
     app.status = match app.spectral.apply() {
         Ok((n, secs)) if n > 0 => tlf!("{count} stretches shortened, {seconds} s removed", count = n, seconds = format!("{secs:.2}")),
         Ok(_) => tl!("Applied").to_string(),

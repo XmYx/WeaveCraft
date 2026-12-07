@@ -28,6 +28,8 @@ mod framework;
 #[cfg(test)]
 mod gaps_tests;
 mod graph_view;
+#[cfg(test)]
+mod keys_ui_tests;
 mod learn;
 mod live_panels;
 mod node_search;
@@ -40,6 +42,8 @@ mod panels;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
+mod radial;
+mod shortcut_overlay;
 mod spectral;
 mod spectral_ui;
 #[cfg(test)]

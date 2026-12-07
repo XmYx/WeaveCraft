@@ -106,7 +106,9 @@ suite and are checked there.
 | Add Wired Node | A node picked after letting go of a wire on empty canvas, added and wired as one undo step | Generic words |
 | Drag a node type in | Dragging a node type from a list onto the node editor, with a ghost preview | Generic words |
 | Node icons | The suite icon each node type wears in its header, the library and the searches | Generic |
-| Keyboard Shortcuts | The list of shortcuts | Generic |
+| Keyboard Shortcuts | The shortcut overlay: the keys of the current context, grouped and searchable (F1) | Generic |
+| Radial Menu | A ring of the current panel's tools around the pointer (Q, middle click) | Generic words |
+| Keys to Next Panel | Moves the panel shortcuts to another panel (F6) | Generic words |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
 | Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
 | Output Backdrop | The live output drawn behind the node graph | Generic words |
