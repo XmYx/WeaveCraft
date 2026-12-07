@@ -86,14 +86,22 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("channel", "First channel", 1.0, 1.0, 64.0),
     );
     v.push(
-        NodeDef::new("midi.synth", "Poly Synth", place(Family::Midi), "An eight-voice synthesizer played by MIDI notes.", synth)
-            .i("midi", K::Midi)
-            .o("out", K::Audio)
-            .c("wave", "Wave", 2, &["Sine", "Square", "Saw", "Triangle"])
-            .plog("attack", "Attack (s)", 0.005, 0.001, 5.0)
-            .plog("release", "Release (s)", 0.3, 0.005, 10.0)
-            .plog("tone", "Tone (Hz)", 3000.0, 50.0, 20_000.0)
-            .p("gain", "Gain", 0.3, 0.0, 1.0),
+        NodeDef::new(
+            "midi.synth",
+            "Poly Synth",
+            place(Family::Midi),
+            "A synthesizer of up to sixteen voices played by MIDI notes; each voice also comes out on its own channel.",
+            synth,
+        )
+        .i("midi", K::Midi)
+        .o("out", K::Audio)
+        .o("voices", K::Audio)
+        .c("wave", "Wave", 2, &["Sine", "Square", "Saw", "Triangle"])
+        .plog("attack", "Attack (s)", 0.005, 0.001, 5.0)
+        .plog("release", "Release (s)", 0.3, 0.005, 10.0)
+        .plog("tone", "Tone (Hz)", 3000.0, 50.0, 20_000.0)
+        .p("gain", "Gain", 0.3, 0.0, 1.0)
+        .p("voices", "Voices", 8.0, 1.0, VOICES as f64),
     );
 }
 
@@ -305,6 +313,16 @@ impl Processor for Out {
             2 => crate::Route::Pair(first),
             _ => crate::Route::All,
         };
+        // a multichannel wire plays channel n on device channel n, from the route's first
+        if let Some(m) = input(i, 0).multi() {
+            let Some(out) = crate::multi_out(std::slice::from_mut(&mut self.block), 0, m.channels, cx.frames) else { return };
+            for c in 0..m.channels {
+                for (d, s) in out.channel_mut(c).iter_mut().zip(m.channel(c)) {
+                    *d = finite(*s * vol).clamp(-1.0, 1.0);
+                }
+            }
+            return;
+        }
         let src = input(i, 0).audio();
         let Some(buf) = audio_out(std::slice::from_mut(&mut self.block), 0, cx.frames) else { return };
         if let Some(src) = src {
@@ -325,7 +343,8 @@ impl Processor for Out {
 
 // --- poly synth ---
 
-const VOICES: usize = 8;
+/// The most voices the Poly Synth plays at once.
+pub const VOICES: usize = 16;
 
 #[derive(Clone, Copy)]
 struct Voice {
@@ -349,12 +368,13 @@ fn synth(s: &Setup) -> Box<dyn Processor> {
 }
 
 impl Synth {
-    fn note(&mut self, key: u8, velocity: f32, on: bool) {
+    fn note(&mut self, key: u8, velocity: f32, on: bool, poly: usize) {
         self.clock += 1;
         if on {
-            // a free voice, else the oldest one
-            let free = self.voices.iter().position(|v| v.level < 1e-4 && v.target == 0.0);
-            let pick = free.unwrap_or_else(|| self.voices.iter().enumerate().min_by_key(|(_, v)| v.age).map_or(0, |(k, _)| k));
+            // a free voice, else the oldest one, among the first `poly`
+            let voices = self.voices.get(..poly.clamp(1, VOICES)).unwrap_or(&self.voices);
+            let free = voices.iter().position(|v| v.level < 1e-4 && v.target == 0.0);
+            let pick = free.unwrap_or_else(|| voices.iter().enumerate().min_by_key(|(_, v)| v.age).map_or(0, |(k, _)| k));
             if let Some(v) = self.voices.get_mut(pick) {
                 v.key = key;
                 v.target = 1.0;
@@ -371,8 +391,13 @@ impl Synth {
 
 impl Processor for Synth {
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let poly = crate::count(p.get(5).copied().unwrap_or(8.0).round(), VOICES).max(1);
         for n in input(i, 0).notes() {
-            self.note(n.key.min(127), if n.velocity.is_finite() { n.velocity } else { 0.0 }, n.on);
+            self.note(n.key.min(127), if n.velocity.is_finite() { n.velocity } else { 0.0 }, n.on, poly);
+        }
+        // voices past a lowered polyphony let go
+        for v in self.voices.iter_mut().skip(poly) {
+            v.target = 0.0;
         }
         let w = wave(pv(p, 0));
         let sr = cx.sample_rate;
@@ -380,18 +405,25 @@ impl Processor for Synth {
         let release = (1.0 / (pv(p, 2).max(1e-3) * sr)) as f32;
         let tone = (1.0 - (-std::f64::consts::TAU * pv(p, 3).min(sr * 0.45) / sr).exp()) as f32;
         let g = pv(p, 4) as f32;
-        let Some(buf) = audio_out(o, 0, cx.frames) else { return };
-        for v in self.voices.iter_mut() {
+        let (mix, rest) = o.split_at_mut(1.min(o.len()));
+        let Some(buf) = audio_out(mix, 0, cx.frames) else { return };
+        let mut each = crate::multi_out(rest, 0, poly, cx.frames);
+        for (k, v) in self.voices.iter_mut().enumerate() {
             if v.level < 1e-5 && v.target == 0.0 {
                 v.level = 0.0;
                 continue;
             }
             let step = (440.0 * 2f64.powf((f64::from(v.key) - 69.0) / 12.0) / sr) as f32;
-            for s in buf.iter_mut() {
+            let mut own = each.as_mut().map(|m| m.channel_mut(k));
+            for (f, s) in buf.iter_mut().enumerate() {
                 v.level = if v.target > v.level { (v.level + attack).min(1.0) } else { (v.level - release).max(0.0) };
                 let x = v.osc.next(w, step);
                 v.low += (x - v.low) * tone;
-                *s += v.low * v.level * v.velocity * g;
+                let y = finite(v.low * v.level * v.velocity * g);
+                *s += y;
+                if let Some(d) = own.as_mut().and_then(|c| c.get_mut(f)) {
+                    *d = y;
+                }
             }
         }
         for s in buf.iter_mut() {
@@ -468,6 +500,21 @@ mod tests {
         }
         let (c, g, other) = (tone_at(&x, 261.63), tone_at(&x, 392.0), tone_at(&x, 330.0));
         assert!(c > other * 10.0 && g > other * 10.0, "both notes sound at once: {c} {g} {other}");
+    }
+
+    #[test]
+    fn each_voice_comes_out_on_its_own_channel_and_polyphony_steals() {
+        let mut syn = synth(&setup());
+        let chord = Value::Midi(vec![Note { at: 0.0, key: 60, velocity: 1.0, on: true }, Note { at: 0.0, key: 67, velocity: 1.0, on: true }]);
+        let o = run(&mut *syn, &[0.0, 0.001, 0.05, 8000.0, 0.5, 4.0], &[&chord], 2);
+        let voices = &o[1];
+        assert_eq!(voices.channels(), 4, "one channel per voice");
+        let loud: Vec<bool> = (0..4).map(|c| voices.channel(c).unwrap().iter().any(|s| s.abs() > 0.01)).collect();
+        assert_eq!(loud, vec![true, true, false, false], "two notes, two voices");
+        // with one voice the second note takes the first's place
+        let mut mono = synth(&setup());
+        let o = run(&mut *mono, &[0.0, 0.001, 0.05, 8000.0, 0.5, 1.0], &[&chord], 2);
+        assert_eq!(o[1].channels(), 1);
     }
 
     #[test]

@@ -166,6 +166,25 @@ fn an_edit_is_swapped_in_without_stopping_the_clock() {
 }
 
 #[test]
+fn an_edit_swaps_in_prebuilt_and_hands_its_leftovers_back() {
+    let (doc, _) = tone();
+    let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
+    assert!(play_until(&mut side, 5.0, |b| b.iter().any(|s| s.abs() > 0.1)));
+    let mut edited = doc.clone();
+    add(&mut edited, "audio.noise", &[]);
+    assert!(clock.update(&edited));
+    let mut freed = 0;
+    let swapped = play_until(&mut side, 5.0, |_| {
+        freed += clock.collect_garbage();
+        clock.info().swaps >= 1 && freed >= 1
+    });
+    assert!(swapped, "the edit was swapped in and the old document came back to be freed");
+    // the oscillator kept running through the edit
+    assert!(play_until(&mut side, 5.0, |b| b.iter().any(|s| s.abs() > 0.1)));
+    assert!(clock.info().max_swap_us >= clock.info().last_swap_us);
+}
+
+#[test]
 fn dropping_the_clock_stops_its_thread() {
     let (doc, _) = tone();
     let (clock, _side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();

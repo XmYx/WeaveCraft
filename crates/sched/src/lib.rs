@@ -28,6 +28,7 @@ use weavecraft_nodes::value::MAX_EVENTS;
 use weavecraft_nodes::{Cx, Event, Image, NONE, Note, Processor, Setup, Value};
 
 mod links;
+pub mod tempo;
 pub mod variation;
 pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
@@ -265,6 +266,10 @@ pub struct Runner {
     /// Each controller's last value (0..1), for links: 128 numbers on any channel, then 128 on
     /// each of the 16 channels.
     midi_cc: Vec<Option<f64>>,
+    /// The tempo followed or set live, and MIDI clock in and out ([`tempo`]).
+    tempo: tempo::Tempo,
+    /// The document's own tempo (what a live tempo goes back to).
+    doc_bpm: f64,
 }
 
 impl std::fmt::Debug for Runner {
@@ -286,6 +291,59 @@ pub struct Rendered {
     pub warnings: Vec<String>,
     /// Events and notes dropped by full cross-clock queues.
     pub dropped: u64,
+}
+
+/// Processors built ahead of an edit, by node id ([`prebuild`], [`Runner::update_with`]).
+pub type Made = BTreeMap<NodeId, Box<dyn Processor>>;
+
+/// What an edit took out of a runner: the replaced and removed nodes (their processors and last
+/// values) and prebuilt processors it did not need. Dropping it frees them, so a real-time host
+/// hands it back to the editing thread instead of freeing on its clock.
+pub struct Retired {
+    slots: Vec<Slot>,
+    spare: Vec<Box<dyn Processor>>,
+}
+
+impl Retired {
+    /// How many nodes and spare processors it holds.
+    pub fn len(&self) -> usize {
+        self.slots.len() + self.spare.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl std::fmt::Debug for Retired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Retired").field("len", &self.len()).finish()
+    }
+}
+
+/// The seed a node's processor is built with in a runner seeded `seed`.
+fn node_seed(id: NodeId, seed: u64) -> u64 {
+    id.0.wrapping_add(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// Builds the processors an edit to `doc` adds to a runner whose nodes are `running` (from
+/// [`Runner::running`]) and whose seed is `seed`: every node that is new or changed its type.
+/// Building can be slow (tables, buffers, models), so a real-time host does it on the editing
+/// thread and hands the result to [`Runner::update_with`] on its clock.
+pub fn prebuild(doc: &Document, running: &BTreeMap<NodeId, String>, seed: u64) -> Made {
+    let t = doc.transport.sanitized();
+    let (sr, fr) = (f64::from(t.sample_rate), t.frame_rate);
+    let flat = doc.graph.flattened();
+    let mut made = Made::new();
+    for node in flat.nodes.values().copied() {
+        if running.get(&node.id).is_some_and(|k| *k == node.kind) {
+            continue;
+        }
+        if let Some(d) = weavecraft_nodes::def(&node.kind) {
+            made.insert(node.id, d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node_seed(node.id, seed) }));
+        }
+    }
+    made
 }
 
 impl Runner {
@@ -339,6 +397,8 @@ impl Runner {
             midi_dropped: 0,
             last_controller: None,
             midi_cc: vec![None; 17 * 128],
+            tempo: tempo::Tempo::default(),
+            doc_bpm: 120.0,
         };
         r.update(doc);
         r
@@ -348,7 +408,19 @@ impl Runner {
     /// oscillator keeps its phase, a feedback node its last frame), so a running graph can be
     /// edited without a jump.
     pub fn update(&mut self, doc: &Document) {
+        drop(self.update_with(doc, &mut Made::new()));
+    }
+
+    /// [`Runner::update`] with processors already built for the new nodes ([`prebuild`]), so a
+    /// real-time host builds them on the editing thread and only swaps the plan on its clock.
+    /// Returns what the edit retired (the replaced nodes and their last values, and prebuilt
+    /// processors it did not need), for the caller to free off the clock thread.
+    pub fn update_with(&mut self, doc: &Document, made: &mut Made) -> Retired {
         self.transport = doc.transport.sanitized();
+        self.doc_bpm = self.transport.bpm;
+        if let Some(bpm) = self.tempo.bpm {
+            self.transport.bpm = bpm;
+        }
         self.lazy = doc.extras.lazy;
         let old_cook: BTreeMap<NodeId, Cook> = self.slots.iter().map(|s| (s.id, s.cook)).collect();
         let mut old: BTreeMap<NodeId, Slot> = self.slots.drain(..).map(|s| (s.id, s)).collect();
@@ -367,7 +439,7 @@ impl Runner {
             let (mut proc, outputs, ticks, last_texts) = match (kept, def) {
                 (Some(s), Some(_)) => (s.proc, s.outputs, s.ticks, Some(s.texts)),
                 (_, Some(d)) => (
-                    Some(d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node.id.0.wrapping_add(self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)) })),
+                    Some(made.remove(&node.id).unwrap_or_else(|| d.make(&Setup { sample_rate: sr, frame_rate: fr, seed: node_seed(node.id, self.seed) }))),
                     vec![Value::None; d.outputs.len()],
                     0,
                     None,
@@ -441,6 +513,13 @@ impl Runner {
         for c in [Clock::Control, Clock::Physics, Clock::Render] {
             self.next.entry(c).or_insert(self.pos as f64);
         }
+        Retired { slots: old.into_values().collect(), spare: std::mem::take(made).into_values().collect() }
+    }
+
+    /// Each running node's id and type: what [`prebuild`] needs to know which nodes an edit
+    /// adds.
+    pub fn running(&self) -> BTreeMap<NodeId, String> {
+        self.slots.iter().filter(|s| s.proc.is_some()).map(|s| (s.id, s.kind.clone())).collect()
     }
 
     /// Puts the document's parameter fades on their slots. A fade that was already running keeps
@@ -880,6 +959,7 @@ impl Runner {
         if !matches!(self.midi_in, Value::Events(_)) {
             return;
         }
+        self.tempo.hear(msgs);
         for m in msgs {
             if let Some(Message::Controller { channel, number, value }) = m.message() {
                 self.last_controller = Some((channel, number, value));
@@ -990,7 +1070,97 @@ impl Runner {
             guard += 1;
         }
         self.next.insert(Clock::Render, at);
+        self.send_clock(start / sr, end / sr);
         self.pos += self.block as u64;
+        if std::mem::take(&mut self.tempo.start) {
+            self.set_beat(0.0);
+        }
+        if let Some(bpm) = self.tempo.block_end(end / sr) {
+            self.retime(Some(bpm));
+        }
+    }
+
+    /// Queues the MIDI clock ticks that fall in this block, while sending clock with a port open.
+    fn send_clock(&mut self, from: f64, to: f64) {
+        let bpm = self.transport.bpm;
+        let n = self.tempo.ticks_to_send(from * bpm / 60.0, to * bpm / 60.0);
+        if n == 0 || self.midi_out_open.control().is_none() {
+            return;
+        }
+        let Some(m) = tempo::clock_msg() else { return };
+        for _ in 0..n {
+            if self.midi_sent.len() < MAX_MIDI {
+                self.midi_sent.push(m);
+            } else {
+                self.midi_dropped += 1;
+            }
+        }
+    }
+
+    /// The tempo in force: a followed or live one, else the document's.
+    pub fn bpm(&self) -> f64 {
+        self.transport.bpm
+    }
+
+    /// The beat the nodes read now (`time × bpm / 60`).
+    pub fn beat(&self) -> f64 {
+        self.time() * self.transport.bpm / 60.0
+    }
+
+    /// Whether the tempo in force is a followed or live one rather than the document's.
+    pub fn tempo_is_live(&self) -> bool {
+        self.tempo.bpm.is_some()
+    }
+
+    pub fn tempo_settings(&self) -> tempo::TempoSettings {
+        self.tempo.settings
+    }
+
+    /// Chooses whether the runner follows MIDI clock in and sends MIDI clock out. Turning the
+    /// follower off goes back to the document's tempo.
+    pub fn set_tempo_settings(&mut self, settings: tempo::TempoSettings) {
+        if self.tempo.settings.follow_clock && !settings.follow_clock {
+            self.tempo.forget();
+            self.retime(None);
+        }
+        self.tempo.settings = settings;
+    }
+
+    /// Runs at `bpm` from now on (`None`: the document's tempo again), keeping the beat where it
+    /// is: the runner's time moves so that `time × bpm / 60` does not jump.
+    pub fn retime(&mut self, bpm: Option<f64>) {
+        let live = bpm.and_then(tempo::clean_bpm);
+        let new = live.unwrap_or(self.doc_bpm);
+        let beat = self.beat();
+        self.tempo.bpm = live;
+        if (new - self.transport.bpm).abs() > f64::EPSILON {
+            self.transport.bpm = new;
+            self.set_beat(beat);
+        }
+    }
+
+    /// Moves the runner's time so the beat reads `beat` (a shared beat timeline, a MIDI Start).
+    pub fn set_beat(&mut self, beat: f64) {
+        if !beat.is_finite() {
+            return;
+        }
+        let bpm = self.transport.bpm.max(tempo::MIN_BPM);
+        self.move_to((beat * 60.0 / bpm).max(0.0));
+    }
+
+    /// Moves the runner's time to `seconds` without running anything in between; the fixed-rate
+    /// clocks keep their place relative to the audio clock.
+    pub fn move_to(&mut self, seconds: f64) {
+        if !seconds.is_finite() {
+            return;
+        }
+        let sr = f64::from(self.transport.sample_rate);
+        let new = (seconds.clamp(0.0, 1.0e7) * sr).round() as u64;
+        let delta = new as f64 - self.pos as f64;
+        for v in self.next.values_mut() {
+            *v = (*v + delta).max(0.0);
+        }
+        self.pos = new;
     }
 
     /// Runs whole blocks until at least `seconds` more have passed (at most an hour per call).
@@ -1154,8 +1324,27 @@ impl Runner {
         self.bus.fill(0.0);
         for k in self.plans.get(&Clock::Audio).map(Vec::as_slice).unwrap_or(&[]) {
             let Some(p) = self.slots.get(*k).and_then(|s| s.proc.as_ref()) else { continue };
-            let Some(a) = p.tap().and_then(Value::audio) else { continue };
             let route = p.route();
+            // a multichannel output: channel n on device channel n, from the route's first
+            if let Some(m) = p.tap().and_then(Value::multi) {
+                let base = match route {
+                    weavecraft_nodes::Route::All => 0,
+                    weavecraft_nodes::Route::One(c) | weavecraft_nodes::Route::Pair(c) => usize::from(c),
+                };
+                for j in 0..m.channels {
+                    let c = base + j;
+                    if c >= ch {
+                        break;
+                    }
+                    for (f, s) in m.channel(j).iter().enumerate().take(self.block) {
+                        if let Some(d) = self.bus.get_mut(f * ch + c) {
+                            *d += if s.is_finite() { *s } else { 0.0 };
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(a) = p.tap().and_then(Value::audio) else { continue };
             for c in (0..ch).filter(|c| route.plays_on(*c, ch)) {
                 for (f, s) in a.iter().enumerate().take(self.block) {
                     if let Some(d) = self.bus.get_mut(f * ch + c) {
@@ -1173,9 +1362,13 @@ impl Runner {
         self.last_block.clear();
         self.last_block.resize(self.block, 0.0);
         for k in self.plans.get(&Clock::Audio).map(Vec::as_slice).unwrap_or(&[]) {
-            let Some(a) = self.slots.get(*k).and_then(|s| s.proc.as_ref()).and_then(|p| p.tap()).and_then(Value::audio) else { continue };
-            for (d, s) in self.last_block.iter_mut().zip(a) {
-                *d += s;
+            let Some(tap) = self.slots.get(*k).and_then(|s| s.proc.as_ref()).and_then(|p| p.tap()) else { continue };
+            // the mono mix hears every channel of a multichannel output
+            for c in 0..tap.channels() {
+                let Some(a) = tap.channel(c) else { continue };
+                for (d, s) in self.last_block.iter_mut().zip(a) {
+                    *d += s;
+                }
             }
         }
         for s in self.last_block.iter_mut() {
@@ -1877,6 +2070,75 @@ mod tests {
         r.set_param_live(v, "value", 1.0e9);
         r.step();
         assert!(r.output(v, 0).and_then(Value::control).unwrap() <= 1.0e6);
+    }
+
+    #[test]
+    fn a_prebuilt_edit_keeps_state_and_hands_back_what_it_replaced() {
+        let mut d = Document::new("t");
+        let lag = add(&mut d, "control.smooth", &[("time", 10.0)]);
+        let v = add(&mut d, "control.value", &[("value", 1.0)]);
+        wire(&mut d, v, 0, lag, 0);
+        let gone = add(&mut d, "audio.noise", &[]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let before = r.output(lag, 0).and_then(Value::control).unwrap();
+        d.graph.remove_node(gone).unwrap();
+        let osc = add(&mut d, "audio.osc", &[]);
+        let mut made = prebuild(&d, &r.running(), 0);
+        assert!(made.contains_key(&osc) && !made.contains_key(&lag), "only the new node is built ahead");
+        let retired = r.update_with(&d, &mut made);
+        assert!(made.is_empty(), "the runner took the prebuilt processor");
+        assert_eq!(retired.len(), 1, "the removed node comes back to be freed");
+        r.step();
+        let after = r.output(lag, 0).and_then(Value::control).unwrap();
+        assert!(after >= before && after - before < 0.01, "{before} {after}");
+        assert!(r.output(osc, 0).and_then(Value::audio).is_some_and(|a| a.iter().any(|s| *s != 0.0)));
+    }
+
+    #[test]
+    fn a_tempo_change_keeps_the_beat_where_it_was() {
+        let d = Document::new("t");
+        let mut r = Runner::new(&d, 128);
+        r.run_for(3.0);
+        let beat = r.beat();
+        r.retime(Some(150.0));
+        assert!((r.beat() - beat).abs() < 0.01, "{} {beat}", r.beat());
+        assert!((r.bpm() - 150.0).abs() < 1e-9 && r.tempo_is_live());
+        r.retime(None);
+        assert!((r.bpm() - d.transport.bpm).abs() < 1e-9 && !r.tempo_is_live());
+        r.set_beat(16.0);
+        assert!((r.beat() - 16.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn midi_clock_in_sets_the_tempo_and_clock_out_follows_it() {
+        let d = Document::new("t");
+        let mut r = Runner::new(&d, 480); // 10 ms blocks
+        r.set_midi_ports(true, true);
+        r.set_tempo_settings(tempo::TempoSettings { follow_clock: true, send_clock: true });
+        let clock = tempo::clock_msg().unwrap();
+        let mut sent = 0.0f64;
+        let mut out = Vec::new();
+        for b in 1..=150 {
+            let due = (f64::from(b) * 0.01 * 100.0 / 60.0 * 24.0).floor();
+            r.push_midi(&vec![clock; (due - sent) as usize]);
+            sent = due;
+            r.step();
+            out.clear();
+            r.take_midi_out(&mut out);
+        }
+        assert!((r.bpm() - 100.0).abs() < 2.0, "{}", r.bpm());
+        // one block at 100 bpm is 0.4 ticks; over 50 blocks the clock sent matches the tempo
+        let mut n = 0;
+        for _ in 0..50 {
+            r.step();
+            out.clear();
+            r.take_midi_out(&mut out);
+            n += out.iter().filter(|m| m.status() == 0xF8).count();
+        }
+        assert!((18..=22).contains(&n), "{n}");
+        r.set_tempo_settings(tempo::TempoSettings::default());
+        assert!(!r.tempo_is_live());
     }
 
     #[test]

@@ -45,6 +45,7 @@ pub mod mapping;
 pub mod matte;
 pub mod midi_io;
 pub mod movie;
+pub mod multi;
 mod net;
 mod noise;
 mod ops_audio;
@@ -91,7 +92,7 @@ mod voice;
 pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
-pub use value::{Attr, Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
+pub use value::{Attr, Event, Image, Multi, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
 
 /// What a processor knows about the tick it runs in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,6 +426,7 @@ pub fn registry() -> &'static [NodeDef] {
         let mut v = Vec::new();
         audio::defs(&mut v);
         ops_audio::defs(&mut v);
+        multi::defs(&mut v);
         control::defs(&mut v);
         ops_value::defs(&mut v);
         script::defs(&mut v);
@@ -524,6 +526,22 @@ pub(crate) fn audio_out(out: &mut [Value], i: usize, frames: usize) -> Option<&m
             v.clear();
             v.resize(frames, 0.0);
             Some(v.as_mut_slice())
+        }
+        _ => None,
+    }
+}
+
+/// Output `i` as a multichannel block of `channels` × `frames` silent samples, reusing its
+/// allocation.
+pub(crate) fn multi_out(out: &mut [Value], i: usize, channels: usize, frames: usize) -> Option<&mut Multi> {
+    let slot = out.get_mut(i)?;
+    if !matches!(slot, Value::Multi(_)) {
+        *slot = Value::Multi(Multi::default());
+    }
+    match slot {
+        Value::Multi(m) => {
+            m.reset(channels, frames);
+            Some(m)
         }
         _ => None,
     }

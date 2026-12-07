@@ -44,7 +44,7 @@ mod ring;
 mod watch;
 
 pub use camera::{CameraFeed, CameraInfo, CameraMode, PixelFormat, camera_modes, cameras, to_image};
-pub use clock::{AudioClock, ClockConfig, ClockThread, InputTap};
+pub use clock::{AudioClock, ClockConfig, ClockInfoSnapshot, ClockThread, InputTap};
 pub use device::{DeviceInfo, InputStream, OutputStream, StreamInfo, devices, open_input, open_output};
 pub use midi::{MIDI_QUEUE, MidiError, MidiFeed, MidiIn, MidiOut, MidiPort, MidiPorts, MidiRx, MidiStats, MidiTx, MidiWatch, midi_ports, midi_queue};
 pub use player::{Feed, PlayOptions, Player};
