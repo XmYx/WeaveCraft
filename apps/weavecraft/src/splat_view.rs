@@ -2199,6 +2199,8 @@ fn render_section(app: &mut WeaveApp, ui: &mut Ui) {
             },
             Err(e) => tlf!("Render stopped: {error}", error = e),
         };
+        // this frame still showed the progress bar: draw Start Render and Play Camera Path again now
+        ui.ctx().request_repaint();
     }
 }
 

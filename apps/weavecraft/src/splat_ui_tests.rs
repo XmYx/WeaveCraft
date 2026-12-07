@@ -327,6 +327,8 @@ fn wait_render(h: &mut Harness<'static, WeaveApp>) {
     for _ in 0..600 {
         h.step();
         if h.state().splat.render.job.is_none() {
+            // the finishing frame still showed the progress bar; settle so the buttons are back
+            h.run();
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
