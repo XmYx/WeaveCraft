@@ -112,6 +112,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.curves", "adjustment_curves"),
     ("texture.displace", "text_warp"),
     ("texture.feedback", "refresh"),
+    ("texture.fulldome", "circle"),
     ("texture.gradient", "gradient"),
     ("texture.key", "layer_mask"),
     ("texture.levels", "adjustment_levels"),

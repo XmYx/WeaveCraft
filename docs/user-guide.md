@@ -1122,10 +1122,11 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (30 nodes)
+### Texture (31 nodes)
 
 | Node | Does |
 |---|---|
+| Fulldome Master | Turns a 360° equirectangular picture into a square fisheye dome master (the front at the bottom), for a dome angle of 90° to 230°, tilted toward the front and turned; put it on an output for a dome projector, or render it for a dome player |
 | Video Stream Out | Streams its picture on the network as Motion JPEG over HTTP (`http://machine:port/`, or `/frame.jpg` for a still) for browsers, media players and media servers; the JPEG is made on its own thread only while someone watches, at most eight watchers (see [Network video](#network-video)) |
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |

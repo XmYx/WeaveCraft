@@ -232,6 +232,27 @@ fn pixel_map_out_is_found_by_keys_and_its_patch_shows_its_universes() {
 }
 
 #[test]
+fn fulldome_master_is_found_by_keys_and_makes_a_square_master() {
+    let mut h = harness();
+    let p = on_canvas(&h, [420.0, 260.0]);
+    h.hover_at(p);
+    h.run();
+    ready(&h);
+    press_tab(&mut h);
+    type_keys(&mut h, "fulldome");
+    h.key_press(Key::Enter);
+    h.run();
+    let dome = h.state().session.document().graph.nodes().find(|n| n.kind == "texture.fulldome").map(|n| n.id).expect("Enter adds Fulldome Master");
+    let grad = add(&mut h, "texture.gradient", [0.0, 0.0]);
+    let edge = weavecraft_graph::Edge { from: weavecraft_graph::Socket { node: grad, port: 0 }, to: weavecraft_graph::Socket { node: dome, port: 0 } };
+    h.state_mut().apply(Command::Connect { edge });
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    let out = h.state().runner.output(dome, 0).and_then(weavecraft_nodes::Value::texture).map(|t| (t.width, t.height));
+    assert!(out.is_some_and(|(w, h)| w == h && w > 0), "a square master: {out:?}");
+}
+
+#[test]
 fn video_stream_out_is_found_by_keys_and_is_off_until_given_an_address() {
     let mut h = harness();
     let p = on_canvas(&h, [420.0, 260.0]);
