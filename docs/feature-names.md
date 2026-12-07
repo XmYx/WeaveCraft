@@ -169,6 +169,7 @@ suite and are checked there.
 | Import cameras (`splat_cameras_import`) | Camera poses from a photogrammetry model | Generic words |
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 | Noise Channel, Noise Field | Noise as a wandering control value and as a 3D field of points (nodes) | Generic words |
+| Smooth random, Sample and hold, Pulse width, Length (note lengths, dotted, triplet) | LFO waves and settings | Generic synthesis and music terms |
 | Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |
 
 ## AI features

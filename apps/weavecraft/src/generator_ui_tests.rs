@@ -91,3 +91,29 @@ fn the_noise_generators_are_found_by_name_and_run_in_the_app() {
     }
     assert!(h.state().runner.output(field, 1).and_then(Value::control).is_some_and(|v| (0.0..=1.0).contains(&v)));
 }
+
+#[test]
+fn an_lfo_locks_to_the_beat_and_its_inspector_offers_the_note_lengths() {
+    let mut h = harness();
+    let lfo = add_by_search(&mut h, "lfo", "control.lfo", [300.0, 200.0]);
+    h.state_mut().selected = Some(lfo);
+    h.run();
+    assert!(h.query_all_by_label("Length").next().is_some(), "the Inspector shows the note length choice");
+    assert!(h.query_all_by_label("Pulse width").next().is_some());
+    set(&mut h, lfo, "wave", 2.0);
+    set(&mut h, lfo, "sync", 1.0);
+    set(&mut h, lfo, "division", 5.0);
+    // at the document's tempo a quarter note is one cycle: sampling every quarter note gives the
+    // same value, an eighth note later another
+    let bpm = h.state().session.document().transport.bpm;
+    let quarter = 60.0 / bpm;
+    run(&mut h, quarter * 0.25);
+    let at = |h: &Harness<'static, WeaveApp>| h.state().runner.output(lfo, 0).and_then(Value::control).unwrap_or(f64::NAN);
+    let a = at(&h);
+    run(&mut h, quarter);
+    let b = at(&h);
+    run(&mut h, quarter * 0.5);
+    let c = at(&h);
+    assert!((a - b).abs() < 0.1, "a quarter note later the saw is back where it was: {a} {b}");
+    assert!((a - c).abs() > 0.5, "an eighth note on it is elsewhere: {a} {c}");
+}

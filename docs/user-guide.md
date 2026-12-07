@@ -1088,7 +1088,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | Node | Does |
 |---|---|
 | Value | A constant you can set, map and automate |
-| LFO | A low-frequency oscillator: offset plus depth times the wave |
+| LFO | A low-frequency oscillator: offset plus depth times a sine, triangle, saw, square (with pulse width), random, smooth random or sample-and-hold wave; free in hertz or locked to the beat by a note length; a reset trigger restarts the cycle (see [LFOs](#lfos)) |
 | Noise Channel | A value that wanders smoothly along any [noise](#noise) kind, free in hertz or synced in cycles per beat; offset plus depth times the noise |
 | Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
 | Map Range | Maps a value from one range to another |
@@ -1172,6 +1172,21 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### LFOs
+
+The LFO's **Wave** is one of seven: Sine, Triangle, Saw, Square, Random (a new random value
+each cycle), Smooth random (glides from one random value to the next) and Sample and hold (reads
+its **in** input once a cycle and holds it; with nothing wired it holds a random value). The
+value is **Offset** plus **Depth** times the wave; **Range** 0 to 1 makes the wave unipolar.
+**Phase** shifts the wave within the cycle and **Pulse width** sets how long the square stays
+high.
+
+With **Tempo sync** on, **Length** locks one cycle to a note length at the document's tempo: 4, 2
+or 1 bars, 1/2 down to 1/32, dotted 1/4 and 1/8, and triplet 1/4 and 1/8 (a bar is four beats).
+The cycle counts beats from the start or the last trigger on the **reset** input, so the wave
+stays on the beat as the tempo changes. Length "Rate per beat" keeps the older behaviour: the
+Rate is then in cycles per beat.
 
 ### Noise
 
