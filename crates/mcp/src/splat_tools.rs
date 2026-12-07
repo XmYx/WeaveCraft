@@ -61,7 +61,7 @@ fn summary(s: &SplatState) -> Value {
 pub fn list() -> Vec<Value> {
     let shape = json!({
         "type": "object",
-        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
+        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, color {rgb, tolerance} (similar base colour), range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
     });
     let n = |d: &str| json!({"type": "number", "description": d});
     let obj = json!({"type": "integer", "description": "Object index (see splat_info)"});
@@ -70,7 +70,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_open",
             "Open splat scene",
-            "Open a PLY, compressed PLY or SPZ file as the working splat scene (unsaved edits are lost).",
+            "Open a PLY, compressed PLY, SPZ or glTF (.glb) file as the working splat scene (unsaved edits are lost).",
             object(json!({"path": string("The file")}), &["path"]),
             Effect::Replaces,
         ),
@@ -98,7 +98,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_apply",
             "Apply splat command",
-            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, add_camera, remove_camera. One undo step each (selecting is not).",
+            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, crop (keep only the selection), remove_floaters {spacing, faint, neighbours}, add_camera, add_cameras {cameras}, remove_camera. One undo step each (selecting is not).",
             object(json!({"command": {"type": "object", "description": "The command"}}), &["command"]),
             Effect::Edits,
         ),
@@ -114,7 +114,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_export",
             "Export splats",
-            "Write the drawn splats (visible objects, hidden splats left out), or only the selection, to a .ply, .compressed.ply or .spz file.",
+            "Write the drawn splats (visible objects, hidden splats left out), or only the selection, to a .ply, .compressed.ply, .spz or .glb file.",
             object(
                 json!({"path": string("Where to write; the extension picks the format"), "selection": {"type": "boolean", "description": "Only the selected splats"}}),
                 &["path"],
@@ -144,9 +144,9 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_web",
             "Export web viewer",
-            "Write a standalone HTML page that views the scene in a browser: orbit, turntable, a tour through the saved cameras, notes as labels, and three levels of detail that load one after the other.",
+            "Write a standalone HTML page that views the scene in a browser: orbit, turntable, a tour through the saved cameras, notes as labels, and three levels of detail that load one after the other. Form one_file (default) puts everything in the page; streamed writes the levels as files beside it, fetched coarse to fine from a web server; zip writes index.html and the level files into one .zip.",
             object(
-                json!({"path": string("Where to write (.html)"), "title": string("The page title"), "max_splats": n("Most splats in the page, default 1000000")}),
+                json!({"path": string("Where to write (.html, or .zip)"), "title": string("The page title"), "max_splats": n("Most splats in the page, default 1000000"), "form": string("one_file, streamed or zip")}),
                 &["path"],
             ),
             Effect::Files,
@@ -349,9 +349,22 @@ fn web(s: &mut SplatState, args: &Value) -> Value {
     if let Some(n) = args.get("max_splats").and_then(Value::as_u64) {
         o.max_splats = n as usize;
     }
-    match weavecraft_splat::web::export(&s.session.scene, &o, Path::new(path)) {
-        Ok(bytes) => ok(json!({"written": path, "bytes": bytes})),
-        Err(e) => err(e),
+    let scene = &s.session.scene;
+    let path = Path::new(path);
+    match args.get("form").and_then(Value::as_str).unwrap_or("one_file") {
+        "one_file" => match weavecraft_splat::web::export(scene, &o, path) {
+            Ok(bytes) => ok(json!({"written": path.display().to_string(), "bytes": bytes})),
+            Err(e) => err(e),
+        },
+        "streamed" => match weavecraft_splat::web::export_streamed(scene, &o, path) {
+            Ok(files) => ok(json!({"written": files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>()})),
+            Err(e) => err(e),
+        },
+        "zip" => match weavecraft_splat::web::export_zip(scene, &o, path) {
+            Ok(bytes) => ok(json!({"written": path.display().to_string(), "bytes": bytes})),
+            Err(e) => err(e),
+        },
+        _ => err("form is one_file, streamed or zip"),
     }
 }
 

@@ -18,8 +18,10 @@ use weavecraft_splat::{Command, Mode, OrbitView, Segment, Session, Shape, ViewSe
 
 use crate::app::WeaveApp;
 
-/// The longest side of the picture the viewer draws, in pixels.
+/// The longest side of the picture the viewer draws on the processor, in pixels.
 const MAX_PICTURE: f32 = 720.0;
+/// The longest side of the picture the viewer draws on the graphics card, in pixels.
+const MAX_GPU_PICTURE: f32 = 1920.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -44,6 +46,190 @@ impl Tool {
             Tool::Note => "Note Tool",
         }
     }
+}
+
+/// How the Select tool picks splats. A plain click always picks the splat under the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectKind {
+    /// Drag a box.
+    #[default]
+    Box,
+    /// Drag a free-hand outline.
+    Lasso,
+    /// Click corners; double-click or Close Polygon selects inside.
+    Polygon,
+    /// Paint over splats.
+    Brush,
+    /// Click a splat: everything within the radius of it.
+    Sphere,
+    /// Click a splat: everything of a similar colour.
+    Colour,
+}
+
+impl SelectKind {
+    pub const ALL: [SelectKind; 6] = [SelectKind::Box, SelectKind::Lasso, SelectKind::Polygon, SelectKind::Brush, SelectKind::Sphere, SelectKind::Colour];
+
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            SelectKind::Box => "Box Select",
+            SelectKind::Lasso => "Lasso Select",
+            SelectKind::Polygon => "Polygon Select",
+            SelectKind::Brush => "Brush Select",
+            SelectKind::Sphere => "Sphere Select",
+            SelectKind::Colour => "Colour Select",
+        }
+    }
+}
+
+/// How Export Web Viewer writes the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WebForm {
+    /// One HTML file with everything inside: works from disk.
+    #[default]
+    OneFile,
+    /// The page plus level-of-detail files beside it, fetched coarse to fine: for a web server.
+    Streamed,
+    /// One zip of the page and its level files.
+    Zip,
+}
+
+impl WebForm {
+    pub const ALL: [WebForm; 3] = [WebForm::OneFile, WebForm::Streamed, WebForm::Zip];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WebForm::OneFile => "One HTML file",
+            WebForm::Streamed => "Page and level files (web server)",
+            WebForm::Zip => "Zip of page and level files",
+        }
+    }
+}
+
+/// The transform handles drawn at the selection's centre with the Select tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gizmo {
+    #[default]
+    Off,
+    Move,
+    Turn,
+    Scale,
+}
+
+impl Gizmo {
+    pub const ALL: [Gizmo; 4] = [Gizmo::Off, Gizmo::Move, Gizmo::Turn, Gizmo::Scale];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Gizmo::Off => "No Handles",
+            Gizmo::Move => "Move Handles",
+            Gizmo::Turn => "Turn Handles",
+            Gizmo::Scale => "Scale Handles",
+        }
+    }
+}
+
+/// A handle drag in progress: the axis and the transform it would apply.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HandleDrag {
+    pub axis: usize,
+    pub translate: [f32; 3],
+    pub rotate_deg: [f32; 3],
+    pub scale: f32,
+}
+
+/// A 4D clip in the Splat View: the editor, where in it the viewer is, and the section's settings.
+pub struct ClipUi {
+    pub editor: weavecraft_splat::clip4d::Editor,
+    /// Source-clip time shown, in seconds.
+    pub time: f64,
+    pub playing: bool,
+    pub show: weavecraft_splat::clip4d::Show,
+    /// The id of each splat in the shown frame.
+    pub ids: Vec<weavecraft_splat4d::SplatId>,
+    /// Bumped by every edit, undo, redo and simplify, so the frame is rebuilt.
+    pub generation: u64,
+    shown: Option<(f64, weavecraft_splat::clip4d::Show, u64)>,
+    /// The time range edits apply to (seconds); the whole clip when both are 0.
+    pub range: [f64; 2],
+    pub move_by: [f32; 3],
+    pub speed: f64,
+    pub keep: f32,
+    pub section_seconds: f64,
+    /// Similarity of A and B over time.
+    pub similarity: Option<Vec<(f64, f64)>>,
+    pub save_path: String,
+}
+
+impl ClipUi {
+    fn new(editor: weavecraft_splat::clip4d::Editor, save_path: String) -> ClipUi {
+        ClipUi {
+            editor,
+            time: 0.0,
+            playing: false,
+            show: weavecraft_splat::clip4d::Show::A,
+            ids: Vec::new(),
+            generation: 0,
+            shown: None,
+            range: [0.0, 0.0],
+            move_by: [0.0; 3],
+            speed: 1.0,
+            keep: 0.5,
+            section_seconds: 2.0,
+            similarity: None,
+            save_path,
+        }
+    }
+}
+
+/// Where a render job is, shared with its thread.
+#[derive(Default)]
+pub struct RenderProgress {
+    pub done: usize,
+    pub total: usize,
+    pub stop: bool,
+    pub result: Option<Result<weavecraft_splat::render::Rendered, String>>,
+}
+
+/// The Render section: what to write and how, and the job running now.
+pub struct RenderUi {
+    pub output: weavecraft_splat::render::Output,
+    pub path_motion: bool,
+    pub turn_deg: f32,
+    pub width: u32,
+    pub height: u32,
+    pub frames: usize,
+    pub fps: u32,
+    pub aperture: f32,
+    pub focus: f32,
+    pub shutter_deg: f32,
+    pub samples: u32,
+    pub path: String,
+    pub job: Option<std::sync::Arc<std::sync::Mutex<RenderProgress>>>,
+}
+
+impl Default for RenderUi {
+    fn default() -> Self {
+        RenderUi {
+            output: weavecraft_splat::render::Output::Still,
+            path_motion: false,
+            turn_deg: 360.0,
+            width: 1280,
+            height: 720,
+            frames: 120,
+            fps: 30,
+            aperture: 0.0,
+            focus: 0.0,
+            shutter_deg: 0.0,
+            samples: 16,
+            path: "render.png".to_string(),
+            job: None,
+        }
+    }
+}
+
+fn lock_progress(m: &std::sync::Mutex<RenderProgress>) -> std::sync::MutexGuard<'_, RenderProgress> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// What the picture on the texture was drawn from.
@@ -80,6 +266,8 @@ pub struct SplatUi {
     pub geo: [f64; 3],
     pub collision_path: String,
     pub web_path: String,
+    /// The web viewer's form: one file, a page with level files, or a zip of both.
+    pub web_form: WebForm,
     pub cell: f32,
     pub agent_height: f32,
     /// The active object's new name, typed in the Objects section.
@@ -95,6 +283,40 @@ pub struct SplatUi {
     pub saturation: f32,
     pub hue_deg: f32,
     pub tint: [f32; 3],
+    pub select_kind: SelectKind,
+    /// The lasso or polygon outline so far, in screen points.
+    pub outline: Vec<Pos2>,
+    /// The brush radius in screen points.
+    pub brush: f32,
+    /// Sphere Select's radius, in scene units.
+    pub sphere_radius: f32,
+    /// Colour Select's tolerance (distance in RGB, 0..1).
+    pub tolerance: f32,
+    pub gizmo: Gizmo,
+    pub handle: Option<HandleDrag>,
+    /// Close Polygon was pressed: the viewer selects inside the outline on its next frame.
+    pub close_polygon: bool,
+    /// Remove Floaters: the neighbourhood size (scene units) and how many neighbours a splat needs.
+    pub floater_spacing: f32,
+    pub floater_neighbours: usize,
+    /// The Splat Data section: property, bins and the value range to select.
+    pub data_property: weavecraft_splat::data::Property,
+    pub data_bins: usize,
+    pub data_range: [f32; 2],
+    data_drag: Option<f32>,
+    /// The Render section's settings and its running job.
+    pub render: RenderUi,
+    /// Playing the camera path in the viewer: how far along it is (0..1).
+    pub path_play: Option<f32>,
+    /// The 4D clip open for editing, and the file or folder the section opens or builds from.
+    pub clip: Option<ClipUi>,
+    pub clip_path: String,
+    pub clip_fps: f64,
+    /// The graphics-card viewer, and how the last frame was drawn (`None`: on the processor).
+    pub gpu: weavecraft_splat::gpu::GpuView,
+    pub drawn: Option<weavecraft_splat::gpu::Drawn>,
+    /// The histogram bar the keyboard is on.
+    data_bin: usize,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -123,6 +345,7 @@ impl Default for SplatUi {
             geo: [0.0; 3],
             collision_path: "collision.wcvx".to_string(),
             web_path: "viewer.html".to_string(),
+            web_form: WebForm::OneFile,
             cell: 0.1,
             agent_height: 1.7,
             rename: String::new(),
@@ -133,6 +356,28 @@ impl Default for SplatUi {
             saturation: 1.0,
             hue_deg: 0.0,
             tint: [1.0; 3],
+            select_kind: SelectKind::Box,
+            outline: Vec::new(),
+            brush: 24.0,
+            sphere_radius: 0.5,
+            tolerance: 0.1,
+            gizmo: Gizmo::Off,
+            handle: None,
+            close_polygon: false,
+            floater_spacing: 0.2,
+            floater_neighbours: 3,
+            data_property: weavecraft_splat::data::Property::Opacity,
+            data_bins: 48,
+            data_range: [0.0, 0.0],
+            data_drag: None,
+            render: RenderUi::default(),
+            path_play: None,
+            clip: None,
+            clip_path: String::new(),
+            clip_fps: 24.0,
+            gpu: weavecraft_splat::gpu::GpuView::default(),
+            drawn: None,
+            data_bin: 0,
             texture: None,
             shown: None,
             marquee: None,
@@ -167,14 +412,14 @@ impl SplatUi {
         self.revision += 1;
     }
 
-    /// Opens a PLY, compressed PLY or SPZ file.
+    /// Opens a PLY, compressed PLY, SPZ or glTF (.glb) file.
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
         self.set_scene(scene);
         Ok(())
     }
 
-    /// Adds the splats of another PLY, compressed PLY or SPZ file as a new object (one undo step,
+    /// Adds the splats of another PLY, compressed PLY, SPZ or glTF (.glb) file as a new object (one undo step,
     /// "Add Object"), so two scenes can be lined up and merged. Returns the new object.
     pub fn add_file(&mut self, path: &Path) -> Result<usize, String> {
         let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
@@ -261,6 +506,11 @@ pub(crate) fn select_all_objects(app: &mut WeaveApp, shape: Shape) {
 
 /// The splats whose centres fall inside `r` (picture pixels), per object.
 fn inside(app: &WeaveApp, r: Rect, w: u32, h: u32) -> Vec<Vec<usize>> {
+    inside_where(app, w, h, |p| r.contains(p))
+}
+
+/// The drawn splats whose centres, projected to picture pixels, pass `keep`, per object.
+fn inside_where(app: &WeaveApp, w: u32, h: u32, keep: impl Fn(Pos2) -> bool) -> Vec<Vec<usize>> {
     let mut view = app.splat.view.sanitized();
     view.fov_deg = app.splat.settings.fov_deg;
     app.splat
@@ -272,9 +522,7 @@ fn inside(app: &WeaveApp, r: Rect, w: u32, h: u32) -> Vec<Vec<usize>> {
             if !o.visible {
                 return Vec::new();
             }
-            o.shown()
-                .filter(|i| o.live(*i) && o.cloud.pos.get(*i).and_then(|p| view.project(w, h, *p)).is_some_and(|([x, y], _)| r.contains(pos2(x, y))))
-                .collect()
+            o.shown().filter(|i| o.live(*i) && o.cloud.pos.get(*i).and_then(|p| view.project(w, h, *p)).is_some_and(|([x, y], _)| keep(pos2(x, y)))).collect()
         })
         .collect()
 }
@@ -289,6 +537,14 @@ fn mode_of(m: egui::Modifiers) -> Mode {
     }
 }
 
+/// Picture pixels per screen point for a viewport of `rect`: the graphics card draws a larger
+/// picture than the processor.
+pub(crate) fn picture_scale(app: &WeaveApp, rect: Rect) -> f32 {
+    let on_gpu = app.splat.settings.use_gpu && app.splat.gpu.failure().is_none();
+    let most = if on_gpu { MAX_GPU_PICTURE } else { MAX_PICTURE };
+    (most / rect.width().max(rect.height()).max(1.0)).min(1.0)
+}
+
 /// The viewer: the toolbar over the picture, or the empty state.
 pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
@@ -301,21 +557,86 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
         };
     }
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| toolbar(app, ui));
+    // an opened clip fills the empty scene with its first frame
+    advance_clip(app, ui);
     if !app.splat.has_scene() {
         empty_state(app, ui);
         return;
+    }
+    if let Some(t) = app.splat.path_play {
+        let d = app.splat.session.scene.bounds().map_or(1.0, |(lo, hi)| 0.25 * weavecraft_splat::math::len(weavecraft_splat::math::sub(hi, lo)));
+        match weavecraft_splat::render::path_view(&app.splat.session.scene.cameras, t, d) {
+            Some(v) if t <= 1.0 => {
+                app.splat.view = v;
+                app.splat.settings.fov_deg = v.fov_deg;
+                // the whole path in the render's length (frames at its rate)
+                let secs = (app.splat.render.frames as f32 / app.splat.render.fps.max(1) as f32).max(0.5);
+                let dt = ui.input(|i| i.stable_dt).min(0.1);
+                app.splat.path_play = Some(t + dt / secs);
+                ui.ctx().request_repaint();
+            }
+            _ => app.splat.path_play = None,
+        }
     }
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Splat viewport")));
     ui.painter().rect_filled(rect, 0.0, Color32::from_gray((app.splat.settings.background * 255.0) as u8));
-    let k = (MAX_PICTURE / rect.width().max(rect.height()).max(1.0)).min(1.0);
+    let k = picture_scale(app, rect);
     let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
     input(app, ui, &resp, rect, k, w, h);
+    let moving = resp.dragged() || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
+    if std::mem::take(&mut app.splat.close_polygon) {
+        close_outline(app, rect, k, w, h, Mode::Replace);
+    }
     viewport_menu(app, ui, &resp);
-    draw(app, ui, rect, k, w, h);
-    let text = tlf!("{count} splats · {selected} selected", count = app.splat.session.scene.splat_count(), selected = selected(app));
+    draw(app, ui, rect, k, w, h, moving);
+    let device = match (&app.splat.drawn, app.splat.settings.use_gpu) {
+        (Some(d), _) => {
+            let mode = if d.mode == weavecraft_splat_gpu::Mode::Stochastic { tl!("stochastic") } else { tl!("sorted") };
+            if d.streamed {
+                tlf!("graphics card, {mode}, streaming {count} splats", mode = mode, count = d.splats)
+            } else {
+                tlf!("graphics card, {mode}", mode = mode)
+            }
+        }
+        (None, true) => tlf!("processor ({reason})", reason = app.splat.gpu.failure().unwrap_or(tl!("no graphics card"))),
+        (None, false) => tl!("processor").to_string(),
+    };
+    let text =
+        tlf!("{count} splats · {selected} selected · {device}", count = app.splat.session.scene.splat_count(), selected = selected(app), device = device);
     ui.painter().text(rect.left_bottom() + vec2(10.0, -8.0), egui::Align2::LEFT_BOTTOM, text, egui::TextStyle::Small.resolve(ui.style()), pal.weak);
+}
+
+/// Plays the 4D clip and puts the frame at its time in the viewer, keeping the selected splats
+/// selected (by id, so they stay selected as the clip moves).
+pub(crate) fn advance_clip(app: &mut WeaveApp, ui: &Ui) {
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let Some(c) = app.splat.clip.as_mut() else { return };
+    if c.playing {
+        let len = c.editor.duration().max(1.0e-3);
+        c.time = (c.time + f64::from(dt)) % len;
+        ui.ctx().request_repaint();
+    }
+    let want = (c.time, c.show, c.generation);
+    if c.shown == Some(want) {
+        return;
+    }
+    let keep: std::collections::BTreeSet<weavecraft_splat4d::SplatId> =
+        app.splat.session.scene.objects.first().map(|o| o.selected().into_iter().filter_map(|i| c.ids.get(i).copied()).collect()).unwrap_or_default();
+    let (scene, ids) = c.editor.frame(c.show, c.time);
+    c.ids = ids;
+    c.shown = Some(want);
+    let list: Vec<usize> = c.ids.iter().enumerate().filter(|(_, id)| keep.contains(id)).map(|(i, _)| i).collect();
+    let first = app.splat.session.scene.splat_count() == 0;
+    app.splat.session.replace(scene);
+    if first {
+        app.splat.frame();
+    }
+    app.splat.revision += 1;
+    if !list.is_empty() {
+        let _ = app.splat.session.apply(&Command::Select { object: 0, shape: Shape::Indices { list }, mode: Mode::Replace });
+    }
 }
 
 /// The viewport's context menu (a right click that does not drag, or the Menu key): the tools,
@@ -374,6 +695,46 @@ fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
         // stays open while settings are changed; a click outside closes it
         let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         egui::menu::MenuButton::new(tl!("Display")).config(config).ui(ui, |ui| display_menu(app, ui));
+        if app.splat.tool == Tool::Select {
+            ui.separator();
+            select_controls(app, ui);
+        }
+    });
+}
+
+/// The Select tool's kind, its size or tolerance, and the transform handles.
+fn select_controls(app: &mut WeaveApp, ui: &mut Ui) {
+    let s = &mut app.splat;
+    let before = s.select_kind;
+    egui::ComboBox::from_label(tl!("Selection kind")).selected_text(tl!(s.select_kind.label())).show_ui(ui, |ui| {
+        for k in SelectKind::ALL {
+            ui.selectable_value(&mut s.select_kind, k, tl!(k.label()));
+        }
+    });
+    if s.select_kind != before {
+        s.outline.clear();
+    }
+    let labelled = |ui: &mut Ui, label: &str, w: egui::DragValue<'_>| {
+        let l = ui.label(label).id;
+        ui.add(w).labelled_by(l);
+    };
+    match s.select_kind {
+        SelectKind::Brush => labelled(ui, tl!("Brush size"), egui::DragValue::new(&mut s.brush).range(2.0..=300.0)),
+        SelectKind::Sphere => labelled(ui, tl!("Radius"), egui::DragValue::new(&mut s.sphere_radius).range(0.001..=1.0e4).speed(0.01)),
+        SelectKind::Colour => labelled(ui, tl!("Tolerance"), egui::DragValue::new(&mut s.tolerance).range(0.0..=1.0).speed(0.005)),
+        SelectKind::Polygon => {
+            s.close_polygon |= ui
+                .add_enabled(s.outline.len() >= 3, egui::Button::new(tl!("Close Polygon")))
+                .on_hover_text(tl!("Select inside the corners clicked so far (or double-click)"))
+                .clicked();
+        }
+        _ => {}
+    }
+    let s = &mut app.splat;
+    egui::ComboBox::from_label(tl!("Handles")).selected_text(tl!(s.gizmo.label())).show_ui(ui, |ui| {
+        for g in Gizmo::ALL {
+            ui.selectable_value(&mut s.gizmo, g, tl!(g.label()));
+        }
     });
 }
 
@@ -409,6 +770,24 @@ fn display_menu(app: &mut WeaveApp, ui: &mut Ui) {
     changed |= ui.checkbox(&mut s.show_bounds, tl!("Bounding box")).changed();
     changed |= ui.checkbox(&mut s.show_cameras, tl!("Camera poses")).changed();
     changed |= ui.checkbox(&mut s.show_selection, tl!("Tint selection")).changed();
+    ui.separator();
+    changed |= ui.checkbox(&mut s.use_gpu, tl!("Draw on the graphics card")).changed();
+    ui.add_enabled_ui(s.use_gpu, |ui| {
+        egui::ComboBox::from_label(tl!("Transparency")).selected_text(tl!(s.transparency.label())).show_ui(ui, |ui| {
+            for t in weavecraft_splat::Transparency::ALL {
+                changed |= ui.selectable_value(&mut s.transparency, t, tl!(t.label())).changed();
+            }
+        });
+        changed |= ui.checkbox(&mut s.antialias, tl!("Anti-aliased splats")).changed();
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Graphics card budget (splats)")).id;
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.gpu_budget).range(100_000..=weavecraft_splat::view::MAX_GPU_SPLATS).speed(10_000.0))
+                .labelled_by(l)
+                .on_hover_text(tl!("Larger scenes stream: cells near the view in full, far ones coarser"))
+                .changed();
+        });
+    });
     if changed {
         app.splat.settings = s;
     }
@@ -418,7 +797,7 @@ fn empty_state(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
         ui.label(egui::RichText::new(tl!("Open a splat scene to look around it.")).strong().color(pal.text));
-        ui.label(egui::RichText::new(tl!("Drop a .ply, .compressed.ply or .spz file on the window, or type its path.")).color(pal.weak));
+        ui.label(egui::RichText::new(tl!("Drop a .ply, .compressed.ply, .spz or .glb file on the window, or type its path.")).color(pal.weak));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let label = ui.label(tl!("File path")).id;
@@ -449,37 +828,96 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
     }
     let pan = resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle);
     let primary = resp.dragged_by(egui::PointerButton::Primary);
+    let selecting = app.splat.tool == Tool::Select && !mods.alt;
+    let kind = app.splat.select_kind;
+    // a drag starts where the button went down, not where the pointer was when it counted as a drag
+    let origin = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos());
     if pan {
         let d = resp.drag_delta() * k;
         app.splat.view.pan(d.x, d.y, h);
-    } else if primary && (app.splat.tool != Tool::Select || mods.alt) {
+    } else if primary && resp.drag_started() && selecting && start_handle(app, rect, k, w, h, origin) {
+        // a handle took the drag
+    } else if primary && app.splat.handle.is_some() {
+        drag_handle(app, rect, k, w, h, resp.drag_delta());
+    } else if primary && !selecting {
         orbit_by(&mut app.splat.view, resp.drag_delta());
     } else if primary && resp.drag_started() {
-        app.splat.marquee = resp.interact_pointer_pos();
+        match kind {
+            SelectKind::Lasso => app.splat.outline = origin.into_iter().chain(resp.interact_pointer_pos()).collect(),
+            SelectKind::Brush => {
+                if mode_of(mods) == Mode::Replace {
+                    select_all_objects(app, Shape::None);
+                }
+            }
+            SelectKind::Polygon | SelectKind::Sphere | SelectKind::Colour => {}
+            SelectKind::Box => app.splat.marquee = origin,
+        }
+    } else if primary && let Some(p) = resp.interact_pointer_pos() {
+        match kind {
+            SelectKind::Lasso => {
+                if app.splat.outline.last().is_none_or(|q| q.distance(p) > 3.0) && app.splat.outline.len() < 2000 {
+                    app.splat.outline.push(p);
+                }
+            }
+            SelectKind::Brush => {
+                let (c, r) = (to_px(p), app.splat.brush * k);
+                let lists = inside_where(app, w, h, |q| q.distance(c) <= r);
+                let mode = if mods.command { Mode::Remove } else { Mode::Add };
+                select_lists(app, lists, mode);
+            }
+            _ => {}
+        }
     }
-    if resp.drag_stopped()
-        && let (Some(start), Some(end)) = (app.splat.marquee.take(), resp.interact_pointer_pos())
-    {
-        let lists = inside(app, Rect::from_two_pos(to_px(start), to_px(end)), w, h);
-        select_lists(app, lists, mode_of(mods));
+    if resp.drag_stopped() {
+        if let Some(d) = app.splat.handle.take() {
+            apply_handle(app, d);
+        } else if let (Some(start), Some(end)) = (app.splat.marquee.take(), resp.interact_pointer_pos()) {
+            let lists = inside(app, Rect::from_two_pos(to_px(start), to_px(end)), w, h);
+            select_lists(app, lists, mode_of(mods));
+        } else if kind == SelectKind::Lasso && app.splat.outline.len() >= 3 {
+            close_outline(app, rect, k, w, h, mode_of(mods));
+        }
     }
     if resp.double_clicked() {
-        app.splat.frame();
+        if selecting && kind == SelectKind::Polygon && app.splat.outline.len() >= 3 {
+            close_outline(app, rect, k, w, h, mode_of(mods));
+        } else {
+            app.splat.frame();
+        }
     } else if resp.clicked_by(egui::PointerButton::Primary)
-        && app.splat.tool == Tool::Select
+        && selecting
         && let Some(p) = resp.interact_pointer_pos()
     {
         let mut view = app.splat.view.sanitized();
         view.fov_deg = app.splat.settings.fov_deg;
         let px = to_px(p);
         let hit = weavecraft_splat::pick(&app.splat.session.scene, &app.splat.settings, &view, w, h, [px.x, px.y]);
-        let mut lists = vec![Vec::new(); app.splat.session.scene.objects.len()];
-        if let Some(hit) = hit
-            && let Some(l) = lists.get_mut(hit.object)
-        {
-            l.push(hit.index);
+        match (kind, hit) {
+            (SelectKind::Polygon, _) => {
+                if app.splat.outline.len() < 200 {
+                    app.splat.outline.push(p);
+                }
+            }
+            (SelectKind::Sphere, Some(hit)) => {
+                let radius = app.splat.sphere_radius;
+                pick_shape(app, Shape::Sphere { center: hit.pos, radius }, mode_of(mods));
+            }
+            (SelectKind::Colour, Some(hit)) => {
+                let rgb = app.splat.session.scene.objects.get(hit.object).map_or([0.5; 3], |o| o.cloud.base_color(hit.index));
+                let tolerance = app.splat.tolerance;
+                pick_shape(app, Shape::Color { rgb, tolerance }, mode_of(mods));
+            }
+            (SelectKind::Sphere | SelectKind::Colour, None) => app.status = tl!("Nothing there to pick: click on a splat").to_string(),
+            _ => {
+                let mut lists = vec![Vec::new(); app.splat.session.scene.objects.len()];
+                if let Some(hit) = hit
+                    && let Some(l) = lists.get_mut(hit.object)
+                {
+                    l.push(hit.index);
+                }
+                select_lists(app, lists, mode_of(mods));
+            }
         }
-        select_lists(app, lists, mode_of(mods));
     }
     if resp.clicked_by(egui::PointerButton::Primary)
         && matches!(app.splat.tool, Tool::Measure | Tool::Note)
@@ -505,6 +943,99 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
             app.status = tl!("Nothing there to pick: click on a splat").to_string();
         }
     }
+}
+
+/// Selects `shape` in every visible object.
+fn pick_shape(app: &mut WeaveApp, shape: Shape, mode: Mode) {
+    for object in 0..app.splat.session.scene.objects.len() {
+        if app.splat.session.scene.objects.get(object).is_some_and(|o| o.visible) {
+            run(app, Command::Select { object, shape: shape.clone(), mode });
+        } else if mode == Mode::Replace {
+            run(app, Command::Select { object, shape: Shape::None, mode });
+        }
+    }
+}
+
+/// Selects the splats inside the lasso or polygon outline and starts a new one.
+pub(crate) fn close_outline(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, mode: Mode) {
+    let poly: Vec<[f32; 2]> = std::mem::take(&mut app.splat.outline).iter().map(|p| [(p.x - rect.left()) * k, (p.y - rect.top()) * k]).collect();
+    if poly.len() < 3 {
+        return;
+    }
+    let lists = inside_where(app, w, h, |q| weavecraft_splat::view::in_polygon([q.x, q.y], &poly));
+    select_lists(app, lists, mode);
+}
+
+/// The handles' centre and the screen ends of the X, Y and Z handles, when there is a selection.
+pub(crate) fn handles(app: &WeaveApp, rect: Rect, k: f32, w: u32, h: u32) -> Option<(Pos2, [Pos2; 3], f32)> {
+    if app.splat.gizmo == Gizmo::Off || app.splat.tool != Tool::Select {
+        return None;
+    }
+    let c = weavecraft_splat::selection_centre(&app.splat.session.scene)?;
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    let len = view.distance * 0.15;
+    let to_screen = |p: [f32; 3]| view.project(w, h, p).map(|([x, y], _)| pos2(rect.left() + x / k, rect.top() + y / k));
+    let centre = to_screen(c)?;
+    let ends = [0, 1, 2].map(|a| {
+        let mut p = c;
+        p[a] += len;
+        to_screen(p).unwrap_or(centre)
+    });
+    Some((centre, ends, len))
+}
+
+/// Starts a handle drag when `at` is on one of the handles.
+fn start_handle(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, at: Option<Pos2>) -> bool {
+    let (Some(at), Some((centre, ends, _))) = (at, handles(app, rect, k, w, h)) else { return false };
+    let near = |a: Pos2, b: Pos2| {
+        let ab = b - a;
+        let t = ((at - a).dot(ab) / ab.length_sq().max(1.0)).clamp(0.0, 1.0);
+        (a + ab * t).distance(at)
+    };
+    let best = (0..3).map(|a| (a, near(centre, ends[a]))).min_by(|x, y| x.1.total_cmp(&y.1));
+    match best {
+        Some((axis, d)) if d <= 8.0 => {
+            app.splat.handle = Some(HandleDrag { axis, scale: 1.0, ..HandleDrag::default() });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Grows the pending handle transform by a drag of `d` points.
+fn drag_handle(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, d: egui::Vec2) {
+    let Some((centre, ends, len)) = handles(app, rect, k, w, h) else { return };
+    let Some(mut drag) = app.splat.handle else { return };
+    let axis = drag.axis.min(2);
+    let dir = ends[axis] - centre;
+    let px_len = dir.length().max(1.0);
+    let along = d.dot(dir / px_len);
+    match app.splat.gizmo {
+        Gizmo::Move => drag.translate[axis] += along / px_len * len,
+        Gizmo::Turn => drag.rotate_deg[axis] += d.x * 0.5,
+        Gizmo::Scale => drag.scale = (drag.scale * (along * 0.01).exp()).clamp(1.0e-3, 1.0e3),
+        Gizmo::Off => {}
+    }
+    app.splat.handle = Some(drag);
+    app.status = handle_text(app.splat.gizmo, &drag);
+}
+
+fn handle_text(g: Gizmo, d: &HandleDrag) -> String {
+    let axis = ["X", "Y", "Z"].get(d.axis).copied().unwrap_or("X");
+    match g {
+        Gizmo::Turn => tlf!("Turn {axis} by {deg}°", axis = axis, deg = format!("{:.1}", d.rotate_deg.get(d.axis).copied().unwrap_or(0.0))),
+        Gizmo::Scale => tlf!("Scale by {factor}", factor = format!("{:.3}", d.scale)),
+        _ => tlf!("Move {axis} by {amount}", axis = axis, amount = format!("{:.3}", d.translate.get(d.axis).copied().unwrap_or(0.0))),
+    }
+}
+
+/// Applies a finished handle drag: one Transform step per object with a selection.
+fn apply_handle(app: &mut WeaveApp, d: HandleDrag) {
+    if d.translate == [0.0; 3] && d.rotate_deg == [0.0; 3] && (d.scale - 1.0).abs() < 1.0e-6 {
+        return;
+    }
+    each_selected(app, |object| Command::Transform { object, translate: d.translate, rotate_deg: d.rotate_deg, scale: d.scale });
 }
 
 /// The measurement so far, as a sentence for the status bar.
@@ -559,14 +1090,27 @@ pub(crate) fn delete_selected(app: &mut WeaveApp) {
 }
 
 /// Draws the picture and the overlays.
-fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
+fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32, moving: bool) {
     let pal = app.theme.palette(app.light);
     let accent = [pal.accent.r(), pal.accent.g(), pal.accent.b()];
     let mut view = app.splat.view.sanitized();
     view.fov_deg = app.splat.settings.fov_deg;
     let now = Shown { revision: app.splat.revision, view, settings: app.splat.settings.clone(), size: [w, h], accent };
     if app.splat.shown.as_ref() != Some(&now) || app.splat.texture.is_none() {
-        let img = weavecraft_splat::render(&app.splat.session.scene, &app.splat.settings, &view, w, h, rgb(pal.accent));
+        let at = weavecraft_splat::gpu::Moment { revision: app.splat.revision, moving, highlight: rgb(pal.accent) };
+        let gpu = if app.splat.settings.use_gpu { app.splat.gpu.draw(&app.splat.session.scene, &app.splat.settings, &view, [w, h], at).ok() } else { None };
+        app.splat.drawn = gpu.as_ref().map(|(_, d)| *d);
+        let diff = match &app.splat.clip {
+            Some(c) if c.show == weavecraft_splat::clip4d::Show::Difference => c.editor.compare(c.time, &view, w, h).map(|(img, _)| img),
+            _ => None,
+        };
+        if diff.is_some() {
+            app.splat.drawn = None;
+        }
+        let img = match diff.or_else(|| gpu.map(|(img, _)| img)) {
+            Some(img) => img,
+            None => weavecraft_splat::render(&app.splat.session.scene, &app.splat.settings, &view, w, h, rgb(pal.accent)),
+        };
         let color = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_rgba8());
         match app.splat.texture.as_mut() {
             Some(t) => t.set(color, egui::TextureOptions::LINEAR),
@@ -632,6 +1176,37 @@ fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
     for p in m.iter().filter_map(|p| to_screen(*p)) {
         painter.circle_filled(p, 4.0, pal.accent);
     }
+    if app.splat.outline.len() >= 2 {
+        let mut pts = app.splat.outline.clone();
+        if let Some(now) = ui.input(|i| i.pointer.hover_pos()).filter(|_| app.splat.select_kind == SelectKind::Polygon) {
+            pts.push(now);
+        }
+        painter.add(egui::Shape::line(pts, Stroke::new(1.5, pal.accent)));
+    }
+    for p in &app.splat.outline {
+        painter.circle_filled(*p, 3.0, pal.accent);
+    }
+    if app.splat.tool == Tool::Select
+        && app.splat.select_kind == SelectKind::Brush
+        && let Some(now) = ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p))
+    {
+        painter.circle_stroke(now, app.splat.brush, Stroke::new(1.0, pal.accent));
+    }
+    if let Some((centre, ends, _)) = handles(app, rect, k, w, h) {
+        let colours = [pal.bad, pal.warn, pal.accent];
+        let active = app.splat.handle.map(|d| d.axis);
+        for (a, (end, name)) in ends.iter().zip(["X", "Y", "Z"]).enumerate() {
+            let width = if active == Some(a) { 4.0 } else { 2.5 };
+            painter.line_segment([centre, *end], Stroke::new(width, colours[a]));
+            match app.splat.gizmo {
+                Gizmo::Scale => painter.rect_filled(Rect::from_center_size(*end, vec2(9.0, 9.0)), 0.0, colours[a]),
+                Gizmo::Turn => painter.circle_stroke(*end, 6.0, Stroke::new(2.0, colours[a])),
+                _ => painter.circle_filled(*end, 5.0, colours[a]),
+            };
+            painter.text(*end + vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, name, font.clone(), pal.text);
+        }
+        painter.circle_filled(centre, 3.0, pal.text);
+    }
     if let (Some(start), Some(now)) = (app.splat.marquee, ui.input(|i| i.pointer.hover_pos())) {
         let r = Rect::from_two_pos(start, now);
         painter.rect_filled(r, 0.0, pal.accent.gamma_multiply(0.15));
@@ -651,11 +1226,14 @@ pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
         objects(app, ui);
         ui.add_space(6.0);
         egui::CollapsingHeader::new(tl!("Select")).default_open(true).show(ui, |ui| select_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Splat Data")).default_open(false).show(ui, |ui| data_section(app, ui));
         egui::CollapsingHeader::new(tl!("Edit Selection")).default_open(true).show(ui, |ui| edit_section(app, ui));
         egui::CollapsingHeader::new(tl!("Transform")).default_open(false).show(ui, |ui| transform_section(app, ui));
         egui::CollapsingHeader::new(tl!("Adjust Colour")).default_open(false).show(ui, |ui| colour_section(app, ui));
         egui::CollapsingHeader::new(tl!("Measure and Notes")).default_open(false).show(ui, |ui| measure_section(app, ui));
         egui::CollapsingHeader::new(tl!("Place in the World")).default_open(false).show(ui, |ui| world_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Render")).default_open(false).show(ui, |ui| render_section(app, ui));
+        egui::CollapsingHeader::new(tl!("4D Clip")).default_open(false).show(ui, |ui| clip_section(app, ui));
         egui::CollapsingHeader::new(tl!("Export")).default_open(false).show(ui, |ui| export_section(app, ui));
     });
 }
@@ -732,7 +1310,8 @@ fn object_tools(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Add file")).id;
-        ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply or .spz")).desired_width(180.0)).labelled_by(l);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply, .spz or .glb")).desired_width(180.0))
+            .labelled_by(l);
         let path = app.splat.add_path.trim().to_string();
         if ui.add_enabled(!path.is_empty(), egui::Button::new(tl!("Add as Object"))).clicked() {
             let path = std::path::PathBuf::from(path);
@@ -802,6 +1381,145 @@ fn select_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
+/// A histogram of one property over the active object's splats; a click on a bar or a drag across
+/// bars selects their splats (Shift adds, Ctrl removes), as do From, To and Select Range.
+fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
+    use weavecraft_splat::data::{Property, histogram};
+    let pal = app.theme.palette(app.light);
+    let active = app.splat.active;
+    let s = &mut app.splat;
+    egui::ComboBox::from_label(tl!("Property")).selected_text(tl!(s.data_property.label())).show_ui(ui, |ui| {
+        for p in Property::ALL {
+            ui.selectable_value(&mut s.data_property, p, tl!(p.label()));
+        }
+    });
+    ui.add(egui::Slider::new(&mut s.data_bins, 8..=128).text(tl!("Bins")));
+    let (property, bins) = (s.data_property, s.data_bins);
+    let Some(o) = app.splat.session.scene.objects.get(active) else { return };
+    let name = o.name.clone();
+    let hist = histogram(o, property, bins);
+    let s = &mut app.splat;
+    let total: u32 = hist.counts.iter().sum();
+    ui.label(
+        egui::RichText::new(tlf!(
+            "{name}: {count} splats from {min} to {max}",
+            name = name,
+            count = total,
+            min = format!("{:.3}", hist.min),
+            max = format!("{:.3}", hist.max)
+        ))
+        .color(pal.weak),
+    );
+    let width = ui.available_width().max(80.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 90.0), Sense::click_and_drag());
+    let n = hist.counts.len().max(1);
+    s.data_bin = s.data_bin.min(n - 1);
+    let cursor = s.data_bin;
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Histogram"));
+        info.value = Some(cursor as f64);
+        info
+    });
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, pal.sunken);
+    let top = hist.counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+    let bar = rect.width() / n as f32;
+    let value_at = |x: f32| hist.min + (hist.max - hist.min) * ((x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+    let [lo, hi] = [s.data_range[0].min(s.data_range[1]), s.data_range[0].max(s.data_range[1])];
+    for (k, c) in hist.counts.iter().enumerate() {
+        // a log scale keeps small bins visible next to big ones
+        let f = ((*c as f32).ln_1p() / top.ln_1p()).clamp(0.0, 1.0);
+        let x = rect.left() + bar * k as f32;
+        let (a, b) = hist.range(k);
+        let inside = hi > lo && b > lo && a < hi;
+        let r = Rect::from_min_max(pos2(x + 0.5, rect.bottom() - f * rect.height()), pos2(x + bar - 0.5, rect.bottom()));
+        painter.rect_filled(r, 0.0, if inside { pal.accent } else { pal.weak });
+        if k == cursor && resp.has_focus() {
+            painter.rect_stroke(
+                Rect::from_min_max(pos2(x, rect.top()), pos2(x + bar, rect.bottom())),
+                0.0,
+                Stroke::new(2.0, pal.text),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    let mods = ui.input(|i| i.modifiers);
+    // a drag starts where the button went down; one that stays inside a bar picks that bar
+    if resp.drag_started()
+        && let Some(p) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos())
+    {
+        s.data_drag = Some(p.x);
+    }
+    let bin_at = |x: f32| (((x - rect.left()) / bar).max(0.0) as usize).min(n - 1);
+    let mut pick = None;
+    if let (Some(start), Some(p)) = (s.data_drag, resp.interact_pointer_pos())
+        && resp.dragged()
+    {
+        s.data_range = [value_at(start), value_at(p.x)];
+    }
+    let clicked_at = if resp.drag_stopped()
+        && let Some(start) = s.data_drag.take()
+    {
+        let end = resp.interact_pointer_pos().map_or(start, |p| p.x);
+        if (end - start).abs() < bar * 0.5 {
+            Some(bin_at(start))
+        } else {
+            pick = Some((s.data_range[0], s.data_range[1]));
+            None
+        }
+    } else if resp.clicked() {
+        // a click from assistive technology has no pointer: it picks the keyboard's bar
+        Some(resp.interact_pointer_pos().map_or(cursor, |p| bin_at(p.x)))
+    } else if resp.has_focus() {
+        // keys: Left and Right (Home, End) move along the bars, Space or Enter picks one; Tab
+        // still moves on
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
+        let (left, right, home, end, go) = ui.input(|i| {
+            (
+                i.num_presses(egui::Key::ArrowLeft),
+                i.num_presses(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::Home),
+                i.key_pressed(egui::Key::End),
+                i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter),
+            )
+        });
+        let mut k = if home {
+            0
+        } else if end {
+            n - 1
+        } else {
+            cursor
+        };
+        k = k.saturating_sub(left).saturating_add(right).min(n - 1);
+        s.data_bin = k;
+        go.then_some(k)
+    } else {
+        None
+    };
+    if let Some(k) = clicked_at {
+        s.data_bin = k;
+        // widened a hair so values the histogram counted on a bar's edge are picked with it
+        let eps = (hist.max - hist.min).abs() * 1.0e-5 + f32::EPSILON;
+        let (a, b) = hist.range(k);
+        let (a, b) = (a - eps, b + eps);
+        s.data_range = [a, b];
+        pick = Some((a, b));
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("From")).id;
+        ui.add(egui::DragValue::new(&mut s.data_range[0]).speed(0.01)).labelled_by(l);
+        let l = ui.label(tl!("To")).id;
+        ui.add(egui::DragValue::new(&mut s.data_range[1]).speed(0.01)).labelled_by(l);
+        if ui.button(tl!("Select Range")).clicked() {
+            pick = Some((s.data_range[0], s.data_range[1]));
+        }
+    });
+    if let Some((min, max)) = pick {
+        let property = app.splat.data_property;
+        run(app, Command::Select { object: active, shape: Shape::Range { property, min, max }, mode: mode_of(mods) });
+    }
+}
+
 fn edit_section(app: &mut WeaveApp, ui: &mut Ui) {
     let any = selected(app) > 0;
     ui.horizontal_wrapped(|ui| {
@@ -834,7 +1552,26 @@ fn edit_section(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.add_enabled(any, egui::Button::new(tl!("Delete Selection"))).on_hover_text("Delete").clicked() {
             delete_selected(app);
         }
+        if ui.add_enabled(any, egui::Button::new(tl!("Crop to Selection"))).on_hover_text(tl!("Keep only the selected splats")).clicked() {
+            each_selected(app, |object| Command::Crop { object });
+        }
     });
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Neighbourhood")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.floater_spacing).range(0.001..=1000.0).speed(0.01)).labelled_by(l);
+        let l = ui.label(tl!("Neighbours needed")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.floater_neighbours).range(1..=64)).labelled_by(l);
+    });
+    if ui
+        .button(tl!("Remove Floaters"))
+        .on_hover_text(tl!("Delete splats fainter than Fainter than, and splats with too few neighbours in the neighbourhood; one undo step per object"))
+        .clicked()
+    {
+        let (faint, spacing, neighbours) = (app.splat.faint, app.splat.floater_spacing, app.splat.floater_neighbours);
+        for object in (0..app.splat.session.scene.objects.len()).rev() {
+            run(app, Command::RemoveFloaters { object, faint, spacing, neighbours });
+        }
+    }
     ui.horizontal(|ui| {
         if ui.add_enabled(app.splat.can_undo(), egui::Button::new(tl!("Undo Edit"))).clicked() {
             app.undo();
@@ -1025,11 +1762,456 @@ fn world_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
+/// The ids of the selected splats in the shown 4D frame.
+fn clip_selection(app: &WeaveApp) -> Vec<weavecraft_splat4d::SplatId> {
+    let Some(c) = &app.splat.clip else { return Vec::new() };
+    app.splat.session.scene.objects.first().map(|o| o.selected().into_iter().filter_map(|i| c.ids.get(i).copied()).collect()).unwrap_or_default()
+}
+
+/// Runs a 4D edit; the status bar says what happened or why not.
+fn clip_edit(app: &mut WeaveApp, what: &str, change: impl FnOnce(&mut weavecraft_splat4d::EditList)) {
+    let Some(c) = app.splat.clip.as_mut() else { return };
+    app.status = match c.editor.edit(change) {
+        Ok(()) => {
+            c.generation += 1;
+            tlf!("{step} in the 4D clip", step = tl!(what))
+        }
+        Err(e) => tlf!("{step} refused: {error}", step = tl!(what), error = e),
+    };
+}
+
+/// Adds 4D Splat Clip → Render Splats and 4D Clip Audio → Audio Out to the graph for `file`.
+fn add_clip_to_graph(app: &mut WeaveApp, file: &str) {
+    use weavecraft_engine::Command as G;
+    use weavecraft_graph::{Edge, Socket};
+    let add = |app: &mut WeaveApp, kind: &str| {
+        app.add_node(kind);
+        app.selected
+    };
+    let (Some(clip), Some(render)) = (add(app, "splat.clip4d"), add(app, "splat.render")) else {
+        app.status = tl!("Could not add the clip's nodes").to_string();
+        return;
+    };
+    app.apply(G::SetText { id: clip, key: "file".into(), value: Some(file.to_string()) });
+    app.apply(G::Connect { edge: Edge { from: Socket { node: clip, port: 0 }, to: Socket { node: render, port: 0 } } });
+    if let (Some(audio), Some(left), Some(right)) = (add(app, "audio.clip4d"), add(app, "audio.out"), add(app, "audio.out")) {
+        app.apply(G::SetText { id: audio, key: "file".into(), value: Some(file.to_string()) });
+        app.apply(G::Connect { edge: Edge { from: Socket { node: audio, port: 0 }, to: Socket { node: left, port: 0 } } });
+        app.apply(G::Connect { edge: Edge { from: Socket { node: audio, port: 1 }, to: Socket { node: right, port: 0 } } });
+    }
+    app.status = tlf!("Added {file} to the graph: it plays with the transport", file = file);
+}
+
+fn clip_section(app: &mut WeaveApp, ui: &mut Ui) {
+    clip_controls(app, ui);
+    // the viewer picks up an opened clip or an edit on the next frame: make sure there is one
+    if let Some(c) = &app.splat.clip
+        && c.shown != Some((c.time, c.show, c.generation))
+    {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// A change to a 4D clip's time edits (trim, speed, reverse), applied as one step.
+type ListEdit = Box<dyn FnOnce(&mut weavecraft_splat4d::EditList)>;
+
+fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
+    use weavecraft_splat::clip4d::{Editor, Show};
+    use weavecraft_splat4d::{EditOp, Selection, TimeRange, Transform};
+    let pal = app.theme.palette(app.light);
+    if app.splat.clip.is_none() {
+        ui.label(
+            egui::RichText::new(tl!("A 4D clip is splats that move over time: open a .4dgs clip, or build one from a folder of per-frame splat files."))
+                .color(pal.weak),
+        );
+        let l = ui.label(tl!("Clip file or frame folder")).id;
+        ui.add(egui::TextEdit::singleline(&mut app.splat.clip_path).desired_width(f32::INFINITY)).labelled_by(l);
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Frames per second")).id;
+            ui.add(egui::DragValue::new(&mut app.splat.clip_fps).range(1.0..=240.0)).labelled_by(l);
+        });
+        let path = std::path::PathBuf::from(app.splat.clip_path.trim());
+        let ready = !app.splat.clip_path.trim().is_empty();
+        let mut opened = None;
+        ui.horizontal(|ui| {
+            if ui.add_enabled(ready, egui::Button::new(tl!("Open 4D Clip"))).clicked() {
+                opened = Some(Editor::open(&path));
+            }
+            if ui
+                .add_enabled(ready, egui::Button::new(tl!("Build from Frame Folder")))
+                .on_hover_text(tl!("Matches each splat from frame to frame, fades births and deaths and smooths the motion"))
+                .clicked()
+            {
+                let fps = app.splat.clip_fps;
+                opened = Some(weavecraft_splat::clip4d::build_from_folder(&path, fps, &mut |_, _| true).and_then(Editor::new));
+            }
+        });
+        match opened {
+            Some(Ok(editor)) => {
+                let save = path.with_extension("4dgs");
+                let save = if path.is_dir() { path.join("clip.4dgs") } else { save };
+                app.status =
+                    tlf!("4D clip: {count} splats over {seconds} s", count = editor.source.tracks.len(), seconds = format!("{:.2}", editor.duration()));
+                app.splat.session.replace(weavecraft_splat::Scene::default());
+                app.splat.clip = Some(ClipUi::new(editor, save.display().to_string()));
+            }
+            Some(Err(e)) => app.status = tlf!("Could not open {file}: {error}", file = path.display(), error = e),
+            None => {}
+        }
+        return;
+    }
+    let selected_ids = clip_selection(app);
+    let Some(c) = app.splat.clip.as_mut() else { return };
+    let len = c.editor.duration();
+    ui.add(egui::Slider::new(&mut c.time, 0.0..=len).text(tl!("Time (s)")));
+    ui.horizontal(|ui| {
+        if ui.button(if c.playing { tl!("Pause Clip") } else { tl!("Play Clip") }).clicked() {
+            c.playing = !c.playing;
+        }
+        let has_b = c.editor.simplified.is_some();
+        egui::ComboBox::from_label(tl!("Show")).selected_text(tl!(c.show.label())).show_ui(ui, |ui| {
+            for s in Show::ALL {
+                ui.add_enabled_ui(s == Show::A || has_b, |ui| {
+                    ui.selectable_value(&mut c.show, s, tl!(s.label()));
+                });
+            }
+        });
+    });
+    ui.separator();
+    ui.label(
+        egui::RichText::new(tlf!("Edits apply to the selected splats ({count}) through the whole clip, within the range.", count = selected_ids.len()))
+            .color(pal.weak),
+    );
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Range from (s)")).id;
+        ui.add(egui::DragValue::new(&mut c.range[0]).range(0.0..=len).speed(0.01)).labelled_by(l);
+        let l = ui.label(tl!("to (s)")).id;
+        ui.add(egui::DragValue::new(&mut c.range[1]).range(0.0..=len).speed(0.01)).labelled_by(l);
+        if ui.button(tl!("Whole Clip")).clicked() {
+            c.range = [0.0, 0.0];
+        }
+    });
+    let range = (c.range[1] > c.range[0]).then_some(TimeRange { start: c.range[0], end: c.range[1] });
+    let any = !selected_ids.is_empty();
+    let mut op = None;
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(any, egui::Button::new(tl!("Delete in Range"))).clicked() {
+            op = Some(("Delete in Range", EditOp::Delete { selection: Selection::Ids(selected_ids.clone()), range }));
+        }
+        if ui.add_enabled(any, egui::Button::new(tl!("Hide in Range"))).clicked() {
+            op = Some(("Hide in Range", EditOp::Hide { selection: Selection::Ids(selected_ids.clone()), range }));
+        }
+    });
+    ui.horizontal(|ui| {
+        for (k, name) in ["X", "Y", "Z"].into_iter().enumerate() {
+            let l = ui.label(tlf!("Move {axis}", axis = name)).id;
+            ui.add(egui::DragValue::new(&mut c.move_by[k]).speed(0.01)).labelled_by(l);
+        }
+        if ui.add_enabled(any, egui::Button::new(tl!("Move in Range"))).clicked() {
+            op = Some((
+                "Move in Range",
+                EditOp::Transform { selection: Selection::Ids(selected_ids.clone()), range, transform: Transform::translate(c.move_by) },
+            ));
+        }
+    });
+    let (time, speed) = (c.time, c.speed);
+    let mut trim: Option<(&str, ListEdit)> = None;
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(tl!("Set In Here")).clicked() {
+            trim = Some(("Set In", Box::new(move |l| l.trim_in = Some(time))));
+        }
+        if ui.button(tl!("Set Out Here")).clicked() {
+            trim = Some(("Set Out", Box::new(move |l| l.trim_out = Some(time))));
+        }
+        let mut reverse = c.editor.edits.reverse;
+        if ui.checkbox(&mut reverse, tl!("Reverse")).changed() {
+            trim = Some(("Reverse", Box::new(move |l| l.reverse = reverse)));
+        }
+    });
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Speed")).id;
+        ui.add(egui::DragValue::new(&mut c.speed).range(0.05..=20.0).speed(0.01)).labelled_by(l);
+        if ui.button(tl!("Set Speed")).clicked() {
+            trim = Some(("Set Speed", Box::new(move |l| l.speed = speed)));
+        }
+    });
+    let e = &c.editor.edits;
+    ui.label(
+        egui::RichText::new(tlf!(
+            "In {from} s, out {to} s, speed {speed}{reverse}; {ops} edits",
+            from = format!("{:.2}", e.trim_in.unwrap_or(0.0)),
+            to = format!("{:.2}", e.trim_out.unwrap_or(len)),
+            speed = format!("{:.2}", e.speed),
+            reverse = if e.reverse { tl!(", reversed") } else { "" },
+            ops = e.ops.len()
+        ))
+        .color(pal.weak),
+    );
+    let (can_undo, can_redo) = (c.editor.can_undo(), c.editor.can_redo());
+    let mut undo = 0;
+    ui.horizontal(|ui| {
+        if ui.add_enabled(can_undo, egui::Button::new(tl!("Undo 4D Edit"))).clicked() {
+            undo = -1;
+        }
+        if ui.add_enabled(can_redo, egui::Button::new(tl!("Redo 4D Edit"))).clicked() {
+            undo = 1;
+        }
+    });
+    ui.separator();
+    ui.add(egui::Slider::new(&mut c.keep, 0.05..=1.0).text(tl!("Keep (share of splats)")));
+    ui.add(egui::Slider::new(&mut c.section_seconds, 0.25..=30.0).text(tl!("Section length (s)")));
+    let mut simplify = false;
+    let mut similarity = false;
+    ui.horizontal(|ui| {
+        simplify = ui.button(tl!("Simplify")).on_hover_text(tl!("Simplifies the clip in sections, keeping splat ids; the result is B, to compare")).clicked();
+        similarity = ui.add_enabled(c.editor.simplified.is_some(), egui::Button::new(tl!("Compare Over Time"))).clicked();
+    });
+    if let Some(list) = &c.similarity
+        && !list.is_empty()
+    {
+        let mean = list.iter().map(|(_, s)| s).sum::<f64>() / list.len() as f64;
+        let (at, low) = list.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0.0, 1.0));
+        ui.label(tlf!("Similarity: mean {mean}, lowest {low} at {at} s", mean = format!("{mean:.3}"), low = format!("{low:.3}"), at = format!("{at:.2}")));
+    }
+    ui.separator();
+    let l = ui.label(tl!("Save clip to")).id;
+    ui.add(egui::TextEdit::singleline(&mut c.save_path).desired_width(f32::INFINITY)).labelled_by(l);
+    let mut save = false;
+    let mut to_graph = false;
+    let mut close = false;
+    ui.horizontal_wrapped(|ui| {
+        save = ui.button(tl!("Save 4D Clip")).on_hover_text(tl!("Writes the clip with every edit, trim, speed and reverse baked in (.4dgs)")).clicked();
+        to_graph =
+            ui.button(tl!("Save and Add to Graph")).on_hover_text(tl!("Saves, then adds nodes that play the clip and its sound with the transport")).clicked();
+        close = ui.button(tl!("Close 4D Clip")).clicked();
+    });
+    // act on what was pressed, now that the section's borrows are done
+    if let Some((what, op)) = op {
+        clip_edit(app, what, |l| l.ops.push(op));
+    }
+    if let Some((what, change)) = trim {
+        clip_edit(app, what, change);
+    }
+    let Some(c) = app.splat.clip.as_mut() else { return };
+    if undo != 0 {
+        let done = if undo < 0 { c.editor.undo() } else { c.editor.redo() };
+        if done {
+            c.generation += 1;
+        }
+    }
+    if simplify {
+        let (keep, section) = (c.keep, c.section_seconds);
+        app.status = match c.editor.simplify(keep, section) {
+            Ok(n) => {
+                c.generation += 1;
+                c.show = Show::B;
+                tlf!("Simplified to {count} splats: B", count = n)
+            }
+            Err(e) => tlf!("Not simplified: {error}", error = e),
+        };
+    }
+    if similarity {
+        let mut view = app.splat.view.sanitized();
+        view.fov_deg = app.splat.settings.fov_deg;
+        c.similarity = c.editor.similarity(&view, 160, 100, 24);
+    }
+    if save || to_graph {
+        let path = std::path::PathBuf::from(c.save_path.trim());
+        match c.editor.save(&path) {
+            Ok(bytes) => {
+                app.status = tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024);
+                if to_graph {
+                    add_clip_to_graph(app, &path.display().to_string());
+                }
+            }
+            Err(e) => app.status = tlf!("Not saved: {error}", error = e),
+        }
+    }
+    if close {
+        app.splat.clip = None;
+        app.splat.load_sample();
+    }
+}
+
+/// The job the Render section's settings describe, from the current view.
+pub(crate) fn render_job(app: &WeaveApp) -> weavecraft_splat::render::Job {
+    use weavecraft_splat::render::{Job, Motion};
+    let r = &app.splat.render;
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    let mut settings = app.splat.settings.clone();
+    settings.show_selection = false;
+    settings.max_splats = weavecraft_nodes::value::MAX_SPLATS;
+    let lens = weavecraft_splat::still::Lens {
+        aperture: r.aperture.max(0.0),
+        focus: r.focus,
+        shutter_orbit: r.shutter_deg.clamp(-360.0, 360.0).to_radians(),
+        samples: r.samples.clamp(1, weavecraft_splat::still::MAX_SAMPLES),
+    };
+    Job {
+        output: r.output,
+        motion: if r.path_motion { Motion::CameraPath } else { Motion::Turn { degrees: r.turn_deg } },
+        view,
+        settings,
+        width: r.width,
+        height: r.height,
+        frames: r.frames,
+        fps: r.fps,
+        lens,
+        path: std::path::PathBuf::from(r.path.trim()),
+    }
+}
+
+/// Starts the render job on a thread of its own.
+pub(crate) fn start_render(app: &mut WeaveApp) {
+    let job = render_job(app);
+    let scene = app.splat.session.scene.clone();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(RenderProgress::default()));
+    let mine = std::sync::Arc::clone(&shared);
+    let spawned = std::thread::Builder::new().name("splat-render".into()).spawn(move || {
+        let r = weavecraft_splat::render::run(&scene, &job, &mut |done, total| {
+            let mut p = lock_progress(&mine);
+            p.done = done;
+            p.total = total;
+            !p.stop
+        });
+        lock_progress(&mine).result = Some(r);
+    });
+    match spawned {
+        Ok(_) => {
+            app.splat.render.job = Some(shared);
+            app.status = tl!("Rendering…").to_string();
+        }
+        Err(e) => app.status = tlf!("Could not start the render: {error}", error = e),
+    }
+}
+
+fn render_section(app: &mut WeaveApp, ui: &mut Ui) {
+    use weavecraft_splat::render::Output;
+    let pal = app.theme.palette(app.light);
+    let cameras = app.splat.session.scene.cameras.len();
+    let last_point = app.splat.measure.last().copied();
+    let eye = {
+        let mut v = app.splat.view.sanitized();
+        v.fov_deg = app.splat.settings.fov_deg;
+        v.eye()
+    };
+    let running = app.splat.render.job.is_some();
+    let r = &mut app.splat.render;
+    ui.add_enabled_ui(!running, |ui| {
+        egui::ComboBox::from_label(tl!("Write")).selected_text(tl!(r.output.label())).show_ui(ui, |ui| {
+            for o in Output::ALL {
+                ui.selectable_value(&mut r.output, o, tl!(o.label()));
+            }
+        });
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Width")).id;
+            ui.add(egui::DragValue::new(&mut r.width).range(16..=weavecraft_splat::render::MAX_SIDE)).labelled_by(l);
+            if r.output != Output::Panorama {
+                let l = ui.label(tl!("Height")).id;
+                ui.add(egui::DragValue::new(&mut r.height).range(16..=weavecraft_splat::render::MAX_SIDE)).labelled_by(l);
+            }
+        });
+        if r.output.moves() {
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Frames")).id;
+                ui.add(egui::DragValue::new(&mut r.frames).range(1..=weavecraft_splat::render::MAX_FRAMES)).labelled_by(l);
+                let l = ui.label(tl!("Frames per second")).id;
+                ui.add(egui::DragValue::new(&mut r.fps).range(1..=240)).labelled_by(l);
+            });
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut r.path_motion, false, tl!("Turn about the view"));
+                let l = ui.label(tl!("Degrees")).id;
+                ui.add_enabled(!r.path_motion, egui::DragValue::new(&mut r.turn_deg).range(-3600.0..=3600.0)).labelled_by(l);
+            });
+            if ui
+                .add_enabled(cameras >= 2, egui::RadioButton::new(r.path_motion, tl!("Fly through the cameras")))
+                .on_disabled_hover_text(tl!("Needs two cameras or more: Add Camera at View or Import Cameras"))
+                .clicked()
+            {
+                r.path_motion = true;
+            }
+            if cameras < 2 {
+                r.path_motion = false;
+            }
+        }
+        if r.output != Output::Panorama {
+            ui.label(egui::RichText::new(tl!("Lens: an aperture blurs what is off the focus distance; a shutter blurs the turn.")).color(pal.weak));
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Aperture")).id;
+                ui.add(egui::DragValue::new(&mut r.aperture).range(0.0..=100.0).speed(0.005)).labelled_by(l);
+                let l = ui.label(tl!("Focus distance")).id;
+                ui.add(egui::DragValue::new(&mut r.focus).range(0.0..=1.0e5).speed(0.05)).labelled_by(l);
+            });
+            if ui
+                .add_enabled(last_point.is_some(), egui::Button::new(tl!("Focus on Last Point")))
+                .on_disabled_hover_text(tl!("Pick a point with the Measure tool first"))
+                .clicked()
+                && let Some(p) = last_point
+            {
+                r.focus = weavecraft_splat::math::len(weavecraft_splat::math::sub(p, eye));
+            }
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Shutter (°)")).id;
+                ui.add(egui::DragValue::new(&mut r.shutter_deg).range(-360.0..=360.0)).labelled_by(l);
+                let l = ui.label(tl!("Samples")).id;
+                ui.add(egui::DragValue::new(&mut r.samples).range(1..=weavecraft_splat::still::MAX_SAMPLES)).labelled_by(l);
+            });
+        }
+        let l = ui.label(tl!("Render to")).id;
+        ui.add(egui::TextEdit::singleline(&mut r.path).desired_width(f32::INFINITY)).labelled_by(l);
+    });
+    let mut finished = None;
+    if let Some(job) = &r.job {
+        let mut p = lock_progress(job);
+        if let Some(res) = p.result.take() {
+            finished = Some(res);
+        } else {
+            let frac = p.done as f32 / p.total.max(1) as f32;
+            ui.add(egui::ProgressBar::new(frac).text(tlf!("{done} of {total} frames", done = p.done, total = p.total.max(1))));
+            if ui.button(tl!("Stop Render")).clicked() {
+                p.stop = true;
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    } else {
+        let ready = !r.path.trim().is_empty();
+        if ui
+            .add_enabled(ready, egui::Button::new(tl!("Start Render")))
+            .on_hover_text(tl!("Renders from the current view on the processor, away from the interface"))
+            .clicked()
+        {
+            start_render(app);
+        }
+        let can_play = cameras >= 2;
+        let label = if app.splat.path_play.is_some() { tl!("Stop Camera Path") } else { tl!("Play Camera Path") };
+        if ui.add_enabled(can_play, egui::Button::new(label)).on_disabled_hover_text(tl!("Needs two cameras or more")).clicked() {
+            app.splat.path_play = if app.splat.path_play.is_some() { None } else { Some(0.0) };
+        }
+    }
+    if let Some(res) = finished {
+        app.splat.render.job = None;
+        app.status = match res {
+            Ok(done) => match done.files.as_slice() {
+                [one] => tlf!("Rendered {frames} frames to {file}", frames = done.frames, file = one.display()),
+                [first, ..] => tlf!("Rendered {frames} pictures, from {file}", frames = done.frames, file = first.display()),
+                [] => tl!("Nothing was rendered").to_string(),
+            },
+            Err(e) => tlf!("Render stopped: {error}", error = e),
+        };
+        // this frame still showed the progress bar: draw Start Render and Play Camera Path again now
+        ui.ctx().request_repaint();
+    }
+}
+
 fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     let l = ui.label(tl!("Write to")).id;
     ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(f32::INFINITY)).labelled_by(l);
     ui.checkbox(&mut app.splat.selected_only, tl!("Selected splats only"));
-    ui.label(egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply or .spz.")).color(app.theme.palette(app.light).weak));
+    ui.label(
+        egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply, .spz, or .glb (glTF for game engines)."))
+            .color(app.theme.palette(app.light).weak),
+    );
     if ui.add_enabled(!app.splat.export_path.trim().is_empty(), egui::Button::new(tl!("Export Scene"))).clicked() {
         let path = std::path::PathBuf::from(app.splat.export_path.trim());
         let scene = &app.splat.session.scene;
@@ -1063,6 +2245,18 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     ui.separator();
     let l = ui.label(tl!("Web page")).id;
     ui.add(egui::TextEdit::singleline(&mut app.splat.web_path).desired_width(f32::INFINITY)).labelled_by(l);
+    let before = app.splat.web_form;
+    egui::ComboBox::from_label(tl!("Web form")).selected_text(tl!(app.splat.web_form.label())).show_ui(ui, |ui| {
+        for f in WebForm::ALL {
+            ui.selectable_value(&mut app.splat.web_form, f, tl!(f.label()));
+        }
+    });
+    if app.splat.web_form != before {
+        // the file name follows the form
+        let p = std::path::PathBuf::from(app.splat.web_path.trim());
+        let ext = if app.splat.web_form == WebForm::Zip { "zip" } else { "html" };
+        app.splat.web_path = p.with_extension(ext).display().to_string();
+    }
     if ui
         .add_enabled(!app.splat.web_path.trim().is_empty(), egui::Button::new(tl!("Export Web Viewer")))
         .on_hover_text(tl!("One HTML file that shows the scene in a browser"))
@@ -1071,9 +2265,24 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
         let path = std::path::PathBuf::from(app.splat.web_path.trim());
         let o =
             weavecraft_splat::web::WebOptions { title: path.file_stem().and_then(|s| s.to_str()).unwrap_or("Splat scene").to_string(), ..Default::default() };
-        app.status = match weavecraft_splat::web::export(&app.splat.session.scene, &o, &path) {
-            Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
-            Err(e) => tlf!("Not exported: {error}", error = e),
+        let scene = &app.splat.session.scene;
+        app.status = match app.splat.web_form {
+            WebForm::OneFile => match weavecraft_splat::web::export(scene, &o, &path) {
+                Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
+            WebForm::Streamed => match weavecraft_splat::web::export_streamed(scene, &o, &path) {
+                Ok(files) => tlf!(
+                    "Wrote {file} and {count} level files; serve the folder from a web server",
+                    file = path.display(),
+                    count = files.len().saturating_sub(1)
+                ),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
+            WebForm::Zip => match weavecraft_splat::web::export_zip(scene, &o, &path) {
+                Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
         };
     }
 }

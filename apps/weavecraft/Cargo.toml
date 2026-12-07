@@ -22,6 +22,7 @@ weavecraft-vision = { workspace = true }
 weavecraft-capture = { workspace = true }
 weavecraft-sfm = { workspace = true }
 weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }
 weavecraft-sched = { workspace = true }
 weavecraft-mcp = { workspace = true }
 weavecraft-splat = { workspace = true }
@@ -29,6 +30,7 @@ weavecraft-rt-io = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-ai-burn = { workspace = true }
 weavecraft-spectral = { workspace = true }
+weavecraft-foley-match = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }
 egui = { workspace = true }
@@ -52,6 +54,8 @@ craft-fonts-build = { workspace = true }
 winresource = "0.1"
 
 [dev-dependencies]
+craft-media = { workspace = true }
+craft-video = { workspace = true }
 weavecraft-format = { workspace = true }
 craft-png = { workspace = true }
 egui_kittest = { workspace = true }

@@ -10797,10 +10797,12 @@ dependencies = [
  "craft-host",
  "craft-i18n",
  "craft-image-codecs",
+ "craft-media",
  "craft-png",
  "craft-theme",
  "craft-theme-store",
  "craft-ui",
+ "craft-video",
  "craft-window",
  "eframe",
  "egui",
@@ -10813,6 +10815,7 @@ dependencies = [
  "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
+ "weavecraft-foley-match",
  "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-mcp",
@@ -10824,6 +10827,7 @@ dependencies = [
  "weavecraft-spectral",
  "weavecraft-splat",
  "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "weavecraft-vision",
  "winresource",
 ]
@@ -10926,7 +10930,10 @@ dependencies = [
 name = "weavecraft-foley-match"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-audio",
  "serde",
+ "serde_json",
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-nodes",
@@ -11009,6 +11016,7 @@ dependencies = [
  "allocation-counter",
  "craft-audio-dsp",
  "craft-develop",
+ "craft-font-catalog",
  "craft-image-codecs",
  "craft-media",
  "craft-png",
@@ -11019,11 +11027,13 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "skrifa 0.47.0",
  "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-spectral",
  "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "weavecraft-vision",
 ]
 
@@ -11088,12 +11098,17 @@ dependencies = [
 name = "weavecraft-splat"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-png",
+ "craft-zip",
  "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "weavecraft-nodes",
  "weavecraft-splat-format",
+ "weavecraft-splat-gpu",
+ "weavecraft-splat4d",
  "weavecraft-vision",
 ]
 
@@ -11103,6 +11118,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "proptest",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

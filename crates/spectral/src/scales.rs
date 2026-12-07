@@ -306,6 +306,41 @@ pub fn quantise_time(notes: &Notes, bpm: f64, division: f64, amount: f64) -> Vec
         .collect()
 }
 
+/// Quantise-time macro against a beat map: moves each active note's start `amount` of the way to
+/// the nearest point of a grid that splits every beat into `per_beat` steps, so a performance
+/// whose tempo drifts is tightened to its own beats. With fewer than two beats nothing moves.
+pub fn quantise_to_beats(notes: &Notes, beats: &[f64], per_beat: u32, amount: f64) -> Vec<Op> {
+    let per = per_beat.clamp(1, 16);
+    let beats: Vec<f64> = beats.iter().copied().filter(|b| b.is_finite()).take(crate::tempo::MAX_BEATS).collect();
+    if beats.len() < 2 {
+        return Vec::new();
+    }
+    let mut grid: Vec<f64> = Vec::with_capacity(beats.len() * per as usize);
+    for w in beats.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        grid.extend((0..per).map(|k| a + (b - a) * f64::from(k) / f64::from(per)));
+    }
+    grid.extend(beats.last().copied());
+    let fps = notes.fps();
+    let a = unit(amount);
+    notes
+        .notes
+        .iter()
+        .filter(|n| n.active)
+        .map(|n| {
+            let start = n.start as f64 / fps + n.edit.shift;
+            let at = grid.partition_point(|g| *g < start);
+            let near = [at.checked_sub(1).and_then(|i| grid.get(i)), grid.get(at)]
+                .into_iter()
+                .flatten()
+                .copied()
+                .min_by(|x, y| (x - start).abs().total_cmp(&(y - start).abs()))
+                .unwrap_or(start);
+            Op::SetEdit { id: n.id, edit: Edit { shift: n.edit.shift + (near - start) * a, ..n.edit } }
+        })
+        .collect()
+}
+
 /// Levelling macro: moves each active note's level `amount` of the way to the mean level.
 pub fn level(notes: &Notes, amount: f64) -> Vec<Op> {
     let act: Vec<_> = notes.notes.iter().filter(|n| n.active && n.level > -120.0).collect();
@@ -380,5 +415,21 @@ mod tests {
         let q = quantise_time(&n, 120.0, 1.0, 1.0);
         assert_eq!(q.len(), 1);
         assert!(level(&n, 1.0).len() == 1);
+    }
+
+    #[test]
+    fn quantising_to_a_drifting_beat_map_lands_on_its_own_grid() {
+        let x = tone(|_| 440.0, 0.5, 1.0);
+        let n = Notes::detect(&x, 48_000);
+        let start = n.notes[0].start as f64 / n.fps();
+        // beats that do not sit on any fixed tempo, one 30 ms from the note
+        let beats = [start - 0.73, start + 0.03, start + 0.61];
+        let ops = quantise_to_beats(&n, &beats, 1, 1.0);
+        let Op::SetEdit { edit, .. } = &ops[0] else { panic!("a timing edit") };
+        assert!((edit.shift - 0.03).abs() < 1e-9, "{}", edit.shift);
+        let half = quantise_to_beats(&n, &beats, 2, 0.5);
+        let Op::SetEdit { edit, .. } = &half[0] else { panic!("a timing edit") };
+        assert!((edit.shift - 0.015).abs() < 1e-9, "half the way to the nearer grid point");
+        assert!(quantise_to_beats(&n, &[1.0], 4, 1.0).is_empty(), "one beat is no grid");
     }
 }

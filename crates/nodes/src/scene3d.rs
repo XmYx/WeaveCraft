@@ -290,6 +290,108 @@ pub fn read_gltf(bytes: &[u8], dir: &Path) -> Result<Points, String> {
     Ok(pts)
 }
 
+/// The largest number of curve columns an animation gives.
+const MAX_ANIM_COLUMNS: usize = 64;
+
+/// The first animation of a glTF file as a key table the Curve node reads: a `#` header naming
+/// each column (`node.translation.x`, `node.rotation.w`, `node.weights.0`), then one line per key
+/// time, `time v1 v2 …`, every channel sampled at the union of all key times (linear, held for
+/// step samplers; cubic-spline samplers give their key values). At most 64 columns and
+/// [`crate::curve::MAX_KEYS`] times.
+pub fn gltf_animation_table(bytes: &[u8], dir: &Path) -> Result<String, String> {
+    let (json, bin) = split_glb(bytes)?;
+    let doc: Json = serde_json::from_slice(json).map_err(|e| format!("not a glTF file: {e}"))?;
+    let anim = doc.get("animations").and_then(|a| a.get(0)).ok_or("the glTF file has no animation")?;
+    let samplers = anim.get("samplers").and_then(Json::as_array).cloned().unwrap_or_default();
+    let mut buffers: Vec<Option<Vec<u8>>> = Vec::new();
+    // each column: name, key times, values, held
+    let mut cols: Vec<(String, Vec<f64>, Vec<f64>, bool)> = Vec::new();
+    for ch in anim.get("channels").and_then(Json::as_array).into_iter().flatten() {
+        let Some(sampler) = ch.get("sampler").and_then(Json::as_u64).and_then(|i| samplers.get(i as usize)) else { continue };
+        let target = ch.get("target");
+        let node = target.and_then(|t| t.get("node")).and_then(Json::as_u64);
+        let path = target.and_then(|t| t.get("path")).and_then(Json::as_str).unwrap_or("value");
+        let node_name = node
+            .and_then(|n| doc.get("nodes").and_then(|v| v.get(n as usize)))
+            .and_then(|n| n.get("name"))
+            .and_then(Json::as_str)
+            .map(|s| s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).take(32).collect::<String>())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("node{}", node.unwrap_or(0)));
+        let (Some(input), Some(output)) = (sampler.get("input").and_then(Json::as_u64), sampler.get("output").and_then(Json::as_u64)) else { continue };
+        let times: Vec<f64> = accessor(&doc, input as usize, &mut buffers, bin, dir)?.iter().map(|t| f64::from(t.first().copied().unwrap_or(0.0))).collect();
+        let values = accessor(&doc, output as usize, &mut buffers, bin, dir)?;
+        let interp = sampler.get("interpolation").and_then(Json::as_str).unwrap_or("LINEAR");
+        let cubic = interp == "CUBICSPLINE";
+        let held = interp == "STEP";
+        // morph weights pack several values per key into one scalar stream
+        let per_key = if times.is_empty() { 0 } else { values.len() / times.len() / if cubic { 3 } else { 1 } };
+        let width = values.first().map_or(0, Vec::len);
+        let parts: Vec<(String, usize, usize)> = if path == "weights" {
+            (0..per_key).map(|w| (format!("{node_name}.weights.{w}"), w, 0)).collect()
+        } else {
+            let names = ["x", "y", "z", "w"];
+            (0..width).map(|c| (format!("{node_name}.{path}.{}", names.get(c).copied().unwrap_or("v")), 0, c)).collect()
+        };
+        for (name, slot, comp) in parts {
+            if cols.len() >= MAX_ANIM_COLUMNS {
+                break;
+            }
+            let stride = per_key.max(1) * if cubic { 3 } else { 1 };
+            let vals: Vec<f64> = (0..times.len())
+                .map(|k| {
+                    let at = k * stride + if cubic { per_key.max(1) } else { 0 } + slot;
+                    values.get(at).and_then(|v| v.get(comp)).map_or(0.0, |v| f64::from(*v))
+                })
+                .collect();
+            cols.push((name, times.clone(), vals, held));
+        }
+    }
+    if cols.is_empty() {
+        return Err("the glTF animation has no channels this reader uses".into());
+    }
+    let mut all: Vec<f64> = cols.iter().flat_map(|c| c.1.iter().copied()).filter(|t| t.is_finite()).collect();
+    all.sort_by(f64::total_cmp);
+    all.dedup_by(|a, b| (*a - *b).abs() < 1.0e-9);
+    all.truncate(crate::curve::MAX_KEYS);
+    let sample = |times: &[f64], vals: &[f64], held: bool, t: f64| -> f64 {
+        let i = times.partition_point(|x| *x <= t);
+        match (i.checked_sub(1).and_then(|a| times.get(a).zip(vals.get(a))), times.get(i).zip(vals.get(i))) {
+            (Some((ta, va)), Some((tb, vb))) if !held && tb - ta > 1.0e-12 => va + (vb - va) * ((t - ta) / (tb - ta)),
+            (Some((_, va)), _) => *va,
+            (None, Some((_, vb))) => *vb,
+            _ => 0.0,
+        }
+    };
+    let mut out = String::from("# time");
+    for c in &cols {
+        out.push(' ');
+        out.push_str(&c.0);
+    }
+    out.push('\n');
+    for t in all {
+        out.push_str(&format!("{t}"));
+        for (_, times, vals, held) in &cols {
+            out.push_str(&format!(" {}", sample(times, vals, *held, t)));
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The JSON and the binary chunk of a `.glb`, or the JSON of a `.gltf`.
+fn split_glb(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), String> {
+    if bytes.get(0..4) == Some(b"glTF") {
+        let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        let jlen = word(12).ok_or("the .glb file is cut short")?;
+        let json = bytes.get(20..20 + jlen).ok_or("the .glb file is cut short")?;
+        let bin = word(20 + jlen).and_then(|blen| bytes.get(28 + jlen..28 + jlen + blen));
+        Ok((json, bin))
+    } else {
+        Ok((bytes, None))
+    }
+}
+
 struct Gltf {
     points: Option<Arc<Points>>,
     scaled: Option<(f64, Arc<Points>)>,

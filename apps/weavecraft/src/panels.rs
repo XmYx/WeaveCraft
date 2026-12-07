@@ -194,6 +194,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         resp
                     })
                     .inner;
+                app.hands.note_param(id, &p.key, resp.rect);
                 if resp.changed() {
                     app.param_live(id, &p.key, v);
                 }

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 flate2 = "1"
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

@@ -24,6 +24,8 @@ pub struct Row {
     /// The translated description.
     pub name: String,
     pub keys: String,
+    /// The hand gestures that run it, while Hands mode is on.
+    pub hands: Option<String>,
 }
 
 /// Opens the overlay with an empty search, or closes it.
@@ -61,12 +63,14 @@ pub fn rows(app: &WeaveApp, ctx: &Context, scope: Scope, needle: &str) -> Vec<Ro
     let mut out = Vec::new();
     for &a in Action::ALL {
         if a.scope() == scope {
-            out.push(Row { name: tl!(a.name(app)).to_string(), keys: a.shortcut_text(ctx) });
+            let by_hand: Vec<&str> = if app.hands.on { crate::gestures::for_action(a).into_iter().map(|g| tl!(g)).collect() } else { Vec::new() };
+            let hands = (!by_hand.is_empty()).then(|| by_hand.join(", "));
+            out.push(Row { name: tl!(a.name(app)).to_string(), keys: a.shortcut_text(ctx), hands });
         }
     }
     for e in extras() {
         if e.scope == scope {
-            out.push(Row { name: tl!(e.name).to_string(), keys: tl!(e.keys).to_string() });
+            out.push(Row { name: tl!(e.name).to_string(), keys: tl!(e.keys).to_string(), hands: None });
         }
     }
     out.retain(|r| needle.is_empty() || r.name.to_lowercase().contains(needle) || r.keys.to_lowercase().contains(needle));
@@ -115,13 +119,24 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                 for (g, (heading, rows)) in groups.iter().enumerate() {
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new(heading).strong().color(pal.text));
-                    egui::Grid::new(("weavecraft-shortcut-group", g)).num_columns(2).spacing([28.0, 4.0]).striped(true).show(ui, |ui| {
-                        for r in rows {
-                            ui.label(&r.name);
-                            ui.label(egui::RichText::new(&r.keys).monospace().color(pal.weak));
-                            ui.end_row();
-                        }
-                    });
+                    // a third column, the gesture, only where a row has one
+                    let by_hand = rows.iter().any(|r| r.hands.is_some());
+                    egui::Grid::new(("weavecraft-shortcut-group", g)).num_columns(if by_hand { 3 } else { 2 }).spacing([28.0, 4.0]).striped(true).show(
+                        ui,
+                        |ui| {
+                            for r in rows {
+                                ui.label(&r.name);
+                                ui.label(egui::RichText::new(&r.keys).monospace().color(pal.weak));
+                                if by_hand {
+                                    ui.label(egui::RichText::new(r.hands.as_deref().unwrap_or_default()).color(pal.weak));
+                                }
+                                ui.end_row();
+                            }
+                        },
+                    );
+                }
+                if app.hands.on {
+                    crate::gestures::list(app, ui, pal.weak);
                 }
             });
             ui.add_space(2.0);

@@ -47,6 +47,16 @@ pub struct WeaveApp {
     pub spectral: crate::spectral::SpectralView,
     /// The Spectral workspace's batch of files.
     pub batch: crate::batch_ui::Batch,
+    /// The Spectrogram's transcript.
+    pub words: crate::words_ui::Words,
+    /// The Notes pane's scale, tempo and chord tools.
+    pub notes_tools: crate::notes_tools::NotesTools,
+    /// The Notes pane's chords mode.
+    pub poly: crate::poly_view::PolyEditor,
+    /// The Notes pane's other tracks and guide.
+    pub tracks: crate::tracks_view::Tracks,
+    /// The Spectrogram's wide file.
+    pub wide: crate::wide_ui::Wide,
     /// The node library's search text.
     pub lib_filter: String,
     /// The Capture panel: photos to splats.
@@ -63,6 +73,8 @@ pub struct WeaveApp {
     pub audio: crate::audio_io::AudioIo,
     /// The cameras feeding the live video sources.
     pub video: crate::audio_io::VideoIo,
+    /// Hands mode: the tracked hands, their cursors and the gesture reader.
+    pub hands: crate::hands::Hands,
     preview: Option<egui::TextureHandle>,
     preview_frame: u64,
     screenshot: Option<PathBuf>,
@@ -142,6 +154,11 @@ impl WeaveApp {
             splat,
             spectral,
             batch: crate::batch_ui::Batch::default(),
+            words: crate::words_ui::Words::default(),
+            notes_tools: crate::notes_tools::NotesTools::default(),
+            poly: crate::poly_view::PolyEditor::default(),
+            tracks: crate::tracks_view::Tracks::default(),
+            wide: crate::wide_ui::Wide::default(),
             lib_filter: String::new(),
             capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,
@@ -150,6 +167,7 @@ impl WeaveApp {
             clip_spec: None,
             audio: crate::audio_io::AudioIo::default(),
             video: crate::audio_io::VideoIo::default(),
+            hands: crate::hands::Hands::default(),
             preview: None,
             preview_frame: u64::MAX,
             frames_until_shot: if cli.screenshot.is_some() { 12 } else { 0 },
@@ -197,7 +215,7 @@ impl WeaveApp {
             return;
         };
         let path = req.result_path();
-        if let Err(e) = crate::bridge::save(&path, self.spectral.clip(), self.spectral.sample_rate) {
+        if let Err(e) = crate::bridge::save(&path, &self.spectral.mix(), self.spectral.sample_rate) {
             self.status = tlf!("Not sent back: {error}", error = e);
             return;
         }
@@ -517,6 +535,9 @@ impl WeaveApp {
     /// The whole window, one pass.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let screen = ui.max_rect();
+        // before the keys: in Show lock the hands take Space as their clutch
+        crate::hands::frame(self, &ctx, screen);
         self.shortcuts(&ctx);
         self.advance(&ctx);
         self.ui.note_frame(ctx.input(|i| i.unstable_dt));
@@ -544,6 +565,7 @@ impl WeaveApp {
         crate::radial::show(self, &ctx);
         crate::node_search::show(self, &ctx);
         crate::output_window::show(self, &ctx);
+        crate::hands_overlay::show(self, &ctx, screen);
     }
 
     /// The toolbar under the menus: the file, the history and the transport as icon buttons with
@@ -667,6 +689,8 @@ impl WeaveApp {
             ui.menu_button(tl!("Panels"), |ui| self.panel_rows(ui));
             menu_entry(self, ui, Action::ResetPanels);
             menu_entry(self, ui, Action::ToggleAppMode);
+            menu_entry(self, ui, Action::ToggleHands);
+            menu_entry(self, ui, Action::ShowLock);
             ui.separator();
             ui.menu_button(tl!("Node Editor"), |ui| {
                 for a in [Action::FitView, Action::FrameSelected, Action::ZoomIn, Action::ZoomOut, Action::ZoomReset] {
@@ -821,6 +845,7 @@ impl eframe::App for WeaveApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.before_input(ctx);
         self.ui.node_search.take_tab(raw_input);
+        crate::hands::before_input(self, raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

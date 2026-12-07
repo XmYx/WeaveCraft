@@ -16,7 +16,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "splat.dissolve",
             "Splat Dissolve",
             place(),
-            "Breaks splats into particles that drift away under wind, turbulence and gravity, stopped by a ground plane, as the amount rises.",
+            "Breaks splats into particles that drift away under wind, turbulence and gravity, stopped by a ground plane and a sphere or box collider, as the amount rises.",
             dissolve,
         )
         .i("splats", K::Splat)
@@ -30,7 +30,12 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("turbulence", "Turbulence", 0.5, 0.0, 10.0)
         .p("gravity", "Gravity", 0.0, -10.0, 10.0)
         .p("ground", "Ground height", -10.0, -100.0, 100.0)
-        .p("shrink", "Shrink", 0.7, 0.0, 1.0),
+        .p("shrink", "Shrink", 0.7, 0.0, 1.0)
+        .c("collider", "Collider", 0, &["None", "Sphere", "Box"])
+        .p("collider_x", "Collider X", 0.0, -1000.0, 1000.0)
+        .p("collider_y", "Collider Y", 0.0, -1000.0, 1000.0)
+        .p("collider_z", "Collider Z", 0.0, -1000.0, 1000.0)
+        .p("collider_size", "Collider radius or half size", 0.5, 0.0, 1000.0),
     );
     v.push(
         NodeDef::new(
@@ -67,6 +72,59 @@ fn swirl(p: [f32; 3], t: f32) -> [f32; 3] {
     ]
 }
 
+/// A solid the drifting splats cannot enter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Collider {
+    None,
+    Sphere { centre: [f32; 3], radius: f32 },
+    Box { centre: [f32; 3], half: f32 },
+}
+
+impl Collider {
+    fn inside(self, p: [f32; 3]) -> bool {
+        match self {
+            Collider::None => false,
+            Collider::Sphere { centre, radius } => (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>() < radius * radius,
+            Collider::Box { centre, half } => (0..3).all(|k| (p[k] - centre[k]).abs() < half),
+        }
+    }
+
+    /// `p` moved out to the collider's surface when it is inside.
+    fn push_out(self, p: [f32; 3]) -> [f32; 3] {
+        match self {
+            Collider::None => p,
+            Collider::Sphere { centre, radius } => {
+                let d = [p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]];
+                let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                if len >= radius {
+                    return p;
+                }
+                // the centre itself goes out the top
+                let n = if len > 1.0e-6 { d.map(|v| v / len) } else { [0.0, 1.0, 0.0] };
+                [centre[0] + n[0] * radius, centre[1] + n[1] * radius, centre[2] + n[2] * radius]
+            }
+            Collider::Box { centre, half } => {
+                if !self.inside(p) {
+                    return p;
+                }
+                // out through the nearest face
+                let mut out = p;
+                let (mut best, mut axis, mut sign) = (f32::MAX, 1usize, 1.0f32);
+                for k in 0..3 {
+                    for s in [-1.0f32, 1.0] {
+                        let gap = half - s * (p[k] - centre[k]);
+                        if gap < best {
+                            (best, axis, sign) = (gap, k, s);
+                        }
+                    }
+                }
+                out[axis] = centre[axis] + sign * half;
+                out
+            }
+        }
+    }
+}
+
 fn finite3(p: [f32; 3]) -> [f32; 3] {
     p.map(|v| if v.is_finite() { v.clamp(-1.0e6, 1.0e6) } else { 0.0 })
 }
@@ -87,6 +145,13 @@ impl Processor for Dissolve {
         let spread = pv(p, 1).clamp(0.0, 1.0) as f32;
         let wind = [pv(p, 2) as f32, pv(p, 3) as f32, pv(p, 4) as f32];
         let (turb, gravity, ground, shrink) = (pv(p, 5) as f32, pv(p, 6) as f32, pv(p, 7) as f32, pv(p, 8).clamp(0.0, 1.0) as f32);
+        let centre = [pv(p, 10) as f32, pv(p, 11) as f32, pv(p, 12) as f32];
+        let size = pv(p, 13).max(0.0) as f32;
+        let collider = match pv(p, 9).round() as i64 {
+            1 => Collider::Sphere { centre, radius: size },
+            2 => Collider::Box { centre, half: size },
+            _ => Collider::None,
+        };
         let mut out = Splats { items: Vec::with_capacity(src.items.len()) };
         for (k, s) in src.items.iter().enumerate() {
             // each splat leaves at its own moment within the spread, then flies for the rest
@@ -103,6 +168,10 @@ impl Processor for Dissolve {
                 // the ground stops what falls on it
                 if s.pos[1] >= ground {
                     pos[1] = pos[1].max(ground);
+                }
+                // and the collider keeps out what started outside it
+                if !collider.inside(s.pos) {
+                    pos = collider.push_out(pos);
                 }
                 n.pos = finite3(pos);
                 let keep = 1.0 - shrink * t;
@@ -188,6 +257,25 @@ mod tests {
         // falling splats come to rest on the ground
         let fall = run("splat.dissolve", &[("amount", 0.9), ("gravity", 10.0), ("ground", -0.5), ("wind_y", 0.0), ("turbulence", 0.0)], &[&c]);
         assert!(fall.items.iter().all(|s| s.pos[1] >= -0.5));
+    }
+
+    #[test]
+    fn drifting_splats_go_around_a_sphere_or_box_collider() {
+        // a cloud to the left of the collider, blown right through where it stands
+        let c = cloud(100, 0.0);
+        let wind = [("amount", 0.6), ("turbulence", 0.0), ("wind_x", 6.0), ("wind_y", 0.0), ("spread", 0.0)];
+        let free = run("splat.dissolve", &wind, &[&c]);
+        let inside = |s: &Splats, f: &dyn Fn([f32; 3]) -> bool| s.items.iter().filter(|g| f(g.pos)).count();
+        let ball = |p: [f32; 3]| ((p[0] - 2.0).powi(2) + p[1].powi(2) + p[2].powi(2)).sqrt() < 0.99;
+        assert!(inside(&free, &ball) > 0, "without a collider some land where the ball would be");
+        let mut with = wind.to_vec();
+        with.extend([("collider", 1.0), ("collider_x", 2.0), ("collider_size", 1.0)]);
+        assert_eq!(inside(&run("splat.dissolve", &with, &[&c]), &ball), 0, "the sphere keeps them out");
+        let cube = |p: [f32; 3]| (p[0] - 2.0).abs() < 0.99 && p[1].abs() < 0.99 && p[2].abs() < 0.99;
+        let mut boxed = wind.to_vec();
+        boxed.extend([("collider", 2.0), ("collider_x", 2.0), ("collider_size", 1.0)]);
+        assert!(inside(&free, &cube) > 0);
+        assert_eq!(inside(&run("splat.dissolve", &boxed, &[&c]), &cube), 0, "the box keeps them out");
     }
 
     #[test]

@@ -47,6 +47,31 @@ fn default_dir_for(path: Option<&Path>) -> String {
     base.join("variations").display().to_string()
 }
 
+/// Plays the next take of the batch the panel describes, live, the way a game's random container
+/// would choose it: the document is not changed, only what the engine plays until the next edit
+/// or rewind.
+pub fn audition_next(app: &mut WeaveApp) {
+    use weavecraft_sched::variation::{Picker, take_seed, vary};
+    let v = &mut app.ui.variations;
+    let key = (v.plan.count.max(1), v.plan.seed, v.pick);
+    if v.picker.as_ref().is_none_or(|(_, k)| *k != key) {
+        v.picker = Some((Picker::new(key.0, key.2, key.1), key));
+    }
+    let Some((picker, _)) = v.picker.as_mut() else { return };
+    let take = picker.next_take();
+    let seed = take_seed(v.plan.seed, take);
+    v.playing_take = Some(take);
+    let (count, spread) = (v.plan.count, v.plan.spread);
+    let varied = vary(app.session.document(), seed, spread);
+    app.runner = weavecraft_sched::Runner::with_seed(&varied, weavecraft_sched::DEFAULT_BLOCK, seed);
+    app.runner.set_capture(false);
+    if let Some(live) = &app.audio.live {
+        live.clock.update(&varied);
+    }
+    app.playing = true;
+    app.status = tlf!("Playing take {take} of {count}", take = take, count = count);
+}
+
 /// Polls the running batch; call every frame.
 pub fn poll_batch(app: &mut WeaveApp, ctx: &egui::Context) {
     let Some(job) = app.ui.variations.job.as_mut() else { return };
@@ -98,6 +123,11 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::DragValue::new(&mut v.plan.seed).speed(1.0)).labelled_by(l);
         ui.end_row();
         text(ui, tl!("Folder"), &mut v.dir, tl!("Where the files go"));
+        let l = ui.label(tl!("Game manifest")).id;
+        ui.checkbox(&mut v.plan.manifest, tl!("Write"))
+            .on_hover_text(tl!("Also write a CSV and JSON manifest (event, random container, category, seed, length, levels) for game audio tools"))
+            .labelled_by(l);
+        ui.end_row();
         let l = ui.label(tl!("Library tags")).id;
         ui.checkbox(&mut v.plan.ucs, tl!("On")).on_hover_text(tl!("Name and tag for sound libraries")).labelled_by(l);
         ui.end_row();
@@ -120,6 +150,29 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
     });
     if start {
         start_batch(app);
+    }
+    // the game's view: a random container over the takes, heard live
+    let mut next = false;
+    ui.horizontal(|ui| {
+        use weavecraft_sched::variation::Pick;
+        let v = &mut app.ui.variations;
+        let name = |p: Pick| match p {
+            Pick::Random => tl!("Random, no repeats"),
+            Pick::Shuffle => tl!("Shuffled rounds"),
+            Pick::Sequence => tl!("In order"),
+        };
+        egui::ComboBox::from_label(tl!("Playback")).selected_text(name(v.pick)).show_ui(ui, |ui| {
+            for p in [Pick::Random, Pick::Shuffle, Pick::Sequence] {
+                ui.selectable_value(&mut v.pick, p, name(p));
+            }
+        });
+        next = ui.button(tl!("Play Next Take")).on_hover_text(tl!("Hear the next take as a game would pick it")).clicked();
+        if let Some(t) = v.playing_take {
+            ui.label(egui::RichText::new(tlf!("take {take}", take = t)).color(pal.weak));
+        }
+    });
+    if next {
+        audition_next(app);
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for t in &app.ui.variations.last {
@@ -176,21 +229,47 @@ fn load_texture(ctx: &egui::Context, file: &Path, name: String) -> Result<egui::
     Ok(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR))
 }
 
+/// Whether a media reference is a picture the panel plays: a folder of pictures or a movie file.
+fn is_picture(m: &MediaRef) -> bool {
+    m.kind == MediaKind::Sequence || (m.kind == MediaKind::File && weavecraft_nodes::footage::is_movie(&m.path))
+}
+
+/// A movie frame as a texture.
+fn movie_texture(ctx: &egui::Context, movie: &weavecraft_nodes::movie::Movie, k: usize, name: String) -> Result<egui::TextureHandle, String> {
+    let img = movie.frame(k)?;
+    let (w, h) = (img.width as usize, img.height as usize);
+    let rgba = img.to_rgba8();
+    if w == 0 || h == 0 || rgba.len() != w * h * 4 {
+        return Err(tl!("A picture could not be read").to_string());
+    }
+    Ok(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR))
+}
+
 /// The picture that plays in time with the transport, so a sound can be performed or placed
-/// against it. Folders of numbered pictures are the media for now (video files arrive with the
-/// codec work).
+/// against it: a folder of numbered pictures at the document's frame rate, or a QuickTime or MP4
+/// movie (ProRes or Motion JPEG) at its own rate; a movie in another codec says which it is.
 pub fn picture_panel(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
-    let sequences: Vec<MediaRef> = app.session.document().extras.media.iter().filter(|m| m.kind == MediaKind::Sequence).cloned().collect();
+    let sequences: Vec<MediaRef> = app.session.document().extras.media.iter().filter(|m| is_picture(m)).cloned().collect();
     let mut cmds: Vec<Command> = Vec::new();
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Picture folder")).id;
-        ui.add(egui::TextEdit::singleline(&mut app.ui.picture.add_path).hint_text(tl!("Folder of numbered pictures")).desired_width(200.0)).labelled_by(l);
+        ui.add(egui::TextEdit::singleline(&mut app.ui.picture.add_path).hint_text(tl!("Folder of numbered pictures, or a movie")).desired_width(200.0))
+            .labelled_by(l);
         if ui.button(tl!("Add Picture")).clicked() {
             let path = app.ui.picture.add_path.trim().to_string();
             let name =
                 Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| tl!("Picture").to_string());
-            if sequence_files(Path::new(&path)).is_empty() {
+            if weavecraft_nodes::footage::is_movie(&path) {
+                match weavecraft_nodes::movie::Movie::open(Path::new(&path)) {
+                    Ok(_) => {
+                        app.ui.picture.chosen = Some(name.clone());
+                        cmds.push(Command::AddMedia { media: MediaRef { name, path, kind: MediaKind::File } });
+                        app.ui.picture.add_path.clear();
+                    }
+                    Err(e) => app.status = tlf!("Could not play the movie: {error}", error = e),
+                }
+            } else if sequence_files(Path::new(&path)).is_empty() {
                 app.status = tl!("No pictures in that folder").to_string();
             } else {
                 app.ui.picture.chosen = Some(name.clone());
@@ -212,7 +291,7 @@ pub fn picture_panel(app: &mut WeaveApp, ui: &mut Ui) {
     });
     let chosen = app.ui.picture.chosen.clone();
     let Some(media) = sequences.iter().find(|m| Some(&m.name) == chosen.as_ref()) else {
-        ui.label(egui::RichText::new(tl!("Add a folder of numbered pictures to play it in time with the transport.")).color(pal.weak));
+        ui.label(egui::RichText::new(tl!("Add a folder of numbered pictures or a movie to play it in time with the transport.")).color(pal.weak));
         for c in cmds {
             app.apply(c);
         }
@@ -221,27 +300,56 @@ pub fn picture_panel(app: &mut WeaveApp, ui: &mut Ui) {
     if app.ui.picture.files_of.as_deref() != Some(media.name.as_str()) {
         let base = app.session.path().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
         let p = Path::new(&media.path);
-        app.ui.picture.files = sequence_files(&if p.is_absolute() { p.to_path_buf() } else { base.join(p) });
+        let full = if p.is_absolute() { p.to_path_buf() } else { base.join(p) };
         app.ui.picture.files_of = Some(media.name.clone());
         app.ui.picture.textures.clear();
         app.ui.picture.error = None;
+        app.ui.picture.files.clear();
+        app.ui.picture.movie = None;
+        if media.kind == MediaKind::File {
+            match weavecraft_nodes::movie::Movie::open(&full) {
+                Ok(m) => app.ui.picture.movie = Some(m),
+                Err(e) => app.ui.picture.error = Some(e),
+            }
+        } else {
+            app.ui.picture.files = sequence_files(&full);
+        }
     }
-    let count = app.ui.picture.files.len();
-    let fps = app.session.document().transport.frame_rate;
+    // a movie plays at its own rate; pictures at the document's
+    let (count, fps) = match &app.ui.picture.movie {
+        Some(m) => (m.frames, m.fps),
+        None => (app.ui.picture.files.len(), app.session.document().transport.frame_rate),
+    };
     let at = frame_at(app.runner.time(), fps, count);
-    ui.label(egui::RichText::new(tlf!("Frame {frame} of {count} at {fps} fps", frame = at + 1, count = count, fps = fps)).color(pal.weak));
+    ui.label(
+        egui::RichText::new(tlf!(
+            "Frame {frame} of {count} at {fps} fps",
+            frame = at + 1,
+            count = count,
+            fps = format!("{fps:.3}").trim_end_matches('0').trim_end_matches('.')
+        ))
+        .color(pal.weak),
+    );
+    if count == 0
+        && let Some(e) = &app.ui.picture.error
+    {
+        ui.label(egui::RichText::new(e).color(pal.bad));
+    }
     let rect = ui.available_rect_before_wrap();
     let (rect, resp) = ui.allocate_exact_size(vec2(rect.width(), rect.height().max(80.0)), egui::Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Picture")));
     ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
     if count > 0 {
-        if !app.ui.picture.textures.contains_key(&at)
-            && let Some(file) = app.ui.picture.files.get(at).cloned()
-        {
+        if !app.ui.picture.textures.contains_key(&at) {
             if app.ui.picture.textures.len() >= MAX_TEXTURES {
                 app.ui.picture.textures.clear();
             }
-            match load_texture(ui.ctx(), &file, format!("weavecraft-picture-{at}")) {
+            let loaded = match (&app.ui.picture.movie, app.ui.picture.files.get(at)) {
+                (Some(m), _) => movie_texture(ui.ctx(), m, at, format!("weavecraft-picture-{at}")),
+                (None, Some(file)) => load_texture(ui.ctx(), file, format!("weavecraft-picture-{at}")),
+                (None, None) => Err(tl!("A picture could not be read").to_string()),
+            };
+            match loaded {
                 Ok(t) => {
                     app.ui.picture.textures.insert(at, t);
                     app.ui.picture.error = None;

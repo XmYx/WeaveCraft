@@ -21,6 +21,7 @@ mod ai;
 pub mod analysis;
 mod audio;
 pub mod chain;
+pub mod clip4d;
 pub mod clips;
 mod control;
 mod cross;
@@ -34,6 +35,7 @@ pub mod footage;
 mod fx;
 mod gensound;
 mod geometry;
+pub mod hands;
 pub mod icons;
 pub mod lens;
 mod lens_map;
@@ -71,6 +73,7 @@ mod splat;
 mod splatfx;
 pub mod stream_out;
 mod testsignal;
+pub mod text;
 mod texture;
 mod track;
 pub mod track_fix;
@@ -435,6 +438,7 @@ pub fn registry() -> &'static [NodeDef] {
         patterns::defs(&mut v);
         testsignal::defs(&mut v);
         gensound::defs(&mut v);
+        text::defs(&mut v);
         ops_texture::defs(&mut v);
         ops_shader::defs(&mut v);
         panorama::defs(&mut v);
@@ -465,6 +469,7 @@ pub fn registry() -> &'static [NodeDef] {
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
+        hands::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
         stream_out::defs(&mut v);
@@ -474,6 +479,7 @@ pub fn registry() -> &'static [NodeDef] {
         shapes::defs(&mut v);
         records::defs(&mut v);
         splatfx::defs(&mut v);
+        clip4d::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v

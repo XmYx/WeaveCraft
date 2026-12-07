@@ -11,8 +11,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+craft-atomic = { workspace = true }
+craft-png = { workspace = true }
+craft-zip = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-splat-format = { workspace = true }
+weavecraft-splat-gpu = { workspace = true }
+weavecraft-splat4d = { workspace = true }
 weavecraft-vision = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

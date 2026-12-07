@@ -37,6 +37,18 @@ pub struct PolyNote {
     /// The note this one is an overtone of (its energy moves with that note).
     pub owner: Option<u32>,
     pub edit: Edit,
+    /// Level changes of the note's overtones, dB, the first entry for the fundamental; empty or
+    /// zero leaves the timbre as recorded.
+    #[serde(default)]
+    pub overtones: Vec<f64>,
+}
+
+/// The most overtones a note's timbre edit reaches.
+pub const MAX_OVERTONES: usize = 16;
+
+/// Overtone gains held to the editor's range and count.
+fn clean_overtones(g: &[f64]) -> Vec<f64> {
+    g.iter().take(MAX_OVERTONES).map(|v| if v.is_finite() { v.clamp(-48.0, 12.0) } else { 0.0 }).collect()
 }
 
 /// A polyphonic hand correction or edit.
@@ -63,6 +75,11 @@ pub enum PolyOp {
     SetEdit {
         id: u32,
         edit: Edit,
+    },
+    /// Sets the levels of a note's overtones (dB, fundamental first).
+    SetOvertones {
+        id: u32,
+        gains: Vec<f64>,
     },
     Restore {
         notes: Vec<PolyNote>,
@@ -154,6 +171,38 @@ fn multipitch(spec: &Spec, sr: u32) -> Vec<Vec<(f64, f32)>> {
     out
 }
 
+/// Scales the bins around each harmonic of `n` in its layer `spec` by the note's overtone gains,
+/// over the note's frames (with the same short ramps as its mask).
+fn timbre(spec: &mut Spec, sr: u32, n: &PolyNote, frames: usize) {
+    if n.overtones.iter().all(|g| *g == 0.0) {
+        return;
+    }
+    let f0 = midi_to_hz(n.pitch);
+    let bins = spec.bins;
+    for (h, g) in n.overtones.iter().enumerate().take(MAX_OVERTONES) {
+        if *g == 0.0 {
+            continue;
+        }
+        let k = spec.bin(f0 * (h + 1) as f64, sr);
+        if k == 0 || k + 1 >= bins {
+            continue;
+        }
+        let lin = crate::gain(*g) as f32;
+        for t in n.start.saturating_sub(3)..(n.end + 3).min(frames) {
+            for q in k.saturating_sub(2)..=(k + 2) {
+                if let Some(i) = spec.idx(t, q) {
+                    if let Some(r) = spec.re.get_mut(i) {
+                        *r *= lin;
+                    }
+                    if let Some(m) = spec.im.get_mut(i) {
+                        *m *= lin;
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Poly {
     /// Finds the notes of a polyphonic clip.
     pub fn detect(x: &[f32], sample_rate: u32) -> Poly {
@@ -219,7 +268,17 @@ impl Poly {
             .into_iter()
             .take(crate::notes::MAX_NOTES)
             .enumerate()
-            .map(|(i, (s, e, p, l))| PolyNote { id: i as u32 + 1, start: s, end: e, pitch: p, level: l, active: true, owner: None, edit: Edit::default() })
+            .map(|(i, (s, e, p, l))| PolyNote {
+                id: i as u32 + 1,
+                start: s,
+                end: e,
+                pitch: p,
+                level: l,
+                active: true,
+                owner: None,
+                edit: Edit::default(),
+                overtones: Vec::new(),
+            })
             .collect();
         let next_id = notes.len() as u32 + 1;
         Poly { sample_rate: sr, hop: stft.hop(), frames: spec.frames, notes, next_id }
@@ -303,10 +362,20 @@ impl Poly {
                 n.edit = edit.sanitized();
                 Ok(undo)
             }
+            PolyOp::SetOvertones { id, gains } => {
+                let i = self.index(*id)?;
+                let n = self.notes.get_mut(i).ok_or("no note")?;
+                let undo = PolyOp::SetOvertones { id: *id, gains: n.overtones.clone() };
+                n.overtones = clean_overtones(gains);
+                Ok(undo)
+            }
             PolyOp::Restore { notes, next_id } => {
                 let mut notes: Vec<PolyNote> = notes.iter().take(crate::notes::MAX_NOTES).cloned().collect();
                 notes.retain(|n| n.start < n.end && n.end <= self.frames);
-                notes.iter_mut().for_each(|n| n.edit = n.edit.sanitized());
+                notes.iter_mut().for_each(|n| {
+                    n.edit = n.edit.sanitized();
+                    n.overtones = clean_overtones(&n.overtones);
+                });
                 self.notes = notes;
                 self.next_id = *next_id;
                 Ok(snapshot)
@@ -314,12 +383,16 @@ impl Poly {
         }
     }
 
-    /// Plays the clip with the notes' pitch and level edits (time edits are for the monophonic
-    /// editor).
+    /// Plays the clip with the notes' pitch, level and overtone edits (time edits are for the
+    /// monophonic editor).
     pub fn render(&self, x: &[f32]) -> Vec<f32> {
         let sr = self.sample_rate;
         let x = crate::clip(x, sr);
-        let edited: Vec<&PolyNote> = self.notes.iter().filter(|n| n.active && n.owner.is_none() && (n.edit.pitch != 0.0 || n.edit.gain != 0.0)).collect();
+        let edited: Vec<&PolyNote> = self
+            .notes
+            .iter()
+            .filter(|n| n.active && n.owner.is_none() && (n.edit.pitch != 0.0 || n.edit.gain != 0.0 || n.overtones.iter().any(|g| *g != 0.0)))
+            .collect();
         if edited.is_empty() {
             return x;
         }
@@ -370,7 +443,9 @@ impl Poly {
             for (r, m) in rest.iter_mut().zip(&mask) {
                 *r -= m;
             }
-            let layer = stft.synthesise(&spec.masked(&mask));
+            let mut part = spec.masked(&mask);
+            timbre(&mut part, sr, n, frames);
+            let layer = stft.synthesise(&part);
             let ratio = 2f64.powf(n.edit.pitch / 12.0);
             let g = crate::gain(n.edit.gain);
             let hop = self.hop as f64;
@@ -444,5 +519,32 @@ mod tests {
             p.apply(&undo).unwrap();
         }
         assert!(p.apply(&PolyOp::SetActive { id: 999, active: false }).is_err());
+    }
+
+    #[test]
+    fn one_overtone_of_a_note_is_turned_down_and_its_fundamental_stays() {
+        let sr = 48_000.0;
+        let x: Vec<f32> = (0..48_000)
+            .map(|k| {
+                let ph = std::f64::consts::TAU * 220.0 * k as f64 / sr;
+                (0.3 * ph.sin() + 0.2 * (2.0 * ph).sin() + 0.1 * (3.0 * ph).sin()) as f32
+            })
+            .collect();
+        let mut p = Poly::detect(&x, 48_000);
+        let id = p.notes.iter().find(|n| n.pitch.round() as i64 == 57).map(|n| n.id).expect("the note");
+        p.apply(&PolyOp::SetOvertones { id, gains: vec![0.0, -30.0, f64::NAN] }).unwrap();
+        assert_eq!(p.notes.iter().find(|n| n.id == id).map(|n| n.overtones.clone()), Some(vec![0.0, -30.0, 0.0]), "a bad value reads as no change");
+        let y = p.render(&x);
+        let level = |v: &[f32], hz: f64| {
+            let (mut c, mut s) = (0.0f64, 0.0f64);
+            for (k, a) in v.iter().enumerate().skip(12_000).take(24_000) {
+                let ph = std::f64::consts::TAU * hz * k as f64 / sr;
+                c += f64::from(*a) * ph.cos();
+                s += f64::from(*a) * ph.sin();
+            }
+            2.0 * (c * c + s * s).sqrt() / 24_000.0
+        };
+        assert!(level(&y, 440.0) < 0.5 * level(&x, 440.0), "{} against {}", level(&y, 440.0), level(&x, 440.0));
+        assert!(level(&y, 220.0) > 0.8 * level(&x, 220.0), "the fundamental stays");
     }
 }

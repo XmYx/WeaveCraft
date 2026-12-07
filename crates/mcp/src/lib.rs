@@ -351,7 +351,8 @@ impl Tools for WeaveTools {
                         "frames": string("Write every frame instead of the last: a .mov file, or the first part of numbered picture files"),
                         "format": {"type": "string", "enum": ["png", "exr", "prores"], "description": "How `frames` are written (default png)"},
                         "fps": {"type": "number", "description": "Frames per second for `frames` (default the document's)"},
-                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"}
+                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"},
+                        "markers": {"type": "array", "items": {"type": "number"}, "description": "Timeline markers in seconds: render once to the last and write the sound between each pair of markers (from 0 to the first) to <wav stem>_01.wav, _02.wav, … beside `wav`, which is then required"}
                     }),
                     &[],
                 ),
@@ -547,6 +548,23 @@ impl Tools for WeaveTools {
                     let opts = SequenceOptions { seconds, fps, pictures: Some((frames, format)), wav, embed };
                     let (done, cancel) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
                     return render_sequence(self.session.document(), &opts, &done, &cancel).map_or_else(err, ok);
+                }
+                if let Some(markers) = args.get("markers") {
+                    let Some(list) = markers.as_array() else { return err("`markers` must be a list of seconds") };
+                    let Some(wav) = wav else { return err("rendering to markers needs `wav`, the name the region files are made from") };
+                    let marks: Option<Vec<f64>> = list.iter().take(weavecraft_media::render::MAX_MARKERS + 1).map(Value::as_f64).collect();
+                    let Some(marks) = marks else { return err("every marker must be a number of seconds") };
+                    let bounds = match weavecraft_media::render::region_bounds(&marks, MAX_AGENT_RENDER) {
+                        Ok(b) => b,
+                        Err(e) => return err(e),
+                    };
+                    let paths = weavecraft_media::render::region_paths(&wav, bounds.len() - 1);
+                    for p in &paths {
+                        if let Err(e) = self.roots.writable(p) {
+                            return err(e);
+                        }
+                    }
+                    return weavecraft_media::render::render_regions(self.session.document(), &bounds, &paths, embed).map_or_else(err, ok);
                 }
                 weavecraft_media::render::render_files(self.session.document(), seconds, wav.as_deref(), png.as_deref(), embed).map_or_else(err, ok)
             }
@@ -821,6 +839,46 @@ mod tests {
 
     fn text(r: &Value) -> Value {
         serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn an_agent_edits_a_splat_scene_end_to_end_over_the_protocol() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-mcp-splat-e2e-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = started();
+        let mut id = 1;
+        let mut ok = |s: &mut Server<WeaveTools>, name: &str, args: Value| {
+            id += 1;
+            let r = call(s, id, name, args);
+            assert!(!is_error(&r), "{name}: {r}");
+            text(&r)
+        };
+        let start = dir.join("start.spz");
+        weavecraft_splat::export(&weavecraft_splat::demo::scene(), &start).unwrap();
+        ok(&mut s, "splat_open", json!({"path": start.display().to_string()}));
+        let total = ok(&mut s, "splat_info", json!({}))["splats"].as_u64().unwrap();
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "color", "rgb": [0.5, 0.5, 0.5], "tolerance": 1.0}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "adjust_color", "object": 0, "brightness": 1.2}}));
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "opacity", "below": 0.5}, "mode": "replace"}));
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "invert"}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "crop", "object": 0}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "remove_floaters", "object": 0, "spacing": 0.5}}));
+        let left = ok(&mut s, "splat_info", json!({}))["splats"].as_u64().unwrap();
+        assert!(left > 0 && left <= total);
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "all"}}));
+        ok(&mut s, "splat_transform", json!({"object": 0, "translate": [0, 1, 0]}));
+        for file in ["scene.glb", "scene.spz"] {
+            let path = dir.join(file).display().to_string();
+            ok(&mut s, "splat_export", json!({"path": path}));
+            assert_eq!(ok(&mut s, "splat_open", json!({"path": path}))["splats"].as_u64(), Some(left), "{file}");
+        }
+        let zip = dir.join("viewer.zip").display().to_string();
+        ok(&mut s, "splat_web", json!({"path": zip, "form": "zip"}));
+        let page = dir.join("viewer.html").display().to_string();
+        let w = ok(&mut s, "splat_web", json!({"path": page, "form": "streamed"}));
+        assert!(w["written"].as_array().unwrap().len() >= 2);
+        ok(&mut s, "splat_render", json!({"png": dir.join("still.png").display().to_string(), "width": 64, "height": 40}));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

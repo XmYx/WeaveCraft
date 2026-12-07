@@ -1,0 +1,1 @@
+- 2026-12-07: Words on the Spectrogram. A transcript imported from SubRip subtitles or word-timing lines sits on a strip of word buttons for the stretch in view; a click selects a word's audio, Find words and Find Next select each place a phrase is said, Export Subtitles writes `.srt`. AI Transcribe runs an installed speech model and reports why it cannot when none is installed.

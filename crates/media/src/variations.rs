@@ -72,46 +72,7 @@ pub struct Take {
     pub rms: f32,
 }
 
-fn mix(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
-}
-
-/// A repeatable number in -1..1 for a seed, node and parameter.
-fn signed(seed: u64, node: u64, key: &str) -> f64 {
-    let mut h = mix(seed ^ node.wrapping_mul(0x2545_F491_4F6C_DD1D));
-    for b in key.bytes() {
-        h = mix(h ^ u64::from(b));
-    }
-    (h >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-}
-
-/// The seed of variation `index` (from 1) of a batch.
-pub fn take_seed(seed: u64, index: usize) -> u64 {
-    mix(seed ^ (index as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93))
-}
-
-/// `doc` with its Foley parameters nudged for variation `seed`.
-pub fn vary(doc: &Document, seed: u64, spread: f64) -> Document {
-    let mut out = doc.clone();
-    let spread = if spread.is_finite() { spread.clamp(0.0, 1.0) } else { 0.0 };
-    if spread == 0.0 {
-        return out;
-    }
-    let ids: Vec<_> = doc.graph.all_nodes().into_iter().filter(|n| n.kind.starts_with("foley.")).map(|n| (n.id, n.kind.clone(), n.params.clone())).collect();
-    for (id, kind, params) in ids {
-        let Some(def) = weavecraft_nodes::def(&kind) else { continue };
-        for p in def.params.iter().filter(|p| p.choices.is_empty()) {
-            let v = p.clamp(params.get(&p.key).copied());
-            let r = signed(seed, id.0, &p.key);
-            let nudged = if p.log && p.min > 0.0 { v * 2f64.powf(spread * r) } else { v + spread * 0.2 * (p.max - p.min) * r };
-            let _ = out.graph.set_param(id, &p.key, Some(p.clamp(Some(nudged))));
-        }
-    }
-    out
-}
+pub use weavecraft_sched::variation::{take_seed, vary};
 
 /// The file name of take `index` (from 1).
 pub fn take_name(plan: &Plan, category: &sfx::Category, index: usize) -> String {

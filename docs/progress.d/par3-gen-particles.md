@@ -1,0 +1,1 @@
+- 2026-12-07: Particles. The Particles node gains emitter shapes (point, line, disc, sphere, input points), bursts on a trigger, wind, drag, noise turbulence from the shared noise, an attractor, and colour over life from a start to an end colour beside the old fire colours. Existing documents run as before.

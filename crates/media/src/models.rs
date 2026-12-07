@@ -34,6 +34,11 @@ pub fn needs(doc: &Document, rt: &Runtime) -> Vec<Needed> {
             None => out.push(Needed { card: n.card, status: n.status, nodes: vec![n.node] }),
         }
     }
+    // Hands mode reads hands from a camera source and has no node of its own
+    let hands = &weavecraft_ai::card::HAND_TRACKING;
+    if doc.extras.devices.hands.source != 0 && !out.iter().any(|o| o.card.id == hands.id) {
+        out.push(Needed { card: hands, status: rt.status(hands), nodes: Vec::new() });
+    }
     out
 }
 

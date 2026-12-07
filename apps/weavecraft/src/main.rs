@@ -35,10 +35,16 @@ mod framework;
 mod gaps_tests;
 #[cfg(test)]
 mod generator_ui_tests;
+mod gestures;
 mod graph_edit;
 #[cfg(test)]
 mod graph_edit_tests;
 mod graph_view;
+mod hands;
+mod hands_overlay;
+mod hands_reader;
+#[cfg(test)]
+mod hands_tests;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;
@@ -50,6 +56,7 @@ mod node_search;
 #[cfg(test)]
 mod node_search_tests;
 mod node_viewer;
+mod notes_tools;
 mod notes_view;
 #[cfg(test)]
 mod ops_ui_tests;
@@ -63,11 +70,13 @@ mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
+mod poly_view;
 mod radial;
 mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
 mod shortcut_overlay;
+mod sound_library;
 mod spectral;
 mod spectral_ui;
 #[cfg(test)]
@@ -89,11 +98,14 @@ mod track_errors;
 mod track_export;
 #[cfg(test)]
 mod track_ui_tests;
+mod tracks_view;
 #[cfg(test)]
 mod ui_pass_tests;
 #[cfg(test)]
 mod ui_tests;
 mod view_options;
+mod wide_ui;
+mod words_ui;
 
 use std::path::PathBuf;
 
@@ -110,7 +122,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --backdrop           start with the live output shown behind the node graph
   --app                open the document as a control app (its Perform controls and output)
   --panel ID           bring a panel to the front (perform, console, ...)
-  --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
+  --splat <FILE>       open a .ply, .compressed.ply, .spz or .glb scene in the Splat workspace
   --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
   --at <SECONDS>       where to open it (with --edit)

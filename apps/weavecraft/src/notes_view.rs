@@ -73,6 +73,19 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         ui.label(egui::RichText::new(tl!("Open a clip or the demo clip, then detect its notes.")).color(pal.weak));
         return;
     }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tl!("Edit")).color(pal.weak));
+        if ui.selectable_label(!app.poly.chords, tl!("One voice")).on_hover_text(tl!("Notes of one voice: pitch, drift, vibrato, formant, timing")).clicked() {
+            app.poly.chords = false;
+        }
+        if ui.selectable_label(app.poly.chords, tl!("Chords")).on_hover_text(tl!("The notes inside chords, each on its own")).clicked() {
+            app.poly.chords = true;
+        }
+    });
+    if app.poly.chords {
+        crate::poly_view::show(app, ui);
+        return;
+    }
     let idle = app.clip.busy().is_none();
     ui.horizontal(|ui| {
         if ui.add_enabled(idle, egui::Button::new(tl!("Detect notes"))).clicked() {
@@ -119,10 +132,13 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.button(tl!("Export MIDI")).clicked() {
             let p = std::path::PathBuf::from(format!("{}.mid", app.clip.path.trim().trim_end_matches(".wav")));
             let p = if app.clip.path.trim().is_empty() { std::path::PathBuf::from("notes.mid") } else { p };
-            app.clip.export_midi(&p);
+            crate::notes_tools::export_midi(app, &p);
         }
     });
+    crate::notes_tools::scale_rows(app, ui, &notes);
+    crate::tracks_view::section(app, ui);
     canvas(app, ui, &notes);
+    crate::notes_tools::lanes(app, ui, &notes);
     inspector(app, ui);
 }
 
@@ -150,7 +166,7 @@ pub fn exported(app: &mut WeaveApp, r: Result<std::path::PathBuf, String>) {
 }
 
 /// Hear the clip and the rendered edit (A/B against the original), and write the edit.
-fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
+pub(crate) fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let rendered = app.clip.rendered.is_some();
     let no_render = (!rendered).then(|| tl!("Render the edits first"));
@@ -212,6 +228,12 @@ fn canvas(app: &mut WeaveApp, ui: &mut Ui, notes: &weavecraft_spectral::notes::N
         m += 1.0;
     }
     let row = (rect.height() / (hi - lo).max(1.0) as f32).clamp(4.0, 18.0);
+    // the other tracks' notes, faint behind the clip's own
+    for (_, s0, s1, p) in app.tracks.ghosts() {
+        let y = y_of(p);
+        let r = Rect::from_min_max(pos2(x_of(s0), y - row / 3.0), pos2(x_of(s1).max(x_of(s0) + 2.0), y + row / 3.0));
+        painter.rect_stroke(r, row / 3.0, Stroke::new(1.0, pal.weak), StrokeKind::Inside);
+    }
     let mut clicked = None;
     for n in &notes.notes {
         let e = n.edit;

@@ -40,7 +40,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("speed", "Speed", 1.0, -100.0, 100.0)
         .p("offset", "Start at (s)", 0.0, -1.0e6, 1.0e6)
         .t("keys", "Keys (time value per line)", "0 0\n1 1\n2 0", true)
-        .t("file", "Curve file", "", false),
+        .t("file", "Curve file (key table, .bvh or .gltf/.glb animation)", "", false),
     );
 }
 
@@ -121,14 +121,89 @@ fn curve(_: &Setup) -> Box<dyn Processor> {
     Box::new(Curve { keys: Keys::parse(&typed, 1), typed, file: String::new(), column: 1, problem: None, last: None })
 }
 
-/// The text of a curve file, or why it could not be read.
+/// The text of a curve file as a key table, or why it could not be read: a plain table as it is,
+/// a BVH motion capture or a glTF animation turned into one (see [`bvh_table`] and
+/// [`crate::scene3d::gltf_animation_table`]).
 fn read_file(path: &str) -> Result<String, String> {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    let limit = if matches!(ext.as_str(), "gltf" | "glb") { crate::scene3d::MAX_FILE } else { MAX_FILE };
     let meta = std::fs::metadata(path).map_err(|e| format!("cannot read the curve file {path}: {e}"))?;
-    if meta.len() > MAX_FILE {
-        return Err(format!("the curve file {path} is larger than {} MB", MAX_FILE >> 20));
+    if meta.len() > limit {
+        return Err(format!("the curve file {path} is larger than {} MB", limit >> 20));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read the curve file {path}: {e}"))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    match ext.as_str() {
+        "gltf" | "glb" => {
+            let dir = std::path::Path::new(path).parent().unwrap_or(std::path::Path::new("."));
+            crate::scene3d::gltf_animation_table(&bytes, dir).map_err(|e| format!("{path}: {e}"))
+        }
+        "bvh" => bvh_table(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{path}: {e}")),
+        _ => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+    }
+}
+
+/// A BVH motion capture (the plain text format: a joint hierarchy with its channels, then one
+/// line of channel values per frame) as a key table: a `#` header naming each column
+/// (`Hips.Xposition`, `LeftArm.Zrotation`), then `time v1 v2 …` per frame at the file's frame
+/// time. Column 1 is the first channel.
+pub fn bvh_table(text: &str) -> Result<String, String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut joint = String::from("root");
+    let mut lines = text.lines();
+    let mut found_motion = false;
+    for line in lines.by_ref() {
+        let mut w = line.split_whitespace();
+        match w.next() {
+            Some("ROOT" | "JOINT") => joint = w.next().unwrap_or("joint").chars().take(32).collect(),
+            Some("End") => joint = format!("{joint}.end"),
+            Some("CHANNELS") => {
+                let n: usize = w.next().and_then(|n| n.parse().ok()).unwrap_or(0).min(MAX_COLUMNS);
+                for c in w.take(n) {
+                    if names.len() < MAX_COLUMNS * 8 {
+                        names.push(format!("{joint}.{}", c.chars().take(16).collect::<String>()));
+                    }
+                }
+            }
+            Some("MOTION") => {
+                found_motion = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    if !found_motion {
+        return Err("not a BVH motion file: no MOTION section".into());
+    }
+    let mut frame_time = 0.0f64;
+    let mut out = format!("# time {}\n", names.iter().take(MAX_COLUMNS).cloned().collect::<Vec<_>>().join(" "));
+    let mut frame = 0usize;
+    for line in lines {
+        let l = line.trim();
+        if let Some(v) = l.strip_prefix("Frame Time:") {
+            frame_time = v.trim().parse::<f64>().ok().filter(|t| t.is_finite() && *t > 0.0).ok_or("the frame time is not a positive number")?;
+            continue;
+        }
+        if l.starts_with("Frames:") || l.is_empty() {
+            continue;
+        }
+        if frame_time <= 0.0 {
+            return Err("the frame time is missing".into());
+        }
+        if frame >= MAX_KEYS {
+            break;
+        }
+        out.push_str(&format!("{}", frame as f64 * frame_time));
+        for v in l.split_whitespace().take(MAX_COLUMNS) {
+            out.push(' ');
+            out.push_str(v);
+        }
+        out.push('\n');
+        frame += 1;
+    }
+    if frame == 0 {
+        return Err("the BVH file has no frames".into());
+    }
+    Ok(out)
 }
 
 impl Curve {
@@ -273,6 +348,70 @@ mod tests {
         assert_eq!(read_keys(&path.display().to_string(), 2).unwrap().keys.len(), 2);
         c.set_texts(&[String::new(), dir.join("missing.txt").display().to_string()]);
         assert!(c.problem().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+            for k in 0..4 {
+                if k <= c.len() {
+                    out.push(T[((n >> (18 - 6 * k)) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn motion_capture_and_scene_animation_play_as_curves() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-anim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // a BVH: two joints, the hand's Y rotation rises from 0 to 90 over two frames
+        let bvh = "HIERARCHY\nROOT Hips\n{\n OFFSET 0 0 0\n CHANNELS 3 Xposition Yposition Zposition\n JOINT Hand\n {\n  OFFSET 0 1 0\n  CHANNELS 1 Yrotation\n  End Site\n  {\n   OFFSET 0 1 0\n  }\n }\n}\nMOTION\nFrames: 3\nFrame Time: 0.5\n0 1 0 0\n0 1 0 45\n0 1 0 90\n";
+        let table = bvh_table(bvh).unwrap();
+        assert!(table.starts_with("# time Hips.Xposition Hips.Yposition Hips.Zposition Hand.Yrotation"), "{table}");
+        let path = dir.join("wave.bvh");
+        std::fs::write(&path, bvh).unwrap();
+        let mut c = curve(&setup());
+        c.set_texts(&[String::new(), path.display().to_string()]);
+        let mut o = vec![Value::None, Value::None];
+        // column 4 is the hand, at 0.75 s halfway between 45 and 90
+        c.process(&Cx::at(0.75, 0.001, 0), &[0.0, 0.0, 0.0, 4.0, 1.0, 0.0], &[], &mut o);
+        assert_eq!(o[0].control(), Some(67.5));
+        assert!(bvh_table("just text").is_err() && bvh_table("MOTION\nFrames: 1\n1 2\n").is_err(), "no frame time");
+        // a glTF: one node whose translation moves from 0 to 4 in x over two seconds
+        let mut buf = Vec::new();
+        for t in [0.0f32, 2.0] {
+            buf.extend_from_slice(&t.to_le_bytes());
+        }
+        for v in [[0.0f32, 1.0, 0.0], [4.0, 1.0, 0.0]] {
+            for x in v {
+                buf.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        let gltf = format!(
+            r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"name":"Door"}}],"buffers":[{{"byteLength":{len},"uri":"data:application/octet-stream;base64,{data}"}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":8}},{{"buffer":0,"byteOffset":8,"byteLength":24}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":2,"type":"SCALAR"}},{{"bufferView":1,"componentType":5126,"count":2,"type":"VEC3"}}],
+            "animations":[{{"samplers":[{{"input":0,"output":1}}],"channels":[{{"sampler":0,"target":{{"node":0,"path":"translation"}}}}]}}]}}"#,
+            len = buf.len(),
+            data = b64(&buf)
+        );
+        let gpath = dir.join("door.gltf");
+        std::fs::write(&gpath, gltf).unwrap();
+        c.set_texts(&[String::new(), gpath.display().to_string()]);
+        // the scene has three value columns; the next block picks column 1 again
+        c.process(&Cx::at(0.5, 0.001, 0), &[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], &[], &mut o);
+        assert!(c.problem().is_none(), "{:?}", c.problem());
+        assert_eq!(o[0].control(), Some(1.0), "Door.translation.x a quarter of the way");
+        let table = crate::scene3d::gltf_animation_table(&std::fs::read(&gpath).unwrap(), &dir).unwrap();
+        assert!(table.starts_with("# time Door.translation.x Door.translation.y Door.translation.z"), "{table}");
+        assert!(crate::scene3d::gltf_animation_table(b"{\"asset\":{}}", &dir).is_err(), "no animation");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

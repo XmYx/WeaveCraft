@@ -414,6 +414,11 @@ impl OrbitView {
         Camera::new(w, h, f64::from(v.distance), f64::from(v.fov_deg))
     }
 
+    /// The graphics-card renderer's view for a `w`×`h` picture.
+    pub fn gpu_view(&self, w: u32, h: u32) -> View {
+        gpu_view(&self.xform(), &self.camera(w, h))
+    }
+
     /// Where the eye is, in world space.
     pub fn eye(&self) -> [f32; 3] {
         let v = self.sanitized();

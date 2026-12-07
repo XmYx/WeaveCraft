@@ -106,6 +106,14 @@ suite and are checked there.
 | Inputs, Outputs (subgraph ports) | The nodes inside a subgraph that stand for its exposed ports | Generic |
 | Open Subgraph, Leave Subgraph | Show a subgraph's inside in the node editor, and go back out | Generic words |
 | Favourites | Starred node types | Generic |
+| Hands | The mode that reads hand gestures from a camera | Generic word |
+| Show Lock, Lock | Hands mode's performance lock: edits need the clutch | Generic words |
+| Clutch | What is held to allow an edit in Show lock (a palm, Space, a pedal) | Generic (mechanical term) |
+| Work box | The part of the camera picture where hands count | Generic words |
+| Hand Zone | A region or string in the camera picture that fires when a hand enters or crosses it (node) | Generic words |
+| AI Hands | The tracked hands as a signal (node) | "AI …" label; generic word |
+| AI Hand Tracking | The local model that finds hands and their 21 points in the camera picture | "AI …" label; generic words |
+| Wake, Sleep, Aim, Pinch tap, Grab and move, Wire, Snip, Pull apart, Push together, Copy off, Throw away, Grab and turn, Fader, Steer the pad, Pen, Stretch a string, Grip the world, Part the curtain, Swipe, Wipe, Push and pull, Rewind circle | Hand gesture names | Plain descriptions of the motion; reviewed 2026-12-07 |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
 | Loudness Normalise | Module: set a selection's integrated loudness | Generic technical words |
@@ -120,6 +128,16 @@ suite and are checked there.
 | Ambience Match | Module: match a reference's room tone | Generic words |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
+| Open File, Channel, Add Marker, Write File | Wide files in the Spectrogram | Generic words |
+| Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
+| Correct Pitch to Scale, Level Notes, Quantise to Beats | Note macros | Generic words |
+| Tracks and guide, Match Pitch to Guide, Quantise to Guide, Align to Guide, Make Double | Several takes against a guide | Generic words |
+| One voice, Chords | The Notes pane's two editors | Generic words |
+| Assign as Overtone, Free Overtone, Overtone levels | Chord note corrections and timbre | Generic words |
+| Detect Tempo, Tempo lane | The recording's beats, edited | Generic words |
+| Import Transcript, Find words, Export Subtitles | Words on the Spectrogram's timeline | Generic words |
+| AI Transcribe | Speech to words with times by an installed model | Generic word with the AI label |
+| Cut to Layer, Copy to Layer, Merge Back | Lift a selection into a layer and put it back | Generic words |
 | Repair Assistant | Finds problems and proposes a chain of fixes | Generic words; see the note below |
 | Bypass, Listen to removed, Loop | Module preview choices | Generic words |
 | Detect notes, Render edits, Export MIDI | Note tools | Generic words |
@@ -145,6 +163,15 @@ suite and are checked there.
 | Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
 | Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
 | Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| 4D Clip, Open 4D Clip, Build from Frame Folder, Play Clip, Delete in Range, Hide in Range, Move in Range, Set In Here, Set Out Here, Set Speed, Simplify, Compare Over Time, Save 4D Clip, Save and Add to Graph | 4D splat clip editing | Generic words |
+| 4D Splat Clip, 4D Clip Audio | 4D clip playback nodes | Generic words |
+| Web form: One HTML file, Page and level files, Zip of page and level files | Web viewer export forms | Generic words |
+| Draw on the graphics card, Transparency (Sorted, Stochastic, Automatic), Anti-aliased splats, Graphics card budget | Splat View graphics-card drawing | Generic words |
+| Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
+| Move Handles, Turn Handles, Scale Handles | Splat transform handles | Generic words |
+| Crop to Selection, Remove Floaters | Splat clean-up edits | Generic words |
+| Start Render, Stop Render, Fly through the cameras, Play Camera Path, Focus on Last Point | Splat View renders and camera paths | Generic words |
+| Splat Data, Select Range | Splat property histogram and range selection | Generic words |
 | Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
@@ -199,6 +226,12 @@ suite and are checked there.
 | Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
 | De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
 | Creature Voice | A voice effect rack node | Generic words |
+| Play Next Take, Game manifest | Audition a batch as a random container; write the manifest from the app | Generic words |
+| Value range | The Curve Editor's drawing range | Generic words |
+| Machine Voice | A robot/radio voice effect rack node | Generic words |
+| Sound Library, Similarity map | The Foley patch library panel and its map of similar sounds | Generic words |
+| Find by Recording, Fit to Recording | Rank the library by an example recording; fit a model to it | Generic words |
+| Save Selected Node, Reload Library | Save a node as a library patch; read the library folder again | Generic words |
 | Shape Path, Path Resample, Draw Path | 2D path nodes | Generic words |
 | Make Record, Read Field | Record nodes on Data wires | Generic words |
 | Splat Dissolve, Splat Cross-dissolve | Splat effect nodes | Generic words |
@@ -210,6 +243,8 @@ suite and are checked there.
 | Shape (was Circle), Pattern | Texture generator nodes | Generic words |
 | Test Card, Test Signal | Test picture and test sound nodes | Generic broadcast and audio terms |
 | Synth Voice, Drum Hit, Granular | Audio generator nodes | Generic synthesis terms |
+| Emitter, Burst count, Turbulence, Attractor pull | Particle settings | Generic simulation terms |
+| Text, Font family, Font file, Letter spacing, Line spacing | The text generator node and its settings | Generic typography terms |
 | Colour bars, Grey ramp, Grey steps, Grid chart, Colour ramps; Sweep, Impulses | Test card and test signal kinds | Generic technical terms |
 | Rounded rectangle, Ring, Polygon, Star; Grid, Checker, Stripes, Rings, Dots; Angular, Diamond | Shape, pattern and gradient kinds | Generic geometry words |
 | Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |

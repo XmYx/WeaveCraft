@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod compressed;
+mod glb;
 mod ply;
 pub mod sh;
 mod spz;
@@ -19,6 +20,7 @@ mod spz;
 use std::path::Path;
 
 pub use compressed::write_compressed_ply;
+pub use glb::{read_glb, write_glb};
 pub use ply::write_ply;
 pub use spz::write_spz;
 
@@ -48,6 +50,8 @@ pub enum Format {
     Ply,
     CompressedPly,
     Spz,
+    /// Binary glTF with the `KHR_gaussian_splatting` extension, for game engines.
+    Glb,
 }
 
 impl Format {
@@ -60,6 +64,8 @@ impl Format {
             Some(Format::Ply)
         } else if name.ends_with(".spz") {
             Some(Format::Spz)
+        } else if name.ends_with(".glb") {
+            Some(Format::Glb)
         } else {
             None
         }
@@ -70,6 +76,7 @@ impl Format {
             Format::Ply => "PLY",
             Format::CompressedPly => "Compressed PLY",
             Format::Spz => "SPZ",
+            Format::Glb => "glTF (binary)",
         }
     }
 }
@@ -248,8 +255,10 @@ pub fn read(bytes: &[u8]) -> Result<Cloud> {
         spz::read_spz(bytes)?
     } else if bytes.starts_with(b"ply") {
         ply::read_ply_any(bytes)?
+    } else if bytes.starts_with(b"glTF") {
+        glb::read_glb(bytes)?
     } else {
-        return Err(FormatError::NotSplats("it is neither PLY nor SPZ"));
+        return Err(FormatError::NotSplats("it is neither PLY, SPZ nor glTF"));
     };
     cloud.sanitize();
     Ok(cloud)
@@ -270,6 +279,7 @@ pub fn write(cloud: &Cloud, format: Format) -> Result<Vec<u8>> {
         Format::Ply => write_ply(cloud),
         Format::CompressedPly => write_compressed_ply(cloud),
         Format::Spz => write_spz(cloud),
+        Format::Glb => write_glb(cloud),
     }
 }
 
@@ -394,6 +404,9 @@ mod tests {
             let mut gz = vec![0x1f, 0x8b];
             gz.extend(&bytes);
             let _ = read(&gz);
+            let mut glb = b"glTF\x02\0\0\0".to_vec();
+            glb.extend(&bytes);
+            let _ = read(&glb);
         }
     }
 }

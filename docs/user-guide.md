@@ -535,9 +535,21 @@ whatever the Curve is wired to: a pitch, a filter, a shape's position. **Pick Ke
 to pick it and drag it; double-click empty space to add one; **Delete Key** removes the picked
 one. With the canvas focused, Left and Right pick keys, Up and Down move the picked key's value,
 Insert adds a key after it and Backspace removes it (Delete stays the node editor's). Each change
-is one undo step on the node's typed keys. Limits: the editor writes one value column, does not
-edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
-workspace.
+is one undo step on the node's typed keys. **Value range** sets what the canvas spans while you
+draw: **From** and **To** (a pitch from 100 to 2000 Hz, a cutoff, an angle) over **Length (s)**, so
+a gesture drawn high is a high pitch; off, the canvas spans the keys' own range. **Between keys**
+on the node chooses straight lines, smooth (eased) curves or held steps.
+
+The Curve node also plays a curve from a file: a key table (time, then values, as animation tools
+export), a **BVH** motion capture (each joint channel a column: `Hips.Xposition`,
+`LeftArm.Zrotation`, …, at the file's frame time) or a **glTF** animation (`.gltf` or `.glb`: each
+animated node's translation, rotation, scale and morph weights a column, sampled at every key
+time). **Value column** picks the column, so a hand's rotation or a door's position drives a sound
+in sync with the motion.
+
+Limits: the editor writes one value column, does not edit a Curve's file, and does not edit track
+or shape curves in the Track workspace; FBX and Alembic files are not read (closed or heavyweight
+formats; export the curve as glTF, BVH or a table).
 
 ### Outputs and mapping
 
@@ -746,8 +758,8 @@ sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
 
 ### Devices
 
-Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
-[MIDI devices](#midi-devices).
+Audio, cameras, hand tracking and MIDI ports for the show; see [Live input devices](#live-input-devices),
+[Hands mode](#hands-mode) and [MIDI devices](#midi-devices).
 
 **Output channels** sets how many channels the output device plays (1 to 64; two by default),
 saved with the document. Each **Audio Out** node picks where its sound goes with **Channels**:
@@ -785,12 +797,44 @@ readout under the pointer.
   out**, and a **Name**. **Save Selection** keeps it (in the app's settings folder), **Saved
   selections** loads one, **Select Similar** finds the events that look like it, **Deselect** or
   Esc clears.
+- **Select by** picks how dragging selects: **Box** (a time and frequency box), **Lasso** (draw
+  around the sound), **Brush** (paint over it; hold Shift to add strokes), **Harmonics** (drag
+  over a note's lowest harmonic: the strongest pitch in that band is followed frame by frame with
+  its **Overtones**, each **Width** cents either side) or **Transients** (drag over a stretch:
+  its hits and onsets are selected, more or fewer as **Pickiness** says). The outline, the dabs
+  or the tool's name are drawn on the selection. The modules work on the selection's box.
+- **Cut to Layer** lifts what is selected out of the recording into a layer; **Copy to Layer**
+  copies it and leaves the recording as it was. Each layer has a lane under the bar with
+  **Play** (the layer alone), **Mute**, **Solo**, **Merge Back** (into the recording) and
+  **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
+  **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
+  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
+- **Words**: type a **Transcript file** (SubRip `.srt` subtitles, or lines of
+  `start<TAB>end<TAB>text` in seconds) and **Import Transcript**; a cue of several words shares
+  its time among them by their length. **AI Transcribe** writes down what is said with word
+  times when an AI speech model is installed, and says why not otherwise (none is in the
+  catalogue yet). The words in view sit on a strip under the bar; clicking one selects the audio
+  it covers. **Find words** and **Find Next** (or Enter) select where a phrase is said, the last
+  word matching as a prefix, and step through every place. **Export Subtitles** writes the words
+  as a `.srt` file beside the transcript file. The transcript keeps its times when the recording
+  is shortened, so import it again after cutting silences.
 - **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
   same.
 - **Play Recording** and **Play Selection** play through the audio output; the playhead on the
   picture follows what you hear, and the text beside the buttons says how far in it is. Click the
   button again to stop. **Play Selection** loops while **Loop** (in Modules) is on. Space or Enter
   on a focused Play button works as a click.
+- **Audio file** and **Open File** open a file of any channel count (up to 64) and sample rate
+  (up to 384 kHz), WAV or a compressed format, into the Spectrogram in place of the recording.
+  **Channel** picks which channel to edit (L, R, C, LFE, Ls, Rs and the height channels for
+  stereo, 5.1, 7.1 and 7.1.2; numbers otherwise); each keeps its edits when you switch. The
+  file's markers are drawn on the picture with their names; **Add Marker** adds one (named by
+  **Marker name**) at the selection's start or the playhead, **Markers** jumps to one, **Remove
+  Last Marker** drops the last. **Title** and **Description** are the file's own. **Write to** and
+  **Write File** write every channel with its edits at the file's rate, with the markers and the
+  title, description, keywords and creator, as 32-bit float WAV. Edits that change a channel's
+  length (shortening) are refused at writing, since every channel must stay as long as the others.
+  The Spectrogram holds two minutes of a channel; a longer channel keeps the rest unedited.
 - **Export to**: type the path of a WAV file, then **Export Recording** or **Export Selection**
   writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
   `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.
@@ -894,6 +938,44 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   switch back and forth while it plays. A playhead runs across the note canvas.
 - **Edit file** and **Export Edit** write the rendered edits as a WAV file at the clip's sample
   rate.
+- **Scale**, **Root** and **Tuning** choose what **Correct Pitch to Scale** snaps each note's
+  pitch centre to, by **Amount**: a named scale (chromatic, major, minor, harmonic minor, dorian,
+  mixolydian, the pentatonics, blues) in **Equal** temperament (any **Steps per octave**; 24 is
+  quarter tones), in **Just intonation**, or every step of a **Scala file** (`.scl`, the public
+  text format) read by **Load Tuning**. **Level Notes** moves each note's level toward the
+  average by the amount.
+- **Detect Tempo** finds the recording's beats, following its drift, and shows them on the
+  **Tempo lane** under the notes with the local tempo. Click or drag a beat, or focus the lane and
+  use Left and Right to pick one and Delete to remove it; **Earlier** and **Later** move it 10 ms,
+  **Add Beat After**, **Remove Beat**, **Double Tempo** and **Halve Tempo** edit the map, and
+  **Undo Tempo Edit** takes each edit back. **Quantise to Beats** moves each note's start toward
+  the nearest step of a **Grid** of 1/1 to 1/4 beat on those beats, by the amount.
+- The chord lane under the tempo lane names the chords the notes make, a bar at a time.
+  **Export MIDI** writes the notes and the chords as two tracks at the detected tempo.
+- **Edit**: **One voice** is the editor above; **Chords** edits the notes inside chords.
+  **Detect chord notes** finds every pitch sounding in each frame (up to six) and joins them into
+  notes, in the background. Click a note, or Tab to the canvas and use Left and Right; Up and Down
+  move its pitch a semitone (Shift: ten cents), R rejects or restores it, A assigns it as an
+  overtone of the note below it that sounds with it (its energy then moves with that note; a
+  line ties them), Shift+A frees it. The panel under the canvas has the same as buttons, **Split**
+  and **Join with next**, **Pitch** and **Level** sliders, and **Overtone levels**: the
+  fundamental's and each overtone's level in dB, for changing the note's timbre on its own.
+  **Render chord edits** renders them (each edited note is lifted out with a harmonic mask, moved
+  and added back, so the other notes stay as recorded); **Play Edit** and **Export Edit** then
+  play and write the result. **Undo chord edit** and **Redo chord edit** step through the edits.
+- **Tracks and guide** holds more takes beside the clip (up to 16): type a **Track file** and
+  **Add Track** (its notes are detected in the background), or **Make Double** to add a double
+  of the clip (the same performance with a slow wander of up to **Double width** × 25 ms in
+  timing and × 12 cents in pitch). Their notes are drawn faintly behind the clip's own. One take
+  is the **Guide**; **Edit** swaps a take with the clip, so any take can be edited, and
+  **Remove** drops it. **Match Pitch to Guide** moves each note that sounds in unison (or
+  octaves) with a guide note to the guide's pitch centre and vibrato, by **Amount**, and leaves
+  harmonies at their own pitch; **Quantise to Guide** moves note starts toward the guide's note
+  starts. With **All tracks** both work on every take, not only the clip (**Undo Track Edit**
+  takes back the other takes' edits; the clip's go through Undo note edit). **Protect** leaves a
+  stretch (from, to, seconds) as recorded. **Align to Guide** plays the clip in time with the
+  guide (dynamic time warping on the sound itself, as tight as **Tightness**, protected stretches
+  kept), and Play Edit and Export Edit use the result.
 
 Limits: note edits are not part of the document or its undo history. Playback uses the default
 output device (see [Spectrogram](#spectrogram)).
@@ -1176,19 +1258,54 @@ Batch variations of the patch into named, tagged WAV files for a sound library. 
 the number of takes, **Length (s)**, **Variation amount**, **Seed** and **Folder**; under **Name
 and tag for sound libraries**, **Category**, **Subcategory**, **Creator** and **Source**. **Render
 Variations** renders in the background; each take's peak is listed. The same plan always gives
-the same files.
+the same files. Tick **Game manifest** to also write `<Name>_manifest.csv` and
+`<Name>_manifest.json` beside the takes (event, random container, category, seed, length and
+levels per take) for game audio tools to import with the files.
+
+**Play Next Take** hears the batch the way a game's random container plays it: each press picks
+the next take by the **Playback** rule (**Random, no repeats**; **Shuffled rounds**, every take once
+per round; or **In order**) and plays it live from the start, without changing the document (the
+next edit or rewind plays the patch itself again). Take *n* sounds the same as file *n* of the
+batch, and as take *n* of the runtime's `Container` with the same seed and amount.
 
 ### Picture
 
-Plays a folder of numbered pictures in time with the transport, to make sound to picture. Type a
-**Picture folder** and **Add Picture**; it shows **Frame … of … at … fps**. The folder is kept as
+Plays a folder of numbered pictures, or a QuickTime or MP4 movie whose video is ProRes or Motion
+JPEG, in time with the transport, to make sound to picture. Type a **Picture folder** (or a movie
+file) and **Add Picture**; it shows **Frame … of … at … fps**: pictures play at the document's frame
+rate, a movie at its own. A movie in another codec is refused with a message naming its codec. The folder is kept as
 a media reference in the document, so **Package Project…** carries it.
+
+### Sound Library
+
+Every Foley model with each of its named choices (**Impact · Metal**, **Footsteps · Snow**), the
+voice racks' presets (**Creature Voice · Giant**, **Machine Voice · Radio** and more) and the
+patches you saved, each with tags.
+
+- **Search sounds** narrows the list by words in the name, type or tags; the tag buttons under it
+  filter by tag (an entry must carry every tag that is on).
+- The **Similarity map** places every entry by how it sounds: each is played the same way and
+  described (spectral shape, brightness, noisiness, envelope), and similar sounds land close
+  together. A click picks the nearest dot; the list is the keyboard's way to the same entries,
+  and the picked entry is ringed and named on the map.
+- **Add to Graph** (or a double click) adds the entry as a node with its settings, one undo step.
+  A voice preset is an effect: wire a voice or any sound into it.
+- **Save Selected Node** writes the graph's selected sound node into the **Library folder** (by
+  default `sound-library` in WeaveCraft's settings folder) with the **Tags** typed beside it; it
+  shows up in the list, the map and the tag filters. **Reload Library** reads the folder again.
 
 ### Foley by example
 
-From the command line, `weavecraft-cli foley match <recording>` ranks the Foley models and named
-patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
-fits the closest one's parameters and level and saves the patch. These are not in the app yet.
+In the Sound Library, type an **Example recording** (a WAV, AIFF, MP3 or other file the app reads)
+and press **Find by Recording**: every sound source in the library is played the way the
+recording plays (one trigger per onset found in it), compared with it level-independently, and
+listed closest first with its distance; the closest three are numbered on the map and the best is
+selected. **Fit to Recording** then adjusts the selected model's numeric settings (or the best
+match's) by analysis by synthesis and adds the fitted node to the graph, one undo step.
+
+The same from the command line: `weavecraft-cli foley match <recording>` ranks the Foley models
+and named patches, and `foley fit <recording> --out fitted.weave` fits the closest one and saves
+the patch.
 
 Limits: nine models and two physics sources; the material and object editors are not built.
 
@@ -1201,20 +1318,35 @@ photos.
 
 ### Splat View
 
-Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, type its path and
+Open a scene: drop a `.ply`, `.compressed.ply`, `.spz` or `.glb` file on the window, type its path and
 **Open Splat File**, or **Use Sample Scene**. `--splat <FILE>` opens one at start.
 
 - **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
   (click to pick a splat, drag to box-select; Shift adds, Ctrl removes), **Measure Tool** (click
   points for distances, and the angle at three), **Note Tool** (click to pin the note text to a
-  point). **Frame All** or double-click frames the scene. The tools are icon buttons; a right
+  point). **Frame All** or double-click frames the scene.
+- **Selection kind** (shown with the Select Tool): **Box Select** (drag a box), **Lasso Select**
+  (drag an outline), **Polygon Select** (click corners, then double-click or **Close Polygon**),
+  **Brush Select** (paint over splats; **Brush size** in points), **Sphere Select** (click a splat:
+  everything within **Radius** of it) and **Colour Select** (click a splat: everything of a similar
+  colour, within **Tolerance**). A plain click picks the splat under the pointer in every kind;
+  Shift adds, Ctrl removes, Alt-drag orbits.
+- **Handles** (with the Select Tool): **Move Handles**, **Turn Handles** or **Scale Handles** at
+  the selection's centre, X, Y and Z labelled. Drag a handle: the status bar shows the amount and
+  letting go applies it as one Transform step (one per object with a selection). The tools are icon buttons; a right
   click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
   **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
   **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
   **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
-  thinned evenly).
+  thinned evenly). **Draw on the graphics card** (on by default) draws every splat sorted on the
+  graphics card; **Transparency** **Sorted** (exact), **Stochastic** (sort-free, averaged over
+  samples: faster on huge scenes, a little grainy) or **Automatic** (stochastic for very large
+  scenes and while the view moves); **Anti-aliased splats** keeps thin and far splats from
+  sparkling. Scenes larger than **Graphics card budget (splats)** stream: cells near the view are
+  drawn in full, far ones at coarser levels of detail, and only cells that change are sent to the
+  card. The line under the picture says how it was drawn, or why the processor drew it.
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -1230,9 +1362,16 @@ The panel beside the view, in sections:
 - **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
   (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
   **Larger than**).
+- **Splat Data**: a histogram of one **Property** (position X, Y, Z, size, opacity, red, green,
+  blue, brightness) over the active object, in **Bins** (log height, so small bins stay visible).
+  Click a bar to select its splats, or drag across bars; Shift adds, Ctrl removes. By keyboard,
+  focus the histogram, move along the bars with Left and Right (Home, End) and press Space or
+  Enter to pick one; **From**, **To** and **Select Range** pick any range.
 - **Edit Selection**: **Hide Selection**, **Lock Selection**, **Show All Hidden**, **Unlock
   All**, **Split Selection** (into its own object), **Duplicate Selection**, **Delete Selection**,
-  **Undo Edit**, **Redo Edit**.
+  **Crop to Selection** (keep only the selection), **Undo Edit**, **Redo Edit**. **Remove
+  Floaters** deletes splats fainter than **Fainter than** and splats with fewer than **Neighbours
+  needed** others within **Neighbourhood** (scene units), one undo step per object.
 - **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
   selection's centre; each splat and its view-dependent colour turn with it).
 - **Adjust Colour**: **Brightness**, **Saturation**, **Hue turn (°)** and **Tint red**, **green**
@@ -1247,14 +1386,30 @@ The panel beside the view, in sections:
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
-- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply` or `.spz`;
+- **Render**: **Write** a **Still picture (PNG)**, a **360° picture (PNG)** (from the view's
+  target, two to one), a **Picture sequence (PNG)** (`name_0001.png`, …) or a movie (**ProRes 422
+  HQ** or **Motion JPEG**, `.mov`), at **Width** and **Height**. Sequences and movies have
+  **Frames** and **Frames per second** and either **Turn about the view** by **Degrees** or **Fly
+  through the cameras** (a smooth path through the scene's cameras in order; two or more needed).
+  The lens adds depth of field (**Aperture**, **Focus distance**, **Focus on Last Point** from the
+  Measure tool) and motion blur (**Shutter (°)** of the turn), averaged over **Samples**. **Start
+  Render** runs it away from the interface with a progress bar and **Stop Render** (a stopped
+  movie leaves no file). **Play Camera Path** flies the viewer along the cameras in the movie's
+  length. Renders use the processor's reference renderer: slow for big scenes and many samples.
+- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply`, `.spz` or `.glb`:
+  binary glTF with the Khronos Gaussian-splat extension, which game engines and map viewers read,
+  view-dependent colour included;
   **Selected splats only** limits it), **Export Collision Voxels** (a `.wcvx` file of solid cells
   and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web
-  Viewer** (one HTML file that shows the scene in a browser).
+  Viewer** (a page that shows the scene in a browser). **Web form**: **One HTML file** (everything
+  inside; opens from disk), **Page and level files (web server)** (the page plus
+  `<name>.lod0.bin` … `lod2.bin`, coarse to fine, fetched in turn so the scene appears after the
+  smallest file) or **Zip of page and level files** (`index.html` and the levels in one `.zip` to
+  unpack on a web host).
 
-Limits: the viewer draws with the processor reference renderer, at most 720 pixels on the long
-side, so it is not smooth on large scenes; the graphics-card renderer is used by the **Render
-Splats** node, not by this view. The scene and its edits are not saved with the document; export
+Limits: without a graphics card the viewer draws with the processor reference renderer, at most
+720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.
+While the view turns, view-dependent colour is kept from where it last rested. The scene and its edits are not saved with the document; export
 the scene to keep them.
 
 ### Capture
@@ -1285,8 +1440,33 @@ folder instead).
 
 ### 4D splat clips
 
-Splat clips over time (`.4dgs`) are handled on the command line only:
-`weavecraft-cli splat4d info|render|edit|simplify|mix`.
+Splats that move over time, in the Selection panel's **4D Clip** section. Type a `.4dgs` file
+or a folder of per-frame splat files (`.ply`, `.compressed.ply`, `.spz` or `.glb`, in name order)
+in **Clip file or frame folder**, then **Open 4D Clip**, or **Build from Frame Folder** at
+**Frames per second** (each splat is matched from frame to frame, births and deaths fade in and
+out, and the motion is smoothed). The viewer then shows the clip: **Time (s)**, **Play Clip** and
+**Pause Clip**.
+
+Edits work on splats, not on frames: select splats with any Select tool and they stay selected as
+the clip moves. **Delete in Range**, **Hide in Range** and **Move in Range** (by **Move X**, **Y**,
+**Z**) apply between **Range from (s)** and **to (s)** (**Whole Clip** clears the range). **Set
+In Here** and **Set Out Here** trim the clip at the current time, **Speed** with **Set Speed**
+retimes it and **Reverse** plays it backwards; the line below says what is set. **Undo 4D Edit**
+and **Redo 4D Edit** step through them. The viewer shows the edits in the clip's own time; trim,
+speed and reverse apply when saving.
+
+**Simplify** keeps about **Keep (share of splats)** of the splats in sections of **Section length
+(s)**, keeping ids so motion stays smooth; the result is **B**. **Show** switches the viewer
+between **Edited (A)**, **Simplified (B)** and **Difference** (where they differ, brightened),
+and **Compare Over Time** gives their similarity (mean and lowest, with its time).
+
+**Save 4D Clip** writes the clip with everything baked in to **Save clip to** (`.4dgs`). **Save
+and Add to Graph** also adds a **4D Splat Clip** node wired to **Render Splats** and a **4D Clip
+Audio** node wired to two **Audio Out** nodes, so the clip and the sound stored with it play with
+the transport, in step with everything else; several clips stay in sync. **Close 4D Clip** goes
+back to the sample scene.
+
+`weavecraft-cli splat4d info|render|edit|simplify|mix` does the same from the command line.
 
 ## Node families
 
@@ -1323,6 +1503,7 @@ the same list. Below, each family's nodes as the app names them.
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
+| 4D Clip Audio | Plays the spatial audio stored with a 4D splat clip, in step with 4D Splat Clip, heard from a listener circling the clip at an angle and distance |
 
 ### Effects (46 nodes)
 
@@ -1337,13 +1518,16 @@ Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration a
 are listed first in the Spectral workspace. Effects that need several channels, only measure, or
 make sound on their own are left out of the library.
 
-WeaveCraft adds four of its own: **De-plosive** lowers the bass band only while it bursts well
+WeaveCraft adds five of its own: **De-plosive** lowers the bass band only while it bursts well
 above both the treble and its own recent level (the thump of a p or b); **Mouth De-click** finds
 short spikes against the recent curvature of the sound and bridges them, 64 samples late;
-**Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
-voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
+**Breath Control** lowers quiet, noisy stretches between phrases; **Creature Voice** is a
+voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance); and
+**Machine Voice** is a rack for robots, radios and announcers (ring modulation, a metallic comb,
+bit and rate reduction and a narrow band). Both racks have named presets in the Foley workspace's
+**Sound Library**.
 
-### Control (20 nodes)
+### Control (22 nodes)
 
 | Node | Does |
 |---|---|
@@ -1367,6 +1551,8 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | OSC In | Listens for OSC messages on a port and gives the first number of the latest one matching an address pattern (`*`, `?`, `[a-z]`, `{a,b}`), as a value, events and the message text |
 | OSC Out | Sends its input as an OSC message to a port or address, when it changes or every time, at most a set number of times a second |
 | Touch In | Reads fingers and tagged objects from a TUIO touch surface or tracker, as points (the surface spans -1..1) and the first touch's position |
+| AI Hands | The performer's hands from the camera: the points of both hands, and each hand's pinch amount and palm position (see [Hands mode](#hands-mode)) |
+| Hand Zone | A region or a string in the camera picture; a hand entering or crossing it fires a trigger, and its size gives a note |
 
 ### Events (7 nodes)
 
@@ -1392,7 +1578,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (34 nodes)
+### Texture (35 nodes)
 
 | Node | Does |
 |---|---|
@@ -1412,6 +1598,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
 | Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Test Card | A test picture to line up outputs and projectors: colour bars at a level, a grey ramp, grey steps, a grid chart with a centre cross and circle, or red, green and blue ramps |
+| Text | Draws typed text, or text from a Data wire, in one of the app's fonts (by family name) or a font file: size in pixels, alignment, position, letter and line spacing, colour (see [Text](#text)) |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
@@ -1434,6 +1621,18 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### Text
+
+The **Text** node draws its **Text** (several lines with line breaks), or the text on its Data
+input when one is wired (from Value to Text, say, to show a number). **Font family** picks one of
+the fonts built into the app by the start of its name (Inter when empty); **Font file** reads a
+TrueType or OpenType file of your own instead, up to 64 MB, and the node's mark names a file it
+cannot read. A build without the suite's fonts, such as the command line, needs a font file and
+marks the node until it has one. **Size** is the font size in pixels, **Align** left, centre or
+right about **X** and **Y** (a share of the picture), **Letter spacing** and **Line spacing** are
+shares of the size. The drawing is kept until the text or a setting changes, so still text costs
+nothing per frame.
 
 ### Shapes and patterns
 
@@ -1514,11 +1713,11 @@ so in its mark). Instance sizes each copy by its point's `scale`
 attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
 point's attributes and a `copy` attribute naming the point.
 
-### Splat (8 nodes)
+### Splat (9 nodes)
 
 | Node | Does |
 |---|---|
-| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane, as its amount rises; each splat leaves at its own moment |
+| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane and a **Collider** (none, a sphere or a box, at **Collider X**, **Y**, **Z** with **Collider radius or half size**) that they flow around, as its amount rises; each splat leaves at its own moment |
 | Splat Cross-dissolve | Turns scene A into scene B splat by splat, each fading and growing at its own moment |
 | Splat Cloud | A cloud of coloured Gaussians in a sphere, for testing and looks |
 | Points to Splats | One round Gaussian per point, in the point's colour |
@@ -1526,6 +1725,7 @@ point's attributes and a `copy` attribute naming the point.
 | Splat Crop | Keeps the splats inside (or outside) a box |
 | Remove Floaters | Drops faint, oversized and far-away splats |
 | Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
+| 4D Splat Clip | Plays a 4D splat clip (.4dgs) as splats with the transport or a time input: loop, once or ping-pong, any speed, from an offset |
 
 Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
 View.
@@ -1579,7 +1779,7 @@ View.
 | Node | Does |
 |---|---|
 | Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
-| Particles | Emits particles that fly, fall and fade |
+| Particles | Emits particles from a point, line, disc, sphere or the emitter input's points, steadily (rate) or in bursts (a trigger on burst adds Burst count); gravity, wind, drag, turbulence and an attractor move them; they fade over their life in fire colours or from a start to an end colour; at most 20,000 live at once |
 
 ### Foley (9 nodes)
 
@@ -1711,6 +1911,138 @@ and dialogue presets name models that are not in the catalogue, so they always u
 processing, and `spectral transcript` (which has no signal-processing method) always reports
 that no speech model is available.
 
+## Hands mode
+
+Play and edit a patch with bare hands in front of a camera: pinch to grab, turn the wrist to turn
+a value, draw a trigger in the air, grip the whole graph to move it. Every gesture ends in a
+command the app already has, so the keyboard and the mouse keep working, History names each step
+and one undo takes it back.
+
+Hands are read by **AI Hand Tracking**, a local model (8 MB, Apache-2.0; see [AI](#ai) and
+[models.md](models.md)). Like every model it is downloaded once, after you agree: with a hands
+camera picked in the Devices pane, **File ▸ Check Models…** offers it, and so does the **Check
+Models…** button in the Devices pane's Hands part. Until it is there, turning Hands on says so in
+the status bar, in the strip and in the Devices pane, and no hands are read. Nothing leaves the
+computer: the camera picture goes to the model on this machine and nowhere else.
+
+### Turning it on
+
+**View ▸ Hands** (Ctrl+Shift+H), or **Hands mode** in the Devices pane. A strip appears under the
+toolbar: it says whether the hands are **asleep** or **awake** and whether the mode is **Edit** or
+**Show lock**, and carries the **Lock** switch and the **Hold to play** and **Hold to rewind**
+chips. While Hands is on the node editor is drawn 1.4 times larger, so ports and rows are large
+enough to pinch. The camera inset in the bottom left shows the hands as the tracker sees them and
+the work box; **Show skeleton** in the Devices pane hides it.
+
+Hands start asleep: nothing they do acts. An open palm held still towards the camera for 0.6 s
+wakes them (a ring fills round the palm). They go back to sleep after three seconds with no hand
+in the work box, or when the back of a hand is shown for a second.
+
+### The cursor
+
+Each hand has a cursor. It moves with the hand's motion, not its position, like a mouse: a slow
+hand moves it one to one across the work box and a fast hand moves it farther. An open hand lifts
+it, so to reach farther open the hand, bring it back, close it and carry on. Near a port the
+cursor snaps to it. Moving the real mouse takes the pointer back for a second.
+
+A pinch is the mouse button: whatever a mouse can click or drag, a pinch can (nodes, wires,
+Perform controls, the Morph Pad, buttons, menus).
+
+### Gestures
+
+| Gesture | Pose and motion | What it does | Tier |
+|---|---|---|---|
+| Wake | Open palm toward the camera, held 0.6 s | Hands wake | Free |
+| Sleep | Hands down for 3 s, or the back of the hand for 1 s | Hands sleep | Free |
+| Show lock | Both palms up toward the camera, held 1.5 s | Switches Edit and Show lock (also Ctrl+Shift+K) | Guarded |
+| Clutch | The other hand's open palm, low at the side; or Space held; or a pedal | Allows edits in Show lock | Free |
+| Aim | Index finger out | Moves the cursor | Free |
+| Pinch tap | Thumb to index and apart | Clicks | Free |
+| Grab and move | Pinch a node and drag | Move Node on release | Edit |
+| Wire | Pinch an output, drag to an input | Connect; on empty canvas, the list of nodes that fit | Edit |
+| Snip | Two fingers in a V, closed across a wire | Disconnect | Edit |
+| Pull apart | Two pinches on empty canvas, pulled apart | The ring of node families between the hands; the node picked through it lands there | Edit |
+| Push together | Two pinches pushed together | Closes a search or a menu (Escape) | Free |
+| Copy off | Hold a node, pinch it with the other hand and pull | Duplicates it where the second hand lets go | Edit |
+| Throw away | Hold a node over the bin at the bottom of the editor for 0.8 s | Delete Node | Guarded |
+| Grab and turn | Pinch a parameter in the Inspector, roll the wrist | Change Parameter on release | Edit |
+| Fader | Pinch a Perform control, move the hand | Change Parameter or Move Macro | Edit, plays |
+| Steer the pad | Pinch the Morph Pad's point, move the hand | Move Morph Point | Edit, plays |
+| Pen | Index and middle fingers out together | Draws; a closed loop or a straight line becomes a Hand Zone | Edit |
+| Stretch a string | Two pinches away from the graph, pulled apart and let go | A Hand Zone string | Edit |
+| Grip the world | One or both fists, moved | Pans the graph; two fists also zoom | Free |
+| Part the curtain | Both palms swept apart fast | Fit View | Free |
+| Swipe | Open hand swept to one side | The next or previous bookmark | Free |
+| Wipe | Open hand swept there and back | Escape; also throws away a ghost zone | Free |
+| Rewind circle | Index finger circles anticlockwise; clockwise to redo | Undo or Redo | Edit |
+| Play, Stop, Rewind | Pinch and hold a chip of the strip for 1 s | Play, Stop or Rewind | Guarded |
+
+The shortcut overlay (F1) lists them too while Hands is on, and names the gesture beside each command it runs. One gesture of the design is not
+read yet: **Push and pull** (a node pushed to a deeper layer) waits for the layered 3D view.
+
+**Grab and turn.** A dial appears where the pinch started. A quarter turn of the wrist sweeps the
+whole range; pulling the hand away from the dial makes the steps finer (×0.5 past the first ring,
+then ×0.25 down to ×0.1). The value is heard as it moves, a grey tick marks where it started, and
+letting go is one undo step.
+
+**Drawing zones.** With index and middle fingers out together the fingertip draws in the camera
+picture, wherever the cursor is; folding the middle finger lifts the pen. Coming back to the
+start closes the loop. A closed loop becomes a ghost region and a straight line a ghost string;
+the ghost is kept after 0.8 s, and a wipe or a fist of the other hand throws it away first. Kept
+zones are **Hand Zone** nodes and stay drawn, faint, with their names, while the hands are awake.
+
+### Show lock, the clutch and what cannot go wrong
+
+A performer waves, dances and points at the audience, so the mode is built to ignore all of it.
+
+- **Tiers.** *Free* gestures change nothing in the document. *Edit* gestures are one undo step.
+  *Guarded* gestures are destructive or heard by the audience, and need a hold: the ring must
+  fill, and moving away empties it.
+- **Show lock** (the Lock switch, Ctrl+Shift+K, or both palms held up). Only Free gestures and
+  the ones that play the patch (Perform controls, the Morph Pad) are live. Every other edit
+  needs the **clutch** while it is made: the other hand's open palm held low at the side, Space
+  held down, or a MIDI pedal learned with **Learn clutch pedal** in the Devices pane. A tap still
+  selects. Without the clutch the cursor wears a lock and the status bar says which gesture was
+  refused.
+- **Cancel.** A fist of the other hand drops an unfinished drag or turn, as Escape does. So does
+  a hand lost for 300 ms, and letting the clutch go in Show lock. None of them commits anything.
+- **A pinch has two thresholds** (it closes at 0.25 palm widths and opens at 0.40), so a hand
+  that is nearly pinching does not flicker, and only hands inside the work box count.
+- A closed hand is never a click, so gripping the view cannot edit.
+
+### One hand, no pinch, left hand
+
+The Devices pane's **Hands profile**: **Two hands** (the default); **One hand**, where the clutch
+is Space or the pedal and a pinch held still on empty canvas opens the node search; and **Dwell
+(no pinch)**, where holding the cursor still for 0.8 s clicks. **Editing hand** picks left or
+right; **Reduce motion** turns off trails and the glide after a pan.
+
+### Setting up
+
+In the Devices pane, under **Hands**: **Hands camera** picks which of the eight live video sources
+the hands are read from (the same source a Live Camera In node can show, or a second camera aimed
+at the hands), **Mirror** shows left and right as in a mirror, and **Calibrate work box** sets the
+box to where both hands are now, so hold them at two opposite corners of the space you want to
+work in. Keep the box low, between waist and chest, elbows near the body: raised arms are for the
+show. All of it is saved with the document.
+
+### Hands in the patch
+
+The same tracked hands feed two nodes, so a hand can steer the app and play the patch at once:
+**AI Hands** gives both hands' points, and for each hand its pinch amount (0 open to 1 closed)
+and its palm's place in the picture (x from the left, y from the bottom, as shown on screen).
+**Hand Zone** is a region or a string in the camera picture: a palm entering the region, or
+crossing the string, fires its **enter** trigger; **inside**, **x** and **y** follow the palm;
+**note** is a MIDI note number that drops an octave for each doubling of the string's length (or
+the region's width). They also run on the audio clock while audio is on.
+
+Limits: up to two hands are followed; on a graphics card reading one hand takes about 9 ms and two
+about 19 ms, and on the processor five to ten times as long, which is too slow to steer by (see
+[performance.md](performance.md));
+no layered 3D view; the pen does not draw Curve Editor keys;
+pull apart opens the ring of node families and then the ordinary node search, not yet large tiles, and does not open a subgraph; no interface
+sounds; one performer (the first left and right hands in the work box).
+
 ## Live input devices
 
 ### Audio
@@ -1815,7 +2147,8 @@ From outside, `weavecraft-cli serve` lets other programs play and build the grap
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
 runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds": 4, "wav":
-"take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
+"take.wav"}`, or with `"markers": [1.5, 3.2, 4.0]` to render once and cut it into
+`take_01.wav`, `take_02.wav`, … one per stretch between markers, the first from the start), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
 
@@ -1991,6 +2324,11 @@ let mut player = weavecraft_runtime::Player::open(std::path::Path::new("footstep
 player.set("Impact", "size", 0.4)?;
 player.render(&mut buffer); // mono, at player.sample_rate()
 ```
+
+For variations at play time, `Container::new(doc, takes, amount, seed, Pick::Random)` is a random
+playback container: each `container.play()` picks a take (at random without repeating the last,
+in shuffled rounds, or in order), nudges the patch by that take's seed exactly as the batch and the
+app's **Play Next Take** do, and starts it; `container.render(&mut buffer)` plays it.
 
 Limits: a Rust API only; a C interface for engines in other languages would need `unsafe` code,
 which WeaveCraft does not allow. The sound is mono, a parameter change is heard from the next

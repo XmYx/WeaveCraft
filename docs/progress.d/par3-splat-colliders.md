@@ -1,0 +1,1 @@
+- 2026-12-07: Splat Dissolve gains a collider (none, sphere or box, with centre and size) that drifting splats go around, besides the ground plane (parity pass 3). Row flipped to D: splat effects.

@@ -165,6 +165,153 @@ pub fn ycbcr_image(f: &prores::Frame) -> Result<Image, String> {
     Ok(out)
 }
 
+/// How a written movie's frames are coded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Codec {
+    /// ProRes 422 HQ, 10-bit: large files, edits well.
+    #[default]
+    ProRes,
+    /// Motion JPEG at the given quality: small files, every frame stands alone.
+    MotionJpeg,
+}
+
+impl Codec {
+    pub const ALL: [Codec; 2] = [Codec::ProRes, Codec::MotionJpeg];
+
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Codec::ProRes => "ProRes 422 HQ",
+            Codec::MotionJpeg => "Motion JPEG",
+        }
+    }
+}
+
+/// Writes a QuickTime movie (`.mov`) frame by frame, ProRes or Motion JPEG, the two codecs
+/// [`Movie`] reads back. Frames go to `<file>.part`, which becomes the file only when
+/// [`MovieWriter::finish`] succeeds, so a failed render never leaves half a movie under the name.
+pub struct MovieWriter {
+    writer: craft_media::isobmff::Mp4Writer<std::io::BufWriter<std::fs::File>>,
+    track: usize,
+    codec: Codec,
+    encoder: Option<prores::Encoder>,
+    width: u32,
+    height: u32,
+    part: std::path::PathBuf,
+    path: std::path::PathBuf,
+    frames: usize,
+}
+
+impl MovieWriter {
+    /// Starts a `width`×`height` movie at `fps` frames a second (1 to 240).
+    pub fn create(path: &Path, codec: Codec, width: u32, height: u32, fps: u32) -> Result<MovieWriter, String> {
+        use craft_media::isobmff::{Brand, FourCc, Mp4Writer, SampleEntry, TrackConfig, WriterOptions};
+        if width < 2 || height < 2 || width > MAX_TEXTURE_SIDE || height > MAX_TEXTURE_SIDE {
+            return Err(format!("{width}×{height} is not a size a movie can have here"));
+        }
+        let (w16, h16) = (u16::try_from(width).map_err(|e| e.to_string())?, u16::try_from(height).map_err(|e| e.to_string())?);
+        let mut part = path.as_os_str().to_owned();
+        part.push(".part");
+        let part = std::path::PathBuf::from(part);
+        let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        let mut writer = Mp4Writer::new(std::io::BufWriter::new(file), WriterOptions::new(Brand::Mov)).map_err(|e| e.to_string())?;
+        let entry = match codec {
+            Codec::ProRes => SampleEntry::prores(FourCc(*b"apch"), w16, h16),
+            Codec::MotionJpeg => SampleEntry::jpeg(w16, h16),
+        };
+        let track = writer.add_track(TrackConfig::new(entry, fps.clamp(1, 240))).map_err(|e| e.to_string())?;
+        let encoder = (codec == Codec::ProRes).then(|| prores::Encoder::with_config(prores::EncoderConfig::new(prores::Profile::Hq, width, height)));
+        Ok(MovieWriter { writer, track, codec, encoder, width, height, part, path: path.to_path_buf(), frames: 0 })
+    }
+
+    /// Adds one frame: a linear-light picture of the movie's size.
+    pub fn write(&mut self, img: &Image) -> Result<(), String> {
+        use craft_media::isobmff::WriteSample;
+        if (img.width, img.height) != (self.width, self.height) {
+            return Err(format!("a {}×{} frame in a {}×{} movie", img.width, img.height, self.width, self.height));
+        }
+        let data = match (&self.codec, self.encoder.as_mut()) {
+            (Codec::ProRes, Some(enc)) => {
+                let f = prores_frame(img)?;
+                enc.encode(&f).map_err(|e| e.to_string())?
+            }
+            _ => {
+                let rgb: Vec<u8> = img.to_rgba8().as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+                craft_image_codecs::web::encode_jpeg_rgb8(self.width, self.height, &rgb, 90, false, true, None, None, None, None).map_err(|e| e.to_string())?
+            }
+        };
+        self.writer.write_sample(self.track, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
+        self.frames += 1;
+        Ok(())
+    }
+
+    /// Frames written so far.
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// Ends the movie and gives it its name. Returns the frame count.
+    pub fn finish(self) -> Result<usize, String> {
+        use std::io::Write;
+        if self.frames == 0 {
+            let _ = std::fs::remove_file(&self.part);
+            return Err("no frames were written".into());
+        }
+        let mut out = self.writer.finish().map_err(|e| e.to_string())?;
+        out.flush().map_err(|e| format!("{}: {e}", self.part.display()))?;
+        drop(out);
+        std::fs::rename(&self.part, &self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
+        Ok(self.frames)
+    }
+
+    /// Gives up: the partial file is removed.
+    pub fn cancel(self) {
+        drop(self.writer);
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// A linear-light picture as a 10-bit BT.709 video-range 4:2:2 ProRes frame (the inverse of
+/// [`ycbcr_image`]).
+fn prores_frame(img: &Image) -> Result<prores::Frame, String> {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let mut f = prores::Frame::new(img.width, img.height, prores::ChromaFormat::Yuv422, 10, false).map_err(|e| e.to_string())?;
+    let cw = f.chroma_width() as usize;
+    let (kr, kb) = (0.2126f32, 0.0722f32);
+    let kg = 1.0 - kr - kb;
+    let enc = |v: f32| crate::value::linear_to_srgb(v.clamp(0.0, 1.0));
+    let mut cb_sum = vec![0.0f32; cw * h];
+    let mut cr_sum = vec![0.0f32; cw * h];
+    let mut n = vec![0u8; cw * h];
+    for (i, p) in img.px.iter().enumerate().take(w * h) {
+        let (r, g, b) = (enc(p[0]), enc(p[1]), enc(p[2]));
+        let y = kr * r + kg * g + kb * b;
+        let cb = (b - y) / (2.0 * (1.0 - kb));
+        let cr = (r - y) / (2.0 * (1.0 - kr));
+        if let Some(v) = f.y.get_mut(i) {
+            *v = (64.0 + 876.0 * y).round().clamp(4.0, 1019.0) as u16;
+        }
+        let (x, row) = (i % w, i / w);
+        let c = row * cw + (x / 2).min(cw.saturating_sub(1));
+        if let (Some(a), Some(b2), Some(k)) = (cb_sum.get_mut(c), cr_sum.get_mut(c), n.get_mut(c)) {
+            *a += cb;
+            *b2 += cr;
+            *k += 1;
+        }
+    }
+    for c in 0..cw * h {
+        let k = f32::from(n.get(c).copied().unwrap_or(1).max(1));
+        let to = |v: f32| (512.0 + 896.0 * v / k).round().clamp(4.0, 1019.0) as u16;
+        if let (Some(dst), Some(v)) = (f.cb.get_mut(c), cb_sum.get(c)) {
+            *dst = to(*v);
+        }
+        if let (Some(dst), Some(v)) = (f.cr.get_mut(c), cr_sum.get(c)) {
+            *dst = to(*v);
+        }
+    }
+    Ok(f)
+}
+
 struct Player {
     movie: Option<Movie>,
     shown: Option<(usize, Arc<Image>)>,
@@ -295,6 +442,34 @@ mod tests {
         assert!((p[0] - p[1]).abs() < 0.02 && (p[2] - p[1]).abs() < 0.02, "{p:?}");
         assert!(m.frame(3).is_err(), "past the end is an error, not a panic");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn written_movies_read_back_in_both_codecs() {
+        for codec in Codec::ALL {
+            let path = temp(&format!("written-{codec:?}.mov"));
+            let mut w = MovieWriter::create(&path, codec, 32, 16, 24).unwrap();
+            for level in [0.05f32, 0.3, 0.8] {
+                let mut img = Image::new(32, 16);
+                img.px.fill([level, level * 0.5, level * 0.25, 1.0]);
+                w.write(&img).unwrap();
+            }
+            assert!(w.write(&Image::new(8, 8)).is_err(), "a frame of the wrong size is refused");
+            assert_eq!(w.finish().unwrap(), 3);
+            let m = Movie::open(&path).unwrap();
+            assert_eq!(m.frames, 3, "{codec:?}");
+            let frames: Vec<Image> = (0..3).map(|k| m.frame(k).unwrap()).collect();
+            let (a, b, c) = (luma(&frames[0]), luma(&frames[1]), luma(&frames[2]));
+            assert!(a < b && b < c, "{codec:?}: {a} {b} {c}");
+            let p = frames[2].px[40];
+            assert!(p[0] > p[1] && p[1] > p[2], "{codec:?}: warm stays warm {p:?}");
+            let _ = std::fs::remove_file(&path);
+        }
+        let path = temp("empty.mov");
+        let w = MovieWriter::create(&path, Codec::ProRes, 16, 16, 24).unwrap();
+        assert!(w.finish().is_err(), "an empty movie is an error");
+        assert!(!path.exists());
+        assert!(MovieWriter::create(&temp("tiny.mov"), Codec::ProRes, 1, 1, 24).is_err());
     }
 
     #[test]

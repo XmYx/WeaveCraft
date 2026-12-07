@@ -26,6 +26,7 @@ licence. Gated models (an account is required) are not offered. In the app every
 | `select` | AI Select | `video.segment` | Segment Anything, ViT-B | Apache-2.0 | 375 MB | Burn | [sam-vit-base @ 70c1a07](https://huggingface.co/facebook/sam-vit-base/tree/70c1a07f894ebb5b307fd9eaaee97b9dfc16068f) | `892c410e496344e527255ccdcb2cb7244a609acb5389c7c4fdba1288f861c579` |
 | `image-cats` | AI Image (cats) | `image.generate` | DDPM, LSUN cat 256 × 256 (unconditional) | Apache-2.0 | 455 MB | Burn | [ddpm-cat-256 @ 82ca0d5](https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9) | `0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9` |
 | `sep-song4` | AI Stem Separation | `audio.separate` | Hybrid Transformer source separation, four sources (vocals, drums, bass, other) | LicenseRef-Unclear-Weights (**research only**: the code is MIT, but the weights' licence is unclear because their training data included research-only sets; [licence note](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#license)) | 85 MB | Burn | [HTDemucs @ cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003) | `d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd` |
+| `hands` | AI Hand Tracking | `video.hands` | MediaPipe Hand Landmarker, full (palm detector 192 × 192 and hand landmark network 224 × 224, 21 points per hand, 16-bit float weights) | Apache-2.0 | 8 MB | Burn, from the publisher's TFLite bundle | [MediaPipe-HandLandmarker-Full @ 74806d5](https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/tree/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b) | `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
 Not in the catalogue yet: Depth Anything V2 base and large (CC-BY-NC-4.0) and the Stable
 Diffusion family (OpenRAIL licences) can now be listed as restricted models, once their
@@ -44,6 +45,14 @@ which this engine does not read.
 - `image-cats`: J. Ho, A. Jain and P. Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS
   2020; sampled with DDIM (J. Song, C. Meng and S. Ermon, ICLR 2021); repainting a picture is
   SDEdit (C. Meng et al., ICLR 2022).
+
+- `hands`: F. Zhang et al., *MediaPipe Hands: On-device Real-time Hand Tracking*, CV4ARVR workshop at
+  CVPR 2020 (arXiv:2006.10214); V. Bazarevsky et al., *BlazeFace: Sub-millisecond Neural Face Detection
+  on Mobile GPUs*, 2019 (arXiv:1907.05047), for the detector's anchors. The two graphs are run as the
+  file describes them; the numbers that tie them together (anchor grid, box scales, crop size and
+  shift) are the ones published with the model. Checked against a separate numpy reading of the same
+  file: both graphs agree on a fixed pattern, and on a photograph of a hand the landmark graph puts
+  the thumb tip, the little finger's tip and the wrist within a few pixels of where they are.
 
 - `sep-song4`: S. Rouard, F. Massa and A. Défossez, *Hybrid Transformers for Music Source
   Separation*, ICASSP 2023 (arXiv:2211.08553); A. Défossez, *Hybrid Spectrogram and Waveform Source
@@ -64,6 +73,12 @@ Apache-2.0), on any graphics card through wgpu (Vulkan, Metal, DirectX 12) and o
   backend, so on AMD and Intel cards under Linux and Windows it would run on the processor only.
 - **ONNX runtimes** were set aside: ONNX Runtime is a C++ binary (an `unsafe` boundary this repo
   does not allow), and the pure-Rust ONNX readers run on the processor only.
+
+**One model is read from a TFLite file** (decided by the maintainer on 2026-12-07): AI Hand Tracking
+is published only as a TFLite bundle, so `weavecraft-ai-burn` has a small reader for that format
+(`tflite.rs`). It reads the publisher's file as it is and runs its graph over Burn's operations, on
+the same devices as every other model; it knows only the operations that model uses and refuses a
+file with any other. No TFLite runtime is linked, and nothing is converted or hosted.
 
 Architectures are written from their papers over Burn's functional operations, with parameters
 named exactly as the publisher's checkpoint stores them, so a `.safetensors` file loads by key with
