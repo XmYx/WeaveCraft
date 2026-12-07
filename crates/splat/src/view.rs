@@ -86,6 +86,36 @@ impl GridPlane {
     }
 }
 
+/// How each splat is drawn: whole, as its centre point, or faint with its outline ring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Look {
+    #[default]
+    Splats,
+    /// Every splat as a small solid dot at its centre: shows where splats are, and floaters.
+    Centres,
+    /// Splats drawn faint, with a ring around each one's two largest axes ([`ring_loops`]).
+    Rings,
+}
+
+impl Look {
+    pub const ALL: [Look; 3] = [Look::Splats, Look::Centres, Look::Rings];
+
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Splats => "Splats",
+            Look::Centres => "Centres",
+            Look::Rings => "Rings",
+        }
+    }
+}
+
+/// The most rings drawn at once (the rest are thinned evenly).
+pub const MAX_RINGS: usize = 4000;
+/// Points on each ring.
+const RING_POINTS: usize = 16;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ViewSettings {
     /// The highest spherical-harmonic band used for colour (0 to 3).
@@ -104,6 +134,9 @@ pub struct ViewSettings {
     pub show_selection: bool,
     /// Most splats drawn at once (the rest are thinned, evenly).
     pub max_splats: usize,
+    /// Splats, centres or rings.
+    #[serde(default)]
+    pub look: Look,
 }
 
 impl Default for ViewSettings {
@@ -120,6 +153,7 @@ impl Default for ViewSettings {
             show_cameras: true,
             show_selection: true,
             max_splats: 200_000,
+            look: Look::Splats,
         }
     }
 }
@@ -143,6 +177,8 @@ pub fn build_splats(scene: &Scene, s: &ViewSettings, eye: V3, highlight: [f32; 3
     let total: usize = scene.objects.iter().filter(|o| o.visible).map(|o| o.len()).sum();
     let step = total.div_ceil(s.max_splats).max(1);
     let grow = (step as f32).sqrt().min(3.0);
+    // a centre dot is a fixed small size against the whole scene
+    let dot = scene.bounds().map_or(0.01, |(lo, hi)| (math::len(math::sub(hi, lo)) * 0.0015).max(1.0e-5));
     let mut items = Vec::with_capacity(total.min(s.max_splats) + 1024);
     for o in scene.objects.iter().filter(|o| o.visible) {
         let c = &o.cloud;
@@ -165,10 +201,49 @@ pub fn build_splats(scene: &Scene, s: &ViewSettings, eye: V3, highlight: [f32; 3
             if selected && s.show_selection {
                 color = std::array::from_fn(|k| color[k] * 0.4 + highlight[k] * 0.6);
             }
-            items.push(Splat { pos, scale: if selected { scale } else { scale.map(|v| v * grow) }, rot, color, opacity });
+            let (scale, opacity) = match s.look {
+                Look::Splats => (if selected { scale } else { scale.map(|v| v * grow) }, opacity),
+                Look::Centres => ([dot; 3], 1.0),
+                Look::Rings => (scale, opacity * 0.35),
+            };
+            items.push(Splat { pos, scale, rot, color, opacity });
         }
     }
     Splats { items }
+}
+
+/// The outline of each drawn splat for the Rings look, in world space: a closed loop two standard
+/// deviations out along the splat's two largest axes. At most [`MAX_RINGS`], thinned evenly,
+/// selected splats first.
+pub fn ring_loops(scene: &Scene) -> Vec<Vec<V3>> {
+    let total: usize = scene.objects.iter().filter(|o| o.visible).map(|o| o.len()).sum();
+    let step = total.div_ceil(MAX_RINGS).max(1);
+    let mut out = Vec::new();
+    for o in scene.objects.iter().filter(|o| o.visible) {
+        let c = &o.cloud;
+        for (k, i) in o.shown().enumerate() {
+            if out.len() >= MAX_RINGS {
+                return out;
+            }
+            if step > 1 && k % step != 0 && !o.flag(i, SELECTED) {
+                continue;
+            }
+            let (Some(&pos), Some(&scale), Some(&rot)) = (c.pos.get(i), c.scale.get(i), c.rot.get(i)) else { continue };
+            let m = math::quat_to_mat(rot);
+            // the two largest axes: drop the smallest
+            let small = (0..3).min_by(|&a, &b| scale[a].total_cmp(&scale[b])).unwrap_or(2);
+            let mut axes = (0..3).filter(|&a| a != small).map(|a| math::scale([m[0][a], m[1][a], m[2][a]], 2.0 * math::fin(scale[a]).abs()));
+            let (Some(u), Some(v)) = (axes.next(), axes.next()) else { continue };
+            let ring = (0..=RING_POINTS)
+                .map(|p| {
+                    let t = p as f32 / RING_POINTS as f32 * std::f32::consts::TAU;
+                    math::add(pos, math::add(math::scale(u, t.cos()), math::scale(v, t.sin())))
+                })
+                .collect();
+            out.push(ring);
+        }
+    }
+    out
 }
 
 /// Draws the scene: `view` with the settings' field of view, into a `w`×`h` picture.
@@ -319,6 +394,21 @@ mod tests {
         let mut c = Cloud::new(0);
         c.push([0.0; 3], [0.4; 3], [1.0, 0.0, 0.0, 0.0], 1.0, [1.8, -1.7, -1.7], &[]);
         Scene::from_cloud("red", c)
+    }
+
+    #[test]
+    fn centres_shrink_every_splat_and_rings_outline_each_one() {
+        let scene = Scene::from_cloud("t", crate::scene::testing::grid(4));
+        let eye = [0.0, 0.0, 10.0];
+        let whole = build_splats(&scene, &ViewSettings::default(), eye, [1.0; 3]);
+        let dots = build_splats(&scene, &ViewSettings { look: Look::Centres, ..ViewSettings::default() }, eye, [1.0; 3]);
+        assert_eq!(whole.items.len(), dots.items.len());
+        let biggest = |s: &Splats| s.items.iter().flat_map(|i| i.scale).fold(0.0f32, f32::max);
+        assert!(biggest(&dots) < biggest(&whole), "a centre is smaller than its splat");
+        let rings = ring_loops(&scene);
+        assert_eq!(rings.len(), scene.splat_count());
+        let (pos, ring) = (scene.objects[0].cloud.pos[0], &rings[0]);
+        assert!(ring.iter().all(|p| math::len(math::sub(*p, pos)) > 0.0), "a ring lies around its centre");
     }
 
     #[test]

@@ -1018,7 +1018,88 @@ when there is none) and lists the tracks with **{n} tracks, {bad} above the limi
 says whether the track is within the limit and has a bar of its worst error against it. The
 chosen track (the one picked here or in the footage) is graphed over time against the limit;
 hover the graph to read a frame's error. Fix or drop a bad track in the graph; the node's tracks
-output can leave the bad ones out.
+output can leave the bad ones out. Once the camera is solved, **Tracker jumps** and **Solve
+error** switch the list between the Track Error Browser's jumps and the solve's reprojection
+error: how far, in pixels, each solved point lands from its track in every frame, against the
+Camera Solve's **Max error (px)**.
+
+**Refine Solve** (once solved) works on the kept solve: it drops the observations above the error
+limit, solves again the frames whose error is above **Refine: max frame error (px)** from their
+neighbours, and fits everything again, without collecting or solving the shot from the start. Each
+press is one undo step (it counts up the node's **Refinements**). While it runs the last solve
+stays shown; if it fails, the last solve is kept and the node says why.
+
+**Survey** gives the solve known geometry. Pick a track in the footage, type its **X**, **Y** and
+**Z** and press **Survey Track**: three or more surveyed tracks place the solve in your world
+(position, turn and scale) and hold it there in the adjustment. **Add Distance** sets a measured
+distance between the picked track and the **Other track**, which gives the solve its scale. Each
+entry is listed with **Remove**. The survey is the Camera Solve's **Survey** text, one line each
+(`point <track> <x> <y> <z> [accuracy]` or `distance <track> <track> <length>`), editable in the
+inspector too; a change solves the kept shot again at once, and lines that are not understood are
+named on the node.
+
+**Lens.** Wire a **Camera Sensor**'s `fov` into the Camera Solve's `fov` input and the solve
+starts from that camera and lens instead of **Field of view guess (°)**; turn **Solve focal
+length** off to hold it. **Choose lens model** fits seven distortion models (none, three radial
+Brown-Conrady variants, the full Brown-Conrady model, two division models) to the shot's own
+tracks after the first solve, keeps the one the information criterion prefers and refines with it;
+the Tracks panel names it (**Lens model: …**), or says it was not used when the refit came out
+worse. **Zooming lens** gives every run of **Zoom: frames per focal length** frames a focal
+length (and, with **Solve distortion**, a distortion) of its own, so a zoom is solved; the `fov`
+output follows it frame by frame and can drive **Lens by Zoom and Focus**.
+
+**Printed markers.** Wire a **Marker Finder**'s `corners` into the Camera Solve's `markers`
+input and set **Printed marker size (units)**: the lowest-numbered marker seen whole in two or
+more frames becomes the ground (lying flat, centred on the origin, its top edge along X) and
+gives the solve its scale, so the camera comes out in real units. A survey of three or more
+points takes its place.
+
+**Moving objects.** Wire a tracker that follows only the object (a Plane or Mesh Warp Tracker on
+it, or Auto Track under the object's matte) into the Camera Solve's **object** input. After the
+camera, the solve finds the object's motion against it: **object_x/y/z** and **object_pan/tilt/
+roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
+alone; **Object scale** sets it.
+
+### Export Shot
+
+**Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
+apps into a folder named `<document>-export` next to the saved document, one preset at a time:
+**Blender (script and USD)** (a Python script to run in Blender's Scripting workspace that builds
+the animated camera and the points, with the USD layer beside it), **USD camera and points**,
+**Nuke camera** (a camera node whose transform is an animated matrix, with focal length and film
+back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's cloud, dense when
+Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
+(from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
+focal lengths are given against. The camera presets wait for the solve; the others say what they
+need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+
+### Handles on the footage
+
+Select a **Plane Tracker** and its four start corners appear on the footage as numbered
+handles; a **Face Tracker** or **Mesh Warp Tracker** shows its box, a **Prompted Cut-out** its
+subject point, background point and box. Drag a handle to place it. From the keyboard, focus the
+footage, choose a handle with **[** and **]** and move it with the arrows (**Shift** moves
+further). Each move is one undo step.
+
+A **Matte to Shapes** node shows every point of its shapes as a handle. Moving one keeps the
+change as the node's **Point edits**, in the frame the shapes were traced in, so with a plane to
+follow the moved point rides the plane like the rest of the shape. Shapes are traced once when
+they follow a plane or when **Keep traced shapes** is on; edit them then (otherwise they are
+traced again every frame).
+
+### Track Curves
+
+The last part of the Tracks panel. With a **Track Corrections** node in the graph (**Add Track
+Corrections** adds one fed by the picked track's tracker; wire its output on to what used the
+tracker) and a track picked, it draws the track's **X** and **Y** over the frames as they come out
+of the node while the graph plays, with each correction key as a diamond. Drag a curve at a frame
+to put the track there: that sets a key at the frame. Click to move the frame cursor. From the
+keyboard, focus the curves: the left and right arrows move the cursor, up and down nudge x,
+**Shift** with up and down nudge y, **Delete** removes the key at the cursor. Between a track's
+keys the correction changes in a straight line, before the first and after the last it holds;
+set a key of no correction to end one. Each change is one undo step on the node's **Keys** text
+(`<track> <frame> <dx> <dy>` per line). A roto shape's points are tracks too: put Track
+Corrections after Matte to Shapes to key them over time.
 
 ### Working with the Track nodes
 
@@ -1037,8 +1118,8 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. There is no export to 3D
-packages beyond the COLMAP text model.
+movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
+a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -1116,7 +1197,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
   click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
-  **Bounding box**, **Camera poses** and **Tint selection**.
+  **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
+  **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
+  **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
+  thinned evenly).
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -1125,7 +1209,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
 The panel beside the view, in sections:
 
 - **Objects**: show, hide and pick the object to **Work on**, with counts of hidden and locked
-  splats.
+  splats. For the active object: **Object name** and **Rename Object**, **Merge into** another
+  object and **Merge Objects** (moves every splat across), **Remove Object**, and **Add file** with
+  **Add as Object** to bring a second `.ply`, `.compressed.ply` or `.spz` scene in beside the first.
+  Each is one undo step.
 - **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
   (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
   **Larger than**).
@@ -1134,8 +1221,15 @@ The panel beside the view, in sections:
   **Undo Edit**, **Redo Edit**.
 - **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
   selection's centre; each splat and its view-dependent colour turn with it).
+- **Adjust Colour**: **Brightness**, **Saturation**, **Hue turn (°)** and **Tint red**, **green**
+  and **blue**, then **Apply Colour** for the selection (the whole active object when nothing is
+  selected), one undo step; **Reset Sliders** puts them back.
 - **Measure and Notes**: the picked points, **Clear Measurement**, **Note text**, the notes, and
-  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour).
+  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour). The
+  cameras are listed with a remove button each. **Import Cameras** reads the folder in **Camera
+  model folder**: a COLMAP text model (`cameras.txt` and `images.txt`), as photogrammetry tools
+  and `weavecraft-cli track` write it, one camera per photo with its field of view, all in one
+  undo step (at most 1000 cameras in a scene).
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
@@ -1159,7 +1253,9 @@ as that without the tick. Choose **Pose quality** (**Fast**, **Balanced**,
 **Even out exposure between photos**, **Remove lens vignetting**, **Densify** (**Clone and
 split** or **Relocate**) and the **Splat budget** (it can change while training). **Pose and
 train** finds features, matches the photos and solves the cameras, leaves out blurred or repeated
-photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
+photos, then trains on the graphics card (or the processor). Transparent pixels in PNG photos are
+masks: whatever is painted out (people walking through, the sky, a turntable) is left out of
+training. **Pause**, **Resume** and **Stop**
 control it; the preview turns when dragged and shows the loss and the splat count.
 
 **Save Splats** writes the splats trained so far to the file named in **Save splats to** (`splats.ply` in the photo folder, or beside the movie, unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file
@@ -1278,7 +1374,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (32 nodes)
+### Texture (33 nodes)
 
 | Node | Does |
 |---|---|
@@ -1293,9 +1389,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
-| Gradient | A two-colour ramp: horizontal, vertical or radial |
+| Gradient | A two-colour ramp: horizontal, vertical, radial, angular or diamond, turned by an angle; past its ends it repeats, mirrors or holds |
 | Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
-| Circle | A soft-edged circle; its radius and position can follow control inputs |
+| Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
+| Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
@@ -1318,6 +1415,24 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### Shapes and patterns
+
+The **Shape** node (it was called Circle) draws one soft-edged shape: Circle, Rectangle, Rounded
+rectangle (**Corner radius**), Ring (**Inner radius**), Polygon (**Points** sides) or Star
+(**Points** and **Inner radius**). **Radius** is its size, **Rotate** turns it, **Stretch**
+widens it, **Softness** blurs its edge, and x, y and radius can follow control inputs.
+
+The **Pattern** node fills the picture with a repeating Grid, Checker, Stripes, Rings or Dots,
+between a back and a front colour. **Repeats** is how many cells fit across the shorter side,
+**Line width** the line, stripe or dot size as a share of a cell, **Rotate** turns the pattern
+(also from the rotate input), **Move X** and **Move Y** shift it (or the x and y inputs), and the
+scroll speeds move it by cells a second. **Edge softness** smooths edges over that many pixels so
+fine patterns do not shimmer.
+
+The **Gradient** node ramps between two colours horizontally, vertically, from the centre
+(radial), around the centre (angular) or as a diamond; **Angle** turns it and **Ends** says what
+happens past the To colour: repeat, mirror back or hold.
 
 ### LFOs
 
@@ -1409,7 +1524,7 @@ View.
 | Live Dialogue | Keeps the voice in live input and turns the background around it down |
 | Live Split | Splits live input into its sustained (harmonic) and struck (percussive) parts |
 
-### Track (22 nodes)
+### Track (23 nodes)
 
 | Node | Does |
 |---|---|
@@ -1426,13 +1541,14 @@ View.
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
 | Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
 | Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
-| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
-| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason |
+| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle; its `corners` output gives the Camera Solve the ground and the scale |
+| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason. Its `object` input solves a moving object against the camera; Refinements refines the kept solve; the Survey text gives known positions and distances; `report` lists each track's reprojection error. |
 | Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
-| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
+| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame. With **Whole shot (frames, 0 = live)** set to the shot's length, the first pass records the move and from then on every frame is smoothed both ways (no lag) |
 | Clean Plate | Builds a clean plate from the frames, leaving out what the matte covers, and paints it over the matte |
-| Matte to Shapes | Refines a matte's edges and traces it into editable Bézier shapes; a plane track makes them follow |
+| Matte to Shapes | Refines a matte's edges and traces it into Bézier shapes whose points are moved on the footage (kept as its Point edits); a plane track makes them follow, Keep traced shapes holds them without one |
+| Track Corrections | Moves tracks (or shape points) by hand corrections keyed over frames, made on the Tracks panel's curves |
 | Prompted Cut-out | Cuts out the region around a point by its colour (no model needed): a point on the subject, one on the background and a box |
 | Matte Layers | Gathers up to four mattes into coloured layers, ready to export as one multi-layer EXR |
 
