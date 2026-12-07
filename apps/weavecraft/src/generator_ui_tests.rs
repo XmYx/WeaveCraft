@@ -98,8 +98,8 @@ fn an_lfo_locks_to_the_beat_and_its_inspector_offers_the_note_lengths() {
     let lfo = add_by_search(&mut h, "lfo", "control.lfo", [300.0, 200.0]);
     h.state_mut().selected = Some(lfo);
     h.run();
-    assert!(h.query_by_label("Length").is_some(), "the Inspector shows the note length choice");
-    assert!(h.query_by_label("Pulse width").is_some());
+    assert!(h.query_all_by_label("Length").next().is_some(), "the Inspector shows the note length choice");
+    assert!(h.query_all_by_label("Pulse width").next().is_some());
     set(&mut h, lfo, "wave", 2.0);
     set(&mut h, lfo, "sync", 1.0);
     set(&mut h, lfo, "division", 5.0);
@@ -125,7 +125,7 @@ fn shapes_and_patterns_are_found_by_name_and_draw_in_the_app() {
     let shape = add_by_search(&mut h, "shape", "texture.shape", [300.0, 420.0]);
     h.state_mut().selected = Some(shape);
     h.run();
-    assert!(h.query_by_label("Points").is_some(), "the Inspector shows the star's points");
+    assert!(h.query_all_by_label("Points").next().is_some(), "the Inspector shows the star's points");
     run(&mut h, 0.1);
     let picture = |h: &Harness<'static, WeaveApp>, id: NodeId| match h.state().runner.output(id, 0) {
         Some(Value::Texture(t)) => t.px.clone(),

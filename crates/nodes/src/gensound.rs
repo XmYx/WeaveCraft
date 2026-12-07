@@ -463,7 +463,7 @@ mod tests {
             let head = rms(&x[..4800]);
             assert!(head > 0.01, "{name} is too quiet: {head}");
             assert!(rms(&x[216_000..]) < head * 0.01, "{name} does not die away");
-            let soft = play("audio.drum", &[("kind", kind as f64)], 0.1, |b| vec![hit_at(b, 0.3)]);
+            let soft = play("audio.drum", &[("kind", kind as f64)], 0.2, |b| vec![hit_at(b, 0.3)]);
             assert!(rms(&soft[..4800]) < head * 0.5, "{name} ignores velocity");
         }
         // a hat is brighter than a kick
