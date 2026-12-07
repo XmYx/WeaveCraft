@@ -34,11 +34,17 @@ suite and are checked there.
 | Learn | Tips, example documents and node help | Generic |
 | Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
+| Show Flow | Animates values and events moving along the wires | Generic words |
+| Module, Module panel, Expose | A subgraph played from its own panel of inner parameters | Generic words |
+| Components (panel), component, package, Save as Component, Install Package | The library of saved modules and installed packages | Generic words |
+| Compute only what is seen | Lazy evaluation: idle unseen nodes, reuse steady results | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
 | Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |
 | Edit Mapping, Soft edges, Warp, Mask | The output mapping's controls | Generic technical words (checked 2026-12-07) |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
+| In app, Export Launcher | Outputs shown in the control app, and a launcher that opens a document as one | Generic words |
+| Tutorials (Start Tutorial, Stop Tutorial), User guide | Step-by-step tutorials checked in the app, and the guide in the Learn panel | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |
@@ -58,12 +64,20 @@ suite and are checked there.
 | Selection | Splat selection and edits | Generic |
 | Capture | Photos or video frames to trained splats | Generic |
 | Models Needed | The window that lists and downloads missing models | Generic words |
-| Channels | Named values the document shares, with presets and glides | Generic |
+| Channels | Named values the document shares, with presets and glides; a panel of its own | Generic |
+| Parameter modes (Constant, Expression, Follow, Export from, Bind to) | How a parameter's value is made, from its mode button in the Inspector | Generic words |
+| Audio band (link source) | An octave band of the document's sound that a parameter follows | Generic technical term |
+| Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
+| Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
+| Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
+| Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
+| Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
+| Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
@@ -114,6 +128,10 @@ suite and are checked there.
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
+| Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
+| Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
+| Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |
@@ -174,6 +192,7 @@ suite and are checked there.
 | Import cameras (`splat_cameras_import`) | Camera poses from a photogrammetry model | Generic words |
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 | Noise Channel, Noise Field | Noise as a wandering control value and as a 3D field of points (nodes) | Generic words |
+| Smooth random, Sample and hold, Pulse width, Length (note lengths, dotted, triplet) | LFO waves and settings | Generic synthesis and music terms |
 | Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |
 
 ## AI features

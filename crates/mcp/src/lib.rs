@@ -14,7 +14,9 @@ pub mod roots;
 pub use roots::Roots;
 
 pub mod batch;
+pub mod dnssd;
 pub mod remote;
+pub mod remote_page;
 mod splat_tools;
 
 use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};

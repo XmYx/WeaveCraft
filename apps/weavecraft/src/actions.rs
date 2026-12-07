@@ -81,6 +81,7 @@ pub enum Action {
     ToggleMinimap,
     ToggleBackdrop,
     ToggleSnap,
+    ToggleFlow,
     ToggleViewers,
     ToggleLight,
     ResetPanels,
@@ -88,6 +89,8 @@ pub enum Action {
     PrevPanel,
     ToggleAppMode,
     StepBlock,
+    CueGo,
+    CueBack,
     Record,
     OutputWindow,
     OutputFullscreen,
@@ -221,6 +224,7 @@ impl Action {
         Action::ToggleMinimap,
         Action::ToggleBackdrop,
         Action::ToggleSnap,
+        Action::ToggleFlow,
         Action::ToggleViewers,
         Action::ToggleLight,
         Action::ResetPanels,
@@ -228,6 +232,8 @@ impl Action {
         Action::PrevPanel,
         Action::ToggleAppMode,
         Action::StepBlock,
+        Action::CueGo,
+        Action::CueBack,
         Action::Record,
         Action::OutputWindow,
         Action::OutputFullscreen,
@@ -320,6 +326,7 @@ impl Action {
             Action::ToggleMinimap => "Show Minimap",
             Action::ToggleBackdrop => "Output Backdrop",
             Action::ToggleSnap => "Snap to Grid",
+            Action::ToggleFlow => "Show Flow",
             Action::ToggleViewers => "Node Viewers",
             Action::ToggleLight => "Light Mode",
             Action::ResetPanels => "Reset Panels",
@@ -327,6 +334,8 @@ impl Action {
             Action::PrevPanel => "Keys to Previous Panel",
             Action::ToggleAppMode => "Control App View",
             Action::StepBlock => "Step One Block",
+            Action::CueGo => "Go to Next Cue",
+            Action::CueBack => "Back One Cue",
             Action::Record => "Record Live Picture",
             Action::OutputWindow => "Show Output Window",
             Action::OutputFullscreen => "Full Screen Output",
@@ -394,6 +403,7 @@ impl Action {
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
             Action::ToggleSnap => "A moved node lands on the grid",
+            Action::ToggleFlow => "Wires show the values and events moving along them while the engine runs",
             Action::ToggleViewers => "Every node shows its first output live under it",
             Action::ResetPanels => "This workspace's panels back in their first places",
             Action::NextPanel | Action::PrevPanel => "Moves the panel shortcuts to another panel of this workspace",
@@ -402,6 +412,8 @@ impl Action {
             Action::OutputFullscreen => "The output window fills the chosen display; Escape in it leaves full screen",
             Action::Outputs => "Several output windows, each on its own display, with warps, soft edges and masks for projectors",
             Action::StepBlock => "Runs the stopped engine for one audio block, then checks the watchpoints",
+            Action::CueGo => "Recalls the next cue in the list over its fade time",
+            Action::CueBack => "Recalls the cue before the current one",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
             Action::SpectralSimilar => "Find the events that look like this one",
             Action::SpectralApply => "Replace the selection with the result",
@@ -462,6 +474,7 @@ impl Action {
             Action::ToggleMinimap => "navigation",
             Action::ToggleBackdrop => "image",
             Action::ToggleSnap => "snap",
+            Action::ToggleFlow => "chart_line",
             Action::ToggleViewers => "eye",
             Action::ToggleLight if app.light => "moon",
             Action::ToggleLight => "sun",
@@ -470,6 +483,8 @@ impl Action {
             Action::PrevPanel => "panel_left",
             Action::ToggleAppMode => "app_window",
             Action::StepBlock => "step_forward",
+            Action::CueGo => "play",
+            Action::CueBack => "step_back",
             Action::Record => "circle_filled",
             Action::OutputWindow => "monitor",
             Action::OutputFullscreen => "maximize_2",
@@ -514,7 +529,8 @@ impl Action {
             | Action::ToggleMinimap
             | Action::ToggleBackdrop
             | Action::ToggleSnap
-            | Action::ToggleViewers => Scope::Graph,
+            | Action::ToggleFlow => Scope::Graph,
+            Action::ToggleViewers => Scope::Graph,
             Action::SpectralPlayRecording
             | Action::SpectralPlaySelection
             | Action::SpectralSimilar
@@ -533,6 +549,7 @@ impl Action {
             | Action::SplatHide
             | Action::SplatLock
             | Action::SplatDelete => Scope::Panel(Pane::SplatView),
+            Action::CueGo | Action::CueBack => Scope::Panel(Pane::Cues),
             a if a.edits_selection() => Scope::Graph,
             _ => Scope::Window,
         }
@@ -596,6 +613,7 @@ impl Action {
             Action::ToggleMinimap => (none, Key::M),
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
+            Action::ToggleFlow => (shift, Key::W),
             Action::ToggleViewers => (none, Key::V),
             Action::ToggleLight => (cmd | shift, Key::L),
             Action::ResetPanels => (cmd | shift, Key::Num0),
@@ -603,6 +621,8 @@ impl Action {
             Action::PrevPanel => (shift, Key::F6),
             Action::ToggleAppMode => (none, Key::F11),
             Action::StepBlock => (none, Key::F8),
+            Action::CueGo => (none, Key::G),
+            Action::CueBack => (none, Key::B),
             Action::Record => (none, Key::F9),
             Action::OutputWindow => (cmd | shift, Key::O),
             Action::OutputFullscreen => (cmd | shift, Key::F),
@@ -687,6 +707,8 @@ impl Action {
             // and nothing has the keyboard
             Action::NodeSearch => app.ui.node_search.ready(),
             Action::StepBlock => !app.playing,
+            Action::CueGo => crate::cue_list::next(app).is_some(),
+            Action::CueBack => crate::cue_list::previous(app).is_some(),
             a if a.edits_selection() => crate::graph_edit::enabled(app, a),
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             Action::SpectralPlayRecording => !spectral.clip().is_empty(),
@@ -708,6 +730,7 @@ impl Action {
         match self {
             Action::ToggleBackdrop => Some(app.graph.backdrop),
             Action::ToggleSnap => Some(app.graph.snap),
+            Action::ToggleFlow => Some(app.ui.debug.flow),
             Action::ToggleViewers => Some(app.graph.viewers),
             Action::ToggleLight => Some(app.light),
             Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
@@ -939,6 +962,7 @@ impl WeaveApp {
             Action::ToggleMinimap => self.graph.minimap = !self.graph.minimap,
             Action::ToggleBackdrop => self.graph.backdrop = !self.graph.backdrop,
             Action::ToggleSnap => self.graph.snap = !self.graph.snap,
+            Action::ToggleFlow => self.ui.debug.flow = !self.ui.debug.flow,
             Action::ToggleViewers => self.graph.viewers = !self.graph.viewers,
             Action::ToggleLight => self.set_light(ctx, !self.light),
             Action::ResetPanels => {
@@ -948,6 +972,8 @@ impl WeaveApp {
             Action::NextPanel => self.cycle_panel(true),
             Action::PrevPanel => self.cycle_panel(false),
             Action::StepBlock => crate::debugger::step(self),
+            Action::CueGo => crate::cue_list::go_next(self),
+            Action::CueBack => crate::cue_list::go_back(self),
             Action::Record => crate::dialogs::toggle_record(self),
             Action::OutputWindow => crate::output_window::toggle_first(self),
             Action::OutputFullscreen => crate::output_window::toggle_first_fullscreen(self),
