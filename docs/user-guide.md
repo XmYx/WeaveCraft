@@ -1039,7 +1039,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (20 nodes)
+### Audio (21 nodes)
 
 | Node | Does |
 |---|---|
@@ -1133,7 +1133,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (33 nodes)
+### Texture (34 nodes)
 
 | Node | Does |
 |---|---|
