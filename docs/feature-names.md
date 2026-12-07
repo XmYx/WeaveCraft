@@ -63,6 +63,7 @@ suite and are checked there.
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
+| Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 
 ## Commands and tools
 
