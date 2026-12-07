@@ -42,6 +42,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .i("camera", K::Control)
         .i("object", K::Track)
         .i("fov", K::Control)
+        .i("markers", K::Track)
         .o("overlay", K::Texture)
         .o("points", K::Geometry)
         .o("solved", K::Track)
@@ -75,6 +76,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("choose_lens", "Choose lens model", 0.0, 0.0, 1.0)
         .p("zoom", "Zooming lens", 0.0, 0.0, 1.0)
         .p("zoom_block", "Zoom: frames per focal length", 8.0, 2.0, 200.0)
+        .p("marker_size", "Printed marker size (units)", 0.1, 0.0001, 1000.0)
         .t("survey", "Survey", "", true),
     );
 }
@@ -367,6 +369,12 @@ impl Solver {
             survey: self.survey.points.clone(),
             distances: self.survey.distances.clone(),
         };
+        // a printed marker seen whole sets the ground, the origin and the scale, unless the
+        // survey already places the solve
+        let mut input = input;
+        if input.survey.len() < 3 {
+            input.survey.extend(solve_report::marker_survey(&input.obs, pv(p, 12)));
+        }
         self.survey_changed = false;
         let job = Job {
             input,
@@ -384,7 +392,11 @@ impl Solver {
     fn resolve(&mut self, s: &Solved) {
         let old = &s.job;
         let mut input = old.input.clone();
+        let markers: Vec<_> = input.survey.iter().filter(|p| p.track >= crate::fiducial::CORNER_BASE).copied().collect();
         input.survey = self.survey.points.clone();
+        if input.survey.len() < 3 {
+            input.survey.extend(markers);
+        }
         input.distances = self.survey.distances.clone();
         let job = Job {
             input,
@@ -449,6 +461,13 @@ impl Processor for Solver {
                             let q = |v: f32| (crate::value::linear_to_srgb(v) * 255.0 + 0.5) as u8;
                             self.colours.insert(id, [q(c[0]), q(c[1]), q(c[2])]);
                         }
+                    }
+                }
+            }
+            if let Some(t) = input(i, 5).track() {
+                for (id, x, y, score) in pixels(t, w, h) {
+                    if score > 0.0 && id >= crate::fiducial::CORNER_BASE && self.obs.len() < 2_000_000 {
+                        self.obs.push(Observation { track: id, view: index as u32, x, y });
                     }
                 }
             }

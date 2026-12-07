@@ -42,6 +42,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("scale", K::Control)
         .o("angle", K::Control)
         .o("markers", K::Data)
+        .o("corners", K::Track)
         .p("size", "Printed marker size (units)", 0.1, 0.0001, 1000.0)
         .p("min_side", "Smallest marker (px)", 12.0, 6.0, 512.0),
     );
@@ -126,7 +127,12 @@ pub struct Found {
     pub side: f32,
     /// Bits misread, 0 or 1.
     pub flips: u32,
+    /// The corners in pixels: the marker's top left, top right, bottom right, bottom left.
+    pub corners: [(f32, f32); 4],
 }
+
+/// Track ids of marker corners start here: corner `k` of marker `m` is `CORNER_BASE + 4m + k`.
+pub const CORNER_BASE: u32 = 900_000_000;
 
 /// The projective map from the unit square to a quad `q` (corners in order top left, top right,
 /// bottom right, bottom left).
@@ -286,7 +292,7 @@ pub fn find_markers(img: &Image, min_side: f32) -> Vec<Found> {
         let q = [q[rot % 4], q[(rot + 1) % 4], q[(rot + 2) % 4], q[(rot + 3) % 4]];
         let (cx, cy) = (q.iter().map(|p| p.0).sum::<f32>() / 4.0, q.iter().map(|p| p.1).sum::<f32>() / 4.0);
         let angle = (q[1].1 - q[0].1).atan2(q[1].0 - q[0].0).to_degrees();
-        out.push(Found { id, x: cx, y: cy, angle, side, flips });
+        out.push(Found { id, x: cx, y: cy, angle, side, flips, corners: q });
     }
     out
 }
@@ -317,6 +323,19 @@ impl Processor for Finder {
         }
         text.push(']');
         set(o, 3, Value::Data(Arc::from(text)));
+        // each marker's corners as tracks, for the Camera Solve's markers input
+        let corners = found
+            .iter()
+            .flat_map(|f| {
+                f.corners.iter().enumerate().map(move |(k, c)| TrackPoint {
+                    id: CORNER_BASE + f.id * 4 + k as u32,
+                    x: c.0 / w,
+                    y: c.1 / h,
+                    score: 1.0 - 0.25 * f.flips as f32,
+                })
+            })
+            .collect();
+        set(o, 4, Value::Track(Arc::new(Tracks { points: corners })));
     }
 }
 
