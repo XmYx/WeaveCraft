@@ -33,17 +33,17 @@ impl Default for ExportOptions {
 }
 
 impl ExportOptions {
-    fn fps(&self) -> f64 {
+    pub(crate) fn fps(&self) -> f64 {
         if self.fps.is_finite() && self.fps > 0.0 { self.fps.min(1000.0) } else { 24.0 }
     }
 
-    fn sensor(&self) -> f64 {
+    pub(crate) fn sensor(&self) -> f64 {
         if self.sensor_width_mm.is_finite() && self.sensor_width_mm > 0.0 { self.sensor_width_mm.min(1000.0) } else { 36.0 }
     }
 }
 
 /// A number as text: finite, and never "-0".
-fn n(v: f64) -> String {
+pub(crate) fn n(v: f64) -> String {
     if v.is_finite() { format!("{}", v + 0.0) } else { "0".into() }
 }
 
@@ -78,13 +78,13 @@ pub fn from_colmap(cameras: &str, images: &str, points: &str) -> (Solution, BTre
 
 /// The half turn about X from the solve's convention (looking down +Z, Y down) to a Y-up camera
 /// looking down -Z.
-fn flip() -> Matrix3<f64> {
+pub(crate) fn flip() -> Matrix3<f64> {
     Matrix3::from_diagonal(&Vector3::new(1.0, -1.0, -1.0))
 }
 
 /// Each solved view's camera-to-world rotation and centre in a Y-up world, with its focal length
 /// in millimetres.
-fn frames(sol: &Solution, o: &ExportOptions) -> Vec<(usize, Matrix3<f64>, Vector3<f64>, f64)> {
+pub(crate) fn frames(sol: &Solution, o: &ExportOptions) -> Vec<(usize, Matrix3<f64>, Vector3<f64>, f64)> {
     let f = flip();
     (0..sol.poses.len())
         .filter_map(|v| {
@@ -178,6 +178,140 @@ pub fn nuke_camera(sol: &Solution, o: &ExportOptions) -> Option<String> {
     Some(s)
 }
 
+/// The X, Y and Z angles in degrees of `r = Rz · Ry · Rx` (X turned first, about fixed axes):
+/// the "XYZ" rotation order of FBX, Maya and After Effects.
+pub(crate) fn euler_xyz(r: &Matrix3<f64>) -> [f64; 3] {
+    let s = (-r[(2, 0)]).clamp(-1.0, 1.0);
+    let y = s.asin();
+    let (x, z) = if s.abs() < 1.0 - 1e-9 {
+        (r[(2, 1)].atan2(r[(2, 2)]), r[(1, 0)].atan2(r[(0, 0)]))
+    } else {
+        // gimbal lock: X and Z turn about the same axis, so X takes none of it
+        (0.0, (-r[(0, 1)]).atan2(r[(1, 1)]))
+    };
+    [x.to_degrees(), y.to_degrees(), z.to_degrees()]
+}
+
+/// Euler angles for consecutive frames with whole turns added so no angle jumps by more than
+/// half a turn between frames.
+pub(crate) fn euler_track(rots: &[Matrix3<f64>], of: impl Fn(&Matrix3<f64>) -> [f64; 3]) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = Vec::with_capacity(rots.len());
+    for r in rots {
+        let mut e = of(r);
+        if let Some(prev) = out.last() {
+            for (a, p) in e.iter_mut().zip(prev) {
+                *a += ((p - *a) / 360.0).round() * 360.0;
+            }
+        }
+        out.push(e);
+    }
+    out
+}
+
+/// A Maya ASCII scene with the solved camera: a transform keyed per frame (frame = view + 1,
+/// metres, degrees, rotation order XYZ) and a camera shape with its film back in inches and its
+/// focal length keyed; `None` when nothing was solved.
+pub fn maya_ascii(sol: &Solution, o: &ExportOptions) -> Option<String> {
+    let all = frames(sol, o);
+    let first = all.first()?.0;
+    let k = sol.camera_of(first)?;
+    let fps = o.fps();
+    let unit = match fps.round() as i64 {
+        _ if (fps - fps.round()).abs() > 1e-9 => format!("{}fps", n(fps)),
+        15 => "game".into(),
+        24 => "film".into(),
+        25 => "pal".into(),
+        30 => "ntsc".into(),
+        48 => "show".into(),
+        50 => "palf".into(),
+        60 => "ntscf".into(),
+        f => format!("{f}fps"),
+    };
+    let rots: Vec<Matrix3<f64>> = all.iter().map(|f| f.1).collect();
+    let eul = euler_track(&rots, euler_xyz);
+    let inch = 25.4;
+    let mm = o.sensor() / k.width.max(1.0);
+    let back = o.sensor() * k.height / k.width.max(1.0) / k.aspect.max(1e-6);
+    let mut s = String::new();
+    let _ = writeln!(s, "//Maya ASCII 2018 scene\n//Name: the camera solved by WeaveCraft\nrequires maya \"2018\";");
+    let _ = writeln!(s, "currentUnit -l meter -a degree -t {unit};");
+    let _ = writeln!(s, "createNode transform -n \"SolvedCamera\";\ncreateNode camera -n \"SolvedCameraShape\" -p \"SolvedCamera\";");
+    let _ = writeln!(s, "\tsetAttr \".cap\" -type \"double2\" {} {} ;", n(o.sensor() / inch), n(back / inch));
+    let _ = writeln!(s, "\tsetAttr \".hfo\" {};\n\tsetAttr \".vfo\" {};", n((k.cx - k.width / 2.0) * mm / inch), n(-(k.cy - k.height / 2.0) * mm / inch));
+    let _ = writeln!(s, "\tsetAttr \".fl\" {};", n(all[0].3));
+    let channels: [(&str, &str, &str, Box<dyn Fn(usize) -> f64>); 7] = [
+        ("animCurveTL", "translateX", "SolvedCamera.tx", Box::new(|i| all[i].2.x)),
+        ("animCurveTL", "translateY", "SolvedCamera.ty", Box::new(|i| all[i].2.y)),
+        ("animCurveTL", "translateZ", "SolvedCamera.tz", Box::new(|i| all[i].2.z)),
+        ("animCurveTA", "rotateX", "SolvedCamera.rx", Box::new(|i| eul[i][0])),
+        ("animCurveTA", "rotateY", "SolvedCamera.ry", Box::new(|i| eul[i][1])),
+        ("animCurveTA", "rotateZ", "SolvedCamera.rz", Box::new(|i| eul[i][2])),
+        ("animCurveTU", "focalLength", "SolvedCameraShape.fl", Box::new(|i| all[i].3)),
+    ];
+    for (kind, name, target, value) in &channels {
+        let keys: Vec<String> = (0..all.len()).map(|i| format!("{} {}", all[i].0 + 1, n(value(i)))).collect();
+        let _ = writeln!(s, "createNode {kind} -n \"SolvedCamera_{name}\";\n\tsetAttr \".tan\" 2;\n\tsetAttr \".wgt\" no;");
+        let _ = writeln!(s, "\tsetAttr -s {} \".ktv[0:{}]\" {};", keys.len(), keys.len() - 1, keys.join(" "));
+        let _ = writeln!(s, "connectAttr \"SolvedCamera_{name}.o\" \"{target}\";");
+    }
+    let _ = writeln!(s, "// End of the solved camera");
+    Some(s)
+}
+
+/// How many composition pixels one solve unit becomes in the After Effects script.
+const AE_PIXELS_PER_UNIT: f64 = 100.0;
+
+/// An After Effects script (ExtendScript) that makes a composition the size of the footage with
+/// the solved camera keyed on it (frame = view, a solve unit is [`AE_PIXELS_PER_UNIT`] pixels,
+/// the world origin at the composition's centre); `None` when nothing was solved.
+///
+/// After Effects works like the solve (X right, Y down, a camera looking down +Z), so the
+/// camera's rotation is the solve's own, as X, Y and Z rotations with Orientation left at zero.
+pub fn after_effects_jsx(sol: &Solution, o: &ExportOptions) -> Option<String> {
+    let all = frames(sol, o);
+    let (first, last) = (all.first()?.0, all.last()?.0);
+    let k = sol.camera_of(first)?;
+    let f = flip();
+    let fps = o.fps().clamp(1.0, 999.0);
+    let (w, h) = (k.width.round().clamp(4.0, 30000.0), k.height.round().clamp(4.0, 30000.0));
+    let zoom = w / k.width.max(1.0);
+    let rots: Vec<Matrix3<f64>> = all.iter().map(|x| f * x.1 * f).collect();
+    let eul = euler_track(&rots, euler_xyz);
+    let list = |v: Vec<String>| format!("[{}]", v.join(", "));
+    let times = list(all.iter().map(|x| n(x.0 as f64 / fps)).collect());
+    let pos = list(
+        all.iter()
+            .map(|x| {
+                let c = f * x.2 * AE_PIXELS_PER_UNIT;
+                format!("[{}, {}, {}]", n(c.x + w / 2.0), n(c.y + h / 2.0), n(c.z))
+            })
+            .collect(),
+    );
+    let angle = |a: usize| list(eul.iter().map(|e| n(e[a])).collect());
+    let zooms = list(all.iter().map(|x| n(x.3 / o.sensor() * k.width * zoom)).collect());
+    let mut s = String::new();
+    let _ = writeln!(s, "// The camera solved by WeaveCraft. Run it from File > Scripts > Run Script File.");
+    let _ = writeln!(s, "(function () {{\n    app.beginUndoGroup(\"Solved camera\");");
+    let _ = writeln!(
+        s,
+        "    var comp = app.project.items.addComp(\"SolvedCamera\", {}, {}, 1, {}, {});",
+        w,
+        h,
+        n(((last + 1) as f64 / fps).max(1.0 / fps)),
+        n(fps)
+    );
+    let _ = writeln!(s, "    var cam = comp.layers.addCamera(\"SolvedCamera\", [{}, {}]);", n(w / 2.0), n(h / 2.0));
+    let _ = writeln!(s, "    cam.autoOrient = AutoOrientType.NO_AUTO_ORIENT;\n    var t = {times};");
+    let _ = writeln!(s, "    var xf = cam.property(\"ADBE Transform Group\");");
+    let _ = writeln!(s, "    xf.property(\"ADBE Position\").setValuesAtTimes(t, {pos});");
+    for (a, prop) in ["ADBE Rotate X", "ADBE Rotate Y", "ADBE Rotate Z"].iter().enumerate() {
+        let _ = writeln!(s, "    xf.property(\"{prop}\").setValuesAtTimes(t, {});", angle(a));
+    }
+    let _ = writeln!(s, "    cam.property(\"ADBE Camera Options Group\").property(\"ADBE Camera Zoom\").setValuesAtTimes(t, {zooms});");
+    let _ = writeln!(s, "    comp.openInViewer();\n    app.endUndoGroup();\n}})();");
+    Some(s)
+}
+
 /// The solved points as an ASCII PLY with colours (Y up, as the other exports).
 pub fn ply(sol: &Solution, colours: &BTreeMap<u32, [u8; 3]>) -> String {
     let f = flip();
@@ -230,6 +364,39 @@ mod tests {
         assert!(nk.contains("{curve x1 0 x2 1}"), "the second frame is one unit to the right: {nk}");
         assert!(nk.contains("focal {curve x1 36 x2 36}"));
         assert!(blender_script(&Solution::default(), &ExportOptions::default()).is_none());
+    }
+
+    #[test]
+    fn maya_and_after_effects_key_every_solved_frame() {
+        let mut sol = two_frames();
+        sol.poses.insert(1, None);
+        sol.view_camera.push(0);
+        let o = ExportOptions::default();
+        let ma = maya_ascii(&sol, &o).unwrap();
+        let curves = ma.matches("createNode animCurve").count();
+        assert_eq!(ma.matches(&format!("setAttr -s {} \".ktv", sol.solved_views())).count(), curves, "{ma}");
+        assert_eq!(ma.matches("connectAttr").count(), curves);
+        let jsx = after_effects_jsx(&sol, &o).unwrap();
+        let times = jsx.lines().find(|l| l.contains("var t = ")).unwrap();
+        assert_eq!(times.matches(',').count() + 1, sol.solved_views(), "{jsx}");
+        assert!(maya_ascii(&Solution::default(), &o).is_none() && after_effects_jsx(&Solution::default(), &o).is_none());
+    }
+
+    #[test]
+    fn euler_angles_rebuild_the_rotation_and_never_jump_a_turn() {
+        use nalgebra::Rotation3;
+        for (x, y, z) in [(0.3, -0.2, 2.9), (-1.0, 1.2, 0.1), (0.0, std::f64::consts::FRAC_PI_2, 0.4)] {
+            let r = Rotation3::from_euler_angles(x, y, z).into_inner();
+            let e = euler_xyz(&r).map(f64::to_radians);
+            let back = Rotation3::from_axis_angle(&Vector3::z_axis(), e[2])
+                * Rotation3::from_axis_angle(&Vector3::y_axis(), e[1])
+                * Rotation3::from_axis_angle(&Vector3::x_axis(), e[0]);
+            assert!((back.into_inner() - r).norm() < 1e-9, "{e:?}");
+        }
+        // a camera panning on past the half turn keeps counting up
+        let pan: Vec<Matrix3<f64>> = (0..8).map(|i| Rotation3::from_axis_angle(&Vector3::z_axis(), 0.5 * i as f64).into_inner()).collect();
+        let track = euler_track(&pan, euler_xyz);
+        assert!(track.windows(2).all(|w| w[1][2] > w[0][2] && (w[1][2] - w[0][2]) < 180.0), "{track:?}");
     }
 
     #[test]

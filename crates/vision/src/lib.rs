@@ -16,6 +16,8 @@
 //! - [`solve`]: the camera, moving-object and multi-camera (witness) solve from 2D tracks, and
 //!   solve refinement.
 //! - [`colmap`]: the documented COLMAP text format, for training splats from a solve.
+//! - [`export`], [`usd`], [`fbx`] and [`abc`]: the solved camera and points for 3D and
+//!   compositing apps (Blender, Nuke, Maya, After Effects scripts; USD, FBX and Alembic files).
 //! - [`depth`], [`stabilise`], [`roto`], [`face`] and [`kinematic`]: dense depth, stabilising and
 //!   clean plates, prompted segmentation into roto shapes, head tracking and articulated solves.
 //! - [`hands`]: hands followed over frames, steadied, with the measures a gesture reader needs.
@@ -26,12 +28,14 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod abc;
 pub mod ba;
 pub mod camera;
 pub mod colmap;
 pub mod depth;
 pub mod export;
 pub mod face;
+pub mod fbx;
 pub mod geom;
 pub mod hands;
 pub mod image;
