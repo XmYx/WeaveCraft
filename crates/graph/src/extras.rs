@@ -524,6 +524,9 @@ pub struct Extras {
     /// steady nodes whose inputs and parameters did not change keep their last result.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lazy: bool,
+    /// The panels of modules (subgraph nodes): the inner parameters each one shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<crate::ModulePanel>,
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
@@ -675,6 +678,7 @@ impl Extras {
         self.cues = crate::cues::sanitized_cues(std::mem::take(&mut self.cues));
         self.cue_at = self.cue_at.filter(|&i| i < self.cues.len());
         self.watchpoints = crate::cues::sanitized_watchpoints(std::mem::take(&mut self.watchpoints));
+        self.panels = crate::component::sanitized_panels(std::mem::take(&mut self.panels));
         self
     }
 

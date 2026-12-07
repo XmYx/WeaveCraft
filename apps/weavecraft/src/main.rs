@@ -40,6 +40,7 @@ mod graph_view;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;
+mod library;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;

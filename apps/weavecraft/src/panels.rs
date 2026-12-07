@@ -291,6 +291,9 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 .color(pal.weak),
             );
         }
+        if node.subgraph.is_some() {
+            crate::library::module_panel(app, ui, id);
+        }
         if let Some(p) = app.runner.problems().get(&id) {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(&p.text).color(if p.error { pal.bad } else { pal.warn }));

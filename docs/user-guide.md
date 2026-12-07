@@ -189,6 +189,26 @@ From the command line or an agent, the same edits are the `collapse_to_subgraph`
 them with examples), and the MCP `describe` tool lists what is inside each subgraph. A file with a
 subgraph needs this version of WeaveCraft or newer to open.
 
+### Modules, components and packages
+
+A subgraph is also a **module**: select it and the Inspector shows its **Module panel**, the inner
+parameters it plays from outside. **Expose** lists every number inside it; pick one to put it on
+the panel, **Hide** takes it off. Moving a panel slider moves the parameter inside, one undo step
+(`set_module_panel`).
+
+**Save as Component** (in the Inspector, under the module panel) keeps the module, its inner graph
+and its panel, in the library as a `.weavecomp` file. The **Components** panel (beside the Browser)
+is the palette: it lists **My components** and every installed package's components, searchable by
+name or package; **Insert** puts one into the document where the editor is looking, every node in it
+with a fresh id, so the same component can be used many times (`insert_component`, one undo step).
+
+A **package** is a folder holding a `package.json` (`{"name": "Wobbles", "version": "1.0", "about":
+"…"}`) and component files. Type its folder under **Package folder** and **Install Package** to
+copy it into the library (each component is checked first); **Remove** takes an installed package
+out after asking. The library is `weavecraft/library` in the user's settings folder. Limits:
+packages are installed from a folder (not a zip or a download), and hold components only, no code;
+there is no version check between packages.
+
 ### Files
 
 Documents are `.weave` files (UTF-8 JSON). They hold the title, the transport (sample rate,

@@ -362,3 +362,66 @@ fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_see
     h.state_mut().undo();
     assert!(!h.state().session.document().extras.lazy, "one undo step");
 }
+
+#[test]
+fn a_module_shows_its_panel_is_saved_as_a_component_and_comes_back_from_the_palette_and_a_package() {
+    let root = std::env::temp_dir().join(format!("weavecraft-ui-lib-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = app_with(Pane::Inspector);
+    app.ui.library.root = Some(root.clone());
+    app.add_node("control.lfo");
+    let lfo = app.selected.unwrap_or(NodeId(0));
+    let module = match app.apply(Command::CollapseToSubgraph { nodes: vec![lfo], name: "Wobble".into() }) {
+        Some(weavecraft_engine::Applied::Node(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    app.selected = Some(module);
+    let mut h = harness(app);
+    // expose an inner parameter on the module's panel
+    h.get_by_label("Expose").click();
+    h.run();
+    let item = h.get_all_by_label_contains(" · ").find(|n| n.accesskit_node().role() == Role::Button).expect("an inner parameter to expose");
+    item.click();
+    h.run();
+    assert!(h.state().session.document().extras.panels.iter().any(|p| p.node == module && !p.params.is_empty()), "the module has a panel");
+    assert!(h.get_all_by_label_contains("Hide").next().is_some(), "its parameter shows in the Inspector");
+    let save = h.get_by_label("Save as Component");
+    save.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    let file = root.join("components").join("Wobble.weavecomp");
+    assert!(file.is_file(), "{}", h.state().status);
+    // the palette lists it and Insert puts a second copy in, with its panel
+    crate::library::insert(h.state_mut(), &file);
+    let doc = h.state().session.document();
+    assert_eq!(doc.graph.nodes().filter(|n| n.subgraph.is_some()).count(), 2);
+    assert_eq!(doc.extras.panels.len(), 2, "the copy brought its own panel");
+    // a package folder installs into the library and is listed in the palette
+    let pkg = root.join("incoming");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("package.json"), br#"{"name": "Wobbles", "version": "1.0"}"#).unwrap();
+    std::fs::copy(&file, pkg.join("wobble.weavecomp")).unwrap();
+    let mut app = app_with(Pane::Components);
+    app.ui.library.root = Some(root.clone());
+    let mut h = harness(app);
+    type_into(&mut h, "Package folder", &pkg.display().to_string());
+    let install = h.get_by_label("Install Package");
+    install.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    h.run();
+    assert!(h.state().ui.library.packages.iter().any(|m| m.name == "Wobbles"), "{}", h.state().status);
+    assert!(h.query_all_by_label("Wobbles").next().is_some(), "the package heads its components");
+    let insert = h.get_all_by_label("Insert").next().expect("an Insert button");
+    insert.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert!(h.state().session.document().graph.nodes().any(|n| n.subgraph.is_some()), "Space inserted a component");
+    h.get_by_label("Remove").click();
+    h.run();
+    h.get_by_label("Yes, Remove").click();
+    h.run();
+    h.run();
+    assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking: {}", h.state().status);
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -35,6 +35,8 @@ suite and are checked there.
 | Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
 | Show Flow | Animates values and events moving along the wires | Generic words |
+| Module, Module panel, Expose | A subgraph played from its own panel of inner parameters | Generic words |
+| Components (panel), component, package, Save as Component, Install Package | The library of saved modules and installed packages | Generic words |
 | Compute only what is seen | Lazy evaluation: idle unseen nodes, reuse steady results | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
