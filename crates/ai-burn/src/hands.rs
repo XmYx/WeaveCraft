@@ -67,7 +67,7 @@ pub fn pack(hands: &[Found]) -> Vec<f32> {
 /// Reads [`pack`]'s numbers back; a hand with a number that is not finite is left out.
 pub fn unpack(numbers: &[f32]) -> Vec<Found> {
     let mut out = Vec::new();
-    for chunk in numbers.get(1..).unwrap_or_default().chunks_exact(PACKED).take(MAX_HANDS) {
+    for chunk in numbers.get(1..).unwrap_or_default().as_chunks::<PACKED>().0.iter().take(MAX_HANDS) {
         if chunk.iter().any(|v| !v.is_finite()) {
             continue;
         }
@@ -146,7 +146,7 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> f32 {
 /// first, a box that overlaps a stronger one left out.
 pub fn decode(boxes: &[f32], scores: &[f32], anchors: &[[f32; 2]], side: f32) -> Vec<Palm> {
     let mut found: Vec<Palm> = Vec::new();
-    for ((raw, score), a) in boxes.chunks_exact(18).zip(scores).zip(anchors) {
+    for ((raw, score), a) in boxes.as_chunks::<18>().0.iter().zip(scores).zip(anchors) {
         let score = 1.0 / (1.0 + (-score.clamp(-100.0, 100.0)).exp());
         if score.is_nan() || score < THRESHOLD || raw.iter().any(|v| !v.is_finite()) {
             continue;
@@ -237,7 +237,7 @@ pub fn crop(p: &Picture, roi: &Roi, n: usize) -> Vec<f32> {
 /// The second graph's 63 numbers (x, y, depth in crop pixels) as points of the picture.
 pub fn project(roi: &Roi, marks: &[f32], side: f32) -> [[f32; 3]; POINTS] {
     let mut out = [[0.0f32; 3]; POINTS];
-    for (o, m) in out.iter_mut().zip(marks.chunks_exact(3)) {
+    for (o, m) in out.iter_mut().zip(marks.as_chunks::<3>().0) {
         let [x, y] = roi.at(m[0] / side, m[1] / side);
         *o = [x, y, m[2] / side * roi.size];
     }
@@ -333,7 +333,7 @@ impl Hands {
         self.pictures = self.pictures.wrapping_add(1);
         // new hands are looked for while fewer are followed than wanted: at once when none is,
         // every third picture otherwise
-        if crops.len() < want && (crops.is_empty() || self.pictures % 3 == 0) {
+        if crops.len() < want && (crops.is_empty() || self.pictures.is_multiple_of(3)) {
             for r in self.look(p).map_err(fail)? {
                 if crops.len() < want && crops.iter().all(|k| !same_hand(k, &r)) {
                     crops.push(r);
@@ -517,6 +517,17 @@ mod tests {
         assert!((marks[1][0] - 0.00142).abs() < 0.001 && (marks[2][0] - 0.76401).abs() < 0.005, "{} {}", marks[1][0], marks[2][0]);
         for (got, want) in marks[0][..6].iter().zip([122.797, 165.62, 0.0, 123.265, 147.457, 2.327]) {
             assert!((got - want).abs() < 0.1, "{got} for {want}");
+        }
+        // how long one run of each graph takes here, for docs/performance.md (printed, not judged)
+        let (device, place) = pick();
+        let timed = Hands::read(&bundle, device, place).unwrap();
+        for (name, graph, n) in [("palm graph", &timed.palm, 192), ("hand graph", &timed.marks, 224)] {
+            timed.forward(graph, pattern(n)).unwrap();
+            let started = std::time::Instant::now();
+            for _ in 0..10 {
+                timed.forward(graph, pattern(n)).unwrap();
+            }
+            eprintln!("AI Hand Tracking, {name} on the {place}: {:.1} ms a run", started.elapsed().as_secs_f64() * 100.0);
         }
     }
 

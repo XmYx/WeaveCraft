@@ -342,7 +342,7 @@ impl Hands {
         match weavecraft_ai::runtime().status(&HAND_TRACKING).error(&HAND_TRACKING) {
             Some(e) => {
                 self.problem = Some(tlf!(
-                    "AI Hand Tracking has no hand model here yet ({reason}). Pick the hands camera in the Devices pane; File ▸ Check Models… then offers the download.",
+                    "AI Hand Tracking has no hand model here yet ({reason}). Pick the hands camera in the Devices pane; Check Models… in the File menu then offers the download.",
                     reason = e
                 ));
             }

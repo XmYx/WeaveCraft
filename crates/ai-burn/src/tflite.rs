@@ -256,8 +256,8 @@ impl Graph {
             let shape = shape_of(i);
             let n = shape.iter().try_fold(1usize, |a, d| a.checked_mul(*d)).filter(|n| *n <= MAX_CONST).ok_or_else(|| bad("a weight is too large"))?;
             let values: Vec<f32> = match kind {
-                0 => data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
-                1 => data.chunks_exact(2).map(|c| half(u16::from_le_bytes([c[0], c[1]]))).collect(),
+                0 => data.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+                1 => data.as_chunks::<2>().0.iter().map(|c| half(u16::from_le_bytes(*c))).collect(),
                 _ => return Err(bad("a weight is not a float")),
             };
             if values.len() != n || values.iter().any(|v| !v.is_finite()) {
@@ -266,10 +266,7 @@ impl Graph {
             Ok((shape, values))
         };
         let whole = |i: usize| -> Vec<i32> {
-            raw(i)
-                .filter(|(kind, _)| *kind == 2)
-                .map(|(_, d)| d.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
-                .unwrap_or_default()
+            raw(i).filter(|(kind, _)| *kind == 2).map(|(_, d)| d.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c)).collect()).unwrap_or_default()
         };
 
         // DEQUANTIZE only renames a stored constant: follow it back
