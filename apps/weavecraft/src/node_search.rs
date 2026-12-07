@@ -254,10 +254,12 @@ pub fn open_at_pointer(app: &mut WeaveApp, ctx: &Context) {
         Some(p) => (p, app.graph.editor_point(min, p)),
         None => (min + app.graph.size * 0.5, app.graph.centre()),
     };
-    open(app, screen, at, None);
+    open_at(app, screen, at, None);
 }
 
-fn open(app: &mut WeaveApp, screen: Pos2, at: [f32; 2], wire: Option<Loose>) {
+/// Opens the search with its box at the window point `screen`; the pick lands at the editor
+/// point `at`, wired to `wire` when there is one.
+pub fn open_at(app: &mut WeaveApp, screen: Pos2, at: [f32; 2], wire: Option<Loose>) {
     app.ui.palette.close();
     let s = &mut app.ui.node_search;
     s.open = true;
@@ -381,7 +383,7 @@ pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: 
                 }
             } else if empty(p) {
                 let at = app.graph.editor_point(canvas.min, p);
-                open(app, p, at, Some(Loose::Input(to, kind)));
+                open_at(app, p, at, Some(Loose::Input(to, kind)));
             }
         }
     }
@@ -389,7 +391,7 @@ pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: 
         && empty(p)
     {
         let at = app.graph.editor_point(canvas.min, p);
-        open(app, p, at, Some(Loose::Output(from, kind)));
+        open_at(app, p, at, Some(Loose::Output(from, kind)));
     }
 }
 
