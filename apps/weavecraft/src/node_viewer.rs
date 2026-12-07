@@ -186,6 +186,7 @@ fn scatter(painter: &Painter, pos: &[[f32; 3]], r: Rect, colour: Color32) {
 /// A small copy of `img`, at most `THUMB_W` wide, as 8-bit colour.
 pub fn shrink(img: &Image) -> egui::ColorImage {
     let w = img.width.min(THUMB_W).max(1);
+    let w = img.width.clamp(1, THUMB_W);
     let h = ((img.height as f32 * w as f32 / img.width.max(1) as f32).round() as u32).clamp(1, THUMB_W);
     let mut small = Image::new(w, h);
     let ww = w as usize;
