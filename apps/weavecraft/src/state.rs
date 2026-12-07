@@ -141,6 +141,8 @@ pub struct UiState {
     pub models_cancel: Arc<AtomicBool>,
     /// Command Search and the node search.
     pub palette: crate::palette::Palette,
+    /// The node search at the pointer (Tab, or a wire let go on empty canvas).
+    pub node_search: crate::node_search::NodeSearch,
     /// The shortcut overlay is up.
     pub shortcuts_open: bool,
     /// The shortcut overlay's search.

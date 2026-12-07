@@ -42,6 +42,7 @@ pub enum Action {
     PlayStop,
     Palette,
     AddNode,
+    NodeSearch,
     Shortcuts,
     Radial,
     Duplicate,
@@ -154,6 +155,7 @@ impl Action {
         Action::PlayStop,
         Action::Palette,
         Action::AddNode,
+        Action::NodeSearch,
         Action::Shortcuts,
         Action::Radial,
         Action::Duplicate,
@@ -224,6 +226,7 @@ impl Action {
             Action::PlayStop => "Play",
             Action::Palette => "Command Search…",
             Action::AddNode => "Add Node…",
+            Action::NodeSearch => "Find Node at Pointer",
             Action::Shortcuts => "Keyboard Shortcuts",
             Action::Radial => "Radial Menu",
             Action::Duplicate => "Duplicate Node",
@@ -287,6 +290,7 @@ impl Action {
             Action::Rewind => "Starts the engine over from time zero",
             Action::Palette => "Find any command, node type, template or panel by name",
             Action::AddNode => "Search the node library and add a node where the pointer is",
+            Action::NodeSearch => "Over the node editor: a search box at the pointer that places the node type you pick there",
             Action::Shortcuts => "Lists the keys of the panel and workspace you are in; type to search",
             Action::Radial => "A ring of the tools of the panel that has the keys: hold and point, or tap and pick with the arrows or a number",
             Action::DisconnectNode => "Takes every wire off the selected node",
@@ -325,6 +329,7 @@ impl Action {
             Action::PlayStop | Action::SpectralPlayRecording | Action::SpectralPlaySelection => "play",
             Action::Palette => "search",
             Action::AddNode => "square_plus",
+            Action::NodeSearch => "search",
             Action::Shortcuts => "keyboard",
             Action::Radial => "compass",
             Action::Duplicate => "copy",
@@ -376,6 +381,7 @@ impl Action {
         use Workspace::{Foley, Spectral, Splat, Track};
         match self {
             Action::AddNode
+            | Action::NodeSearch
             | Action::Delete
             | Action::DisconnectNode
             | Action::FrameSelected
@@ -428,6 +434,7 @@ impl Action {
             Action::PlayStop => (cmd, Key::Enter),
             Action::Palette => (cmd, Key::K),
             Action::AddNode => (shift, Key::A),
+            Action::NodeSearch => (none, Key::Tab),
             Action::Shortcuts => (none, Key::F1),
             Action::Radial => (none, Key::Q),
             Action::Duplicate => (cmd, Key::D),
@@ -494,6 +501,9 @@ impl Action {
             Action::Undo => app.can_undo(),
             Action::Redo => app.can_redo(),
             Action::Duplicate | Action::Delete | Action::FrameSelected => app.selected.is_some(),
+            // Tab moves the keyboard through the window unless the pointer is over the editor
+            // and nothing has the keyboard
+            Action::NodeSearch => app.ui.node_search.ready(),
             Action::StepBlock => !app.playing,
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             Action::SpectralPlayRecording => !spectral.clip().is_empty(),
@@ -702,6 +712,7 @@ impl WeaveApp {
                 let at = self.graph.menu_at.take();
                 self.ui.palette.open(crate::palette::Mode::Nodes, at);
             }
+            Action::NodeSearch => crate::node_search::open_at_pointer(self, ctx),
             Action::Shortcuts => crate::shortcut_overlay::toggle(self),
             Action::Radial => crate::radial::open_at_pointer(self, ctx),
             Action::Duplicate => self.duplicate_selected(),

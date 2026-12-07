@@ -180,7 +180,16 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
             egui::ScrollArea::vertical().max_height(330.0).auto_shrink([false, true]).show(ui, |ui| {
                 for (i, it) in rows.iter().enumerate() {
                     let text = format!("{}   ·   {}", it.label, it.detail);
-                    let row = ui.selectable_label(i == index, text);
+                    let row = ui
+                        .horizontal(|ui| {
+                            if let Pick::Node(kind) = &it.pick
+                                && let Some(d) = weavecraft_nodes::def(kind)
+                            {
+                                crate::node_search::icon(ui, d);
+                            }
+                            ui.selectable_label(i == index, text)
+                        })
+                        .inner;
                     if row.clicked() {
                         picked = Some(i);
                     }
