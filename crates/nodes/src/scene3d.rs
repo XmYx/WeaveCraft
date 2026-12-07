@@ -37,12 +37,18 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .t("file", "Scene file (.gltf, .glb)", "", false),
     );
     v.push(
-        NodeDef::new("geometry.instance", "Instance", place(), "Puts a copy of the shape at every point of the points input, coloured by either.", instance)
-            .i("shape", K::Geometry)
-            .i("points", K::Geometry)
-            .o("points", K::Geometry)
-            .plog("scale", "Copy scale", 1.0, 0.0001, 1000.0)
-            .c("colour", "Colour from", 0, &["Shape", "Points"]),
+        NodeDef::new(
+            "geometry.instance",
+            "Instance",
+            place(),
+            "Copies the shape to every point of the points input, sized by their scale attribute, turned by their turn attribute and coloured by either.",
+            instance,
+        )
+        .i("shape", K::Geometry)
+        .i("points", K::Geometry)
+        .o("points", K::Geometry)
+        .plog("scale", "Copy scale", 1.0, 0.0001, 1000.0)
+        .c("colour", "Colour from", 0, &["Shape", "Points"]),
     );
 }
 
@@ -356,17 +362,35 @@ impl Processor for Instance {
         let scale = pv(p, 0) as f32;
         let from_points = count(pv(p, 1), 1) == 1;
         let total = shape.pos.len().saturating_mul(at.pos.len()).min(MAX_POINTS);
-        let mut out = Points { pos: Vec::with_capacity(total), color: Vec::with_capacity(total) };
+        let mut out = Points::new(Vec::with_capacity(total), Vec::with_capacity(total));
+        // per-point size and turn (in turns about Y) from the points' own attributes
+        let sizes = at.attr("scale");
+        let turns = at.attr("turn");
+        let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
+        // every copy carries its point's attributes, and which point it is
+        let mut carried: Vec<(String, Vec<f32>)> = at.attrs.iter().map(|a| (a.name.clone(), Vec::with_capacity(total))).collect();
+        let mut copy = Vec::with_capacity(total);
         'all: for (k, c) in at.pos.iter().enumerate() {
+            let size = scale * sizes.and_then(|v| v.get(k)).map_or(1.0, |v| fin(*v));
+            let (sin, cos) = (turns.and_then(|v| v.get(k)).map_or(0.0, |v| fin(*v)) * std::f32::consts::TAU).sin_cos();
             for (j, s) in shape.pos.iter().enumerate() {
                 if out.pos.len() >= MAX_POINTS {
                     break 'all;
                 }
-                out.pos.push([c[0] + s[0] * scale, c[1] + s[1] * scale, c[2] + s[2] * scale]);
+                let r = [s[0] * cos + s[2] * sin, s[1], -s[0] * sin + s[2] * cos];
+                out.pos.push([c[0] + r[0] * size, c[1] + r[1] * size, c[2] + r[2] * size]);
                 let colour = if from_points { at.color.get(k) } else { shape.color.get(j) };
                 out.color.push(colour.copied().unwrap_or([1.0; 4]));
+                for ((_, vals), a) in carried.iter_mut().zip(&at.attrs) {
+                    vals.push(a.values.get(k).copied().unwrap_or(0.0));
+                }
+                copy.push(k as f32);
             }
         }
+        for (name, vals) in carried {
+            out.write(&name, vals);
+        }
+        out.write("copy", copy);
         set(o, 0, Value::Geometry(Arc::new(out)));
     }
 }
