@@ -90,7 +90,8 @@ fn field<'a>(h: &'a Harness<'static, WeaveApp>, label: &'a str) -> egui_kittest:
 
 /// Focuses the control named `label` and presses `key` on it.
 fn press_on(h: &mut Harness<'static, WeaveApp>, label: &str, key: Key) {
-    h.get_by_label(label).focus();
+    // the control, not the text label that names it
+    h.query_all_by_label(label).find(|n| n.accesskit_node().role() != egui::accesskit::Role::Label).expect(label).focus();
     h.run();
     h.key_press(key);
     h.run();
@@ -179,5 +180,51 @@ fn a_recording_finds_its_model_and_fits_it_into_the_graph() {
     press_on(&mut h, "Save Selected Node", Key::Enter);
     wait(&mut h, |a| a.ui.library.map_job.is_none());
     assert!(h.state().ui.library.entries.iter().any(|e| e.tags.contains(&"mine".to_string())), "{}", h.state().status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_variations_panel_auditions_takes_as_a_game_would_and_writes_the_manifest() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-game-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut app = WeaveApp::with_context(
+        &egui::Context::default(),
+        Cli {
+            template: Some("foley".into()),
+            workspace: Some(weavecraft_core::Workspace::Foley),
+            panel: Some(crate::dock::Pane::Variations),
+            ..Cli::default()
+        },
+    );
+    app.ui.variations.dir = dir.display().to_string();
+    app.ui.variations.plan.count = 3;
+    app.ui.variations.plan.seconds = 0.3;
+    app.ui.variations.plan.spread = 0.5;
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1100.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    let before = h.state().session.document().clone();
+    let mut prev = None;
+    for _ in 0..3 {
+        press_on(&mut h, "Play Next Take", Key::Enter);
+        let take = h.state().ui.variations.playing_take;
+        assert!(take.is_some_and(|t| (1..=3).contains(&t)) && take != prev, "{take:?} after {prev:?}");
+        prev = take;
+    }
+    assert!(h.state().playing, "a take plays");
+    assert_eq!(h.state().session.document(), &before, "auditioning leaves the document alone");
+    for _ in 0..90 {
+        h.run();
+    }
+    assert!(loudest(&h) > 0.01, "the take was heard");
+    press_on(&mut h, "Game manifest", Key::Space);
+    assert!(h.state().ui.variations.plan.manifest, "the box is ticked by keyboard");
+    press_on(&mut h, "Render Variations", Key::Enter);
+    wait(&mut h, |a| a.ui.variations.job.is_none());
+    let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(names.iter().any(|n| n.ends_with("_manifest.csv")) && names.iter().any(|n| n.ends_with("_manifest.json")), "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

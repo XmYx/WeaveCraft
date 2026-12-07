@@ -47,6 +47,31 @@ fn default_dir_for(path: Option<&Path>) -> String {
     base.join("variations").display().to_string()
 }
 
+/// Plays the next take of the batch the panel describes, live, the way a game's random container
+/// would choose it: the document is not changed, only what the engine plays until the next edit
+/// or rewind.
+pub fn audition_next(app: &mut WeaveApp) {
+    use weavecraft_sched::variation::{Picker, take_seed, vary};
+    let v = &mut app.ui.variations;
+    let key = (v.plan.count.max(1), v.plan.seed, v.pick);
+    if v.picker.as_ref().is_none_or(|(_, k)| *k != key) {
+        v.picker = Some((Picker::new(key.0, key.2, key.1), key));
+    }
+    let Some((picker, _)) = v.picker.as_mut() else { return };
+    let take = picker.next_take();
+    let seed = take_seed(v.plan.seed, take);
+    v.playing_take = Some(take);
+    let (count, spread) = (v.plan.count, v.plan.spread);
+    let varied = vary(app.session.document(), seed, spread);
+    app.runner = weavecraft_sched::Runner::with_seed(&varied, weavecraft_sched::DEFAULT_BLOCK, seed);
+    app.runner.set_capture(false);
+    if let Some(live) = &app.audio.live {
+        live.clock.update(&varied);
+    }
+    app.playing = true;
+    app.status = tlf!("Playing take {take} of {count}", take = take, count = count);
+}
+
 /// Polls the running batch; call every frame.
 pub fn poll_batch(app: &mut WeaveApp, ctx: &egui::Context) {
     let Some(job) = app.ui.variations.job.as_mut() else { return };
@@ -98,6 +123,11 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::DragValue::new(&mut v.plan.seed).speed(1.0)).labelled_by(l);
         ui.end_row();
         text(ui, tl!("Folder"), &mut v.dir, tl!("Where the files go"));
+        let l = ui.label(tl!("Game manifest")).id;
+        ui.checkbox(&mut v.plan.manifest, tl!("Write"))
+            .on_hover_text(tl!("Also write a CSV and JSON manifest (event, random container, category, seed, length, levels) for game audio tools"))
+            .labelled_by(l);
+        ui.end_row();
         let l = ui.label(tl!("Library tags")).id;
         ui.checkbox(&mut v.plan.ucs, tl!("On")).on_hover_text(tl!("Name and tag for sound libraries")).labelled_by(l);
         ui.end_row();
@@ -120,6 +150,29 @@ pub fn variations_panel(app: &mut WeaveApp, ui: &mut Ui) {
     });
     if start {
         start_batch(app);
+    }
+    // the game's view: a random container over the takes, heard live
+    let mut next = false;
+    ui.horizontal(|ui| {
+        use weavecraft_sched::variation::Pick;
+        let v = &mut app.ui.variations;
+        let name = |p: Pick| match p {
+            Pick::Random => tl!("Random, no repeats"),
+            Pick::Shuffle => tl!("Shuffled rounds"),
+            Pick::Sequence => tl!("In order"),
+        };
+        egui::ComboBox::from_label(tl!("Playback")).selected_text(name(v.pick)).show_ui(ui, |ui| {
+            for p in [Pick::Random, Pick::Shuffle, Pick::Sequence] {
+                ui.selectable_value(&mut v.pick, p, name(p));
+            }
+        });
+        next = ui.button(tl!("Play Next Take")).on_hover_text(tl!("Hear the next take as a game would pick it")).clicked();
+        if let Some(t) = v.playing_take {
+            ui.label(egui::RichText::new(tlf!("take {take}", take = t)).color(pal.weak));
+        }
+    });
+    if next {
+        audition_next(app);
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for t in &app.ui.variations.last {

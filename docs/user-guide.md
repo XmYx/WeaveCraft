@@ -850,7 +850,15 @@ Batch variations of the patch into named, tagged WAV files for a sound library. 
 the number of takes, **Length (s)**, **Variation amount**, **Seed** and **Folder**; under **Name
 and tag for sound libraries**, **Category**, **Subcategory**, **Creator** and **Source**. **Render
 Variations** renders in the background; each take's peak is listed. The same plan always gives
-the same files.
+the same files. Tick **Game manifest** to also write `<Name>_manifest.csv` and
+`<Name>_manifest.json` beside the takes (event, random container, category, seed, length and
+levels per take) for game audio tools to import with the files.
+
+**Play Next Take** hears the batch the way a game's random container plays it: each press picks
+the next take by the **Playback** rule (**Random, no repeats**; **Shuffled rounds**, every take once
+per round; or **In order**) and plays it live from the start, without changing the document (the
+next edit or rewind plays the patch itself again). Take *n* sounds the same as file *n* of the
+batch, and as take *n* of the runtime's `Container` with the same seed and amount.
 
 ### Picture
 
@@ -1546,6 +1554,11 @@ let mut player = weavecraft_runtime::Player::open(std::path::Path::new("footstep
 player.set("Impact", "size", 0.4)?;
 player.render(&mut buffer); // mono, at player.sample_rate()
 ```
+
+For variations at play time, `Container::new(doc, takes, amount, seed, Pick::Random)` is a random
+playback container: each `container.play()` picks a take (at random without repeating the last,
+in shuffled rounds, or in order), nudges the patch by that take's seed exactly as the batch and the
+app's **Play Next Take** do, and starts it; `container.render(&mut buffer)` plays it.
 
 Limits: a Rust API only; a C interface for engines in other languages would need `unsafe` code,
 which WeaveCraft does not allow. The sound is mono, a parameter change is heard from the next
