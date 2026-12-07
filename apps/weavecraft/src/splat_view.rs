@@ -46,6 +46,72 @@ impl Tool {
     }
 }
 
+/// How the Select tool picks splats. A plain click always picks the splat under the pointer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SelectKind {
+    /// Drag a box.
+    #[default]
+    Box,
+    /// Drag a free-hand outline.
+    Lasso,
+    /// Click corners; double-click or Close Polygon selects inside.
+    Polygon,
+    /// Paint over splats.
+    Brush,
+    /// Click a splat: everything within the radius of it.
+    Sphere,
+    /// Click a splat: everything of a similar colour.
+    Colour,
+}
+
+impl SelectKind {
+    pub const ALL: [SelectKind; 6] = [SelectKind::Box, SelectKind::Lasso, SelectKind::Polygon, SelectKind::Brush, SelectKind::Sphere, SelectKind::Colour];
+
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            SelectKind::Box => "Box Select",
+            SelectKind::Lasso => "Lasso Select",
+            SelectKind::Polygon => "Polygon Select",
+            SelectKind::Brush => "Brush Select",
+            SelectKind::Sphere => "Sphere Select",
+            SelectKind::Colour => "Colour Select",
+        }
+    }
+}
+
+/// The transform handles drawn at the selection's centre with the Select tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gizmo {
+    #[default]
+    Off,
+    Move,
+    Turn,
+    Scale,
+}
+
+impl Gizmo {
+    pub const ALL: [Gizmo; 4] = [Gizmo::Off, Gizmo::Move, Gizmo::Turn, Gizmo::Scale];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Gizmo::Off => "No Handles",
+            Gizmo::Move => "Move Handles",
+            Gizmo::Turn => "Turn Handles",
+            Gizmo::Scale => "Scale Handles",
+        }
+    }
+}
+
+/// A handle drag in progress: the axis and the transform it would apply.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HandleDrag {
+    pub axis: usize,
+    pub translate: [f32; 3],
+    pub rotate_deg: [f32; 3],
+    pub scale: f32,
+}
+
 /// What the picture on the texture was drawn from.
 #[derive(Clone, PartialEq)]
 struct Shown {
@@ -95,6 +161,27 @@ pub struct SplatUi {
     pub saturation: f32,
     pub hue_deg: f32,
     pub tint: [f32; 3],
+    pub select_kind: SelectKind,
+    /// The lasso or polygon outline so far, in screen points.
+    pub outline: Vec<Pos2>,
+    /// The brush radius in screen points.
+    pub brush: f32,
+    /// Sphere Select's radius, in scene units.
+    pub sphere_radius: f32,
+    /// Colour Select's tolerance (distance in RGB, 0..1).
+    pub tolerance: f32,
+    pub gizmo: Gizmo,
+    pub handle: Option<HandleDrag>,
+    /// Close Polygon was pressed: the viewer selects inside the outline on its next frame.
+    pub close_polygon: bool,
+    /// Remove Floaters: the neighbourhood size (scene units) and how many neighbours a splat needs.
+    pub floater_spacing: f32,
+    pub floater_neighbours: usize,
+    /// The Splat Data section: property, bins and the value range to select.
+    pub data_property: weavecraft_splat::data::Property,
+    pub data_bins: usize,
+    pub data_range: [f32; 2],
+    data_drag: Option<f32>,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -133,6 +220,20 @@ impl Default for SplatUi {
             saturation: 1.0,
             hue_deg: 0.0,
             tint: [1.0; 3],
+            select_kind: SelectKind::Box,
+            outline: Vec::new(),
+            brush: 24.0,
+            sphere_radius: 0.5,
+            tolerance: 0.1,
+            gizmo: Gizmo::Off,
+            handle: None,
+            close_polygon: false,
+            floater_spacing: 0.2,
+            floater_neighbours: 3,
+            data_property: weavecraft_splat::data::Property::Opacity,
+            data_bins: 48,
+            data_range: [0.0, 0.0],
+            data_drag: None,
             texture: None,
             shown: None,
             marquee: None,
@@ -261,6 +362,11 @@ pub(crate) fn select_all_objects(app: &mut WeaveApp, shape: Shape) {
 
 /// The splats whose centres fall inside `r` (picture pixels), per object.
 fn inside(app: &WeaveApp, r: Rect, w: u32, h: u32) -> Vec<Vec<usize>> {
+    inside_where(app, w, h, |p| r.contains(p))
+}
+
+/// The drawn splats whose centres, projected to picture pixels, pass `keep`, per object.
+fn inside_where(app: &WeaveApp, w: u32, h: u32, keep: impl Fn(Pos2) -> bool) -> Vec<Vec<usize>> {
     let mut view = app.splat.view.sanitized();
     view.fov_deg = app.splat.settings.fov_deg;
     app.splat
@@ -272,9 +378,7 @@ fn inside(app: &WeaveApp, r: Rect, w: u32, h: u32) -> Vec<Vec<usize>> {
             if !o.visible {
                 return Vec::new();
             }
-            o.shown()
-                .filter(|i| o.live(*i) && o.cloud.pos.get(*i).and_then(|p| view.project(w, h, *p)).is_some_and(|([x, y], _)| r.contains(pos2(x, y))))
-                .collect()
+            o.shown().filter(|i| o.live(*i) && o.cloud.pos.get(*i).and_then(|p| view.project(w, h, *p)).is_some_and(|([x, y], _)| keep(pos2(x, y)))).collect()
         })
         .collect()
 }
@@ -312,6 +416,9 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let k = (MAX_PICTURE / rect.width().max(rect.height()).max(1.0)).min(1.0);
     let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
     input(app, ui, &resp, rect, k, w, h);
+    if std::mem::take(&mut app.splat.close_polygon) {
+        close_outline(app, rect, k, w, h, Mode::Replace);
+    }
     viewport_menu(app, ui, &resp);
     draw(app, ui, rect, k, w, h);
     let text = tlf!("{count} splats · {selected} selected", count = app.splat.session.scene.splat_count(), selected = selected(app));
@@ -374,6 +481,49 @@ fn toolbar(app: &mut WeaveApp, ui: &mut Ui) {
         // stays open while settings are changed; a click outside closes it
         let config = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
         egui::menu::MenuButton::new(tl!("Display")).config(config).ui(ui, |ui| display_menu(app, ui));
+        if app.splat.tool == Tool::Select {
+            ui.separator();
+            select_controls(app, ui);
+        }
+    });
+}
+
+/// The Select tool's kind, its size or tolerance, and the transform handles.
+fn select_controls(app: &mut WeaveApp, ui: &mut Ui) {
+    let s = &mut app.splat;
+    let before = s.select_kind;
+    egui::ComboBox::from_label(tl!("Selection kind")).selected_text(tl!(s.select_kind.label())).show_ui(ui, |ui| {
+        for k in SelectKind::ALL {
+            ui.selectable_value(&mut s.select_kind, k, tl!(k.label()));
+        }
+    });
+    if s.select_kind != before {
+        s.outline.clear();
+    }
+    let labelled = |ui: &mut Ui, label: &str, w: egui::DragValue<'_>| {
+        let l = ui.label(label).id;
+        ui.add(w).labelled_by(l);
+    };
+    match s.select_kind {
+        SelectKind::Brush => labelled(ui, tl!("Brush size"), egui::DragValue::new(&mut s.brush).range(2.0..=300.0)),
+        SelectKind::Sphere => labelled(ui, tl!("Radius"), egui::DragValue::new(&mut s.sphere_radius).range(0.001..=1.0e4).speed(0.01)),
+        SelectKind::Colour => labelled(ui, tl!("Tolerance"), egui::DragValue::new(&mut s.tolerance).range(0.0..=1.0).speed(0.005)),
+        SelectKind::Polygon => {
+            if ui
+                .add_enabled(s.outline.len() >= 3, egui::Button::new(tl!("Close Polygon")))
+                .on_hover_text(tl!("Select inside the corners clicked so far (or double-click)"))
+                .clicked()
+            {
+                s.close_polygon = true;
+            }
+        }
+        _ => {}
+    }
+    let s = &mut app.splat;
+    egui::ComboBox::from_label(tl!("Handles")).selected_text(tl!(s.gizmo.label())).show_ui(ui, |ui| {
+        for g in Gizmo::ALL {
+            ui.selectable_value(&mut s.gizmo, g, tl!(g.label()));
+        }
     });
 }
 
@@ -449,37 +599,96 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
     }
     let pan = resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle);
     let primary = resp.dragged_by(egui::PointerButton::Primary);
+    let selecting = app.splat.tool == Tool::Select && !mods.alt;
+    let kind = app.splat.select_kind;
     if pan {
         let d = resp.drag_delta() * k;
         app.splat.view.pan(d.x, d.y, h);
-    } else if primary && (app.splat.tool != Tool::Select || mods.alt) {
+    } else if primary && resp.drag_started() && selecting && start_handle(app, rect, k, w, h, resp.interact_pointer_pos()) {
+        // a handle took the drag
+    } else if primary && app.splat.handle.is_some() {
+        drag_handle(app, rect, k, w, h, resp.drag_delta());
+    } else if primary && !selecting {
         orbit_by(&mut app.splat.view, resp.drag_delta());
     } else if primary && resp.drag_started() {
-        app.splat.marquee = resp.interact_pointer_pos();
+        match kind {
+            SelectKind::Lasso => app.splat.outline = resp.interact_pointer_pos().into_iter().collect(),
+            SelectKind::Brush => {
+                if mode_of(mods) == Mode::Replace {
+                    select_all_objects(app, Shape::None);
+                }
+            }
+            SelectKind::Polygon | SelectKind::Sphere | SelectKind::Colour => {}
+            SelectKind::Box => app.splat.marquee = resp.interact_pointer_pos(),
+        }
+    } else if primary {
+        if let Some(p) = resp.interact_pointer_pos() {
+            match kind {
+                SelectKind::Lasso => {
+                    if app.splat.outline.last().is_none_or(|q| q.distance(p) > 3.0) && app.splat.outline.len() < 2000 {
+                        app.splat.outline.push(p);
+                    }
+                }
+                SelectKind::Brush => {
+                    let (c, r) = (to_px(p), app.splat.brush * k);
+                    let lists = inside_where(app, w, h, |q| q.distance(c) <= r);
+                    let mode = if mods.command { Mode::Remove } else { Mode::Add };
+                    select_lists(app, lists, mode);
+                }
+                _ => {}
+            }
+        }
     }
-    if resp.drag_stopped()
-        && let (Some(start), Some(end)) = (app.splat.marquee.take(), resp.interact_pointer_pos())
-    {
-        let lists = inside(app, Rect::from_two_pos(to_px(start), to_px(end)), w, h);
-        select_lists(app, lists, mode_of(mods));
+    if resp.drag_stopped() {
+        if let Some(d) = app.splat.handle.take() {
+            apply_handle(app, d);
+        } else if let (Some(start), Some(end)) = (app.splat.marquee.take(), resp.interact_pointer_pos()) {
+            let lists = inside(app, Rect::from_two_pos(to_px(start), to_px(end)), w, h);
+            select_lists(app, lists, mode_of(mods));
+        } else if kind == SelectKind::Lasso && app.splat.outline.len() >= 3 {
+            close_outline(app, rect, k, w, h, mode_of(mods));
+        }
     }
     if resp.double_clicked() {
-        app.splat.frame();
+        if selecting && kind == SelectKind::Polygon && app.splat.outline.len() >= 3 {
+            close_outline(app, rect, k, w, h, mode_of(mods));
+        } else {
+            app.splat.frame();
+        }
     } else if resp.clicked_by(egui::PointerButton::Primary)
-        && app.splat.tool == Tool::Select
+        && selecting
         && let Some(p) = resp.interact_pointer_pos()
     {
         let mut view = app.splat.view.sanitized();
         view.fov_deg = app.splat.settings.fov_deg;
         let px = to_px(p);
         let hit = weavecraft_splat::pick(&app.splat.session.scene, &app.splat.settings, &view, w, h, [px.x, px.y]);
-        let mut lists = vec![Vec::new(); app.splat.session.scene.objects.len()];
-        if let Some(hit) = hit
-            && let Some(l) = lists.get_mut(hit.object)
-        {
-            l.push(hit.index);
+        match (kind, hit) {
+            (SelectKind::Polygon, _) => {
+                if app.splat.outline.len() < 200 {
+                    app.splat.outline.push(p);
+                }
+            }
+            (SelectKind::Sphere, Some(hit)) => {
+                let radius = app.splat.sphere_radius;
+                pick_shape(app, Shape::Sphere { center: hit.pos, radius }, mode_of(mods));
+            }
+            (SelectKind::Colour, Some(hit)) => {
+                let rgb = app.splat.session.scene.objects.get(hit.object).map_or([0.5; 3], |o| o.cloud.base_color(hit.index));
+                let tolerance = app.splat.tolerance;
+                pick_shape(app, Shape::Color { rgb, tolerance }, mode_of(mods));
+            }
+            (SelectKind::Sphere | SelectKind::Colour, None) => app.status = tl!("Nothing there to pick: click on a splat").to_string(),
+            _ => {
+                let mut lists = vec![Vec::new(); app.splat.session.scene.objects.len()];
+                if let Some(hit) = hit
+                    && let Some(l) = lists.get_mut(hit.object)
+                {
+                    l.push(hit.index);
+                }
+                select_lists(app, lists, mode_of(mods));
+            }
         }
-        select_lists(app, lists, mode_of(mods));
     }
     if resp.clicked_by(egui::PointerButton::Primary)
         && matches!(app.splat.tool, Tool::Measure | Tool::Note)
@@ -505,6 +714,99 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
             app.status = tl!("Nothing there to pick: click on a splat").to_string();
         }
     }
+}
+
+/// Selects `shape` in every visible object.
+fn pick_shape(app: &mut WeaveApp, shape: Shape, mode: Mode) {
+    for object in 0..app.splat.session.scene.objects.len() {
+        if app.splat.session.scene.objects.get(object).is_some_and(|o| o.visible) {
+            run(app, Command::Select { object, shape: shape.clone(), mode });
+        } else if mode == Mode::Replace {
+            run(app, Command::Select { object, shape: Shape::None, mode });
+        }
+    }
+}
+
+/// Selects the splats inside the lasso or polygon outline and starts a new one.
+pub(crate) fn close_outline(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, mode: Mode) {
+    let poly: Vec<[f32; 2]> = std::mem::take(&mut app.splat.outline).iter().map(|p| [(p.x - rect.left()) * k, (p.y - rect.top()) * k]).collect();
+    if poly.len() < 3 {
+        return;
+    }
+    let lists = inside_where(app, w, h, |q| weavecraft_splat::view::in_polygon([q.x, q.y], &poly));
+    select_lists(app, lists, mode);
+}
+
+/// The handles' centre and the screen ends of the X, Y and Z handles, when there is a selection.
+pub(crate) fn handles(app: &WeaveApp, rect: Rect, k: f32, w: u32, h: u32) -> Option<(Pos2, [Pos2; 3], f32)> {
+    if app.splat.gizmo == Gizmo::Off || app.splat.tool != Tool::Select {
+        return None;
+    }
+    let c = weavecraft_splat::selection_centre(&app.splat.session.scene)?;
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    let len = view.distance * 0.15;
+    let to_screen = |p: [f32; 3]| view.project(w, h, p).map(|([x, y], _)| pos2(rect.left() + x / k, rect.top() + y / k));
+    let centre = to_screen(c)?;
+    let ends = [0, 1, 2].map(|a| {
+        let mut p = c;
+        p[a] += len;
+        to_screen(p).unwrap_or(centre)
+    });
+    Some((centre, ends, len))
+}
+
+/// Starts a handle drag when `at` is on one of the handles.
+fn start_handle(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, at: Option<Pos2>) -> bool {
+    let (Some(at), Some((centre, ends, _))) = (at, handles(app, rect, k, w, h)) else { return false };
+    let near = |a: Pos2, b: Pos2| {
+        let ab = b - a;
+        let t = ((at - a).dot(ab) / ab.length_sq().max(1.0)).clamp(0.0, 1.0);
+        (a + ab * t).distance(at)
+    };
+    let best = (0..3).map(|a| (a, near(centre, ends[a]))).min_by(|x, y| x.1.total_cmp(&y.1));
+    match best {
+        Some((axis, d)) if d <= 8.0 => {
+            app.splat.handle = Some(HandleDrag { axis, scale: 1.0, ..HandleDrag::default() });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Grows the pending handle transform by a drag of `d` points.
+fn drag_handle(app: &mut WeaveApp, rect: Rect, k: f32, w: u32, h: u32, d: egui::Vec2) {
+    let Some((centre, ends, len)) = handles(app, rect, k, w, h) else { return };
+    let Some(mut drag) = app.splat.handle else { return };
+    let axis = drag.axis.min(2);
+    let dir = ends[axis] - centre;
+    let px_len = dir.length().max(1.0);
+    let along = d.dot(dir / px_len);
+    match app.splat.gizmo {
+        Gizmo::Move => drag.translate[axis] += along / px_len * len,
+        Gizmo::Turn => drag.rotate_deg[axis] += d.x * 0.5,
+        Gizmo::Scale => drag.scale = (drag.scale * (along * 0.01).exp()).clamp(1.0e-3, 1.0e3),
+        Gizmo::Off => {}
+    }
+    app.splat.handle = Some(drag);
+    app.status = handle_text(app.splat.gizmo, &drag);
+}
+
+fn handle_text(g: Gizmo, d: &HandleDrag) -> String {
+    let axis = ["X", "Y", "Z"].get(d.axis).copied().unwrap_or("X");
+    match g {
+        Gizmo::Turn => tlf!("Turn {axis} by {deg}°", axis = axis, deg = format!("{:.1}", d.rotate_deg.get(d.axis).copied().unwrap_or(0.0))),
+        Gizmo::Scale => tlf!("Scale by {factor}", factor = format!("{:.3}", d.scale)),
+        _ => tlf!("Move {axis} by {amount}", axis = axis, amount = format!("{:.3}", d.translate.get(d.axis).copied().unwrap_or(0.0))),
+    }
+}
+
+/// Applies a finished handle drag: one Transform step per object with a selection.
+fn apply_handle(app: &mut WeaveApp, d: HandleDrag) {
+    if d.translate == [0.0; 3] && d.rotate_deg == [0.0; 3] && (d.scale - 1.0).abs() < 1.0e-6 {
+        return;
+    }
+    each_selected(app, |object| Command::Transform { object, translate: d.translate, rotate_deg: d.rotate_deg, scale: d.scale });
 }
 
 /// The measurement so far, as a sentence for the status bar.
@@ -632,6 +934,37 @@ fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
     for p in m.iter().filter_map(|p| to_screen(*p)) {
         painter.circle_filled(p, 4.0, pal.accent);
     }
+    if app.splat.outline.len() >= 2 {
+        let mut pts = app.splat.outline.clone();
+        if let Some(now) = ui.input(|i| i.pointer.hover_pos()).filter(|_| app.splat.select_kind == SelectKind::Polygon) {
+            pts.push(now);
+        }
+        painter.add(egui::Shape::line(pts, Stroke::new(1.5, pal.accent)));
+    }
+    for p in &app.splat.outline {
+        painter.circle_filled(*p, 3.0, pal.accent);
+    }
+    if app.splat.tool == Tool::Select
+        && app.splat.select_kind == SelectKind::Brush
+        && let Some(now) = ui.input(|i| i.pointer.hover_pos()).filter(|p| rect.contains(*p))
+    {
+        painter.circle_stroke(now, app.splat.brush, Stroke::new(1.0, pal.accent));
+    }
+    if let Some((centre, ends, _)) = handles(app, rect, k, w, h) {
+        let colours = [pal.bad, pal.warn, pal.accent];
+        let active = app.splat.handle.map(|d| d.axis);
+        for (a, (end, name)) in ends.iter().zip(["X", "Y", "Z"]).enumerate() {
+            let width = if active == Some(a) { 4.0 } else { 2.5 };
+            painter.line_segment([centre, *end], Stroke::new(width, colours[a]));
+            match app.splat.gizmo {
+                Gizmo::Scale => painter.rect_filled(Rect::from_center_size(*end, vec2(9.0, 9.0)), 0.0, colours[a]),
+                Gizmo::Turn => painter.circle_stroke(*end, 6.0, Stroke::new(2.0, colours[a])),
+                _ => painter.circle_filled(*end, 5.0, colours[a]),
+            };
+            painter.text(*end + vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, name, font.clone(), pal.text);
+        }
+        painter.circle_filled(centre, 3.0, pal.text);
+    }
     if let (Some(start), Some(now)) = (app.splat.marquee, ui.input(|i| i.pointer.hover_pos())) {
         let r = Rect::from_two_pos(start, now);
         painter.rect_filled(r, 0.0, pal.accent.gamma_multiply(0.15));
@@ -651,6 +984,7 @@ pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
         objects(app, ui);
         ui.add_space(6.0);
         egui::CollapsingHeader::new(tl!("Select")).default_open(true).show(ui, |ui| select_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Splat Data")).default_open(false).show(ui, |ui| data_section(app, ui));
         egui::CollapsingHeader::new(tl!("Edit Selection")).default_open(true).show(ui, |ui| edit_section(app, ui));
         egui::CollapsingHeader::new(tl!("Transform")).default_open(false).show(ui, |ui| transform_section(app, ui));
         egui::CollapsingHeader::new(tl!("Adjust Colour")).default_open(false).show(ui, |ui| colour_section(app, ui));
@@ -804,6 +1138,91 @@ fn select_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
+/// A histogram of one property over the active object's splats; a click on a bar or a drag across
+/// bars selects their splats (Shift adds, Ctrl removes), as do From, To and Select Range.
+fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
+    use weavecraft_splat::data::{Property, histogram};
+    let pal = app.theme.palette(app.light);
+    let active = app.splat.active;
+    let s = &mut app.splat;
+    egui::ComboBox::from_label(tl!("Property")).selected_text(tl!(s.data_property.label())).show_ui(ui, |ui| {
+        for p in Property::ALL {
+            ui.selectable_value(&mut s.data_property, p, tl!(p.label()));
+        }
+    });
+    ui.add(egui::Slider::new(&mut s.data_bins, 8..=128).text(tl!("Bins")));
+    let (property, bins) = (s.data_property, s.data_bins);
+    let Some(o) = app.splat.session.scene.objects.get(active) else { return };
+    let name = o.name.clone();
+    let hist = histogram(o, property, bins);
+    let s = &mut app.splat;
+    let total: u32 = hist.counts.iter().sum();
+    ui.label(
+        egui::RichText::new(tlf!(
+            "{name}: {count} splats from {min} to {max}",
+            name = name,
+            count = total,
+            min = format!("{:.3}", hist.min),
+            max = format!("{:.3}", hist.max)
+        ))
+        .color(pal.weak),
+    );
+    let width = ui.available_width().max(80.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 90.0), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Histogram")));
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, pal.sunken);
+    let n = hist.counts.len().max(1);
+    let top = hist.counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+    let bar = rect.width() / n as f32;
+    let value_at = |x: f32| hist.min + (hist.max - hist.min) * ((x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+    let [lo, hi] = [s.data_range[0].min(s.data_range[1]), s.data_range[0].max(s.data_range[1])];
+    for (k, c) in hist.counts.iter().enumerate() {
+        // a log scale keeps small bins visible next to big ones
+        let f = ((*c as f32).ln_1p() / top.ln_1p()).clamp(0.0, 1.0);
+        let x = rect.left() + bar * k as f32;
+        let (a, b) = hist.range(k);
+        let inside = hi > lo && b > lo && a < hi;
+        let r = Rect::from_min_max(pos2(x + 0.5, rect.bottom() - f * rect.height()), pos2(x + bar - 0.5, rect.bottom()));
+        painter.rect_filled(r, 0.0, if inside { pal.accent } else { pal.weak });
+    }
+    let mods = ui.input(|i| i.modifiers);
+    if resp.drag_started()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        s.data_drag = Some(value_at(p.x));
+    }
+    let mut pick = None;
+    if let (Some(start), Some(p)) = (s.data_drag, resp.interact_pointer_pos())
+        && resp.dragged()
+    {
+        s.data_range = [start, value_at(p.x)];
+    }
+    if resp.drag_stopped() && s.data_drag.take().is_some() {
+        pick = Some((s.data_range[0], s.data_range[1]));
+    } else if resp.clicked()
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        let k = (((p.x - rect.left()) / bar) as usize).min(n - 1);
+        let (a, b) = hist.range(k);
+        s.data_range = [a, b];
+        pick = Some((a, b));
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("From")).id;
+        ui.add(egui::DragValue::new(&mut s.data_range[0]).speed(0.01)).labelled_by(l);
+        let l = ui.label(tl!("To")).id;
+        ui.add(egui::DragValue::new(&mut s.data_range[1]).speed(0.01)).labelled_by(l);
+        if ui.button(tl!("Select Range")).clicked() {
+            pick = Some((s.data_range[0], s.data_range[1]));
+        }
+    });
+    if let Some((min, max)) = pick {
+        let property = app.splat.data_property;
+        run(app, Command::Select { object: active, shape: Shape::Range { property, min, max }, mode: mode_of(mods) });
+    }
+}
+
 fn edit_section(app: &mut WeaveApp, ui: &mut Ui) {
     let any = selected(app) > 0;
     ui.horizontal_wrapped(|ui| {
@@ -836,7 +1255,26 @@ fn edit_section(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.add_enabled(any, egui::Button::new(tl!("Delete Selection"))).on_hover_text("Delete").clicked() {
             delete_selected(app);
         }
+        if ui.add_enabled(any, egui::Button::new(tl!("Crop to Selection"))).on_hover_text(tl!("Keep only the selected splats")).clicked() {
+            each_selected(app, |object| Command::Crop { object });
+        }
     });
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Neighbourhood")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.floater_spacing).range(0.001..=1000.0).speed(0.01)).labelled_by(l);
+        let l = ui.label(tl!("Neighbours needed")).id;
+        ui.add(egui::DragValue::new(&mut app.splat.floater_neighbours).range(1..=64)).labelled_by(l);
+    });
+    if ui
+        .button(tl!("Remove Floaters"))
+        .on_hover_text(tl!("Delete splats fainter than Fainter than, and splats with too few neighbours in the neighbourhood; one undo step per object"))
+        .clicked()
+    {
+        let (faint, spacing, neighbours) = (app.splat.faint, app.splat.floater_spacing, app.splat.floater_neighbours);
+        for object in (0..app.splat.session.scene.objects.len()).rev() {
+            run(app, Command::RemoveFloaters { object, faint, spacing, neighbours });
+        }
+    }
     ui.horizontal(|ui| {
         if ui.add_enabled(app.splat.can_undo(), egui::Button::new(tl!("Undo Edit"))).clicked() {
             app.undo();

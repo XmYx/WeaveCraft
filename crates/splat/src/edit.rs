@@ -39,6 +39,8 @@ pub enum Shape {
     Indices { list: Vec<usize> },
     /// Splats whose property lies in `min..=max` (a histogram's bins).
     Range { property: Property, min: f32, max: f32 },
+    /// Splats whose base colour is within `tolerance` (0..1, distance in RGB) of `rgb`.
+    Color { rgb: V3, tolerance: f32 },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,12 +182,34 @@ pub enum Command {
         #[serde(default = "white")]
         tint: V3,
     },
+    /// Keeps only the selected splats of the object: everything else is deleted.
+    Crop {
+        object: usize,
+    },
+    /// Deletes floaters: splats fainter than `faint`, and splats with fewer than `neighbours`
+    /// others within `spacing` of them (scene units).
+    RemoveFloaters {
+        object: usize,
+        #[serde(default = "faint")]
+        faint: f32,
+        spacing: f32,
+        #[serde(default = "three")]
+        neighbours: usize,
+    },
     /// Moves every splat of object `from` into object `into` and removes `from`: merges two
     /// scenes opened side by side.
     Merge {
         from: usize,
         into: usize,
     },
+}
+
+fn faint() -> f32 {
+    0.05
+}
+
+fn three() -> usize {
+    3
 }
 
 fn white() -> V3 {
@@ -233,6 +257,8 @@ impl Command {
             Command::ClearLocation => "Clear Location",
             Command::AdjustColor { .. } => "Adjust Colour",
             Command::Merge { .. } => "Merge Objects",
+            Command::Crop { .. } => "Crop to Selection",
+            Command::RemoveFloaters { .. } => "Remove Floaters",
         }
     }
 
@@ -312,6 +338,25 @@ impl Command {
                 copy.visible = o.visible;
                 let at = s.add_object(copy)?;
                 Ok(Applied { changed: idx.len(), object: Some(at) })
+            }
+            Command::Crop { object } => {
+                let o = s.object(*object)?;
+                if o.selected().is_empty() {
+                    return Err(SplatError::Invalid("nothing is selected"));
+                }
+                let out: Vec<usize> = (0..o.len()).filter(|&i| !o.flag(i, SELECTED)).collect();
+                take_out(s.object_mut(*object)?, &out);
+                Ok(applied(out.len()))
+            }
+            Command::RemoveFloaters { object, faint, spacing, neighbours } => {
+                if !(spacing.is_finite() && *spacing > 0.0) || !faint.is_finite() {
+                    return Err(SplatError::Invalid("the spacing must be a positive number"));
+                }
+                let out = floaters(s.object(*object)?, *faint, *spacing, (*neighbours).min(64));
+                if !out.is_empty() {
+                    take_out(s.object_mut(*object)?, &out);
+                }
+                Ok(applied(out.len()))
             }
             Command::RemoveObject { object } => {
                 s.object(*object)?;
@@ -546,6 +591,69 @@ fn flag_command(o: &mut Object, f: u8, on: bool) -> usize {
     }
 }
 
+/// The live splats of `o` that are floaters: fainter than `faint`, or with fewer than `neighbours`
+/// other splats within `spacing`. Locked splats are kept.
+pub fn floaters(o: &Object, faint: f32, spacing: f32, neighbours: usize) -> Vec<usize> {
+    use std::collections::HashMap;
+    let cell = |p: V3| -> [i64; 3] { p.map(|v| (f64::from(v) / f64::from(spacing)).floor().clamp(-1.0e15, 1.0e15) as i64) };
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for i in 0..o.len() {
+        if let Some(p) = o.cloud.pos.get(i)
+            && !o.flag(i, HIDDEN)
+        {
+            grid.entry(cell(*p)).or_default().push(i);
+        }
+    }
+    let r2 = spacing * spacing;
+    (0..o.len())
+        .filter(|&i| o.live(i))
+        .filter(|&i| {
+            let (Some(&p), Some(&a)) = (o.cloud.pos.get(i), o.cloud.opacity.get(i)) else { return false };
+            if a < faint {
+                return true;
+            }
+            let c = cell(p);
+            let mut near = 0;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        for &j in grid.get(&[c[0] + dx, c[1] + dy, c[2] + dz]).map_or(&[][..], Vec::as_slice) {
+                            if j != i
+                                && o.cloud.pos.get(j).is_some_and(|q| {
+                                    let d = math::sub(*q, p);
+                                    math::dot(d, d) <= r2
+                                })
+                            {
+                                near += 1;
+                                if near >= neighbours {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            near < neighbours
+        })
+        .collect()
+}
+
+/// The centre of every selected splat in the scene, if any is selected.
+pub fn selection_centre(scene: &Scene) -> Option<V3> {
+    let (mut sum, mut n) = ([0.0f64; 3], 0usize);
+    for o in &scene.objects {
+        for i in o.selected() {
+            if let Some(p) = o.cloud.pos.get(i) {
+                for k in 0..3 {
+                    sum[k] += f64::from(p[k]);
+                }
+                n += 1;
+            }
+        }
+    }
+    (n > 0).then(|| sum.map(|v| (v / n as f64) as f32))
+}
+
 /// Applies a selection; returns how many splats are selected afterwards.
 fn select(o: &mut Object, shape: &Shape, mode: Mode) -> usize {
     let n = o.len();
@@ -581,6 +689,17 @@ fn select(o: &mut Object, shape: &Shape, mode: Mode) -> usize {
         Shape::Range { property, min, max } => {
             let (lo, hi) = (min.min(*max), min.max(*max));
             (0..n).map(|i| o.live(i) && property.of(o, i).is_some_and(|v| v >= lo && v <= hi)).collect()
+        }
+        Shape::Color { rgb, tolerance } => {
+            let t2 = tolerance.max(0.0) * tolerance.max(0.0);
+            (0..n)
+                .map(|i| {
+                    o.live(i) && o.cloud.dc.get(i).is_some() && {
+                        let d = math::sub(o.cloud.base_color(i), *rgb);
+                        math::dot(d, d) <= t2
+                    }
+                })
+                .collect()
         }
         Shape::Indices { list } => {
             let mut m = vec![false; n];
@@ -726,6 +845,36 @@ mod tests {
         assert_eq!(s.apply(&Command::Select { object: 0, shape: Shape::Size { above: 0.05 }, mode: Mode::Replace }).unwrap().changed, 64);
         assert!(s.apply(&Command::Select { object: 3, shape: Shape::All, mode: Mode::Replace }).is_err());
         assert!(!s.can_undo(), "selection is not an undo step");
+    }
+
+    #[test]
+    fn crop_keeps_the_selection_and_floaters_go() {
+        let mut s = session();
+        select_box(&mut s, [0.0; 3], [1.0, 1.0, 1.0]);
+        assert_eq!(s.apply(&Command::Crop { object: 0 }).unwrap().changed, 56);
+        assert_eq!(s.scene.splat_count(), 8);
+        s.undo();
+        // one splat far away from the grid is a floater; the grid's own splats are not
+        let mut far = grid(4);
+        far.push([50.0; 3], [0.05; 3], [1.0, 0.0, 0.0, 0.0], 0.9, [0.0; 3], &[0.0; 9]);
+        let o = Object::new("t", far);
+        assert_eq!(floaters(&o, 0.0, 1.5, 3), vec![64]);
+        assert!(floaters(&o, 2.0, 1.5, 3).len() == 65, "everything is fainter than 2");
+        assert!(s.apply(&Command::RemoveFloaters { object: 0, faint: 0.0, spacing: f32::NAN, neighbours: 3 }).is_err());
+        let r = s.apply(&Command::RemoveFloaters { object: 0, faint: 0.0, spacing: 1.5, neighbours: 3 }).unwrap();
+        assert_eq!(r.changed, 0, "a tidy grid has no floaters");
+    }
+
+    #[test]
+    fn similar_colours_are_selected_together() {
+        let mut s = session();
+        let c = s.scene.objects[0].cloud.base_color(0);
+        let all = s.apply(&Command::Select { object: 0, shape: Shape::Color { rgb: c, tolerance: 2.0 }, mode: Mode::Replace }).unwrap().changed;
+        assert_eq!(all, 64);
+        let some = s.apply(&Command::Select { object: 0, shape: Shape::Color { rgb: c, tolerance: 0.0 }, mode: Mode::Replace }).unwrap().changed;
+        assert!(some >= 1 && some <= all);
+        let centre = selection_centre(&s.scene).unwrap();
+        assert!(centre.iter().all(|v| v.is_finite()));
     }
 
     #[test]
