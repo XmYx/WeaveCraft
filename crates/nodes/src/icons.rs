@@ -1,0 +1,160 @@
+//! Which icon of the suite's set stands for each node type. The names are icons in craft-ui's
+//! catalog; the app checks every one it is given. A node type without an entry of its own wears
+//! its family's icon, so every type has one.
+
+use crate::Family;
+
+/// Node types whose icon is not their family's, by kind.
+const BY_KIND: &[(&str, &str)] = &[
+    ("ai.depth", "layers"),
+    ("ai.segment", "lasso_select"),
+    ("audio.delay", "clock"),
+    ("audio.expr", "fx"),
+    ("audio.filter", "funnel"),
+    ("audio.gain", "volume"),
+    ("audio.level", "gauge"),
+    ("audio.looper", "refresh"),
+    ("audio.ltc_in", "clock"),
+    ("audio.ltc_out", "clock"),
+    ("audio.mix", "blend"),
+    ("audio.noise", "grid_small"),
+    ("audio.osc", "chart_line"),
+    ("audio.out", "volume"),
+    ("control.adsr", "spline"),
+    ("control.curve", "spline"),
+    ("control.expr", "fx"),
+    ("control.lfo", "chart_line"),
+    ("control.map", "scaling"),
+    ("control.math", "plus"),
+    ("control.mtof", "swap_horizontal"),
+    ("control.osc_in", "radio"),
+    ("control.osc_out", "radio"),
+    ("control.smooth", "route_curved"),
+    ("control.touch_in", "pointer"),
+    ("control.value", "adjustments"),
+    ("data.dmx_out", "sun"),
+    ("data.note", "note"),
+    ("data.record", "list_numbered"),
+    ("data.text", "text"),
+    ("data.websocket", "globe"),
+    ("events.counter", "list_numbered"),
+    ("events.metro", "clock"),
+    ("events.random", "wand"),
+    ("events.sequencer", "layout_grid"),
+    ("foley.footstep", "move"),
+    ("foley.impact", "target"),
+    ("foley.rain", "droplet"),
+    ("foley.wind", "cloud"),
+    ("geometry.gltf", "file"),
+    ("geometry.grid", "grid"),
+    ("geometry.instance", "copy"),
+    ("geometry.noise", "grid_small"),
+    ("geometry.path", "pen_tool"),
+    ("geometry.path_draw", "pencil"),
+    ("geometry.path_resample", "spline"),
+    ("geometry.render", "image"),
+    ("geometry.sphere", "circle"),
+    ("geometry.transform", "move"),
+    ("midi.notes", "list"),
+    ("physics.particles", "sparkles"),
+    ("spectral.analyze", "chart_line"),
+    ("spectral.cross", "blend"),
+    ("spectral.freeze", "lock"),
+    ("spectral.gate", "funnel"),
+    ("spectral.live_denoise", "brush_cleaning"),
+    ("spectral.live_dialogue", "mic"),
+    ("spectral.live_split", "split"),
+    ("spectral.pitch", "sort_ascending"),
+    ("splat.blob", "circle_filled"),
+    ("splat.clean", "brush_cleaning"),
+    ("splat.crop", "crop"),
+    ("splat.cross", "blend"),
+    ("splat.from_points", "scan"),
+    ("splat.render", "image"),
+    ("splat.transform", "move"),
+    ("texture.blend", "blend"),
+    ("texture.clip_deck", "layers"),
+    ("texture.feedback", "refresh"),
+    ("texture.gradient", "gradient"),
+    ("texture.levels", "adjustment_levels"),
+    ("texture.lut", "adjustment_color_lookup"),
+    ("texture.movie", "play"),
+    ("texture.noise", "grid_small"),
+    ("texture.out", "monitor"),
+    ("texture.panorama_view", "globe"),
+    ("texture.scope", "chart_line"),
+    ("texture.sequence", "layers"),
+    ("texture.shape", "pentagon"),
+    ("texture.solid", "square"),
+    ("texture.spectrum", "chart_line"),
+    ("texture.stereo_join", "link"),
+    ("texture.stereo_split", "split_vertical"),
+    ("texture.transform", "move"),
+    ("texture.warp", "perspective_crop"),
+    ("texture.xfade", "swap_horizontal"),
+    ("track.auto", "wand_sparkles"),
+    ("track.cutout", "scissors"),
+    ("track.errors", "warning"),
+    ("track.face", "scan"),
+    ("track.fiducial", "scan_line"),
+    ("track.hold", "pin"),
+    ("track.lens", "compass"),
+    ("track.lens_map", "grid"),
+    ("track.mesh", "layout_grid"),
+    ("track.overlay", "layers"),
+    ("track.pin", "pin"),
+    ("track.plane", "perspective_crop"),
+    ("track.plate", "image"),
+    ("track.prep", "adjustments"),
+    ("track.roto", "lasso"),
+    ("track.sensor", "gauge"),
+    ("track.solve", "compass"),
+    ("track.stabilise", "crop"),
+    ("voice.breath", "cloud"),
+    ("voice.mouth_declick", "bandage"),
+];
+
+/// The icon of every node type in `family` that has no icon of its own.
+pub fn family_icon(family: Family) -> &'static str {
+    match family {
+        Family::Audio => "volume",
+        Family::Effects => "adjustments",
+        Family::Control => "gauge",
+        Family::Events => "flag",
+        Family::Midi => "keyboard",
+        Family::Texture => "image",
+        Family::Geometry => "pentagon",
+        Family::Splat => "droplet",
+        Family::Spectral => "chart_line",
+        Family::Track => "target",
+        Family::Physics => "circle_filled",
+        Family::Foley => "mic",
+        Family::Data => "list",
+        Family::Ai => "sparkles",
+    }
+}
+
+/// The icon of node type `kind` in `family`: its own, else its family's; never empty.
+pub fn icon_of(kind: &str, family: Family) -> &'static str {
+    if let Some((_, icon)) = BY_KIND.iter().find(|(k, _)| *k == kind) {
+        return icon;
+    }
+    // the voice tools sit in other families but share one look
+    if kind.starts_with("voice.") {
+        return "mic";
+    }
+    family_icon(family)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_with_an_icon_of_its_own_is_a_registered_type() {
+        // a renamed node type would otherwise silently fall back to its family's icon
+        for (kind, _) in BY_KIND {
+            assert!(crate::def(kind).is_some(), "{kind} is not a node type");
+        }
+    }
+}

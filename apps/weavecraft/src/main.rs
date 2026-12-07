@@ -30,6 +30,9 @@ mod gaps_tests;
 mod graph_view;
 mod learn;
 mod live_panels;
+mod node_search;
+#[cfg(test)]
+mod node_search_tests;
 mod notes_view;
 mod output_window;
 mod palette;
