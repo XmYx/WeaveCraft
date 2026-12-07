@@ -122,7 +122,7 @@ impl AudioClock {
             midi: Vec::with_capacity(weavecraft_sched::MAX_MIDI),
         };
         // Prefill on this thread, so the device's first callback finds sound waiting.
-        while worker.wants_block() {
+        while wants_block(&worker.out, &worker.config, &worker.stats) {
             worker.step();
         }
         let flag = stop.clone();
@@ -248,6 +248,13 @@ fn target_samples(config: &ClockConfig, device_request: usize) -> usize {
     configured.max(device).min(out_capacity(config))
 }
 
+/// Whether the output ring `out` has less than the target queued and room for one more block.
+fn wants_block(out: &rtrb::Producer<f32>, config: &ClockConfig, stats: &Stats) -> bool {
+    let need = config.block * config.channels;
+    let queued = out.buffer().capacity().saturating_sub(out.slots());
+    out.slots() >= need && queued + need <= target_samples(config, stats.output_request()).max(need)
+}
+
 struct Worker {
     runner: Runner,
     out: rtrb::Producer<f32>,
@@ -277,7 +284,7 @@ impl Worker {
                     Err(mpsc::TryRecvError::Disconnected) => return,
                 }
             }
-            if self.wants_block() {
+            if wants_block(&self.out, &self.config, &self.stats) {
                 self.step();
             } else {
                 match self.rx.recv_timeout(nap) {
@@ -287,13 +294,6 @@ impl Worker {
                 }
             }
         }
-    }
-
-    /// Whether the output ring has less than the target queued and room for one more block.
-    fn wants_block(&self) -> bool {
-        let need = self.config.block * self.config.channels;
-        let queued = self.out.buffer().capacity().saturating_sub(self.out.slots());
-        self.out.slots() >= need && queued + need <= target_samples(&self.config, self.stats.output_request()).max(need)
     }
 
     fn apply(&mut self, msg: Msg) {
