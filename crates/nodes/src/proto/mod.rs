@@ -7,6 +7,7 @@
 //! nesting are capped, and a bad packet is an error, never a panic.
 
 pub mod dmx;
+pub mod firmata;
 pub mod idn;
 pub mod midi;
 pub mod osc;

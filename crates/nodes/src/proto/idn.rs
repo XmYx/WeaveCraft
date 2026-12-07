@@ -130,7 +130,7 @@ pub fn parse_wave(p: &[u8]) -> Option<Wave> {
     if configured {
         let words = usize::from(*msg.get(at)?);
         let tags = msg.get(at + 4..at + 4 + words * 4)?;
-        let got: Vec<u16> = tags.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let got: Vec<u16> = tags.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
         if got != DESCRIPTORS {
             return None;
         }
@@ -143,7 +143,9 @@ pub fn parse_wave(p: &[u8]) -> Option<Wave> {
         return None;
     }
     let samples = body
-        .chunks_exact(SAMPLE_BYTES)
+        .as_chunks::<SAMPLE_BYTES>()
+        .0
+        .iter()
         .map(|c| Sample {
             x: f32::from(i16::from_be_bytes([c[0], c[1]])) / 32767.0,
             y: f32::from(i16::from_be_bytes([c[2], c[3]])) / 32767.0,
