@@ -463,6 +463,32 @@ impl HapKind {
     }
 }
 
+/// The payload of a QuickTime / ISO visual sample entry (after its box header) for a codec the
+/// muxer does not know: reserved bytes, data reference 1, the size, 72 dpi, one frame per
+/// sample, the compressor name, the depth (32 with alpha) and the colour table id -1.
+fn visual_entry(width: u16, height: u16, name: &str, alpha: bool) -> Vec<u8> {
+    let mut b = Vec::with_capacity(78);
+    b.extend_from_slice(&[0; 6]);
+    b.extend_from_slice(&1u16.to_be_bytes());
+    b.extend_from_slice(&[0; 16]);
+    b.extend_from_slice(&width.to_be_bytes());
+    b.extend_from_slice(&height.to_be_bytes());
+    b.extend_from_slice(&0x0048_0000u32.to_be_bytes());
+    b.extend_from_slice(&0x0048_0000u32.to_be_bytes());
+    b.extend_from_slice(&0u32.to_be_bytes());
+    b.extend_from_slice(&1u16.to_be_bytes());
+    let mut compressor = [0u8; 32];
+    let n = name.len().min(31);
+    compressor[0] = n as u8;
+    if let (Some(dst), Some(src)) = (compressor.get_mut(1..=n), name.as_bytes().get(..n)) {
+        dst.copy_from_slice(src);
+    }
+    b.extend_from_slice(&compressor);
+    b.extend_from_slice(&(if alpha { 32u16 } else { 24u16 }).to_be_bytes());
+    b.extend_from_slice(&(-1i16).to_be_bytes());
+    b
+}
+
 /// Writes every frame of the movie at `src` (ProRes, Motion JPEG or Hap) to a Hap movie at
 /// `dst`, at the same size and rate. Written to `<dst>.part` and renamed only when whole.
 /// `progress` hears each frame number and may return false to stop (the partial file goes).
@@ -480,7 +506,8 @@ pub fn transcode_to_hap(src: &Path, dst: &Path, kind: HapKind, progress: &mut dy
     let result = (|| -> Result<usize, String> {
         let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
         let mut writer = Mp4Writer::new(std::io::BufWriter::new(file), WriterOptions::new(Brand::Mov)).map_err(|e| e.to_string())?;
-        let entry = SampleEntry::video(fourcc, CodecConfig::Unknown { fourcc, raw: Vec::new() }, w16, h16);
+        let alpha = matches!(kind, HapKind::Alpha | HapKind::QAlpha);
+        let entry = SampleEntry::video(fourcc, CodecConfig::Unknown { fourcc, raw: visual_entry(w16, h16, "Hap", alpha) }, w16, h16);
         let fps = movie.fps.round().clamp(1.0, 240.0) as u32;
         let track = writer.add_track(TrackConfig::new(entry, fps)).map_err(|e| e.to_string())?;
         for k in 0..movie.frames {

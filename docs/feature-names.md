@@ -213,6 +213,8 @@ suite and are checked there.
 | Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
 | Fulldome Master | Equirectangular to dome fisheye | Generic words; "fulldome" and "dome master" are the field's common terms (checked 2026-12-07) |
 | Video Stream Out | Motion JPEG over HTTP from a texture | Generic words (checked 2026-12-07) |
+| Video Stream In | Motion JPEG or JPEG stills over HTTP into a texture | Generic words (checked 2026-12-08) |
+| Colour Space | Converts between colour spaces of an OpenColorIO config | Generic term; OpenColorIO is the open format's own name, used only to name the file format (checked 2026-12-08) |
 | Pixel Map Out, Fixture patch | Pixel mapping to DMX over many universes | Generic words; "pixel mapping" is the field's common term (checked 2026-12-07) |
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
