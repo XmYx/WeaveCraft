@@ -48,6 +48,15 @@ pub(crate) fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
     h.run();
 }
 
+/// Presses the button called `label` that sits furthest right: the Selection panel's, when the
+/// Browser also lists a node of that name.
+fn press_in_panel(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.query_all_by_label(label).max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).expect("the button").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
 fn colours(h: &Harness<'static, WeaveApp>) -> Vec<[f32; 3]> {
     h.state().splat.session.scene.objects.iter().flat_map(|o| o.cloud.dc.clone()).collect()
 }
@@ -294,7 +303,7 @@ fn crop_and_remove_floaters_are_one_undo_step_each() {
     assert_eq!(h.state().splat.session.scene.splat_count(), total);
     h.state_mut().splat.floater_spacing = 1.0e-4;
     h.run();
-    press(&mut h, "Remove Floaters");
+    press_in_panel(&mut h, "Remove Floaters");
     assert!(h.state().splat.session.scene.splat_count() < total, "lonely splats go");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
@@ -462,16 +471,10 @@ fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timelin
     h.step();
     h.run();
     assert!(!h.state().splat.clip.as_ref().unwrap().playing);
-    // leave the button, so A reaches the viewer and a later Space cannot start it again
-    h.ctx.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
-    h.run();
-    // select every splat of this frame and move them up through the whole clip
-    h.key_press(Key::A);
-    h.run();
+    // select every splat of this frame (A acts on the viewer, and the Selection panel has the
+    // focus now) and move them up through the whole clip
+    press(&mut h, "Select All");
+    assert!(h.state().splat.session.scene.selected_count() > 0, "{}", h.state().status);
     h.state_mut().splat.clip.as_mut().unwrap().move_by = [0.0, 3.0, 0.0];
     h.run();
     press(&mut h, "Move in Range");
