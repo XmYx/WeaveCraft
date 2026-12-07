@@ -718,8 +718,7 @@ fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
 fn the_output_channel_count_is_picked_in_the_devices_pane_and_saved_with_the_document() {
     let app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     let mut h = panel(app, crate::audio_io::devices_pane);
-    let combo = h.query_all_by_label_contains("Output channels").next().map(|n| n.id());
-    assert!(combo.is_some(), "the pane offers the output channel count");
+    assert!(h.query_all_by_label_contains("Output channels").next().is_some(), "the pane offers the output channel count");
     h.get_by_label_contains("Output channels").click();
     h.run();
     h.get_by_label("8").click();
