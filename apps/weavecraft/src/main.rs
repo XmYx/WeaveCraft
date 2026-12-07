@@ -20,6 +20,8 @@ mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
+#[cfg(test)]
+mod foley_ui_tests;
 mod footage;
 mod footage_bin;
 #[cfg(test)]
@@ -45,6 +47,8 @@ mod node_search;
 #[cfg(test)]
 mod node_search_tests;
 mod notes_view;
+#[cfg(test)]
+mod ops_ui_tests;
 mod output_window;
 mod palette;
 mod panels;
