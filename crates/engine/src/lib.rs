@@ -14,9 +14,10 @@ use weavecraft_core::{DataKind, Workspace, clean_name, limits};
 use weavecraft_graph::extras::{
     MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
+use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
 use weavecraft_graph::{
-    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node,
-    NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Transport,
+    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, GraphError, Group, GroupId, Link, LinkSource, Macro, MacroTarget,
+    MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -170,6 +171,55 @@ pub enum Command {
     SetAppMode {
         on: bool,
     },
+    /// Moves several nodes as one step (a dragged selection).
+    MoveNodes {
+        nodes: Vec<NodeMove>,
+    },
+    /// Resizes a node; a drag on its left or top edge moves it too. `size: null` fits the node
+    /// to its content.
+    ResizeNode {
+        id: NodeId,
+        pos: [f32; 2],
+        #[serde(default)]
+        size: Option<[f32; 2]>,
+    },
+    /// Places and sizes several nodes as one step (the align, distribute and size tools).
+    ArrangeNodes {
+        nodes: Vec<NodeFrame>,
+    },
+    /// Deletes several nodes and their wires as one step.
+    RemoveNodes {
+        ids: Vec<NodeId>,
+    },
+    /// Adds copies of `nodes`, `offset` away, with the `edges` between them. The ids in `nodes`
+    /// and `edges` only tie the two together; the copies get new ids, and a wire to a node that
+    /// is not in `nodes` is left out.
+    PasteNodes {
+        nodes: Vec<Node>,
+        #[serde(default)]
+        edges: Vec<Edge>,
+        #[serde(default)]
+        offset: [f32; 2],
+    },
+    /// Adds a titled, coloured frame in the node editor; the engine gives it its id.
+    AddGroup {
+        group: Group,
+    },
+    /// Renames, recolours or resizes the group with `group.id`.
+    SetGroup {
+        group: Group,
+    },
+    /// Takes a group away; its nodes stay where they are.
+    RemoveGroup {
+        id: GroupId,
+    },
+    /// Moves a group's frame to `pos` and the nodes inside it to theirs, as one step.
+    MoveGroup {
+        id: GroupId,
+        pos: [f32; 2],
+        #[serde(default)]
+        nodes: Vec<NodeMove>,
+    },
 }
 
 impl Command {
@@ -212,6 +262,15 @@ impl Command {
             Command::RemoveChannelPreset { .. } => "Remove Channel Preset",
             Command::SetAppMode { on: true } => "Open as Control App",
             Command::SetAppMode { on: false } => "Open as Editor",
+            Command::MoveNodes { .. } => "Move Nodes",
+            Command::ResizeNode { .. } => "Resize Node",
+            Command::ArrangeNodes { .. } => "Arrange Nodes",
+            Command::RemoveNodes { .. } => "Delete Nodes",
+            Command::PasteNodes { .. } => "Paste Nodes",
+            Command::AddGroup { .. } => "Add Group",
+            Command::SetGroup { .. } => "Change Group",
+            Command::RemoveGroup { .. } => "Ungroup",
+            Command::MoveGroup { .. } => "Move Group",
         }
     }
 }
@@ -233,16 +292,30 @@ enum Inverse {
     Extras(Box<Extras>),
     /// Parameters as they were, and the extras as they were.
     Params(Vec<(NodeId, String, Option<f64>)>, Box<Extras>),
+    /// Where several nodes were.
+    Moves(Vec<NodeMove>),
+    /// Where several nodes were and their sizes.
+    Frames(Vec<NodeFrame>),
+    /// Nodes taken out together, with every wire that touched them.
+    RestoreMany(Vec<Node>, Vec<Edge>),
+    /// Nodes added together (a paste).
+    RemoveAddedMany(Vec<NodeId>),
+    /// The extras as they were and where the group's nodes were.
+    GroupMove(Box<Extras>, Vec<NodeMove>),
 }
+
+/// Nodes an undo took out, with the wires between them, for redo to put back with their ids.
+type Readd = (Vec<Node>, Vec<Edge>);
 
 #[derive(Clone, Debug)]
 struct Step {
     label: &'static str,
     redo: Command,
     undo: Inverse,
-    /// The node an undone `AddNode` took out. Redo puts this node back with its own id, so later
-    /// steps that name the id still find it (running the command again would hand out a new id).
-    readd: Option<Node>,
+    /// The nodes an undone `AddNode` or `PasteNodes` took out. Redo puts them back with their own
+    /// ids, so later steps that name the ids still find them (running the command again would
+    /// hand out new ids).
+    readd: Option<Readd>,
 }
 
 /// What an applied command produced.
@@ -251,6 +324,13 @@ pub enum Applied {
     Done,
     /// The id of the node an `AddNode` created.
     Node(NodeId),
+    /// The ids a `PasteNodes` gave its copies: `count` ids from `first` up, in the order given.
+    Nodes {
+        first: NodeId,
+        count: usize,
+    },
+    /// The id an `AddGroup` gave the group.
+    Group(GroupId),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -377,10 +457,7 @@ impl Session {
     pub fn redo(&mut self) -> Result<&'static str, EngineError> {
         let step = self.redo.pop().ok_or(EngineError::NothingToRedo)?;
         let again = match step.readd.clone() {
-            Some(node) => {
-                let id = node.id;
-                self.doc.graph.insert(node).map(|()| Inverse::RemoveAdded(id)).map_err(EngineError::from)
-            }
+            Some((nodes, edges)) => self.readd(nodes, edges),
             None => self.run(step.redo.clone()).map(|(_, undo, _)| undo),
         };
         match again {
@@ -440,7 +517,129 @@ impl Session {
                 let before = std::mem::replace(&mut self.doc.workspace, workspace);
                 (Applied::Done, Inverse::Workspace(before), cmd)
             }
+            Command::MoveNodes { ref nodes } => {
+                let before = g.move_nodes(nodes)?;
+                (Applied::Done, Inverse::Moves(before), cmd)
+            }
+            Command::ResizeNode { id, pos, size } => {
+                let before = g.set_frames(&[NodeFrame { id, pos, size }])?;
+                (Applied::Done, Inverse::Frames(before), cmd)
+            }
+            Command::ArrangeNodes { ref nodes } => {
+                let before = g.set_frames(nodes)?;
+                (Applied::Done, Inverse::Frames(before), cmd)
+            }
+            Command::RemoveNodes { ref ids } => {
+                let (nodes, edges) = self.remove_many(ids)?;
+                (Applied::Done, Inverse::RestoreMany(nodes, edges), cmd)
+            }
+            Command::PasteNodes { ref nodes, ref edges, offset } => {
+                let ids = self.paste(nodes, edges, offset)?;
+                let applied = match ids.first() {
+                    Some(&first) => Applied::Nodes { first, count: ids.len() },
+                    None => Applied::Done,
+                };
+                (applied, Inverse::RemoveAddedMany(ids), cmd)
+            }
+            Command::MoveGroup { id, pos, ref nodes } => {
+                let old = Box::new(self.doc.extras.clone());
+                let at = self.doc.extras.groups.iter().position(|g| g.id == id).ok_or(EngineError::NoName("group", id.0.to_string()))?;
+                let before = self.doc.graph.move_nodes(nodes)?;
+                if let Some(group) = self.doc.extras.groups.get_mut(at) {
+                    *group = Group { pos, ..group.clone() }.sanitized();
+                }
+                (Applied::Done, Inverse::GroupMove(old, before), cmd)
+            }
             other => self.run_extras(other)?,
+        })
+    }
+
+    /// Takes several nodes out with their wires; all or nothing.
+    fn remove_many(&mut self, ids: &[NodeId]) -> Result<Readd, EngineError> {
+        let mut unique: Vec<NodeId> = ids.to_vec();
+        unique.sort();
+        unique.dedup();
+        if let Some(id) = unique.iter().find(|id| self.doc.graph.node(**id).is_none()) {
+            return Err(GraphError::NoNode(*id).into());
+        }
+        let (mut nodes, mut edges) = (Vec::new(), Vec::new());
+        for id in unique {
+            let removed = self.doc.graph.remove_node(id)?;
+            nodes.push(removed.node);
+            edges.extend(removed.edges);
+        }
+        Ok((nodes, edges))
+    }
+
+    /// Adds copies of `nodes` with the wires between them; all or nothing. Returns the new ids
+    /// in the order given.
+    fn paste(&mut self, nodes: &[Node], edges: &[Edge], offset: [f32; 2]) -> Result<Vec<NodeId>, EngineError> {
+        if nodes.len() > limits::MAX_NODES {
+            return Err(EngineError::TooMany("nodes"));
+        }
+        let before = self.doc.graph.clone();
+        let mut ids: Vec<(NodeId, NodeId)> = Vec::new();
+        let result = (|| -> Result<(), EngineError> {
+            for n in nodes {
+                if ids.iter().any(|(old, _)| *old == n.id) {
+                    return Err(GraphError::Duplicate(n.id).into());
+                }
+                let spec = NodeSpec {
+                    kind: n.kind.clone(),
+                    name: n.name.clone(),
+                    clock: n.clock,
+                    inputs: n.inputs.clone(),
+                    outputs: n.outputs.clone(),
+                    params: n.params.clone(),
+                    pos: [n.pos[0] + offset[0], n.pos[1] + offset[1]],
+                };
+                let id = self.doc.graph.add_node(spec)?;
+                ids.push((n.id, id));
+                for (k, v) in &n.texts {
+                    self.doc.graph.set_text(id, k, Some(v))?;
+                }
+                self.doc.graph.set_size(id, n.size)?;
+            }
+            let new = |old: NodeId| ids.iter().find(|(o, _)| *o == old).map(|(_, n)| *n);
+            for e in edges {
+                if let (Some(from), Some(to)) = (new(e.from.node), new(e.to.node)) {
+                    let mut e = *e;
+                    e.from.node = from;
+                    e.to.node = to;
+                    self.doc.graph.connect(e)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            // the graph as it was, its next id too, so a refused paste leaves no trace
+            self.doc.graph = before;
+            return Err(e);
+        }
+        Ok(ids.into_iter().map(|(_, n)| n).collect())
+    }
+
+    /// Redo of an add: puts the nodes back with their own ids and the wires between them; all or
+    /// nothing.
+    fn readd(&mut self, nodes: Vec<Node>, edges: Vec<Edge>) -> Result<Inverse, EngineError> {
+        let ids: Vec<NodeId> = nodes.iter().map(|n| n.id).collect();
+        let before = self.doc.graph.clone();
+        let result = (|| -> Result<(), EngineError> {
+            for n in nodes {
+                self.doc.graph.insert(n)?;
+            }
+            for e in edges {
+                self.doc.graph.connect(e)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            self.doc.graph = before;
+            return Err(e);
+        }
+        Ok(match ids.as_slice() {
+            [one] => Inverse::RemoveAdded(*one),
+            _ => Inverse::RemoveAddedMany(ids),
         })
     }
 
@@ -487,6 +686,7 @@ impl Session {
             if n.is_empty() { Err(EngineError::NoNameGiven) } else { Ok(n) }
         };
         let mut params: Option<Vec<(NodeId, String, Option<f64>)>> = None;
+        let mut applied = Applied::Done;
         match &cmd {
             Command::SetMacro { name, targets } => {
                 let name = named(name)?;
@@ -694,6 +894,24 @@ impl Session {
             Command::SetAppMode { on } => {
                 self.doc.extras.app_mode = *on;
             }
+            Command::AddGroup { group } => {
+                let ex = &mut self.doc.extras;
+                if ex.groups.len() >= MAX_GROUPS {
+                    return Err(EngineError::TooMany("groups"));
+                }
+                let id = next_group_id(&ex.groups);
+                ex.groups.push(Group { id, ..group.clone() }.sanitized());
+                applied = Applied::Group(id);
+            }
+            Command::SetGroup { group } => {
+                let slot = self.doc.extras.groups.iter_mut().find(|g| g.id == group.id).ok_or(EngineError::NoName("group", group.id.0.to_string()))?;
+                *slot = group.clone().sanitized();
+            }
+            Command::RemoveGroup { id } => {
+                let ex = &mut self.doc.extras;
+                let at = ex.groups.iter().position(|g| g.id == *id).ok_or(EngineError::NoName("group", id.0.to_string()))?;
+                ex.groups.remove(at);
+            }
             Command::SetChannel { name, value, seconds } => {
                 let name = named(name)?;
                 self.set_channel(&name, *value, *seconds)?;
@@ -738,15 +956,36 @@ impl Session {
             Some(p) => Inverse::Params(p, old),
             None => Inverse::Extras(old),
         };
-        Ok((Applied::Done, inv, cmd))
+        Ok((applied, inv, cmd))
     }
 
-    /// Undoes one step; for an added node, returns the node it took out (see [`Step::readd`]).
-    fn revert(&mut self, inv: Inverse) -> Result<Option<Node>, EngineError> {
+    /// Undoes one step; for added nodes, returns the nodes it took out (see [`Step::readd`]).
+    fn revert(&mut self, inv: Inverse) -> Result<Option<Readd>, EngineError> {
         let g = &mut self.doc.graph;
         match inv {
             Inverse::RemoveAdded(id) => {
-                return Ok(Some(g.remove_node(id)?.node));
+                return Ok(Some((vec![g.remove_node(id)?.node], Vec::new())));
+            }
+            Inverse::RemoveAddedMany(ids) => {
+                let (nodes, mut edges) = self.remove_many(&ids)?;
+                edges.dedup();
+                return Ok(Some((nodes, edges)));
+            }
+            Inverse::RestoreMany(nodes, edges) => {
+                self.readd(nodes, edges)?;
+            }
+            Inverse::Moves(before) => {
+                let back: Vec<NodeMove> = before.into_iter().rev().collect();
+                g.move_nodes(&back)?;
+            }
+            Inverse::Frames(before) => {
+                let back: Vec<NodeFrame> = before.into_iter().rev().collect();
+                g.set_frames(&back)?;
+            }
+            Inverse::GroupMove(extras, before) => {
+                let back: Vec<NodeMove> = before.into_iter().rev().collect();
+                g.move_nodes(&back)?;
+                self.doc.extras = *extras;
             }
             Inverse::Restore(node, edges) => {
                 g.insert(node)?;
@@ -793,7 +1032,7 @@ mod tests {
     fn add(s: &mut Session, n: NodeSpec) -> NodeId {
         match s.apply(Command::AddNode { node: n }).unwrap() {
             Applied::Node(id) => id,
-            Applied::Done => panic!("no id"),
+            other => panic!("no id: {other:?}"),
         }
     }
 
@@ -827,6 +1066,82 @@ mod tests {
             s.redo().unwrap();
             assert_eq!(s.document(), want);
         }
+    }
+
+    /// The graph's nodes, its wires in order and the extras: an undone removal may put the
+    /// wires back in another order, which is the same graph.
+    fn shape(d: &Document) -> (Vec<Node>, Vec<Edge>, Extras) {
+        let mut edges = d.graph.edges().to_vec();
+        edges.sort_by_key(|e| (e.from.node, e.from.port, e.to.node, e.to.port));
+        (d.graph.nodes().cloned().collect(), edges, d.extras.clone())
+    }
+
+    #[test]
+    fn selection_size_and_group_commands_are_one_step_each_and_round_trip() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let b = add(&mut s, spec("live.gain", vec![Port::new("in", DataKind::Control)], vec![]));
+        let c = add(&mut s, spec("live.gain", vec![Port::new("in", DataKind::Control)], vec![]));
+        let edge = Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } };
+        s.apply(Command::Connect { edge }).unwrap();
+        s.apply(Command::SetText { id: a, key: "label".into(), value: Some("hi".into()) }).unwrap();
+        let copied: Vec<Node> = [a, b].iter().filter_map(|id| s.document().graph.node(*id).cloned()).collect();
+        let group = Group { name: "Drums".into(), colour: 3, pos: [-10.0, -10.0], size: [400.0, 300.0], ..Group::default() };
+        let gid = match s.apply(Command::AddGroup { group: group.clone() }).unwrap() {
+            Applied::Group(id) => id,
+            other => panic!("no group id: {other:?}"),
+        };
+        let cmds = vec![
+            Command::MoveNodes { nodes: vec![NodeMove { id: a, pos: [50.0, 0.0] }, NodeMove { id: b, pos: [250.0, 0.0] }] },
+            Command::ResizeNode { id: c, pos: [-20.0, 0.0], size: Some([260.0, 90.0]) },
+            Command::ArrangeNodes {
+                nodes: vec![NodeFrame { id: a, pos: [0.0, 0.0], size: Some([300.0, 80.0]) }, NodeFrame { id: c, pos: [0.0, 100.0], size: None }],
+            },
+            Command::PasteNodes { nodes: copied, edges: vec![edge], offset: [24.0, 24.0] },
+            Command::SetGroup { group: Group { id: gid, name: "Beat".into(), ..group } },
+            Command::MoveGroup { id: gid, pos: [90.0, 90.0], nodes: vec![NodeMove { id: a, pos: [100.0, 100.0] }] },
+            Command::RemoveGroup { id: gid },
+            Command::RemoveNodes { ids: vec![a, b, a] },
+        ];
+        let start = s.history().len();
+        let mut states = vec![shape(s.document())];
+        for c in cmds {
+            s.apply(c).unwrap();
+            states.push(shape(s.document()));
+        }
+        assert_eq!(s.history().len() - start, states.len() - 1, "one undo step per command");
+        let (nodes, edges, _) = &states[4];
+        assert_eq!(nodes.len(), 5, "the paste added both copies");
+        assert_eq!(edges.len(), 2, "and the wire between them");
+        assert!(nodes.iter().any(|n| n.texts.get("label").is_some_and(|t| t == "hi") && n.id != a), "texts are copied");
+        assert!(states[8].0.iter().all(|n| n.id != a && n.id != b), "both are deleted");
+        for want in states.iter().rev().skip(1) {
+            s.undo().unwrap();
+            assert_eq!(&shape(s.document()), want);
+        }
+        for want in states.iter().skip(1) {
+            s.redo().unwrap();
+            assert_eq!(&shape(s.document()), want, "redo keeps the pasted ids");
+        }
+    }
+
+    #[test]
+    fn a_hostile_batch_command_changes_nothing() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let before = s.document().clone();
+        let ghost = NodeId(77);
+        assert!(s.apply(Command::RemoveNodes { ids: vec![a, ghost] }).is_err());
+        assert!(s.apply(Command::MoveNodes { nodes: vec![NodeMove { id: a, pos: [1.0, 1.0] }, NodeMove { id: ghost, pos: [1.0, 1.0] }] }).is_err());
+        let mut twin = s.document().graph.node(a).cloned().unwrap();
+        let bad_wire = Edge { from: Socket { node: twin.id, port: 0 }, to: Socket { node: twin.id, port: 0 } };
+        assert!(s.apply(Command::PasteNodes { nodes: vec![twin.clone()], edges: vec![bad_wire], offset: [0.0, 0.0] }).is_err(), "a self loop is refused");
+        twin.size = Some([f32::NAN, -1.0]);
+        assert!(s.apply(Command::PasteNodes { nodes: vec![twin.clone(), twin], edges: vec![], offset: [0.0, 0.0] }).is_err(), "one id twice is refused");
+        assert!(s.apply(Command::SetGroup { group: Group { id: GroupId(5), ..Group::default() } }).is_err());
+        assert!(s.apply(Command::MoveGroup { id: GroupId(5), pos: [0.0, 0.0], nodes: vec![] }).is_err());
+        assert_eq!(s.document(), &before, "nothing half done");
+        assert_eq!(s.history().len(), 1, "only the add is in the history");
     }
 
     #[test]

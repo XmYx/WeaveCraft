@@ -6,7 +6,7 @@
 //! (or of a view change, which is not an undo step).
 
 use egui::{Key, KeyboardShortcut, Modifiers};
-use weavecraft_engine::{Applied, Command};
+use weavecraft_engine::Command;
 
 use crate::app::WeaveApp;
 
@@ -26,6 +26,30 @@ pub enum Action {
     Palette,
     AddNode,
     Shortcuts,
+    SelectAll,
+    SelectNone,
+    Copy,
+    Cut,
+    Paste,
+    Wider,
+    Narrower,
+    Taller,
+    Shorter,
+    AlignLeft,
+    AlignRight,
+    AlignTop,
+    AlignBottom,
+    DistributeH,
+    DistributeV,
+    AlignCentresH,
+    AlignCentresV,
+    MatchWidthSmallest,
+    MatchWidthLargest,
+    MatchHeightSmallest,
+    MatchHeightLargest,
+    FitContent,
+    Ungroup,
+    GroupSelection,
     Duplicate,
     Delete,
     DisconnectNode,
@@ -58,7 +82,7 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 56] = [
         Action::New,
         Action::Open,
         Action::SaveAs,
@@ -73,6 +97,30 @@ impl Action {
         Action::Palette,
         Action::AddNode,
         Action::Shortcuts,
+        Action::SelectAll,
+        Action::SelectNone,
+        Action::Copy,
+        Action::Cut,
+        Action::Paste,
+        Action::Wider,
+        Action::Narrower,
+        Action::Taller,
+        Action::Shorter,
+        Action::AlignLeft,
+        Action::AlignRight,
+        Action::AlignTop,
+        Action::AlignBottom,
+        Action::DistributeH,
+        Action::DistributeV,
+        Action::AlignCentresH,
+        Action::AlignCentresV,
+        Action::MatchWidthSmallest,
+        Action::MatchWidthLargest,
+        Action::MatchHeightSmallest,
+        Action::MatchHeightLargest,
+        Action::FitContent,
+        Action::Ungroup,
+        Action::GroupSelection,
         Action::Duplicate,
         Action::Delete,
         Action::DisconnectNode,
@@ -111,6 +159,30 @@ impl Action {
             Action::Palette => "Command Search…",
             Action::AddNode => "Add Node…",
             Action::Shortcuts => "Keyboard Shortcuts",
+            Action::SelectAll => "Select All Nodes",
+            Action::SelectNone => "Select None",
+            Action::Copy => "Copy Nodes",
+            Action::Cut => "Cut Nodes",
+            Action::Paste => "Paste Nodes",
+            Action::Wider => "Make Wider",
+            Action::Narrower => "Make Narrower",
+            Action::Taller => "Make Taller",
+            Action::Shorter => "Make Shorter",
+            Action::AlignLeft => "Align Left Edges",
+            Action::AlignRight => "Align Right Edges",
+            Action::AlignTop => "Align Top Edges",
+            Action::AlignBottom => "Align Bottom Edges",
+            Action::DistributeH => "Distribute Horizontally",
+            Action::DistributeV => "Distribute Vertically",
+            Action::AlignCentresH => "Align Horizontal Centres",
+            Action::AlignCentresV => "Align Vertical Centres",
+            Action::MatchWidthSmallest => "Match Smallest Width",
+            Action::MatchWidthLargest => "Match Largest Width",
+            Action::MatchHeightSmallest => "Match Smallest Height",
+            Action::MatchHeightLargest => "Match Largest Height",
+            Action::FitContent => "Fit to Content",
+            Action::Ungroup => "Ungroup",
+            Action::GroupSelection => "Group Selection",
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
             Action::DisconnectNode => "Disconnect All Wires",
@@ -142,6 +214,21 @@ impl Action {
             Action::Palette => "Find any command, node type, template or panel by name",
             Action::AddNode => "Search the node library and add a node where the pointer is",
             Action::DisconnectNode => "Takes every wire off the selected node",
+            Action::SelectNone => "Clears the node selection, or drops a half-made wire",
+            Action::Copy => "Copies the selected nodes and the wires between them",
+            Action::Cut => "Copies the selected nodes, then deletes them",
+            Action::Paste => "Adds the copied nodes where the pointer is",
+            Action::Wider | Action::Narrower | Action::Taller | Action::Shorter => "Resizes the selected nodes by one grid step",
+            Action::AlignLeft | Action::AlignRight | Action::AlignTop | Action::AlignBottom => "Lines the selected nodes up on the outermost one's edge",
+            Action::AlignCentresH => "Puts the selected nodes' centres on one vertical line",
+            Action::AlignCentresV => "Puts the selected nodes' centres on one horizontal line",
+            Action::DistributeH | Action::DistributeV => "Spaces the selected nodes evenly between the outermost two",
+            Action::MatchWidthSmallest | Action::MatchWidthLargest | Action::MatchHeightSmallest | Action::MatchHeightLargest => {
+                "Gives every selected node the same size, never smaller than its ports need"
+            }
+            Action::FitContent => "Sizes each selected node to its name and ports",
+            Action::GroupSelection => "Puts a titled, coloured frame around the selected nodes; moving it moves them",
+            Action::Ungroup => "Takes the selected group's frame away; its nodes stay",
             Action::FrameSelected => "Brings the selected node to the middle of the view",
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
@@ -172,6 +259,25 @@ impl Action {
             Action::Palette => "search",
             Action::AddNode => "square_plus",
             Action::Shortcuts => "keyboard",
+            Action::SelectAll => "marquee_rect",
+            Action::SelectNone => "close",
+            Action::Copy => "copy",
+            Action::Cut => "scissors",
+            Action::Paste => return None,
+            Action::Wider | Action::Narrower | Action::Taller | Action::Shorter => "scaling",
+            Action::AlignLeft => "align_edge_left",
+            Action::AlignRight => "align_edge_right",
+            Action::AlignTop => "align_edge_top",
+            Action::AlignBottom => "align_edge_bottom",
+            Action::AlignCentresH => "align_edge_hcenter",
+            Action::AlignCentresV => "align_edge_vcenter",
+            Action::DistributeH => "distribute_horizontal",
+            Action::DistributeV => "distribute_vertical",
+            Action::MatchWidthSmallest | Action::MatchWidthLargest => "scale_horizontal",
+            Action::MatchHeightSmallest | Action::MatchHeightLargest => "scale_vertical",
+            Action::FitContent => "crop",
+            Action::GroupSelection => "rect_dashed",
+            Action::Ungroup => "squares_subtract",
             Action::Duplicate => "copy",
             Action::Delete => "trash",
             Action::DisconnectNode => "unlink",
@@ -207,6 +313,7 @@ impl Action {
             | Action::ToggleMinimap
             | Action::ToggleBackdrop
             | Action::ToggleSnap => Scope::Graph,
+            a if a.edits_selection() => Scope::Graph,
             _ => Scope::Window,
         }
     }
@@ -215,6 +322,7 @@ impl Action {
         let cmd = Modifiers::COMMAND;
         let shift = Modifiers::SHIFT;
         let none = Modifiers::NONE;
+        let alt = Modifiers::ALT;
         let (mods, key) = match self {
             Action::Open => (cmd, Key::O),
             Action::SaveAs => (cmd | shift, Key::S),
@@ -226,6 +334,30 @@ impl Action {
             Action::Palette => (cmd, Key::K),
             Action::AddNode => (shift, Key::A),
             Action::Shortcuts => (none, Key::F1),
+            Action::SelectAll => (cmd, Key::A),
+            Action::SelectNone => (none, Key::Escape),
+            Action::Copy => (cmd, Key::C),
+            Action::Cut => (cmd, Key::X),
+            Action::Paste => (cmd, Key::V),
+            Action::Wider => (alt | shift, Key::ArrowRight),
+            Action::Narrower => (alt | shift, Key::ArrowLeft),
+            Action::Taller => (alt | shift, Key::ArrowDown),
+            Action::Shorter => (alt | shift, Key::ArrowUp),
+            Action::AlignLeft => (alt, Key::ArrowLeft),
+            Action::AlignRight => (alt, Key::ArrowRight),
+            Action::AlignTop => (alt, Key::ArrowUp),
+            Action::AlignBottom => (alt, Key::ArrowDown),
+            Action::DistributeH => (alt | shift, Key::H),
+            Action::DistributeV => (alt | shift, Key::V),
+            Action::AlignCentresH => (alt, Key::H),
+            Action::AlignCentresV => (alt, Key::V),
+            Action::MatchWidthSmallest => (alt | shift, Key::W),
+            Action::MatchWidthLargest => (alt, Key::W),
+            Action::MatchHeightSmallest => (alt | shift, Key::E),
+            Action::MatchHeightLargest => (alt, Key::E),
+            Action::FitContent => (alt, Key::C),
+            Action::Ungroup => (cmd | shift, Key::G),
+            Action::GroupSelection => (cmd, Key::G),
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
             Action::FrameSelected => (shift, Key::F),
@@ -248,6 +380,38 @@ impl Action {
         Some(KeyboardShortcut::new(mods, key))
     }
 
+    /// One of the node editor's selection, clipboard, arrange and group actions
+    /// ([`crate::graph_edit`]).
+    pub fn edits_selection(self) -> bool {
+        matches!(
+            self,
+            Action::SelectAll
+                | Action::SelectNone
+                | Action::Copy
+                | Action::Cut
+                | Action::Paste
+                | Action::Wider
+                | Action::Narrower
+                | Action::Taller
+                | Action::Shorter
+                | Action::AlignLeft
+                | Action::AlignRight
+                | Action::AlignTop
+                | Action::AlignBottom
+                | Action::DistributeH
+                | Action::DistributeV
+                | Action::AlignCentresH
+                | Action::AlignCentresV
+                | Action::MatchWidthSmallest
+                | Action::MatchWidthLargest
+                | Action::MatchHeightSmallest
+                | Action::MatchHeightLargest
+                | Action::FitContent
+                | Action::Ungroup
+                | Action::GroupSelection
+        )
+    }
+
     /// The shortcut as text ("Ctrl+S"), or nothing.
     pub fn shortcut_text(self, ctx: &egui::Context) -> String {
         self.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default()
@@ -259,6 +423,7 @@ impl Action {
             Action::Redo => app.can_redo(),
             Action::Duplicate | Action::Delete | Action::FrameSelected => app.selected.is_some(),
             Action::StepBlock => !app.playing,
+            a if a.edits_selection() => crate::graph_edit::enabled(app, a),
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             _ => true,
         }
@@ -320,11 +485,31 @@ impl WeaveApp {
             }
             Action::Shortcuts => self.ui.shortcuts_open = !self.ui.shortcuts_open,
             Action::Duplicate => self.duplicate_selected(),
-            Action::Delete => {
-                if let Some(id) = self.selected.take() {
-                    self.apply(Command::RemoveNode { id });
-                }
-            }
+            Action::Delete => self.delete_selected(),
+            Action::SelectAll
+            | Action::SelectNone
+            | Action::Copy
+            | Action::Cut
+            | Action::Paste
+            | Action::Wider
+            | Action::Narrower
+            | Action::Taller
+            | Action::Shorter
+            | Action::AlignLeft
+            | Action::AlignRight
+            | Action::AlignTop
+            | Action::AlignBottom
+            | Action::DistributeH
+            | Action::DistributeV
+            | Action::AlignCentresH
+            | Action::AlignCentresV
+            | Action::MatchWidthSmallest
+            | Action::MatchWidthLargest
+            | Action::MatchHeightSmallest
+            | Action::MatchHeightLargest
+            | Action::FitContent
+            | Action::Ungroup
+            | Action::GroupSelection => self.graph_edit(ctx, a),
             Action::DisconnectNode => self.disconnect_selected(),
             Action::FrameSelected => self.graph.frame_selected = true,
             Action::FitView => self.graph.fit = true,
@@ -352,27 +537,6 @@ impl WeaveApp {
                 self.apply(Command::SetAppMode { on });
             }
         }
-    }
-
-    /// A copy of the selected node beside it, with its parameters and texts, selected. The
-    /// wires are not copied.
-    fn duplicate_selected(&mut self) {
-        let Some(node) = self.selected.and_then(|id| self.session.document().graph.node(id).cloned()) else { return };
-        let spec = weavecraft_graph::NodeSpec {
-            kind: node.kind.clone(),
-            name: node.name.clone(),
-            clock: node.clock,
-            inputs: node.inputs.clone(),
-            outputs: node.outputs.clone(),
-            params: node.params.clone(),
-            pos: [node.pos[0] + 24.0, node.pos[1] + 24.0],
-        };
-        let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) else { return };
-        for (key, value) in &node.texts {
-            self.apply(Command::SetText { id, key: key.clone(), value: Some(value.clone()) });
-        }
-        self.selected = Some(id);
-        self.status = tlf!("Duplicated {name}", name = node.name);
     }
 
     /// Takes every wire off the selected node (one undo step per wire).
@@ -447,7 +611,9 @@ pub fn shortcuts_window(app: &mut WeaveApp, ctx: &egui::Context) {
                         ("Play or stop, with nothing focused", "Space"),
                         ("Workspaces", "Ctrl+1 … Ctrl+5"),
                         ("Context menu of the focused item", "Menu, Shift+F10"),
-                        ("Pan the graph", "Drag, or middle drag"),
+                        ("Pan the graph", "Alt+drag, or middle drag"),
+                        ("Select nodes in a box", "Drag the background; Shift adds, Ctrl toggles"),
+                        ("Resize a node or a group", "Drag its edge or corner"),
                         ("Zoom the graph", "Scroll"),
                         ("Wire two ports", "Drag, or click an output then an input"),
                         ("Drop a half-made wire, close a search", "Escape"),
@@ -468,6 +634,7 @@ pub fn shortcuts_window(app: &mut WeaveApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weavecraft_engine::Applied;
 
     #[test]
     fn every_icon_named_is_in_the_suite_set_and_no_two_actions_share_keys() {

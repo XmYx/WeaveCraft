@@ -24,6 +24,9 @@ mod footage;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
+mod graph_edit;
+#[cfg(test)]
+mod graph_edit_tests;
 mod graph_view;
 mod learn;
 mod live_panels;

@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
 pub mod extras;
+pub mod layout;
 pub use extras::{
     Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget, MediaKind, MediaRef, Morph,
     ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
+pub use layout::{Group, GroupId, NodeFrame, NodeMove};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -64,6 +66,9 @@ pub struct Node {
     /// Where the node sits in the node editor, in editor units.
     #[serde(default)]
     pub pos: [f32; 2],
+    /// The size the user gave the node in the editor, in editor units; `None` fits its content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f32; 2]>,
 }
 
 /// One end of a wire: a node and the index of one of its ports.
@@ -173,6 +178,7 @@ impl Graph {
             params: spec.params,
             texts: BTreeMap::new(),
             pos: spec.pos,
+            size: None,
         };
         self.insert(node)?;
         Ok(id)
@@ -330,6 +336,7 @@ fn checked(mut node: Node) -> Result<Node, GraphError> {
         p.name = clean_name(&p.name);
     }
     node.pos = finite_pos(node.pos);
+    node.size = node.size.map(layout::clean_size);
     Ok(node)
 }
 

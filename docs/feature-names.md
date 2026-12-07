@@ -101,6 +101,14 @@ suite and are checked there.
 | Add Node | The node search that drops a node at the pointer | Generic |
 | Keyboard Shortcuts | The list of shortcuts | Generic |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
+| Select All Nodes, Select None, Cut Nodes, Copy Nodes, Paste Nodes | Node editor selection and clipboard commands | Generic words |
+| Selection box | Dragging a rectangle on the editor's background to select nodes | Generic words |
+| Make Wider, Make Narrower, Make Taller, Make Shorter, Resize Node | Sizing nodes in the editor | Generic words |
+| Align Left Edges, Align Right Edges, Align Top Edges, Align Bottom Edges, Align Horizontal Centres, Align Vertical Centres | Lining the selected nodes up | Generic words |
+| Distribute Horizontally, Distribute Vertically | Even gaps between the selected nodes | Generic words |
+| Match Largest Width, Match Smallest Width, Match Largest Height, Match Smallest Height, Fit to Content | Sizing the selected nodes alike or to their text | Generic words |
+| Arrange | The menu that holds the align and size commands | Generic |
+| Group, Group Selection, Ungroup, Select Nodes in Group | Titled, coloured frames around nodes in the editor | Generic |
 | Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
 | Output Backdrop | The live output drawn behind the node graph | Generic words |
 | Fit Picture, Fill View, Actual Pixels, Framing Guides, Picture Info, Show Scope | How the Output picture is shown | Generic words |

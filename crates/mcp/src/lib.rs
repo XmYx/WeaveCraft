@@ -109,7 +109,16 @@ pub fn command_catalogue() -> Value {
         {"cmd": "add_media", "about": "Register a file or a folder of numbered pictures the project uses.", "example": {"cmd": "add_media", "media": {"name": "shot", "path": "shot/", "kind": "sequence"}}},
         {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}},
         {"cmd": "set_link", "about": "Tie a parameter to a source while the graph runs: lfo (rate, wave), beat (cycles per beat, wave), envelope (beats, decay), level, node (node, port: a control output) or expr (expr over t, beat, bpm, level, base). depth scales the source around the parameter's value; replace sets the value to the source.", "example": {"cmd": "set_link", "link": {"node": 0, "key": "freq", "source": "beat", "cycles": 1.0, "wave": "sine", "depth": 100.0}}},
-        {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}}
+        {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}},
+        {"cmd": "move_nodes", "about": "Move several nodes as one step.", "example": {"cmd": "move_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0]}, {"id": 1, "pos": [220.0, 0.0]}]}},
+        {"cmd": "resize_node", "about": "Resize a node (size null fits its content).", "example": {"cmd": "resize_node", "id": 0, "pos": [0.0, 0.0], "size": [260.0, 120.0]}},
+        {"cmd": "arrange_nodes", "about": "Place and size several nodes as one step.", "example": {"cmd": "arrange_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0], "size": null}]}},
+        {"cmd": "remove_nodes", "about": "Delete several nodes and their wires as one step.", "example": {"cmd": "remove_nodes", "ids": [0, 1]}},
+        {"cmd": "paste_nodes", "about": "Add copies of nodes (as `graph` lists them, ids only tie the wires) offset by `offset`, with the wires between them.", "example": {"cmd": "paste_nodes", "nodes": [{"id": 0, "kind": "live.lfo", "name": "LFO", "clock": "control"}], "edges": [], "offset": [24.0, 24.0]}},
+        {"cmd": "add_group", "about": "A titled, coloured frame in the node editor (colour 0..7); returns its id.", "example": {"cmd": "add_group", "group": {"name": "Drums", "colour": 2, "pos": [0.0, 0.0], "size": [400.0, 240.0]}}},
+        {"cmd": "set_group", "about": "Rename, recolour or resize a group.", "example": {"cmd": "set_group", "group": {"id": 0, "name": "Beat", "colour": 4, "pos": [0.0, 0.0], "size": [420.0, 260.0]}}},
+        {"cmd": "move_group", "about": "Move a group's frame and the nodes inside it as one step.", "example": {"cmd": "move_group", "id": 0, "pos": [40.0, 0.0], "nodes": [{"id": 0, "pos": [60.0, 30.0]}]}},
+        {"cmd": "remove_group", "about": "Ungroup: the frame goes, its nodes stay.", "example": {"cmd": "remove_group", "id": 0}}
     ])
 }
 
@@ -630,6 +639,8 @@ impl WeaveTools {
         match self.session.apply(cmd) {
             Ok(Applied::Node(id)) => ok(json!({"node": id.0})),
             Ok(Applied::Done) => ok(json!({"ok": true})),
+            Ok(Applied::Nodes { first, count }) => ok(json!({"nodes": (0..count as u64).map(|k| first.0 + k).collect::<Vec<_>>()})),
+            Ok(Applied::Group(id)) => ok(json!({"group": id.0})),
             Err(e) => err(e),
         }
     }

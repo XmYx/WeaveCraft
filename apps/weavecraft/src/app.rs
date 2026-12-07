@@ -642,6 +642,8 @@ impl WeaveApp {
                 menu_entry(self, ui, a);
             }
             ui.separator();
+            crate::graph_edit::edit_menu(self, ui);
+            ui.separator();
             menu_entry(self, ui, Action::Palette);
         });
         ui.menu_button(tl!("Engine"), |ui| {
