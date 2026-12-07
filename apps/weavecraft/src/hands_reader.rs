@@ -68,7 +68,7 @@ pub enum Chip {
 }
 
 /// What is on screen for a hand to reach, as the panels drew it last frame.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     /// The whole window.
     pub screen: Rect,
@@ -85,6 +85,22 @@ pub struct Scene {
     pub chips: Vec<(Chip, Rect)>,
     /// Where a held node is thrown away.
     pub bin: Option<Rect>,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Scene {
+            screen: Rect::NOTHING,
+            graph: None,
+            nodes: Vec::new(),
+            wires: Vec::new(),
+            dragging: None,
+            params: Vec::new(),
+            play: Vec::new(),
+            chips: Vec::new(),
+            bin: None,
+        }
+    }
 }
 
 impl Scene {
