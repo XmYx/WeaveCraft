@@ -1080,7 +1080,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
   click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
-  **Bounding box**, **Camera poses** and **Tint selection**.
+  **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
+  **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
+  **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
+  thinned evenly).
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -1089,7 +1092,10 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
 The panel beside the view, in sections:
 
 - **Objects**: show, hide and pick the object to **Work on**, with counts of hidden and locked
-  splats.
+  splats. For the active object: **Object name** and **Rename Object**, **Merge into** another
+  object and **Merge Objects** (moves every splat across), **Remove Object**, and **Add file** with
+  **Add as Object** to bring a second `.ply`, `.compressed.ply` or `.spz` scene in beside the first.
+  Each is one undo step.
 - **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
   (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
   **Larger than**).
@@ -1098,8 +1104,15 @@ The panel beside the view, in sections:
   **Undo Edit**, **Redo Edit**.
 - **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
   selection's centre; each splat and its view-dependent colour turn with it).
+- **Adjust Colour**: **Brightness**, **Saturation**, **Hue turn (°)** and **Tint red**, **green**
+  and **blue**, then **Apply Colour** for the selection (the whole active object when nothing is
+  selected), one undo step; **Reset Sliders** puts them back.
 - **Measure and Notes**: the picked points, **Clear Measurement**, **Note text**, the notes, and
-  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour).
+  **Add Camera at View** (camera poses show in the scene and in the web viewer's tour). The
+  cameras are listed with a remove button each. **Import Cameras** reads the folder in **Camera
+  model folder**: a COLMAP text model (`cameras.txt` and `images.txt`), as photogrammetry tools
+  and `weavecraft-cli track` write it, one camera per photo with its field of view, all in one
+  undo step (at most 1000 cameras in a scene).
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
@@ -1123,7 +1136,9 @@ as that without the tick. Choose **Pose quality** (**Fast**, **Balanced**,
 **Even out exposure between photos**, **Remove lens vignetting**, **Densify** (**Clone and
 split** or **Relocate**) and the **Splat budget** (it can change while training). **Pose and
 train** finds features, matches the photos and solves the cameras, leaves out blurred or repeated
-photos, then trains on the graphics card (or the processor). **Pause**, **Resume** and **Stop**
+photos, then trains on the graphics card (or the processor). Transparent pixels in PNG photos are
+masks: whatever is painted out (people walking through, the sky, a turntable) is left out of
+training. **Pause**, **Resume** and **Stop**
 control it; the preview turns when dragged and shows the loss and the splat count.
 
 **Save Splats** writes the splats trained so far to the file named in **Save splats to** (`splats.ply` in the photo folder, or beside the movie, unless you change it): `.ply`, `.compressed.ply` or `.spz` by the file

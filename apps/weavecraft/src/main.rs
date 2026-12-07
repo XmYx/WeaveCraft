@@ -70,6 +70,8 @@ mod spectral;
 mod spectral_ui;
 #[cfg(test)]
 mod spectral_ui_tests;
+#[cfg(test)]
+mod splat_ui_tests;
 mod splat_view;
 mod state;
 mod stems_view;
