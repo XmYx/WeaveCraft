@@ -87,6 +87,7 @@ pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&
 pub fn command_catalogue() -> Value {
     json!([
         {"cmd": "add_node", "about": "Add a node (prefer the add_node tool).", "example": {"cmd": "add_node", "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "add_wired", "about": "Add a node wired to a port already in the graph, as one step: side from_output feeds the new node's input port from an existing output; side to_input feeds an existing input (replacing its wire) from the new node's output port.", "example": {"cmd": "add_wired", "node": {"kind": "audio.out", "name": "Audio Out", "clock": "audio"}, "wire": {"side": "from_output", "from": {"node": 0, "port": 0}, "port": 0}}},
         {"cmd": "remove_node", "about": "Delete a node and its wires.", "example": {"cmd": "remove_node", "id": 0}},
         {"cmd": "connect", "about": "Wire an output to an input.", "example": {"cmd": "connect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
         {"cmd": "disconnect", "about": "Remove a wire.", "example": {"cmd": "disconnect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},

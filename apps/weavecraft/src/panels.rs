@@ -76,6 +76,7 @@ pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
             if resp.clicked() {
                 *fav = Some(d.kind.clone());
             }
+            crate::node_search::icon(ui, d);
             let text = egui::RichText::new(tl!(d.label.as_str())).color(pal.text);
             let name = ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about));
             if name.clicked() {

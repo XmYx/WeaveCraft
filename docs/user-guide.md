@@ -223,6 +223,7 @@ The undo history is not saved with the document.
 | F1 | The list of shortcuts |
 | Menu key, Shift+F10 | The context menu of the focused item |
 | Tab, Shift+Tab | Move between controls |
+| Tab with the pointer over the node editor and nothing focused | Find Node at Pointer |
 
 The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
 their sections.
@@ -252,6 +253,21 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **Add a node**: click it in the Browser; it lands where the editor is looking and is selected.
   Or double-click the background, press Shift+A or pick **Add Node…** from the background's
   context menu: a search opens, and the node you pick lands where the pointer was.
+- **Find Node at Pointer**: with the pointer over the editor and no control holding the keyboard,
+  press **Tab**. A search box opens at the pointer. Type part of a name, a family, a type id or a
+  word from what the node does; the letters only have to come in order ("lfo", "txblr" for
+  Texture Blur), and closer matches come first. **Up** and **Down** move, **Enter** places the
+  node at the pointer, **Escape** or a click elsewhere closes the box. After **Escape**, Tab moves
+  the keyboard through the window again until the pointer moves, so the key never traps you.
+- **Let go of a wire on empty canvas**: drag from an output or from an input and let go where
+  there is no node. The same search opens, listing only node types with a port that fits the
+  wire, facing the right way (an input for a wire from an output, an output for a wire from an
+  input); its title names the port. The node you pick lands where you let go and is wired to that
+  port in the same step, so one **Undo** takes back both the node and its wire. A wire from an
+  input that already has one replaces it, and undo puts the old one back. Let go of a wire from an
+  input on an output to wire the two directly.
+- **Icons**: every node type wears an icon of the suite's set in its header, in the Browser, in
+  Command Search and in the node search, so families and common nodes read at a glance.
 - **Wire**: drag from an output to an input, or click the output and then the input. While a wire
   is being made, the inputs it fits are ringed. **Escape** drops a half-made wire. Wiring into an
   input that already has a wire replaces it. Right-click an input to remove its wire.

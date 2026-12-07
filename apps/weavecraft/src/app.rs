@@ -533,6 +533,7 @@ impl WeaveApp {
         crate::dialogs::show(self, &ctx);
         crate::actions::shortcuts_window(self, &ctx);
         crate::palette::show(self, &ctx);
+        crate::node_search::show(self, &ctx);
         crate::output_window::show(self, &ctx);
     }
 

@@ -16,7 +16,7 @@ use weavecraft_graph::extras::{
 };
 use weavecraft_graph::{
     Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node,
-    NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Transport,
+    NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket, Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -27,6 +27,12 @@ pub use weavecraft_format::FormatError;
 pub enum Command {
     AddNode {
         node: NodeSpec,
+    },
+    /// Adds a node and wires one of its ports to a port already in the graph, as one step: what
+    /// letting go of a wire on empty canvas and picking a node type does.
+    AddWired {
+        node: NodeSpec,
+        wire: NewWire,
     },
     RemoveNode {
         id: NodeId,
@@ -172,11 +178,33 @@ pub enum Command {
     },
 }
 
+/// The wire an [`Command::AddWired`] node comes with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "side", rename_all = "snake_case")]
+pub enum NewWire {
+    /// From the existing output `from` into the new node's input `port`.
+    FromOutput { from: Socket, port: u16 },
+    /// From the new node's output `port` into the existing input `to`; a wire already in that
+    /// input is replaced (and comes back on undo).
+    ToInput { to: Socket, port: u16 },
+}
+
+impl NewWire {
+    /// The wire for the new node `id`.
+    pub fn edge(self, id: NodeId) -> Edge {
+        match self {
+            NewWire::FromOutput { from, port } => Edge { from, to: Socket { node: id, port } },
+            NewWire::ToInput { to, port } => Edge { from: Socket { node: id, port }, to },
+        }
+    }
+}
+
 impl Command {
     /// The name shown in Edit ▸ Undo and the history panel.
     pub fn label(&self) -> &'static str {
         match self {
             Command::AddNode { .. } => "Add Node",
+            Command::AddWired { .. } => "Add Wired Node",
             Command::RemoveNode { .. } => "Delete Node",
             Command::Connect { .. } => "Connect",
             Command::Disconnect { .. } => "Disconnect",
@@ -220,6 +248,8 @@ impl Command {
 #[derive(Clone, Debug, PartialEq)]
 enum Inverse {
     RemoveAdded(NodeId),
+    /// Take out the added node (and its wire), and put back the wire it replaced.
+    RemoveWired(NodeId, Option<Edge>),
     Restore(Node, Vec<Edge>),
     Disconnect(Edge),
     Connect(Edge),
@@ -379,7 +409,13 @@ impl Session {
         let again = match step.readd.clone() {
             Some(node) => {
                 let id = node.id;
-                self.doc.graph.insert(node).map(|()| Inverse::RemoveAdded(id)).map_err(EngineError::from)
+                match self.doc.graph.insert(node) {
+                    Err(e) => Err(EngineError::from(e)),
+                    Ok(()) => match step.redo {
+                        Command::AddWired { wire, .. } => self.wire_new(id, wire),
+                        _ => Ok(Inverse::RemoveAdded(id)),
+                    },
+                }
             }
             None => self.run(step.redo.clone()).map(|(_, undo, _)| undo),
         };
@@ -403,6 +439,11 @@ impl Session {
             Command::AddNode { node } => {
                 let id = g.add_node(node.clone())?;
                 (Applied::Node(id), Inverse::RemoveAdded(id), Command::AddNode { node })
+            }
+            Command::AddWired { node, wire } => {
+                let id = g.add_node(node.clone())?;
+                let undo = self.wire_new(id, wire)?;
+                (Applied::Node(id), undo, Command::AddWired { node, wire })
             }
             Command::RemoveNode { id } => {
                 let removed = g.remove_node(id)?;
@@ -442,6 +483,29 @@ impl Session {
             }
             other => self.run_extras(other)?,
         })
+    }
+
+    /// Wires the node `id`, just put in the graph, as `wire` says, replacing a wire already in
+    /// the input it feeds. When the wire cannot be made the node is taken out again and the graph
+    /// is as it was.
+    fn wire_new(&mut self, id: NodeId, wire: NewWire) -> Result<Inverse, EngineError> {
+        let g = &mut self.doc.graph;
+        let edge = wire.edge(id);
+        let replaced = match wire {
+            NewWire::ToInput { to, .. } => g.edges().iter().find(|e| e.to == to).copied(),
+            NewWire::FromOutput { .. } => None,
+        };
+        if let Some(old) = replaced {
+            g.disconnect(old)?;
+        }
+        if let Err(e) = g.connect(edge) {
+            if let Some(old) = replaced {
+                let _ = g.connect(old);
+            }
+            let _ = g.remove_node(id);
+            return Err(e.into());
+        }
+        Ok(Inverse::RemoveWired(id, replaced))
     }
 
     /// Sets many parameters as one step; nodes that are gone are skipped (a macro may outlive
@@ -748,6 +812,13 @@ impl Session {
             Inverse::RemoveAdded(id) => {
                 return Ok(Some(g.remove_node(id)?.node));
             }
+            Inverse::RemoveWired(id, replaced) => {
+                let node = g.remove_node(id)?.node;
+                if let Some(old) = replaced {
+                    g.connect(old)?;
+                }
+                return Ok(Some(node));
+            }
             Inverse::Restore(node, edges) => {
                 g.insert(node)?;
                 for e in edges {
@@ -840,6 +911,32 @@ mod tests {
         s.redo().unwrap();
         s.redo().unwrap();
         assert_eq!(s.document().graph.node(a).and_then(|n| n.params.get("rate").copied()), Some(1.0));
+    }
+
+    #[test]
+    fn a_wired_add_is_one_step_that_replaces_and_restores_the_old_wire() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let b = add(&mut s, spec("live.out", vec![Port::new("in", DataKind::Control)], vec![]));
+        let old = Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } };
+        s.apply(Command::Connect { edge: old }).unwrap();
+        let steps = s.history().len();
+        // a new node feeding b's input takes the place of a's wire
+        let node = spec("live.mid", vec![Port::new("in", DataKind::Control)], vec![Port::new("out", DataKind::Control)]);
+        let wire = NewWire::ToInput { to: Socket { node: b, port: 0 }, port: 0 };
+        let Applied::Node(c) = s.apply(Command::AddWired { node, wire }).unwrap() else { panic!("no id") };
+        assert_eq!(s.history().len(), steps + 1, "one undo step");
+        assert_eq!(s.document().graph.edges(), &[wire.edge(c)]);
+        s.undo().unwrap();
+        assert!(s.document().graph.node(c).is_none());
+        assert_eq!(s.document().graph.edges(), &[old], "the replaced wire is back");
+        s.redo().unwrap();
+        assert_eq!(s.document().graph.edges(), &[wire.edge(c)], "redo keeps the id and the wire");
+        // a wire that cannot be made leaves no node behind
+        let (nodes, edges) = (s.document().graph.node_count(), s.document().graph.edges().to_vec());
+        let bad = NewWire::FromOutput { from: Socket { node: a, port: 0 }, port: 3 };
+        assert!(s.apply(Command::AddWired { node: spec("live.x", vec![], vec![]), wire: bad }).is_err());
+        assert_eq!((s.document().graph.node_count(), s.document().graph.edges().to_vec()), (nodes, edges));
     }
 
     #[test]

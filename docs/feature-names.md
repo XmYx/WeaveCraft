@@ -99,6 +99,9 @@ suite and are checked there.
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |
+| Find Node at Pointer | Tab over the node editor: a search box at the pointer that places the picked node type there | Generic words |
+| Add Wired Node | A node picked after letting go of a wire on empty canvas, added and wired as one undo step | Generic words |
+| Node icons | The suite icon each node type wears in its header, the library and the searches | Generic |
 | Keyboard Shortcuts | The list of shortcuts | Generic |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
 | Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
