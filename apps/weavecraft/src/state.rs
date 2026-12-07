@@ -193,6 +193,8 @@ pub struct UiState {
     pub output_window: crate::output_window::OutputWindowUi,
     /// The Curve Editor.
     pub curve: crate::curve_editor::CurveUi,
+    /// A parameter waiting for an OSC message to link to.
+    pub osc_learn: crate::osc_learn::OscLearn,
     /// A panel a panel body asked to bring up; shown before the dock draws next.
     pub pending_pane: Option<crate::dock::Pane>,
 }
