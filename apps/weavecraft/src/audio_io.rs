@@ -79,8 +79,15 @@ pub struct MidiIo {
     /// Messages per second in and out, the counts they were measured from and when.
     rate: (f64, f64),
     counted: (u64, u64, Option<Instant>),
-    /// A parameter waiting to be linked to the next controller that moves.
-    pub learn: Option<(NodeId, String)>,
+    /// A parameter or channel waiting to be linked to the next controller that moves.
+    pub learn: Option<Learn>,
+}
+
+/// What the next controller that moves gets linked to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Learn {
+    Param(NodeId, String),
+    Channel(String),
 }
 
 /// A running host: the audio clock and its open streams. Dropping it stops the sound.
@@ -190,7 +197,8 @@ impl WeaveApp {
         } else {
             d.input_channels.clamp(1, 64)
         };
-        let config = ClockConfig { input_channels: usize::from(channels), ..ClockConfig::default() };
+        let outputs = if d.output_channels == 0 { 2 } else { d.output_channels.clamp(1, 64) };
+        let config = ClockConfig { input_channels: usize::from(channels), channels: usize::from(outputs), ..ClockConfig::default() };
         let opened = AudioClock::spawn(self.session.document(), config).and_then(|(mut clock, out_side, in_side)| {
             let output = open_output(&clock, &d, out_side)?;
             let input = match in_side {
@@ -227,9 +235,13 @@ impl WeaveApp {
 
     /// Moves a parameter live in the window's runner and on the audio clock.
     pub fn param_live(&mut self, id: NodeId, key: &str, value: f64) {
-        self.runner.set_param_live(id, key, value);
-        if let Some(live) = &self.audio.live {
-            live.clock.set_param(id, key, value);
+        // a bound parameter's partners move with it
+        let partners = self.session.document().extras.bound(id, key, value);
+        for (id, key, value) in std::iter::once((id, key.to_string(), value)).chain(partners) {
+            self.runner.set_param_live(id, &key, value);
+            if let Some(live) = &self.audio.live {
+                live.clock.set_param(id, &key, value);
+            }
         }
     }
 
@@ -260,6 +272,7 @@ impl WeaveApp {
     /// graph keeps running), and reopens them, and lost cameras, when they are back.
     pub(crate) fn check_audio(&mut self) {
         self.check_midi();
+        self.check_osc_learn();
         if let Some(live) = self.audio.live.as_mut()
             && !live.waiting()
             && live.clock.stats().snapshot().lost
@@ -429,8 +442,19 @@ impl WeaveApp {
             self.status = tl!("Start a MIDI input in the Devices pane first").to_string();
             return;
         }
-        self.audio.midi.learn = Some((id, key.to_string()));
+        self.audio.midi.learn = Some(Learn::Param(id, key.to_string()));
         self.status = tl!("Turn a knob or fader on the MIDI input to link the parameter").to_string();
+    }
+
+    /// Binds channel `name` to the next controller that moves on the MIDI input, as one undo
+    /// step.
+    pub fn learn_channel_midi(&mut self, name: &str) {
+        if self.audio.midi.input.is_none() {
+            self.status = tl!("Start a MIDI input in the Devices pane first").to_string();
+            return;
+        }
+        self.audio.midi.learn = Some(Learn::Channel(name.to_string()));
+        self.status = tl!("Turn a knob or fader on the MIDI input to link the channel").to_string();
     }
 
     /// The link a waiting learn makes from the controller that moved last in what arrived this
@@ -441,9 +465,13 @@ impl WeaveApp {
             Some(Message::Controller { channel, number, .. }) => Some((channel, number)),
             _ => None,
         })?;
-        let (node, key) = midi.learn.take()?;
-        let source = weavecraft_graph::LinkSource::MidiController { channel: channel + 1, number };
-        Some(Command::SetLink { link: weavecraft_graph::Link { node, key, source, depth: 1.0, replace: true } })
+        Some(match midi.learn.take()? {
+            Learn::Param(node, key) => {
+                let source = weavecraft_graph::LinkSource::MidiController { channel: channel + 1, number };
+                Command::SetLink { link: weavecraft_graph::Link { node, key, source, depth: 1.0, replace: true } }
+            }
+            Learn::Channel(name) => Command::SetChannelMidi { name, midi: Some([channel + 1, number]) },
+        })
     }
 
     /// Tells the window's runner and the audio clock which MIDI ports are open, and gives the
@@ -647,6 +675,12 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
             ui.selectable_value(&mut d.audio_output, String::new(), tl!("System default"));
             for (id, name) in outs {
                 ui.selectable_value(&mut d.audio_output, id, name);
+            }
+        });
+        let shown = if d.output_channels == 0 { 2 } else { d.output_channels };
+        egui::ComboBox::from_label(tl!("Output channels")).selected_text(shown.to_string()).show_ui(ui, |ui| {
+            for c in CHANNELS {
+                ui.selectable_value(&mut d.output_channels, c, c.to_string());
             }
         });
         ui.checkbox(&mut d.use_input, tl!("Live input"));
