@@ -475,9 +475,21 @@ whatever the Curve is wired to: a pitch, a filter, a shape's position. **Pick Ke
 to pick it and drag it; double-click empty space to add one; **Delete Key** removes the picked
 one. With the canvas focused, Left and Right pick keys, Up and Down move the picked key's value,
 Insert adds a key after it and Backspace removes it (Delete stays the node editor's). Each change
-is one undo step on the node's typed keys. Limits: the editor writes one value column, does not
-edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
-workspace.
+is one undo step on the node's typed keys. **Value range** sets what the canvas spans while you
+draw: **From** and **To** (a pitch from 100 to 2000 Hz, a cutoff, an angle) over **Length (s)**, so
+a gesture drawn high is a high pitch; off, the canvas spans the keys' own range. **Between keys**
+on the node chooses straight lines, smooth (eased) curves or held steps.
+
+The Curve node also plays a curve from a file: a key table (time, then values, as animation tools
+export), a **BVH** motion capture (each joint channel a column: `Hips.Xposition`,
+`LeftArm.Zrotation`, …, at the file's frame time) or a **glTF** animation (`.gltf` or `.glb`: each
+animated node's translation, rotation, scale and morph weights a column, sampled at every key
+time). **Value column** picks the column, so a hand's rotation or a door's position drives a sound
+in sync with the motion.
+
+Limits: the editor writes one value column, does not edit a Curve's file, and does not edit track
+or shape curves in the Track workspace; FBX and Alembic files are not read (closed or heavyweight
+formats; export the curve as glTF, BVH or a table).
 
 ### Output window
 

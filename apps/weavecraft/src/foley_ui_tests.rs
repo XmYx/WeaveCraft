@@ -287,3 +287,36 @@ fn the_picture_panel_plays_a_movie_in_time_with_the_transport() {
     assert!(shown >= 2, "the frame follows the clock: frame {shown} at {at:.3} s");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_gesture_drawn_in_a_value_range_drives_a_pitch() {
+    let mut h = harness(Cli { panel: Some(crate::dock::Pane::Curves), ..Cli::default() });
+    press_on(&mut h, "Add Curve Node", Key::Enter);
+    press_on(&mut h, "Value range", Key::Space);
+    assert!(h.state().ui.curve.fixed, "the range is on by keyboard");
+    h.state_mut().ui.curve.range = (100.0, 2000.0);
+    h.state_mut().ui.curve.length = 2.0;
+    press_on(&mut h, "Draw Curve", Key::Enter);
+    assert!(h.state().ui.curve.draw);
+    let rect = h.query_all_by_label_contains("Curve keys").next().unwrap().rect();
+    // from high on the left to low on the right
+    let (from, to) = (rect.left_top() + vec2(10.0, 10.0), rect.right_bottom() - vec2(10.0, 10.0));
+    h.hover_at(from);
+    h.step();
+    h.drag_at(from);
+    h.step();
+    for k in 1..=16 {
+        h.hover_at(from + (to - from) * (k as f32 / 16.0));
+        h.step();
+    }
+    h.event(Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    h.step();
+    let doc = h.state().session.document();
+    let node = doc.graph.nodes().find(|n| n.kind == "control.curve").unwrap();
+    let keys = weavecraft_nodes::curve::Keys::parse(node.texts.get("keys").unwrap(), 1).keys;
+    assert!(keys.len() >= 2, "{keys:?}");
+    assert!(keys.iter().all(|(_, v)| (90.0..=2010.0).contains(v)), "drawn in the set range: {keys:?}");
+    let (first, last) = (keys.first().unwrap().1, keys.last().unwrap().1);
+    assert!(first > 1500.0 && last < 600.0, "high then low, in Hz: {first} → {last}");
+}

@@ -149,6 +149,7 @@ suite and are checked there.
 | De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
 | Creature Voice | A voice effect rack node | Generic words |
 | Play Next Take, Game manifest | Audition a batch as a random container; write the manifest from the app | Generic words |
+| Value range | The Curve Editor's drawing range | Generic words |
 | Machine Voice | A robot/radio voice effect rack node | Generic words |
 | Sound Library, Similarity map | The Foley patch library panel and its map of similar sounds | Generic words |
 | Find by Recording, Fit to Recording | Rank the library by an example recording; fit a model to it | Generic words |

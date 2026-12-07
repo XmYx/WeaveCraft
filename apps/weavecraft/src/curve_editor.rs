@@ -31,6 +31,27 @@ pub struct CurveUi {
     pub dragging: Option<Vec<(f64, f64)>>,
     /// The pointer's path while a gesture is drawn, in curve units.
     pub gesture: Vec<(f64, f64)>,
+    /// Draw in a set value range (a pitch in Hz, a cutoff) instead of the keys' own range.
+    pub fixed: bool,
+    /// The set range, low to high.
+    pub range: (f64, f64),
+    /// The set length in seconds the canvas spans while the range is set.
+    pub length: f64,
+}
+
+impl CurveUi {
+    /// The view the canvas shows: the set range when there is one, else around the keys.
+    pub fn view(&self, keys: &[(f64, f64)]) -> View {
+        let around = View::around(keys);
+        if !self.fixed {
+            return around;
+        }
+        let fin = |v: f64, d: f64| if v.is_finite() { v.clamp(-1.0e9, 1.0e9) } else { d };
+        let (lo, hi) = (fin(self.range.0, 0.0), fin(self.range.1, 1.0));
+        let (v0, v1) = if hi - lo > 1.0e-9 { (lo, hi) } else { (lo, lo + 1.0) };
+        let length = fin(self.length, 0.0).max(around.t1 - around.t0.min(0.0)).max(0.1);
+        View { t0: 0.0_f64.min(around.t0), t1: 0.0_f64.min(around.t0) + length, v0, v1 }
+    }
 }
 
 /// The visible part of the curve: times `t0..t1` across, values `v0..v1` up.
@@ -162,8 +183,28 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(tl!("This Curve plays its file; the keys here are its typed keys.")).color(pal.warn));
         }
     });
+    // the drawing range: a set value range (draw a pitch in Hz, a cutoff) or the keys' own
+    ui.horizontal(|ui| {
+        let c = &mut app.ui.curve;
+        if c.range == (0.0, 0.0) {
+            c.range = (0.0, 1.0);
+        }
+        if c.length <= 0.0 {
+            c.length = 4.0;
+        }
+        ui.checkbox(&mut c.fixed, tl!("Value range"))
+            .on_hover_text(tl!("Draw in a set range of values, such as a pitch in Hz, instead of the keys' own range"));
+        ui.add_enabled_ui(c.fixed, |ui| {
+            let l = ui.label(tl!("From")).id;
+            ui.add(egui::DragValue::new(&mut c.range.0).speed(1.0).range(-1.0e9..=1.0e9)).labelled_by(l);
+            let l = ui.label(tl!("To")).id;
+            ui.add(egui::DragValue::new(&mut c.range.1).speed(1.0).range(-1.0e9..=1.0e9)).labelled_by(l);
+            let l = ui.label(tl!("Length (s)")).id;
+            ui.add(egui::DragValue::new(&mut c.length).speed(0.1).range(0.1..=3600.0)).labelled_by(l);
+        });
+    });
     let keys = app.ui.curve.dragging.clone().unwrap_or_else(|| stored.clone());
-    let view = View::around(&stored);
+    let view = app.ui.curve.view(&stored);
     let size = vec2(ui.available_width().max(120.0), ui.available_height().clamp(80.0, 600.0));
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let picked = app.ui.curve.picked.filter(|i| *i < keys.len());
