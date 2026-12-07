@@ -546,11 +546,12 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
         };
     }
     egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| toolbar(app, ui));
+    // an opened clip fills the empty scene with its first frame
+    advance_clip(app, ui);
     if !app.splat.has_scene() {
         empty_state(app, ui);
         return;
     }
-    advance_clip(app, ui);
     if let Some(t) = app.splat.path_play {
         let d = app.splat.session.scene.bounds().map_or(1.0, |(lo, hi)| 0.25 * weavecraft_splat::math::len(weavecraft_splat::math::sub(hi, lo)));
         match weavecraft_splat::render::path_view(&app.splat.session.scene.cameras, t, d) {
