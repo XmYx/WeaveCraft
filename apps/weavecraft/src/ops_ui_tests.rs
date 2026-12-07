@@ -221,13 +221,12 @@ fn v_puts_a_live_viewer_under_every_node_that_follows_the_running_graph() {
     for node in ["LFO", "Gradient", "Oscillator", "Sphere"] {
         assert!(h.query_all_by_label_contains(&format!("{node} viewer: ")).next().is_some(), "{node} has a viewer");
     }
-    let lfo_label = || h_label(&h, "LFO viewer: ");
-    let before = lfo_label();
+    let before = h_label(&h, "LFO viewer: ");
     let mut changed = false;
     for _ in 0..6 {
         h.state_mut().runner.run_for(0.05);
         h.run();
-        changed |= lfo_label() != before;
+        changed |= h_label(&h, "LFO viewer: ") != before;
     }
     assert!(changed, "the LFO's viewer follows its value: {before}");
     assert!(h.state().graph.viewer.history(lfo).len() > 3, "and keeps a sparkline");
