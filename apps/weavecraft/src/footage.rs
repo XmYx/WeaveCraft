@@ -163,6 +163,8 @@ pub struct TrackUi {
     pub curves: crate::track_curves::CurvesUi,
     /// The sensor width the exports express focal lengths against.
     pub sensor_mm: f64,
+    /// The chain editor's fields.
+    pub chain: crate::track_chain_ui::ChainUi,
 }
 
 impl Default for TrackUi {
@@ -187,6 +189,7 @@ impl Default for TrackUi {
             handle: 0,
             curves: crate::track_curves::CurvesUi::default(),
             sensor_mm: 36.0,
+            chain: crate::track_chain_ui::ChainUi::default(),
         }
     }
 }

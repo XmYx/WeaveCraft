@@ -93,6 +93,7 @@ mod subgraph_ui_tests;
 mod theme;
 mod timeline;
 mod toolbar;
+mod track_chain_ui;
 mod track_curves;
 mod track_errors;
 mod track_export;

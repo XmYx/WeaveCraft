@@ -153,6 +153,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("track.cutout", "scissors"),
     ("track.errors", "warning"),
     ("track.face", "scan"),
+    ("track.chain", "git-branch"),
     ("track.fiducial", "scan_line"),
     ("track.fix", "spline"),
     ("track.hold", "pin"),

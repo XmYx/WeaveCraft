@@ -109,6 +109,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         layers(app, ui);
         solve(app, ui);
         errors(app, ui);
+        crate::track_chain_ui::show(app, ui);
         crate::track_curves::show(app, ui);
     });
 }

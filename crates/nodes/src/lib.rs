@@ -76,6 +76,7 @@ mod testsignal;
 pub mod text;
 mod texture;
 mod track;
+pub mod track_chain;
 pub mod track_fix;
 mod track_head;
 mod track_klt;
@@ -467,6 +468,7 @@ pub fn registry() -> &'static [NodeDef] {
         track_roto::defs(&mut v);
         track_plate::defs(&mut v);
         track_head::defs(&mut v);
+        track_chain::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
