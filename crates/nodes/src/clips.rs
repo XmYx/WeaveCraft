@@ -1,7 +1,10 @@
 //! A clip deck: four picture clips on one layer, launched on the beat. A launch (from the clip
 //! parameter, a Perform control, a link or the launch input) waits for the next beat or bar at
-//! the document's tempo, then the new clip fades in over a set number of beats. Several decks
-//! stacked through Blend nodes are layers, each with its blend mode.
+//! the document's tempo, then the new clip comes in over a set number of beats with a transition
+//! (a mix, wipes, a dissolve, through black or an iris, as the Crossfader). A follow action
+//! launches another clip by itself after a number of bars (stop, again, next, previous, first,
+//! last, any other or any). Several decks stacked through Blend nodes are layers, each with its
+//! blend mode.
 
 use std::sync::Arc;
 
@@ -32,8 +35,52 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .c("clip", "Clip", 1, &["Stopped", "Clip 1", "Clip 2", "Clip 3", "Clip 4"])
         .c("quantise", "Starts on", 1, &["At once", "The next beat", "The next bar"])
         .p("bar", "Beats in a bar", 4.0, 1.0, 16.0)
-        .p("fade", "Fade (beats)", 0.0, 0.0, 16.0),
+        .p("fade", "Fade (beats)", 0.0, 0.0, 16.0)
+        .c("transition", "Transition", 0, crate::perform::transitions())
+        .p("soft", "Edge softness", 0.05, 0.0, 1.0)
+        .c("follow", "Then", 0, FOLLOW)
+        .p("follow_bars", "After (bars)", 4.0, 1.0, 64.0),
     );
+}
+
+/// What a clip does when it has played for its follow time.
+pub const FOLLOW: &[&str] = &["Keep playing", "Stop", "Play again", "Next clip", "Previous clip", "First clip", "Last clip", "Any other clip", "Any clip"];
+
+/// The clip a follow action `kind` launches after `playing`, among the clips with a picture
+/// (`has`); `roll` (0..1) picks for the random ones. `None` keeps playing.
+pub fn follow_target(kind: usize, playing: usize, has: [bool; CLIPS], roll: f64) -> Option<usize> {
+    let wired: Vec<usize> = (1..=CLIPS).filter(|n| has.get(n - 1).copied().unwrap_or(false)).collect();
+    let step = |dir: isize| -> usize {
+        let mut n = playing;
+        for _ in 0..CLIPS {
+            n = ((n as isize - 1 + dir).rem_euclid(CLIPS as isize) + 1) as usize;
+            if wired.contains(&n) {
+                return n;
+            }
+        }
+        playing
+    };
+    let pick = |from: &[usize]| -> usize {
+        if from.is_empty() {
+            return playing;
+        }
+        let k = ((roll.clamp(0.0, 0.999_999)) * from.len() as f64) as usize;
+        from.get(k).copied().unwrap_or(playing)
+    };
+    match kind {
+        1 => Some(0),
+        2 => Some(playing),
+        3 => Some(step(1)),
+        4 => Some(step(-1)),
+        5 => Some(wired.first().copied().unwrap_or(playing)),
+        6 => Some(wired.last().copied().unwrap_or(playing)),
+        7 => {
+            let others: Vec<usize> = wired.iter().copied().filter(|n| *n != playing).collect();
+            Some(pick(&others))
+        }
+        8 => Some(pick(&wired)),
+        _ => None,
+    }
 }
 
 /// The beat a launch at `beat` starts on: at once, the next whole beat or the next bar of `bar`
@@ -56,34 +103,34 @@ struct Deck {
     pending: Option<(usize, f64)>,
     /// The clip last asked for, so a held request launches once.
     asked: Option<usize>,
+    /// The beat the clip on screen started on, for its follow action.
+    started: f64,
 }
 
 fn make(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Deck { playing: 0, from: None, pending: None, asked: None })
+    Box::new(Deck { playing: 0, from: None, pending: None, asked: None, started: 0.0 })
 }
 
 fn clip<'a>(i: &[&'a Value], n: usize) -> Option<&'a Arc<Image>> {
     if n == 0 { None } else { input(i, n - 1).texture() }
 }
 
-fn mix(a: Option<&Arc<Image>>, b: Option<&Arc<Image>>, t: f32) -> Value {
+fn mix(kind: usize, soft: f32, a: Option<&Arc<Image>>, b: Option<&Arc<Image>>, t: f32) -> Value {
     match (a, b) {
         (_, Some(b)) if t >= 1.0 => Value::Texture(Arc::clone(b)),
-        (Some(_), None) if t >= 1.0 => Value::None,
-        (Some(a), b) => {
-            let mut img = Image::new(a.width, a.height);
-            let w = img.width as usize;
-            for (k, px) in img.px.iter_mut().enumerate() {
-                let (u, v) = (((k % w) as f32 + 0.5) / a.width as f32, ((k / w) as f32 + 0.5) / a.height as f32);
-                let from = a.sample(u, v);
-                let to = b.map_or([0.0; 4], |b| b.sample(u, v));
-                *px = std::array::from_fn(|c| from[c] + (to[c] - from[c]) * t);
-            }
-            Value::Texture(Arc::new(img))
-        }
-        (None, Some(b)) => Value::Texture(Arc::clone(b)),
+        (_, None) if t >= 1.0 => Value::None,
         (None, None) => Value::None,
+        _ => crate::perform::transition(kind, a, b, t, soft),
     }
+}
+
+/// A number from a beat, 0..1, for the random follow actions: the same beat gives the same pick.
+fn roll(beat: f64) -> f64 {
+    let mut h = (beat * 1000.0).to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 29;
+    (h >> 11) as f64 / (1u64 << 53) as f64
 }
 
 impl Processor for Deck {
@@ -106,7 +153,24 @@ impl Processor for Deck {
         {
             self.from = Some((self.playing, at));
             self.playing = n;
+            self.started = at;
             self.pending = None;
+        }
+        // the follow action: after its bars, the clip on screen hands over by itself
+        let bar = pv(p, 2).clamp(1.0, 16.0);
+        let follow_at = self.started + pv(p, 7).clamp(1.0, 64.0) * bar;
+        if self.playing > 0 && self.pending.is_none() && beat >= follow_at - 1.0e-9 {
+            let has: [bool; CLIPS] = std::array::from_fn(|k| input(i, k).texture().is_some());
+            match follow_target(count(pv(p, 6).round(), FOLLOW.len() - 1), self.playing, has, roll(follow_at)) {
+                Some(n) => {
+                    if n != self.playing {
+                        self.from = Some((self.playing, follow_at));
+                    }
+                    self.playing = n;
+                    self.started = follow_at;
+                }
+                None => self.started = follow_at,
+            }
         }
         let fade = pv(p, 3).clamp(0.0, 16.0);
         let t = match self.from {
@@ -116,13 +180,14 @@ impl Processor for Deck {
         if t >= 1.0 {
             self.from = None;
         }
+        let (kind, soft) = (count(pv(p, 4).round(), crate::perform::transitions().len() - 1), pv(p, 5).clamp(0.0, 1.0) as f32);
         let out = match self.from {
-            Some((from, _)) => mix(clip(i, from), clip(i, self.playing), t),
+            Some((from, _)) => mix(kind, soft, clip(i, from), clip(i, self.playing), t),
             None => clip(i, self.playing).map_or(Value::None, |c| Value::Texture(Arc::clone(c))),
         };
         set(o, 0, out);
         set(o, 1, Value::Control(self.playing as f64));
-        set(o, 2, Value::Control(beat.rem_euclid(pv(p, 2).clamp(1.0, 16.0))));
+        set(o, 2, Value::Control(beat.rem_euclid(bar)));
     }
 }
 
@@ -151,7 +216,7 @@ mod tests {
         let mut d = make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
         let mut o = vec![Value::None; 3];
         // clip 1, on the next beat, no fade
-        let mut p = [1.0, 1.0, 4.0, 0.0];
+        let mut p = [1.0, 1.0, 4.0, 0.0, 0.0, 0.0, 0.0, 4.0];
         assert_eq!(step(d.as_mut(), &mut o, &p, 0.0, None), Some(0.0), "clip 1 starts at beat 0");
         // ask for clip 2 at 120 BPM a little after beat 0: it waits for beat 1 (0.5 s)
         assert_eq!(step(d.as_mut(), &mut o, &p, 0.1, Some(2.0)), Some(0.0));
@@ -168,6 +233,50 @@ mod tests {
         step(d.as_mut(), &mut o, &p, 2.2, Some(0.0));
         p[3] = 0.0;
         assert_eq!(step(d.as_mut(), &mut o, &p, 3.6, Some(0.0)), None);
+    }
+
+    #[test]
+    fn follow_actions_pick_among_the_clips_that_have_a_picture() {
+        let has = [true, false, true, true];
+        assert_eq!(follow_target(0, 1, has, 0.5), None, "keep playing");
+        assert_eq!(follow_target(1, 1, has, 0.5), Some(0), "stop");
+        assert_eq!(follow_target(3, 1, has, 0.5), Some(3), "next skips the empty clip 2");
+        assert_eq!(follow_target(3, 4, has, 0.5), Some(1), "next wraps round");
+        assert_eq!(follow_target(4, 1, has, 0.5), Some(4), "previous wraps round");
+        assert_eq!(follow_target(6, 1, has, 0.5), Some(4));
+        for r in [0.0, 0.3, 0.7, 0.999, f64::NAN] {
+            let n = follow_target(7, 3, has, r).unwrap();
+            assert!(n != 3 && has[n - 1], "any other: {n}");
+        }
+        assert_eq!(follow_target(7, 1, [true, false, false, false], 0.5), Some(1), "no other clip: the same");
+    }
+
+    #[test]
+    fn a_clip_hands_over_by_its_follow_action_after_its_bars() {
+        let mut d = make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        let mut o = vec![Value::None; 3];
+        // clip 1 at once, then "next clip" after one bar of four beats (2 s at 120 BPM)
+        let p = [1.0, 0.0, 4.0, 0.0, 0.0, 0.0, 3.0, 1.0];
+        assert_eq!(step(d.as_mut(), &mut o, &p, 0.0, None), Some(0.0));
+        assert_eq!(step(d.as_mut(), &mut o, &p, 1.9, None), Some(0.0), "still clip 1");
+        assert_eq!(step(d.as_mut(), &mut o, &p, 2.0, None), Some(1.0), "the bar is up: clip 2");
+        assert_eq!(o[1], Value::Control(2.0));
+        assert_eq!(step(d.as_mut(), &mut o, &p, 4.0, None), Some(0.0), "and back round to clip 1, the only other");
+    }
+
+    #[test]
+    fn a_wipe_shows_both_clips_part_way() {
+        let mut d = make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        let mut o = vec![Value::None; 3];
+        // clip 1, then clip 2 with a two-beat wipe across, no softness
+        let mut p = [1.0, 0.0, 4.0, 2.0, 1.0, 0.0, 0.0, 4.0];
+        step(d.as_mut(), &mut o, &p, 0.0, None);
+        p[0] = 2.0;
+        step(d.as_mut(), &mut o, &p, 1.0, None);
+        step(d.as_mut(), &mut o, &p, 1.5, None);
+        let img = o[0].texture().cloned().unwrap();
+        let (left, right) = (img.sample(0.05, 0.5)[0], img.sample(0.95, 0.5)[0]);
+        assert!(left > 0.9 && right < 0.1, "half way through a wipe: the new clip on the left only ({left}, {right})");
     }
 
     /// One tick with clips 1 (black) and 2 (white) and an optional launch; the picture's level.
