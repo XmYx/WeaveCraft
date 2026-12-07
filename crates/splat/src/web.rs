@@ -75,7 +75,10 @@ pub fn export_html(scene: &Scene, o: &WebOptions) -> Result<String, SplatError> 
 }
 
 /// The page with its levels as files named `files` (relative to the page).
-fn streamed_page(scene: &Scene, o: &WebOptions, stem: &str) -> Result<(String, Vec<(String, Vec<u8>)>), SplatError> {
+/// Files written beside the page: (file name, bytes).
+type Files = Vec<(String, Vec<u8>)>;
+
+fn streamed_page(scene: &Scene, o: &WebOptions, stem: &str) -> Result<(String, Files), SplatError> {
     let (mut data, levels) = payload(scene, o)?;
     let files: Vec<(String, Vec<u8>)> = levels.into_iter().enumerate().map(|(k, b)| (format!("{stem}.lod{k}.bin"), b)).collect();
     data["files"] = serde_json::json!(files.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
