@@ -18,8 +18,8 @@ pub mod layout;
 pub mod outputs;
 pub mod subgraph;
 pub use extras::{
-    Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget, MediaKind, MediaRef, Morph,
-    ParamValue, PerformControl, PerformSource, Snapshot, Wave,
+    BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,
+    MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
 pub use layout::{Group, GroupId, NodeFrame, NodeMove};

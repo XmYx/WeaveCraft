@@ -56,10 +56,11 @@ pub enum Pane {
     Capture,
     Learn,
     Curves,
+    Channels,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 27] = [
+    pub const ALL: [Pane; 28] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -87,6 +88,7 @@ impl Pane {
         Pane::Capture,
         Pane::Learn,
         Pane::Curves,
+        Pane::Channels,
     ];
 
     pub fn label(self) -> String {
@@ -118,6 +120,7 @@ impl Pane {
             Pane::Devices => tl!("Devices"),
             Pane::Learn => tl!("Learn"),
             Pane::Curves => tl!("Curve Editor"),
+            Pane::Channels => tl!("Channels"),
         }
         .to_string()
     }
@@ -152,6 +155,7 @@ impl Pane {
             Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
             Pane::Curves => tl!("A Curve node's keys against time: draw a gesture or edit the keys."),
             Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
+            Pane::Channels => tl!("Named values the whole document shares, with glides, presets, OSC and MIDI."),
         }
         .to_string()
     }
@@ -205,7 +209,7 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Curves, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
+        tabs(&[Pane::Timeline, Pane::Perform, Pane::Curves, Pane::Dashboard, Pane::Morph, Pane::Channels, Pane::Console, Pane::Monitor, Pane::Devices])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
@@ -338,6 +342,7 @@ impl Bodies<'_> {
                     Pane::Perform => crate::perform::show(self.app, ui),
                     Pane::Learn => crate::learn::show(self.app, ui),
                     Pane::Curves => crate::curve_editor::show(self.app, ui),
+                    Pane::Channels => crate::channels::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });

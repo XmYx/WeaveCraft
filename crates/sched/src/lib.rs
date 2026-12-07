@@ -219,6 +219,8 @@ pub struct Runner {
     video: Vec<Value>,
     /// The output level parameter links read (0..1), smoothed over the blocks.
     level: f64,
+    /// Octave bands of the output for audio-band links: each band's filter and smoothed level.
+    bands: Bands,
     /// The document's named channels and the time each one's glide began.
     channels: BTreeMap<String, (weavecraft_graph::Channel, f64)>,
     /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
@@ -294,6 +296,7 @@ impl Runner {
             live: Vec::new(),
             video: vec![Value::None; weavecraft_nodes::live::MAX_LIVE_VIDEO],
             level: 0.0,
+            bands: Bands::default(),
             channels: BTreeMap::new(),
             midi_pending: Vec::new(),
             midi_in: Value::None,
@@ -431,7 +434,14 @@ impl Runner {
             let Some(l) = self.slots.get(k).and_then(|s| s.links.get(li)) else { continue };
             let node = match &l.source {
                 links::Source::Node(s, p) => self.slots.get(*s).and_then(|s| s.outputs.get(*p)).and_then(Value::control),
-                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| c.at(cx.time - began)),
+                links::Source::Channel(name) => self.channels.get(name).map(|(c, began)| match c.midi {
+                    // a channel bound to a controller reads it once it has moved
+                    Some([ch, n]) => {
+                        self.midi_cc.get(usize::from(ch.min(16)) * 128 + usize::from(n.min(127))).copied().flatten().unwrap_or_else(|| c.at(cx.time - began))
+                    }
+                    None => c.at(cx.time - began),
+                }),
+                links::Source::Band(b) => self.bands.level.get(*b).copied(),
                 links::Source::Midi(channel, number) => self.midi_cc.get(usize::from(*channel) * 128 + usize::from(*number)).copied().flatten(),
                 _ => None,
             };
@@ -993,6 +1003,7 @@ impl Runner {
         let rms = (self.last_block.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / n).sqrt();
         let k = 1.0 - (-(self.block as f64) / f64::from(self.transport.sample_rate.max(1)) / 0.1).exp();
         self.level += ((rms * std::f64::consts::SQRT_2).min(1.0) - self.level) * k;
+        self.bands.run(&self.last_block, f64::from(self.transport.sample_rate.max(1)), k);
         if let Some(watch) = self.probe {
             let room = MAX_CAPTURE.saturating_sub(self.probed.len());
             match watch {
@@ -1016,6 +1027,57 @@ impl Runner {
         let shown = plan.iter().find_map(|k| self.slots.get(*k).and_then(|s| s.proc.as_ref()).and_then(|p| p.tap()).and_then(Value::texture).cloned());
         if shown.is_some() {
             self.frame = shown;
+        }
+    }
+}
+
+/// Octave-band levels of the output, for audio-band links: a band-pass filter per band (RBJ
+/// cookbook, constant 0 dB peak gain, one octave wide) and an RMS level smoothed like the output
+/// level. Fixed size; nothing allocates.
+#[derive(Clone, Debug, Default)]
+struct Bands {
+    /// The sample rate the coefficients are for.
+    rate: f64,
+    /// Per band: b0, b2 (b1 is 0), a1, a2.
+    coef: [[f64; 4]; weavecraft_graph::BANDS],
+    /// Per band: x1, x2, y1, y2.
+    state: [[f64; 4]; weavecraft_graph::BANDS],
+    level: [f64; weavecraft_graph::BANDS],
+}
+
+impl Bands {
+    fn tune(&mut self, rate: f64) {
+        self.rate = rate;
+        for (c, hz) in self.coef.iter_mut().zip(weavecraft_graph::BAND_HZ) {
+            let w = std::f64::consts::TAU * (hz / rate).min(0.49);
+            // one octave: alpha = sin w * sinh(ln 2 / 2 * bw * w / sin w)
+            let alpha = w.sin() * ((std::f64::consts::LN_2 / 2.0) * w / w.sin()).sinh();
+            let a0 = 1.0 + alpha;
+            *c = [alpha / a0, -alpha / a0, -2.0 * w.cos() / a0, (1.0 - alpha) / a0];
+        }
+        self.state = Default::default();
+    }
+
+    /// Runs one block through every band; `k` is the smoothing step of the output level.
+    fn run(&mut self, block: &[f32], rate: f64, k: f64) {
+        if (self.rate - rate).abs() > 0.5 {
+            self.tune(rate);
+        }
+        let n = block.len().max(1) as f64;
+        for ((c, st), level) in self.coef.iter().zip(self.state.iter_mut()).zip(self.level.iter_mut()) {
+            let [b0, b2, a1, a2] = *c;
+            let [mut x1, mut x2, mut y1, mut y2] = *st;
+            let mut sum = 0.0;
+            for &x in block {
+                let x = f64::from(x);
+                let y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+                (x2, x1, y2, y1) = (x1, x, y1, y);
+                sum += y * y;
+            }
+            let fix = |v: f64| if v.is_finite() { v } else { 0.0 };
+            *st = [fix(x1), fix(x2), fix(y1), fix(y2)];
+            let rms = fix((sum / n).sqrt());
+            *level += ((rms * std::f64::consts::SQRT_2).min(1.0) - *level) * k;
         }
     }
 }
@@ -1431,6 +1493,38 @@ mod tests {
     }
 
     #[test]
+    fn a_band_link_hears_its_own_octave_and_not_the_others() {
+        use weavecraft_graph::LinkSource;
+        let mut d = Document::new("t");
+        let osc = add(&mut d, "audio.osc", &[("amp", 1.0), ("freq", 1000.0)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, osc, 0, out, 0);
+        let near = add(&mut d, "control.value", &[("value", 0.0)]);
+        let far = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(near, "value", LinkSource::Band { band: 4 }, 1.0, true), link(far, "value", LinkSource::Band { band: 0 }, 1.0, true)];
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.5);
+        let (n, f) = (r.param(near, "value").unwrap(), r.param(far, "value").unwrap());
+        assert!(n > 0.3 && n > f * 5.0, "a 1 kHz tone fills the 1 kHz band ({n}) far more than the 63 Hz one ({f})");
+    }
+
+    #[test]
+    fn a_channel_bound_to_a_controller_reads_it_once_it_moves() {
+        use weavecraft_graph::{Channel, LinkSource};
+        let mut d = Document::new("t");
+        let v = add(&mut d, "control.value", &[("value", 0.0)]);
+        d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.25, from: 0.25, glide: 0.0, midi: Some([0, 20]) }];
+        let mut r = Runner::new(&d, 128);
+        r.set_midi_ports(true, false);
+        r.run_for(0.01);
+        assert!((r.param(v, "value").unwrap() - 0.25).abs() < 1e-9, "no knob turned yet: the channel's own value");
+        r.push_midi(&[MidiMsg::controller(3, 20, 127)]);
+        r.run_for(0.01);
+        assert!(r.param(v, "value").unwrap() > 0.9, "the knob turned fully up");
+    }
+
+    #[test]
     fn a_midi_controller_link_follows_its_knob_across_the_range_on_its_channel_only() {
         use weavecraft_graph::LinkSource;
         let mut d = Document::new("t");
@@ -1457,11 +1551,11 @@ mod tests {
         let mut d = Document::new("t");
         let v = add(&mut d, "control.value", &[("value", 0.0)]);
         d.extras.links = vec![link(v, "value", LinkSource::Channel { channel: "Energy".into() }, 1.0, true)];
-        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0 }];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.8, from: 0.8, glide: 0.0, midi: None }];
         let mut r = Runner::new(&d, 128);
         r.run_for(0.1);
         assert!((r.param(v, "value").unwrap() - 0.8).abs() < 1e-9);
-        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0 }];
+        d.extras.channels = vec![Channel { name: "Energy".into(), value: 0.0, from: 0.8, glide: 1.0, midi: None }];
         r.update(&d);
         r.run_for(0.5);
         let mid = r.param(v, "value").unwrap();

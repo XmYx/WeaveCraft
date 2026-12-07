@@ -1,0 +1,156 @@
+//! UI tests for the live performance pass (parity pass 3): parameter modes in the Inspector,
+//! two-way binds and the Channels panel. Keys are pressed as keys; the accessibility check is on.
+
+use egui::accesskit::Role;
+use egui::{Key, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use weavecraft_engine::Command;
+use weavecraft_graph::{LinkSource, NodeId};
+
+use crate::Cli;
+use crate::app::WeaveApp;
+use crate::dock::Pane;
+
+fn harness(app: WeaveApp) -> Harness<'static, WeaveApp> {
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    h
+}
+
+fn app_with(panel: Pane) -> WeaveApp {
+    WeaveApp::with_context(&egui::Context::default(), Cli { panel: Some(panel), ..Cli::default() })
+}
+
+fn param(h: &Harness<'static, WeaveApp>, id: NodeId, key: &str) -> f64 {
+    h.state().session.document().graph.node(id).and_then(|n| n.params.get(key).copied()).unwrap_or(f64::NAN)
+}
+
+fn press(h: &mut Harness<'static, WeaveApp>, key: Key) {
+    h.key_press(key);
+    h.run();
+}
+
+/// Focuses the text field labelled `label` and types `text` into it.
+fn type_into(h: &mut Harness<'static, WeaveApp>, label: &str, text: &str) {
+    h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").focus();
+    h.run();
+    h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").type_text(text);
+    h.run();
+}
+
+#[test]
+fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps() {
+    let mut app = app_with(Pane::Inspector);
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap_or(NodeId(0));
+    let mut h = harness(app);
+    // the frequency is the oscillator's first number, so its mode button comes first
+    let mode = h.get_all_by_label("Constant").next().expect("a mode button on each parameter");
+    assert_eq!(mode.accesskit_node().role(), Role::Button);
+    mode.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    // the open menu is the topmost layer, so its item is the last one listed
+    h.get_all_by_label("Expression").rfind(|n| n.accesskit_node().role() == Role::Button).expect("the menu's Expression item").click();
+    h.run();
+    let expr = |h: &Harness<'static, WeaveApp>| match h.state().session.document().extras.link(id, "freq").map(|l| l.source.clone()) {
+        Some(LinkSource::Expr { expr }) => expr,
+        other => panic!("not an expression: {other:?}"),
+    };
+    assert_eq!(expr(&h), "base");
+    type_into(&mut h, "Expression", " * 2");
+    press(&mut h, Key::Enter);
+    assert_eq!(expr(&h), "base * 2", "leaving the field sets the expression");
+    h.state_mut().undo();
+    assert_eq!(expr(&h), "base", "the typed expression is one undo step");
+    h.state_mut().runner.run_for(0.05);
+    assert!(h.state().runner.param(id, "freq").is_some_and(|f| f > 1.0));
+}
+
+#[test]
+fn a_bound_parameter_moves_its_partner_from_the_keyboard_and_unbinds_by_its_button() {
+    let mut app = app_with(Pane::Inspector);
+    app.add_node("audio.osc");
+    let b = app.selected.unwrap_or(NodeId(0));
+    app.add_node("audio.osc");
+    let a = app.selected.unwrap_or(NodeId(0));
+    let p = |key: &str| weavecraft_nodes::def("audio.osc").and_then(|d| d.params.iter().find(|p| p.key == key)).cloned().unwrap();
+    app.apply(Command::SetBind { bind: crate::param_modes::range_bind(a, &p("amp"), b, &p("fm_depth")) });
+    let mut h = harness(app);
+    assert!(h.query_all_by_label("Bound").next().is_some(), "the mode button says it is bound");
+    let level = h.get_all_by_label("Level").find(|n| n.accesskit_node().role() == Role::Slider).expect("the level slider");
+    level.focus();
+    h.run();
+    press(&mut h, Key::ArrowRight);
+    let amp = param(&h, a, "amp");
+    assert!(amp > 0.5, "the arrow moved the level up ({amp})");
+    assert!((param(&h, b, "fm_depth") - amp * 5000.0).abs() < 1e-6, "the bound depth moved range onto range");
+    let unbind = h.get_by_label("Unbind");
+    unbind.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert!(h.state().session.document().extras.binds.is_empty());
+    assert!(h.query_all_by_label("Bound").next().is_none());
+}
+
+#[test]
+fn channels_are_added_bound_to_midi_and_recalled_from_presets_by_keyboard() {
+    let mut h = harness(app_with(Pane::Channels));
+    type_into(&mut h, "New channel", "Energy");
+    press(&mut h, Key::Enter);
+    assert!(h.state().session.document().extras.channel("Energy").is_some(), "Enter added the channel");
+    // learning needs a MIDI input, and says so
+    let learn = h.get_by_label("Learn MIDI");
+    learn.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert!(h.state().status.contains("Start a MIDI input"), "{}", h.state().status);
+    let (input, mut feed) = weavecraft_rt_io::MidiIn::detached("test keys");
+    h.state_mut().audio.midi.input = Some(input);
+    h.state_mut().audio.midi.on = true;
+    h.state_mut().learn_channel_midi("Energy");
+    feed.feed(&[0xB0, 21, 64]);
+    h.state_mut().check_midi();
+    h.run();
+    assert_eq!(h.state().session.document().extras.channel("Energy").and_then(|c| c.midi), Some([1, 21]));
+    assert!(h.query_all_by_label("MIDI controller 21 on channel 1").next().is_some());
+    // a preset keeps the value and a recall brings it back
+    h.state_mut().apply(Command::SetChannel { name: "Energy".into(), value: 0.75, seconds: 0.0 });
+    type_into(&mut h, "Preset", "Peak");
+    let save = h.get_by_label("Save Preset");
+    save.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    h.state_mut().apply(Command::SetChannel { name: "Energy".into(), value: 0.1, seconds: 0.0 });
+    h.run();
+    let recall = h.get_by_label("Recall");
+    recall.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert_eq!(h.state().session.document().extras.channel("Energy").map(|c| c.value), Some(0.75));
+}
+
+#[test]
+fn a_parameter_follows_an_audio_band_picked_from_its_mode_menu() {
+    let mut app = app_with(Pane::Inspector);
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap_or(NodeId(0));
+    let mut h = harness(app);
+    h.get_all_by_label("Constant").next().expect("a mode button").click();
+    h.run();
+    h.get_by_label("Follow").click();
+    h.run();
+    h.get_by_label("An audio band").click();
+    h.run();
+    h.get_by_label("Band around 1 kHz").click();
+    h.run();
+    let link = h.state().session.document().extras.link(id, "freq").cloned().expect("linked");
+    assert_eq!(link.source, LinkSource::Band { band: 4 });
+    assert!(h.query_all_by_label("Linked").next().is_some());
+    assert!(h.query_all_by_label("Replace").next().is_some(), "the link's own settings show under the slider");
+}

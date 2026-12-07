@@ -187,6 +187,8 @@ pub struct UiState {
     pub perform: crate::perform::PerformUi,
     /// The Learn panel.
     pub learn: crate::learn::LearnUi,
+    /// The Channels panel.
+    pub channels: crate::channels::ChannelsUi,
     /// Watchpoints on wires.
     pub debug: crate::debugger::DebugUi,
     /// The output picture's own window.
