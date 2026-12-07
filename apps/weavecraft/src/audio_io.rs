@@ -190,7 +190,8 @@ impl WeaveApp {
         } else {
             d.input_channels.clamp(1, 64)
         };
-        let config = ClockConfig { input_channels: usize::from(channels), ..ClockConfig::default() };
+        let outputs = if d.output_channels == 0 { 2 } else { d.output_channels.clamp(1, 64) };
+        let config = ClockConfig { input_channels: usize::from(channels), channels: usize::from(outputs), ..ClockConfig::default() };
         let opened = AudioClock::spawn(self.session.document(), config).and_then(|(mut clock, out_side, in_side)| {
             let output = open_output(&clock, &d, out_side)?;
             let input = match in_side {
@@ -260,6 +261,7 @@ impl WeaveApp {
     /// graph keeps running), and reopens them, and lost cameras, when they are back.
     pub(crate) fn check_audio(&mut self) {
         self.check_midi();
+        self.check_osc_learn();
         if let Some(live) = self.audio.live.as_mut()
             && !live.waiting()
             && live.clock.stats().snapshot().lost
@@ -647,6 +649,12 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
             ui.selectable_value(&mut d.audio_output, String::new(), tl!("System default"));
             for (id, name) in outs {
                 ui.selectable_value(&mut d.audio_output, id, name);
+            }
+        });
+        let shown = if d.output_channels == 0 { 2 } else { d.output_channels };
+        egui::ComboBox::from_label(tl!("Output channels")).selected_text(shown.to_string()).show_ui(ui, |ui| {
+            for c in CHANNELS {
+                ui.selectable_value(&mut d.output_channels, c, c.to_string());
             }
         });
         ui.checkbox(&mut d.use_input, tl!("Live input"));
