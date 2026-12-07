@@ -89,7 +89,9 @@ fn a_plane_trackers_start_corner_moves_on_the_footage_by_keyboard_in_one_step() 
         h.step();
     }
     let x1 = |h: &Harness<'static, WeaveApp>| id.and_then(|id| h.state().session.document().graph.node(id)).and_then(|n| n.params.get("x1").copied());
-    assert_eq!(x1(&h), None, "the corner starts at its default");
+    // a new node carries its defaults; the second corner starts at 0.7 across
+    let start = x1(&h);
+    assert!(start.is_none_or(|x| (x - 0.7).abs() < 1e-9), "{start:?}");
     let footage = h.get_by_label_contains("tracked points");
     footage.focus();
     h.step();
@@ -103,7 +105,7 @@ fn a_plane_trackers_start_corner_moves_on_the_footage_by_keyboard_in_one_step() 
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.step();
     h.step();
-    assert_eq!(x1(&h), None, "one undo step takes the move back");
+    assert_eq!(x1(&h), start, "one undo step takes the move back");
 }
 
 #[test]
