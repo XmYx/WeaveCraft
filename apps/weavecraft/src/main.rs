@@ -27,6 +27,8 @@ mod footage_bin_tests;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
+#[cfg(test)]
+mod generator_ui_tests;
 mod graph_edit;
 #[cfg(test)]
 mod graph_edit_tests;

@@ -43,6 +43,7 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod noise;
 pub mod panorama;
 mod perform;
 mod physics;
