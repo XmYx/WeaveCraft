@@ -189,7 +189,10 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
         let plan = Plan { steps: None, loudness: None };
         let a = one(&files[0], &plan, &out, &|| false).unwrap();
-        assert!(a.steps.iter().any(|s| s == "fx.dehum"), "{:?}", a.steps);
+        let mix: Vec<f32> = tone(440.0, 0.3, 2.0, sr).iter().zip(tone(50.0, 0.2, 2.0, sr)).map(|(a, b)| a + b).collect();
+        let proposed: Vec<String> = assist::chain(&assist::diagnose(&mix, weavecraft_spectral::rate(sr))).into_iter().map(|s| s.node).collect();
+        assert!(!proposed.is_empty(), "the hummy file gets a proposal");
+        assert_eq!(a.steps, proposed, "the file's own proposed chain ran");
         assert_eq!(a.channels, 2);
         assert!(one(&files[1], &plan, &out, &|| false).is_err());
         let gain = Plan { steps: Some(vec![Step { node: "audio.gain".into(), params: Vec::new() }]), loudness: None };
