@@ -34,12 +34,13 @@ pub fn write_glb(cloud: &Cloud) -> Result<Vec<u8>> {
     }
     let rest = sh_rest(cloud.sh_degree);
     // every attribute: (name, components, values)
-    let mut attrs: Vec<(String, usize, Vec<f32>)> = Vec::new();
-    attrs.push(("POSITION".into(), 3, cloud.pos.iter().flatten().copied().collect()));
-    attrs.push((attr("ROTATION"), 4, cloud.rot.iter().flat_map(|q| [q[1], q[2], q[3], q[0]]).collect()));
-    attrs.push((attr("SCALE"), 3, cloud.scale.iter().flat_map(|s| s.map(f32::abs)).collect()));
-    attrs.push((attr("OPACITY"), 1, cloud.opacity.iter().map(|a| a.clamp(0.0, 1.0)).collect()));
-    attrs.push((sh_name(0, 0), 3, cloud.dc.iter().flatten().copied().collect()));
+    let mut attrs: Vec<(String, usize, Vec<f32>)> = vec![
+        ("POSITION".into(), 3, cloud.pos.iter().flatten().copied().collect()),
+        (attr("ROTATION"), 4, cloud.rot.iter().flat_map(|q| [q[1], q[2], q[3], q[0]]).collect()),
+        (attr("SCALE"), 3, cloud.scale.iter().flat_map(|s| s.map(f32::abs)).collect()),
+        (attr("OPACITY"), 1, cloud.opacity.iter().map(|a| a.clamp(0.0, 1.0)).collect()),
+        (sh_name(0, 0), 3, cloud.dc.iter().flatten().copied().collect()),
+    ];
     for degree in 1..=usize::from(cloud.sh_degree.min(3)) {
         for coef in 0..(2 * degree + 1) {
             let j = degree * degree - 1 + coef;
@@ -94,10 +95,10 @@ pub fn write_glb(cloud: &Cloud) -> Result<Vec<u8>> {
         accessors.join(",")
     );
     let mut json = json.into_bytes();
-    while json.len() % 4 != 0 {
+    while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
-    while bin.len() % 4 != 0 {
+    while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
     let total = 12 + 8 + json.len() + 8 + bin.len();
@@ -137,7 +138,7 @@ fn float_attr(doc: &serde_json::Value, bin: &[u8], index: u64, comps: usize, n: 
     let start = usize::try_from(start).map_err(|_| FormatError::Damaged("a glTF offset"))?;
     let len = n.checked_mul(comps * 4).ok_or(FormatError::TooMany(n))?;
     let bytes = take(bin, start, len)?;
-    Ok(bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+    Ok(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
 }
 
 /// Reads the first `KHR_gaussian_splatting` primitive of a `.glb` file.
@@ -224,7 +225,7 @@ mod tests {
             c.push([f, -f, 2.0 * f], [0.1, 0.2, 0.3], [0.5, 0.5, 0.5, 0.5], 0.25 + 0.1 * f, [0.3, -0.2, 0.1], &sh);
         }
         let bytes = write_glb(&c).unwrap();
-        assert!(bytes.starts_with(b"glTF") && bytes.len() % 4 == 0);
+        assert!(bytes.starts_with(b"glTF") && bytes.len().is_multiple_of(4));
         let back = crate::read(&bytes).unwrap();
         assert_eq!(back.sh_degree, 2);
         assert_eq!(back.len(), 5);

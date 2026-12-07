@@ -819,6 +819,7 @@ mod tests {
         ok(&mut s, "splat_apply", json!({"command": {"cmd": "remove_floaters", "object": 0, "spacing": 0.5}}));
         let left = ok(&mut s, "splat_info", json!({}))["splats"].as_u64().unwrap();
         assert!(left > 0 && left <= total);
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "all"}}));
         ok(&mut s, "splat_transform", json!({"object": 0, "translate": [0, 1, 0]}));
         for file in ["scene.glb", "scene.spz"] {
             let path = dir.join(file).display().to_string();

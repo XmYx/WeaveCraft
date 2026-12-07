@@ -11071,6 +11071,7 @@ version = "0.2.0"
 dependencies = [
  "craft-atomic",
  "craft-png",
+ "craft-zip",
  "proptest",
  "serde",
  "serde_json",
@@ -11087,6 +11088,7 @@ version = "0.2.0"
 dependencies = [
  "flate2",
  "proptest",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
