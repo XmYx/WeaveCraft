@@ -241,6 +241,8 @@ pub struct SplatUi {
     /// The graphics-card viewer, and how the last frame was drawn (`None`: on the processor).
     pub gpu: weavecraft_splat::gpu::GpuView,
     pub drawn: Option<weavecraft_splat::gpu::Drawn>,
+    /// The histogram bar the keyboard is on.
+    data_bin: usize,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -297,6 +299,7 @@ impl Default for SplatUi {
             path_play: None,
             gpu: weavecraft_splat::gpu::GpuView::default(),
             drawn: None,
+            data_bin: 0,
             texture: None,
             shown: None,
             marquee: None,
@@ -1289,10 +1292,16 @@ fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
     );
     let width = ui.available_width().max(80.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 90.0), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Histogram")));
+    let n = hist.counts.len().max(1);
+    s.data_bin = s.data_bin.min(n - 1);
+    let cursor = s.data_bin;
+    resp.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Histogram"));
+        info.value = Some(cursor as f64);
+        info
+    });
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, pal.sunken);
-    let n = hist.counts.len().max(1);
     let top = hist.counts.iter().copied().max().unwrap_or(1).max(1) as f32;
     let bar = rect.width() / n as f32;
     let value_at = |x: f32| hist.min + (hist.max - hist.min) * ((x - rect.left()) / rect.width()).clamp(0.0, 1.0);
@@ -1305,6 +1314,14 @@ fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
         let inside = hi > lo && b > lo && a < hi;
         let r = Rect::from_min_max(pos2(x + 0.5, rect.bottom() - f * rect.height()), pos2(x + bar - 0.5, rect.bottom()));
         painter.rect_filled(r, 0.0, if inside { pal.accent } else { pal.weak });
+        if k == cursor && resp.has_focus() {
+            painter.rect_stroke(
+                Rect::from_min_max(pos2(x, rect.top()), pos2(x + bar, rect.bottom())),
+                0.0,
+                Stroke::new(2.0, pal.text),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     let mods = ui.input(|i| i.modifiers);
     // a drag starts where the button went down; one that stays inside a bar picks that bar
@@ -1313,7 +1330,7 @@ fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
     {
         s.data_drag = Some(p.x);
     }
-    let bin_at = |x: f32| hist.range((((x - rect.left()) / bar).max(0.0) as usize).min(n - 1));
+    let bin_at = |x: f32| (((x - rect.left()) / bar).max(0.0) as usize).min(n - 1);
     let mut pick = None;
     if let (Some(start), Some(p)) = (s.data_drag, resp.interact_pointer_pos())
         && resp.dragged()
@@ -1325,20 +1342,45 @@ fn data_section(app: &mut WeaveApp, ui: &mut Ui) {
     {
         let end = resp.interact_pointer_pos().map_or(start, |p| p.x);
         if (end - start).abs() < bar * 0.5 {
-            Some(start)
+            Some(bin_at(start))
         } else {
             pick = Some((s.data_range[0], s.data_range[1]));
             None
         }
     } else if resp.clicked() {
-        resp.interact_pointer_pos().map(|p| p.x)
+        // a click from assistive technology has no pointer: it picks the keyboard's bar
+        Some(resp.interact_pointer_pos().map_or(cursor, |p| bin_at(p.x)))
+    } else if resp.has_focus() {
+        // keys: Left and Right (Home, End) move along the bars, Space or Enter picks one; Tab
+        // still moves on
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
+        let (left, right, home, end, go) = ui.input(|i| {
+            (
+                i.num_presses(egui::Key::ArrowLeft),
+                i.num_presses(egui::Key::ArrowRight),
+                i.key_pressed(egui::Key::Home),
+                i.key_pressed(egui::Key::End),
+                i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter),
+            )
+        });
+        let mut k = if home {
+            0
+        } else if end {
+            n - 1
+        } else {
+            cursor
+        };
+        k = k.saturating_sub(left).saturating_add(right).min(n - 1);
+        s.data_bin = k;
+        go.then_some(k)
     } else {
         None
     };
-    if let Some(x) = clicked_at {
+    if let Some(k) = clicked_at {
+        s.data_bin = k;
         // widened a hair so values the histogram counted on a bar's edge are picked with it
         let eps = (hist.max - hist.min).abs() * 1.0e-5 + f32::EPSILON;
-        let (a, b) = bin_at(x);
+        let (a, b) = hist.range(k);
         let (a, b) = (a - eps, b + eps);
         s.data_range = [a, b];
         pick = Some((a, b));
