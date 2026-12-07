@@ -328,10 +328,8 @@ fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_see
     let app =
         WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("synth".into()), play: true, panel: Some(Pane::Monitor), ..Cli::default() });
     // a playing app repaints every frame, so this test steps frames instead of waiting to settle
-    let mut h = crate::framework::kittest()
-        .with_size(vec2(1600.0, 1000.0))
-        .with_accessibility_check(true)
-        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.run_steps(4);
     assert!(!h.state().ui.debug.flow);
     h.key_press_modifiers(egui::Modifiers::SHIFT, Key::W);
