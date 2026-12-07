@@ -285,6 +285,8 @@ mod tests {
 
     #[test]
     fn a_shader_makes_its_picture_on_the_gpu() {
+        // one device at a time in this test binary (see `crate::tests::turn`)
+        let _turn = crate::tests::turn();
         let code = "fn shade(uv: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(uv.x, u.p.y, sample_a(uv).r, 1.0);\n}\n";
         let input = vec![[0.25, 0.0, 0.0, 1.0]; 4];
         let frame =
