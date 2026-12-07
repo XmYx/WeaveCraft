@@ -201,17 +201,21 @@ pub(crate) fn tone(x: f32, p: &[f32; 8]) -> f32 {
     let f = fin(t * 4.0).clamp(0.0, 4.0);
     let i = (f.floor() as usize).min(3);
     let u = f - i as f32;
-    // past the ends the levels carry on in a straight line, so evenly spaced levels give a
-    // straight curve
-    let y = |k: isize| match k {
-        k if k < 0 => 2.0 * ys[0] - ys[1],
-        k if k > 4 => 2.0 * ys[4] - ys[3],
-        k => ys[k as usize],
+    // a monotone cubic through the five levels (harmonic-mean tangents): it never overshoots or
+    // turns back between two levels, and evenly spaced levels give a straight line
+    let slope = |k: usize| (ys[k + 1] - ys[k]) * 4.0;
+    let tangent = |k: usize| match k {
+        0 => slope(0),
+        4 => slope(3),
+        k => {
+            let (a, b) = (slope(k - 1), slope(k));
+            if a * b <= 0.0 { 0.0 } else { 2.0 / (1.0 / a + 1.0 / b) }
+        }
     };
-    let (p0, p1, p2, p3) = (y(i as isize - 1), y(i as isize), y(i as isize + 1), y(i as isize + 2));
-    // Catmull-Rom through the five levels, kept between its two neighbours so it never overshoots
-    let c = 0.5 * ((2.0 * p1) + (-p0 + p2) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u * u * u);
-    fin(c.clamp(p1.min(p2), p1.max(p2)))
+    let (u2, u3) = (u * u, u * u * u);
+    let (h00, h10, h01, h11) = (2.0 * u3 - 3.0 * u2 + 1.0, u3 - 2.0 * u2 + u, -2.0 * u3 + 3.0 * u2, u3 - u2);
+    let c = h00 * ys[i] + h10 * 0.25 * tangent(i) + h01 * ys[i + 1] + h11 * 0.25 * tangent(i + 1);
+    fin(c.clamp(ys[i].min(ys[i + 1]), ys[i].max(ys[i + 1])))
 }
 
 impl Processor for Curves {
