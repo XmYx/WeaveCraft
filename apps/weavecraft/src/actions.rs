@@ -81,6 +81,7 @@ pub enum Action {
     ToggleMinimap,
     ToggleBackdrop,
     ToggleSnap,
+    ToggleViewers,
     ToggleLight,
     ResetPanels,
     NextPanel,
@@ -218,6 +219,7 @@ impl Action {
         Action::ToggleMinimap,
         Action::ToggleBackdrop,
         Action::ToggleSnap,
+        Action::ToggleViewers,
         Action::ToggleLight,
         Action::ResetPanels,
         Action::NextPanel,
@@ -314,6 +316,7 @@ impl Action {
             Action::ToggleMinimap => "Show Minimap",
             Action::ToggleBackdrop => "Output Backdrop",
             Action::ToggleSnap => "Snap to Grid",
+            Action::ToggleViewers => "Node Viewers",
             Action::ToggleLight => "Light Mode",
             Action::ResetPanels => "Reset Panels",
             Action::NextPanel => "Keys to Next Panel",
@@ -385,6 +388,7 @@ impl Action {
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
             Action::ToggleSnap => "A moved node lands on the grid",
+            Action::ToggleViewers => "Every node shows its first output live under it",
             Action::ResetPanels => "This workspace's panels back in their first places",
             Action::NextPanel | Action::PrevPanel => "Moves the panel shortcuts to another panel of this workspace",
             Action::OutputWindow => "The live output in a window of its own, for a second display",
@@ -450,6 +454,7 @@ impl Action {
             Action::ToggleMinimap => "navigation",
             Action::ToggleBackdrop => "image",
             Action::ToggleSnap => "snap",
+            Action::ToggleViewers => "eye",
             Action::ToggleLight if app.light => "moon",
             Action::ToggleLight => "sun",
             Action::ResetPanels => "panels_top_left",
@@ -498,7 +503,8 @@ impl Action {
             | Action::CycleWires
             | Action::ToggleMinimap
             | Action::ToggleBackdrop
-            | Action::ToggleSnap => Scope::Graph,
+            | Action::ToggleSnap
+            | Action::ToggleViewers => Scope::Graph,
             Action::SpectralPlayRecording
             | Action::SpectralPlaySelection
             | Action::SpectralSimilar
@@ -580,6 +586,7 @@ impl Action {
             Action::ToggleMinimap => (none, Key::M),
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
+            Action::ToggleViewers => (none, Key::V),
             Action::ToggleLight => (cmd | shift, Key::L),
             Action::ResetPanels => (cmd | shift, Key::Num0),
             Action::NextPanel => (none, Key::F6),
@@ -689,6 +696,7 @@ impl Action {
         match self {
             Action::ToggleBackdrop => Some(app.graph.backdrop),
             Action::ToggleSnap => Some(app.graph.snap),
+            Action::ToggleViewers => Some(app.graph.viewers),
             Action::ToggleLight => Some(app.light),
             Action::ToggleAppMode => Some(app.session.document().extras.app_mode),
             Action::OutputWindow => Some(app.ui.output_window.open),
@@ -917,6 +925,7 @@ impl WeaveApp {
             Action::ToggleMinimap => self.graph.minimap = !self.graph.minimap,
             Action::ToggleBackdrop => self.graph.backdrop = !self.graph.backdrop,
             Action::ToggleSnap => self.graph.snap = !self.graph.snap,
+            Action::ToggleViewers => self.graph.viewers = !self.graph.viewers,
             Action::ToggleLight => self.set_light(ctx, !self.light),
             Action::ResetPanels => {
                 self.docks.reset(self.workspace);
