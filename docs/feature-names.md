@@ -153,6 +153,9 @@ suite and are checked there.
 | Point edits, Keep traced shapes | Moved roto shape points | Generic words |
 | Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
 | Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
+| Footage: 360° (equirectangular) | Camera Solve on 360° footage | Generic words; equirectangular is the projection's name |
+| Second camera: Witness camera, Fixed to the main camera, Stereo pair (measured baseline) | A second camera solved with the main one | Generic words |
+| Articulated Solve, Articulated Chain, Add Joint, Tie Track | Jointed objects fitted to tracks, and their chain editor | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |

@@ -1156,6 +1156,40 @@ camera, the solve finds the object's motion against it: **object_x/y/z** and **o
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
 
+**360° footage.** Set the Camera Solve's **Footage** to **360° (equirectangular)** and track the
+equirectangular frames as they are. The solve sees each frame as the six faces of a cube (90°
+cameras sharing one centre, held together by their known turns), so tracks on every side of the
+camera count; it plays back one camera per frame (the cube's front face, looking at the middle
+of the picture) and draws the solved points on the equirectangular frame. Dense depth, the lens
+choice and the object solve work on flat footage only; the node says when it left them out.
+
+**A second camera.** Track a second camera's footage with its own tracker and wire the tracks
+into the Camera Solve's `witness` input and its picture into `witness_in`; frame *n* of it must be
+the same instant as frame *n* of the main shot. **Second camera** says what it is: a **Witness
+camera** filming the same moments from elsewhere (its own lens, solved with the main camera
+through the points both see), a camera **Fixed to the main camera** (bolted on: one offset,
+found by the solve and held for every frame, so frames it sees too little of still get a pose),
+or the other eye of a **Stereo pair (measured baseline)** (fixed side by side **Stereo baseline
+(units)** apart, which also puts the solve in those units). The two trackers number their tracks
+on their own; the solve matches a few frames of both cameras by their features and joins the
+tracks on matched points, and says so when none matched. Feed it the two halves of a stereo
+frame through **Stereo Split**.
+
+**Articulated objects.** An **Articulated Solve** node fits a chain of jointed parts (an arm, a
+door on its hinges, a crane) to tracks on the parts, every frame, in the solved camera: wire the
+tracks into `tracks`, the footage into `in`, and the Camera Solve's **x, y, z, pan, tilt, roll**
+and **fov** into the same inputs (without them the camera stands at the origin). Build the chain
+in the Tracks panel's **Articulated Chain** section: give a joint a **Name**, a **Parent** (or
+the root, which moves freely), its **Place in the parent** and how it **Turns** (**Fixed**,
+**Ball**, or **Hinge** about an **Axis** **From (°)** **To (°)**), and press **Add Joint**; then
+pick a track in the footage, choose the joint it sits **On joint** and its place on that part,
+and press **Tie Track**. Each change is one undo step, and the chain is fitted again on the next
+frame: the bones and the marker misses are drawn over the footage, and the panel shows the fit's
+error and the joint angles as you edit. The node gives out the root's position, the first six
+joint angles in degrees and the whole posture as data. The chain is its **Chain** text, one line
+each (`joint <name> parent <name or -> at <x> <y> <z> fixed|ball|hinge <ax> <ay> <az> <from>
+<to>` and `marker <track> on <joint> at <x> <y> <z>`).
+
 ### Export Shot
 
 **Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
