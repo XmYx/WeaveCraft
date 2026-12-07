@@ -27,6 +27,7 @@ licence. Gated models (an account is required) are not offered. In the app every
 | `image-cats` | AI Image (cats) | `image.generate` | DDPM, LSUN cat 256 × 256 (unconditional) | Apache-2.0 | 455 MB | Burn | [ddpm-cat-256 @ 82ca0d5](https://huggingface.co/google/ddpm-cat-256/tree/82ca0d5db4a5ec6ff0e9be8d86852490bc18a3d9) | `0806be43de621861d03d96670492ea2e65943c96155b5d1c81bcc813668946a9` |
 | `sep-song4` | AI Stem Separation | `audio.separate` | Hybrid Transformer source separation, four sources (vocals, drums, bass, other) | LicenseRef-Unclear-Weights (**research only**: the code is MIT, but the weights' licence is unclear because their training data included research-only sets; [licence note](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#license)) | 85 MB | Burn | [HTDemucs @ cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003) | `d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd` |
 | `hands` | AI Hand Tracking | `video.hands` | MediaPipe Hand Landmarker, full (palm detector 192 × 192 and hand landmark network 224 × 224, 21 points per hand, 16-bit float weights) | Apache-2.0 | 8 MB | Burn, from the publisher's TFLite bundle | [MediaPipe-HandLandmarker-Full @ 74806d5](https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/tree/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b) | `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
+| `motion-flow` | AI Motion | `video.flow` | NeuFlow v2 (optical flow between two frames: CNN backbone, global matching at 1/16, refinement at 1/8, learned 8× upsampling); seeds Auto Track when its AI motion switch is on | Apache-2.0 | 37 MB | Burn | [neuflow-v2 @ 79ae2f4](https://huggingface.co/Study-is-happy/neuflow-v2/tree/79ae2f4589456d4d369aaef4955c7db5918c3436) | `db63964dc403b3ddac1ed3283ab001e36232ac0c8b73b450be722bb398347e4c` |
 
 Not in the catalogue yet: Depth Anything V2 base and large (CC-BY-NC-4.0) and the Stable
 Diffusion family (OpenRAIL licences) can now be listed as restricted models, once their
@@ -45,6 +46,12 @@ which this engine does not read.
 - `image-cats`: J. Ho, A. Jain and P. Abbeel, *Denoising Diffusion Probabilistic Models*, NeurIPS
   2020; sampled with DDIM (J. Song, C. Meng and S. Ermon, ICLR 2021); repainting a picture is
   SDEdit (C. Meng et al., ICLR 2022).
+
+- `motion-flow`: Z. Zhang, A. Gupta, H. Jiang and H. Singh, *NeuFlow v2: High-Efficiency Optical
+  Flow Estimation on Edge Devices*, 2024 (arXiv:2408.10161). The architecture is written in Burn
+  from the paper, with the Apache-2.0 reference code read for its details. The publisher's weights
+  expect BGR frames in 0..1, sides a multiple of 16; the engine works at most 768 pixels on the
+  longer side and returns the motion in the picture's own pixels.
 
 - `hands`: F. Zhang et al., *MediaPipe Hands: On-device Real-time Hand Tracking*, CV4ARVR workshop at
   CVPR 2020 (arXiv:2006.10214); V. Bazarevsky et al., *BlazeFace: Sub-millisecond Neural Face Detection

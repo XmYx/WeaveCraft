@@ -22,6 +22,9 @@ pub fn needs(doc: &Document, rt: &Runtime) -> Vec<Need> {
     doc.graph
         .nodes()
         .filter_map(|n| {
+            if !card::model_wanted(&n.kind, &n.params) {
+                return None;
+            }
             let card = card::for_node_choice(&n.kind, n.params.get("model").copied())?;
             Some(Need { node: n.id, card, status: rt.status(card) })
         })
