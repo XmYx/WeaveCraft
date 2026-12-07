@@ -248,7 +248,10 @@ The undo history is not saved with the document.
 | Ctrl+Enter, or Space with nothing focused | Play or stop |
 | Ctrl+Shift+Enter | Rewind |
 | Ctrl+K | Command Search |
-| Ctrl+D | Duplicate the selected node |
+| Ctrl+D | Duplicate the selected nodes |
+| Ctrl+A, Escape | Select all nodes, select none (in the Graph) |
+| Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy and paste nodes (in the Graph) |
+| Ctrl+G, Ctrl+Shift+G | Group the selected nodes, ungroup the selected group |
 | F1 | The shortcut overlay: the keys of where you are |
 | Q (hold or tap), middle click | The radial menu |
 | F6, Shift+F6 | Give the panel keys to the next or previous panel |
@@ -298,7 +301,11 @@ carries a mark named with its problem. Automated UI tests press keys and run wit
 accessibility check on; that is not the same as a test with every screen reader, so please report
 what does not work for you.
 
-Limits: there is no keyboard path to move a node, to remove one wire (a new wire into an input
+Each resize handle on a node or a group is a splitter named for its edge ("Resize Oscillator:
+right edge"), and each group title is a button ("Group 1 group").
+
+Limits: there is no keyboard path to move a node (the align tools and Alt+Shift+arrows resize and
+line nodes up by keys), to remove one wire (a new wire into an input
 replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
 draw a spectrogram selection or to box-select splats. There is no
 shortcut editor (the keys are fixed), and the interface is in English only.
@@ -341,16 +348,28 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **Watch an output**: right-click an output. Its value is drawn beside the port and listed in the
   Console. There is a limit on how many outputs can be watched at once; the status bar says when
   it is reached.
-- **Move**: drag a node (one undo step when you drop it); with **Snap to Grid** on (G) it lands on
-  the grid. **Delete** removes the selected node and Ctrl+D duplicates it (its parameters and
-  texts, not its wires).
+- **Select**: click a node to select it; Shift+click adds a node to the selection and Ctrl+click
+  takes it out or puts it in. Drag on the background to draw a selection box: it selects every
+  node it touches (Shift adds them, Ctrl toggles them). **Select All Nodes** is Ctrl+A and
+  **Select None** is Escape. The Inspector shows the node picked last.
+- **Move**: drag a node; every selected node moves with it, as one undo step when you drop them.
+  With **Snap to Grid** on (G) the dragged node lands on the grid and the others keep their places
+  around it. **Delete** removes the selected nodes and their wires, and Ctrl+D duplicates them
+  (their parameters, texts, sizes and the wires between them), each as one undo step.
+- **Cut, copy and paste**: Ctrl+X, Ctrl+C and Ctrl+V (**Cut Nodes**, **Copy Nodes**, **Paste
+  Nodes**) take the selected nodes with the wires between them; a paste lands where the pointer
+  is and selects the copies. Nodes copied in one WeaveCraft window paste into another.
+- **Resize**: drag a node's edge or corner. The size is saved with the document and is one undo
+  step; a node never gets smaller than its ports need. Alt+Shift+arrow keys make the selected nodes
+  wider, narrower, taller or shorter by one grid step (**Make Wider** and friends).
 - **Context menus**: right-click a node, or press the Menu key or Shift+F10 while it has the
-  focus, for **Duplicate Node**, **Delete Node**, **Disconnect All Wires**, **Frame Selected** and
-  **Watch Outputs**. The background's menu has **Add Node…**, the view commands, the wires
-  choice, the switches below and **Add Bookmark Here**.
-- **View**: drag the background, or middle-drag anywhere, to pan; scroll to zoom; **F** or **Fit
-  View** fits the whole graph, Shift+F or **Frame Selected** centres the selected node, **+** and
-  **−** zoom and **0** is actual size. The selected node's wires are drawn heavier.
+  focus, for **Cut Nodes**, **Copy Nodes**, **Duplicate Node**, **Delete Node**, **Disconnect All
+  Wires**, **Arrange**, **Group Selection**, **Frame Selected** and **Watch Outputs**. The
+  background's menu has **Add Node…**, **Paste Nodes**, **Select All Nodes**, the view commands,
+  the wires choice, the switches below and **Add Bookmark Here**.
+- **View**: Alt-drag the background, or middle-drag anywhere, to pan; scroll to zoom; **F** or
+  **Fit View** fits the whole graph, Shift+F or **Frame Selected** centres the selection, **+** and
+  **−** zoom and **0** is actual size. The selected nodes' wires are drawn heavier.
 - **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
   zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
   (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
@@ -361,6 +380,35 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
   hover it to read what is wrong. The Inspector shows the same text.
 
 An empty graph says so and points to the node search, the Browser and the templates.
+
+#### Arranging and grouping
+
+**Edit ▸ Arrange** and a node's **Arrange** menu line the selected nodes up and size them, each as
+one undo step:
+
+| Command | Keys | Does |
+|---|---|---|
+| Align Left Edges, Align Right Edges | Alt+←, Alt+→ | Every selected node's edge on the outermost one's |
+| Align Top Edges, Align Bottom Edges | Alt+↑, Alt+↓ | The same, up and down |
+| Align Horizontal Centres | Alt+H | The centres on one vertical line |
+| Align Vertical Centres | Alt+V | The centres on one horizontal line |
+| Distribute Horizontally, Distribute Vertically | Alt+Shift+H, Alt+Shift+V | The outermost two stay; the gaps between the others become equal (three or more nodes) |
+| Match Largest Width, Match Smallest Width | Alt+W, Alt+Shift+W | Every selected node as wide as the widest, or the narrowest |
+| Match Largest Height, Match Smallest Height | Alt+E, Alt+Shift+E | The same for height |
+| Fit to Content | Alt+C | Each node sized to its name and its ports' names |
+
+The size tools never make a node smaller than its ports need. The align tools need two selected
+nodes.
+
+A **group** is a titled, coloured frame around nodes. **Group Selection** (Ctrl+G) puts one around
+the selected nodes and selects it. Drag its title to move it with every node inside it (one undo
+step); click the title to select it, then drag its edges or corners to resize it. Right-click the
+title (or press the Menu key while it has the focus) to rename it, pick one of eight colours,
+select the nodes inside it or **Ungroup** it (Ctrl+Shift+G with the group selected): the frame
+goes and the nodes stay. A node belongs to a group while its middle is inside the frame. Groups,
+like node sizes, are saved with the document, and agents and command files reach them through
+the `add_group`, `set_group`, `move_group` and `remove_group` commands (`move_nodes`,
+`resize_node`, `arrange_nodes`, `remove_nodes` and `paste_nodes` do the same for nodes).
 
 ### Browser
 

@@ -14,12 +14,14 @@ use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits
 
 pub mod extras;
 pub mod footage;
+pub mod layout;
 pub mod subgraph;
 pub use extras::{
     Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, HandsProfile, HandsSetting, Link, LinkSource, Macro, MacroTarget,
     MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
+pub use layout::{Group, GroupId, NodeFrame, NodeMove};
 pub use subgraph::{Flat, INPUTS, OUTPUTS, SUBGRAPH, Subgraph};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
@@ -68,6 +70,9 @@ pub struct Node {
     /// Where the node sits in the node editor, in editor units.
     #[serde(default)]
     pub pos: [f32; 2],
+    /// The size the user gave the node in the editor, in editor units; `None` fits its content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[f32; 2]>,
     /// The graph inside a subgraph node ([`SUBGRAPH`]); `None` for every other node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subgraph: Option<Box<Subgraph>>,
@@ -374,6 +379,7 @@ fn checked(mut node: Node) -> Result<Node, GraphError> {
         p.name = clean_name(&p.name);
     }
     node.pos = finite_pos(node.pos);
+    node.size = node.size.map(layout::clean_size);
     if let Some(sub) = node.subgraph.take() {
         node.subgraph = Some(Box::new((*sub).checked(&mut node)?));
     }
