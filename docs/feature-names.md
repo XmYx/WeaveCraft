@@ -106,6 +106,14 @@ suite and are checked there.
 | Inputs, Outputs (subgraph ports) | The nodes inside a subgraph that stand for its exposed ports | Generic |
 | Open Subgraph, Leave Subgraph | Show a subgraph's inside in the node editor, and go back out | Generic words |
 | Favourites | Starred node types | Generic |
+| Hands | The mode that reads hand gestures from a camera | Generic word |
+| Show Lock, Lock | Hands mode's performance lock: edits need the clutch | Generic words |
+| Clutch | What is held to allow an edit in Show lock (a palm, Space, a pedal) | Generic (mechanical term) |
+| Work box | The part of the camera picture where hands count | Generic words |
+| Hand Zone | A region or string in the camera picture that fires when a hand enters or crosses it (node) | Generic words |
+| AI Hands | The tracked hands as a signal (node) | "AI …" label; generic word |
+| AI Hand Tracking | The local model that finds hands and their 21 points in the camera picture | "AI …" label; generic words |
+| Wake, Sleep, Aim, Pinch tap, Grab and move, Wire, Snip, Pull apart, Push together, Copy off, Throw away, Grab and turn, Fader, Steer the pad, Pen, Stretch a string, Grip the world, Part the curtain, Swipe, Wipe, Push and pull, Rewind circle | Hand gesture names | Plain descriptions of the motion; reviewed 2026-12-07 |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
 | Loudness Normalise | Module: set a selection's integrated loudness | Generic technical words |

@@ -39,6 +39,8 @@ const BY_KIND: &[(&str, &str)] = &[
     ("control.curve", "spline"),
     ("control.expr", "fx"),
     ("control.function", "fx"),
+    ("control.hand_zone", "target"),
+    ("control.hands_in", "hand"),
     ("control.hold", "pin"),
     ("control.lag", "route_curved"),
     ("control.lfo", "chart_line"),

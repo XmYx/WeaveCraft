@@ -99,6 +99,8 @@ pub enum Action {
     OutputWindow,
     OutputFullscreen,
     Outputs,
+    ToggleHands,
+    ShowLock,
     WorkspaceLive,
     WorkspaceSpectral,
     WorkspaceTrack,
@@ -187,6 +189,9 @@ impl Action {
         Action::Undo,
         Action::Rewind,
         Action::PlayStop,
+        // before Command Search: its keys add Shift to that one's
+        Action::ShowLock,
+        Action::ToggleHands,
         Action::Palette,
         Action::AddNode,
         Action::NodeSearch,
@@ -352,6 +357,8 @@ impl Action {
             Action::OutputWindow => "Show Output Window",
             Action::OutputFullscreen => "Full Screen Output",
             Action::Outputs => "Outputs and Mapping",
+            Action::ToggleHands => "Hands",
+            Action::ShowLock => "Show Lock",
             Action::WorkspaceLive => "Live Workspace",
             Action::WorkspaceSpectral => "Spectral Workspace",
             Action::WorkspaceTrack => "Track Workspace",
@@ -431,6 +438,8 @@ impl Action {
             Action::CueGo => "Recalls the next cue in the list over its fade time",
             Action::CueBack => "Recalls the cue before the current one",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
+            Action::ToggleHands => "Play and edit with bare hands in front of the camera picked in the Devices pane; the keyboard and the mouse keep working",
+            Action::ShowLock => "While Hands is on: only gestures that play the patch are live, and editing by hand needs the clutch",
             Action::SpectralSimilar => "Find the events that look like this one",
             Action::SpectralApply => "Replace the selection with the result",
             Action::TrackSolveNode => "Selects the node, so the inspector shows its parameters",
@@ -509,6 +518,9 @@ impl Action {
             Action::OutputWindow => "monitor",
             Action::OutputFullscreen => "maximize_2",
             Action::Outputs => "layers",
+            Action::ToggleHands => "hand",
+            Action::ShowLock if app.hands.reader.show_lock => "lock",
+            Action::ShowLock => "lock_open",
             Action::WorkspaceLive => "radio",
             Action::WorkspaceSpectral => "chart_line",
             Action::WorkspaceTrack => "scan",
@@ -648,6 +660,8 @@ impl Action {
             Action::NextPanel => (none, Key::F6),
             Action::PrevPanel => (shift, Key::F6),
             Action::ToggleAppMode => (none, Key::F11),
+            Action::ToggleHands => (cmd | shift, Key::H),
+            Action::ShowLock => (cmd | shift, Key::K),
             Action::StepBlock => (none, Key::F8),
             Action::CueGo => (none, Key::G),
             Action::CueBack => (none, Key::B),
@@ -738,6 +752,7 @@ impl Action {
             Action::StepBlock => !app.playing,
             Action::CueGo => crate::cue_list::next(app).is_some(),
             Action::CueBack => crate::cue_list::previous(app).is_some(),
+            Action::ShowLock => app.hands.on,
             a if a.edits_selection() => crate::graph_edit::enabled(app, a),
             Action::DisconnectNode => app.selected.is_some_and(|s| app.shown_graph().edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             Action::SpectralPlayRecording => !spectral.clip().is_empty(),
@@ -767,6 +782,8 @@ impl Action {
             Action::OutputWindow => Some(crate::output_window::first_open(app)),
             Action::OutputFullscreen => Some(crate::output_window::first_fullscreen(app)),
             Action::Outputs => Some(app.ui.output_window.panel),
+            Action::ToggleHands => Some(app.hands.on),
+            Action::ShowLock => Some(app.hands.reader.show_lock),
             Action::TrackOverlay => Some(app.footage_overlay),
             Action::TrackNumbers => Some(app.ui.track.ids),
             Action::TrackTrails => Some(app.ui.track.trails),
@@ -811,6 +828,8 @@ pub fn extras() -> Vec<Extra> {
     let shift = Modifiers::SHIFT;
     vec![
         Extra { scope: Scope::Window, name: "Play or stop, with nothing focused", keys: "Space", binds: vec![k(none, Key::Space)] },
+        // the same key, held, while Hands is awake in Show lock: no binding of its own
+        Extra { scope: Scope::Window, name: "The clutch, while Hands is awake in Show lock", keys: "Space (held)", binds: Vec::new() },
         Extra { scope: Scope::Window, name: "Context menu of the focused item", keys: "Menu, Shift+F10", binds: vec![k(none, Key::Menu), k(shift, Key::F10)] },
         // Escape is read by whatever is open (a search, a menu, this list, the radial menu), so it
         // takes no binding here; the editor binds it itself.
@@ -1017,6 +1036,8 @@ impl WeaveApp {
                 let on = !self.session.document().extras.app_mode;
                 self.apply(Command::SetAppMode { on });
             }
+            Action::ToggleHands => self.set_hands(!self.hands.on),
+            Action::ShowLock => self.set_show_lock(!self.hands.reader.show_lock),
             Action::WorkspaceLive => self.switch_workspace(Workspace::Live),
             Action::WorkspaceSpectral => self.switch_workspace(Workspace::Spectral),
             Action::WorkspaceTrack => self.switch_workspace(Workspace::Track),

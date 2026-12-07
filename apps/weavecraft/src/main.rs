@@ -35,10 +35,16 @@ mod framework;
 mod gaps_tests;
 #[cfg(test)]
 mod generator_ui_tests;
+mod gestures;
 mod graph_edit;
 #[cfg(test)]
 mod graph_edit_tests;
 mod graph_view;
+mod hands;
+mod hands_overlay;
+mod hands_reader;
+#[cfg(test)]
+mod hands_tests;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;

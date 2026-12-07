@@ -58,6 +58,8 @@ enum Msg {
     MidiIn(Option<MidiRx>),
     /// The MIDI output port's queue, or none (MIDI Out nodes send nothing).
     MidiOut(Option<MidiTx>),
+    /// The tracked hands, for the AI Hands and Hand Zone nodes.
+    Hands(Vec<weavecraft_nodes::Value>),
 }
 
 /// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
@@ -154,6 +156,13 @@ impl AudioClock {
     /// nothing). After each block what the MIDI Out nodes made is queued there.
     pub fn set_midi_output(&self, queue: Option<MidiTx>) -> bool {
         self.send(Msg::MidiOut(queue))
+    }
+
+    /// Hands the clock the tracked hands (the left, then the right, packed by
+    /// `weavecraft_nodes::hands::live_value`), so hand nodes that drive sound follow the hands
+    /// without the window. Applied between two blocks.
+    pub fn set_hands(&self, hands: &[weavecraft_nodes::Value]) -> bool {
+        self.send(Msg::Hands(hands.to_vec()))
     }
 
     fn send(&self, msg: Msg) -> bool {
@@ -275,6 +284,7 @@ impl Worker {
                 self.midi_out = q;
                 self.runner.set_midi_ports(self.midi_in.is_some(), self.midi_out.is_some());
             }
+            Msg::Hands(hands) => self.runner.set_live_hands(&hands),
         }
     }
 

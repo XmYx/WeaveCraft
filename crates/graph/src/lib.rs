@@ -22,8 +22,8 @@ pub mod subgraph;
 pub use component::{Component, ModulePanel, PanelParam};
 pub use cues::{AppOutput, Cue, Fade, Watchpoint};
 pub use extras::{
-    BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,
-    MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
+    BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, HandsProfile, HandsSetting, Link, LinkSource,
+    Macro, MacroTarget, MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
 pub use layout::{Group, GroupId, NodeFrame, NodeMove};

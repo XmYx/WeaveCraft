@@ -35,6 +35,7 @@ pub mod footage;
 mod fx;
 mod gensound;
 mod geometry;
+pub mod hands;
 pub mod icons;
 pub mod lens;
 mod lens_map;
@@ -468,6 +469,7 @@ pub fn registry() -> &'static [NodeDef] {
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
+        hands::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
         stream_out::defs(&mut v);

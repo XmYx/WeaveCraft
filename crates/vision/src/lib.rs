@@ -18,6 +18,7 @@
 //! - [`colmap`]: the documented COLMAP text format, for training splats from a solve.
 //! - [`depth`], [`stabilise`], [`roto`], [`face`] and [`kinematic`]: dense depth, stabilising and
 //!   clean plates, prompted segmentation into roto shapes, head tracking and articulated solves.
+//! - [`hands`]: hands followed over frames, steadied, with the measures a gesture reader needs.
 //!
 //! Algorithms come from the published literature (Lucas–Kanade 1981, Bouguet's pyramidal
 //! implementation notes, Baker–Matthews 2004, Hartley–Zisserman, Triggs et al. 2000, Umeyama
@@ -32,6 +33,7 @@ pub mod depth;
 pub mod export;
 pub mod face;
 pub mod geom;
+pub mod hands;
 pub mod image;
 pub mod kinematic;
 pub mod klt;

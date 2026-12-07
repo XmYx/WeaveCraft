@@ -72,6 +72,8 @@ struct Open {
     pointed: bool,
     /// Move the keyboard focus to `hot` on the next pass.
     focus: bool,
+    /// The editor point a node type picked from this ring lands on, when the opener named one.
+    place: Option<[f32; 2]>,
 }
 
 /// The radial menu's state.
@@ -175,6 +177,17 @@ pub fn open_at_pointer(app: &mut WeaveApp, ctx: &Context) {
     open_ring(app, ctx, at, held);
 }
 
+/// Opens `ring` at `at`, without the Q key: it stays up until a pick, Escape or a press outside
+/// (Hands mode's pull apart). A node type picked through it lands on the editor point `place`.
+pub fn open_at(app: &mut WeaveApp, ctx: &Context, at: Pos2, ring: Ring, place: Option<[f32; 2]>) {
+    open_ring(app, ctx, at, Held::No);
+    if let Some(o) = app.ui.radial.open.as_mut() {
+        o.ring = ring;
+        o.place = place;
+    }
+    app.status = tlf!("{menu}: arrows or a number to pick, Escape to close", menu = title(app, ring));
+}
+
 fn open_ring(app: &mut WeaveApp, ctx: &Context, at: Pos2, held: Held) {
     let screen = ctx.content_rect();
     let margin = vec2(RADIUS + SLICE.x * 0.5 + 8.0, RADIUS + SLICE.y * 0.5 + 8.0);
@@ -183,7 +196,7 @@ fn open_ring(app: &mut WeaveApp, ctx: &Context, at: Pos2, held: Held) {
     app.ui.palette.close();
     let since = ctx.input(|i| i.time);
     // like any menu, it opens with the focus on its first entry
-    app.ui.radial.open = Some(Open { centre, ring: Ring::Main, hot: Some(0), held, since, pointed: false, focus: true });
+    app.ui.radial.open = Some(Open { centre, ring: Ring::Main, hot: Some(0), held, since, pointed: false, focus: true, place: None });
     app.status = tlf!("{menu}: arrows or a number to pick, Escape to close", menu = title(app, Ring::Main));
 }
 
@@ -221,8 +234,9 @@ fn pick(app: &mut WeaveApp, ctx: &Context, s: Slice) {
             app.act(ctx, a);
         }
         Pick::Family(label) => {
+            let place = app.ui.radial.open.as_ref().and_then(|o| o.place);
             app.ui.radial.close();
-            app.ui.palette.open(crate::palette::Mode::Nodes, None);
+            app.ui.palette.open(crate::palette::Mode::Nodes, place);
             app.ui.palette.query = tl!(label).to_string();
         }
     }

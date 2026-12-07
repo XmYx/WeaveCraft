@@ -36,6 +36,13 @@ pub fn missing(doc: &Document, rt: &Runtime) -> Vec<(&'static ModelCard, ModelSt
             out.push((n.card, n.status));
         }
     }
+    // Hands mode reads hands from a camera source with no node of its own
+    if doc.extras.devices.hands.source != 0 && !out.iter().any(|(c, _)| c.id == card::HAND_TRACKING.id) {
+        let status = rt.status(&card::HAND_TRACKING);
+        if status != ModelStatus::Ready {
+            out.push((&card::HAND_TRACKING, status));
+        }
+    }
     out
 }
 
