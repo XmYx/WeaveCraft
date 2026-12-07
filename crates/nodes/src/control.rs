@@ -57,7 +57,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("a", K::Control)
             .i("b", K::Control)
             .o("out", K::Control)
-            .c("op", "Operation", 0, &["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power"])
+            .c("op", "Operation", 0, &["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power", "Modulo", "Average", "Distance", "Angle (turns)"])
             .p("a", "A", 0.0, -1.0e6, 1.0e6)
             .p("b", "B", 1.0, -1.0e6, 1.0e6),
     );
@@ -84,7 +84,8 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("trigger", K::Events)
             .i("reset", K::Events)
             .o("count", K::Control)
-            .p("length", "Length", 8.0, 1.0, 1.0e6),
+            .p("length", "Length", 8.0, 1.0, 1.0e6)
+            .c("direction", "Direction", 0, &["Up", "Down"]),
     );
     v.push(
         NodeDef::new("events.random", "Random", e(), "A new random value on every trigger.", random)
@@ -301,7 +302,7 @@ impl Processor for Math {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let a = ctl(i, 0, pv(p, 1));
         let b = ctl(i, 1, pv(p, 2));
-        let r = match count(pv(p, 0), 6) {
+        let r = match count(pv(p, 0), 10) {
             0 => a + b,
             1 => a - b,
             2 => a * b,
@@ -314,7 +315,17 @@ impl Processor for Math {
             }
             4 => a.min(b),
             5 => a.max(b),
-            _ => a.abs().powf(b.clamp(-64.0, 64.0)) * a.signum(),
+            6 => a.abs().powf(b.clamp(-64.0, 64.0)) * a.signum(),
+            7 => {
+                if b.abs() > 1e-12 {
+                    a.rem_euclid(b.abs())
+                } else {
+                    0.0
+                }
+            }
+            8 => (a + b) * 0.5,
+            9 => (a - b).abs(),
+            _ => a.atan2(b) / std::f64::consts::TAU,
         };
         set(o, 0, Value::Control(if r.is_finite() { r } else { 0.0 }));
     }
@@ -397,8 +408,8 @@ impl Processor for Counter {
         if triggered(input(i, 1)) {
             self.0 = 0;
         }
-        let n = input(i, 0).events().iter().filter(|e| is_trigger(e)).count() as u64;
-        self.0 = (self.0 + n) % len;
+        let n = input(i, 0).events().iter().filter(|e| is_trigger(e)).count() as u64 % len;
+        self.0 = if pv(p, 1) >= 0.5 { (self.0 % len + len - n) % len } else { (self.0 + n) % len };
         set(o, 0, Value::Control(self.0 as f64));
     }
 }
