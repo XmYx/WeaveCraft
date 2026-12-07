@@ -1180,10 +1180,8 @@ fn object_tools(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Object name")).id;
         ui.add(egui::TextEdit::singleline(&mut app.splat.rename).hint_text(name.clone()).desired_width(140.0)).labelled_by(l);
         let new = app.splat.rename.trim().to_string();
-        if ui.add_enabled(!new.is_empty(), egui::Button::new(tl!("Rename Object"))).clicked() {
-            if run(app, Command::Rename { object: active, name: new }) {
-                app.splat.rename.clear();
-            }
+        if ui.add_enabled(!new.is_empty(), egui::Button::new(tl!("Rename Object"))).clicked() && run(app, Command::Rename { object: active, name: new }) {
+            app.splat.rename.clear();
         }
     });
     if n > 1 {
