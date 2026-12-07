@@ -851,7 +851,7 @@ feeding logic (buffer, loop, position, resampling) and of opening a device, not 
 
 ### Modules
 
-Edit modules for the spectrogram selection, listed in four groups:
+Edit modules for the spectrogram selection, listed in five groups (more than fifty modules):
 
 | Group | Module | Does |
 |---|---|---|
@@ -859,11 +859,25 @@ Edit modules for the spectrogram selection, listed in four groups:
 | Edit | Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
 | Edit | Loudness Optimise | Brings the selection to the Target loudness and limits only the peaks that would pass the True-peak ceiling |
 | Edit | Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Edit | Fade In, Fade Out | Fades the selection up from or down to silence (Linear, Equal power or S-curve) |
+| Edit | Peak Normalise | Sets the selection's highest peak to a level |
+| Edit | Reverse | Plays the selection backwards |
+| Edit | Phase Rotate | Turns the phase of every frequency by one angle: a lopsided waveform gets more headroom and sounds the same |
 | Repair | De-clip | Rebuilds the tops of clipped waves from the audio on either side |
-| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Turn down** lowers it by the set amount |
+| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Rebuild (learned)** rebuilds it as Learned Rebuild does, **Turn down** lowers it by the set amount |
+| Repair | Learned Rebuild | Rebuilds a long missing or damaged stretch (up to 8 s) with a model learned from up to 4 s of sound on each side: a dictionary of spectral shapes, each carried across the gap by a prediction learned on either side, with phases found so the edges join. Nothing is downloaded; an installed AI inpainting model takes over when there is one |
+| Repair | DC Offset, De-rumble | Take out an offset and slow drift, or rumble below a frequency, with no phase shift |
+| Repair | De-wind, De-rustle | Turn down low gusts of wind, or short high bursts of clothing rustle, where they rise above the selection's usual level |
+| Repair | De-hiss | Turns down steady hiss above a frequency, measured from the selection's quietest moments |
+| Repair | De-crackle | Finds the many small clicks of crackle and rebuilds the samples under them |
+| Repair | De-tone | Notches steady tones that stand out from the sound around them (whistles, buzz, feedback) |
+| Repair | Room Tone Fill | Replaces the selection with the room's background, learned from the quietest moments within 15 s around it |
+
 | Repair | Dialogue Isolate | Keeps the voice and turns the background down; **Listen to removed** plays the background |
 | Repair | De-click, De-hum, Denoise, Noise Suppression, De-ess, De-reverb | The suite's shared restoration effects, run over the selection |
 | Repair | De-plosive, Mouth De-click, Breath Control, Spectral Gate | The voice and spectral repair nodes, run over the selection |
+| Tone and dynamics | Leveller | Rides the level toward a Target, by at most Most change, at a Speed |
+| Tone and dynamics | Parametric EQ, Three-band EQ, Graphic EQ (10, 20, 30 bands), Notch Filter, Filter, Spectral Filter, Speech Enhance, Vocal Enhancer, Compressor, Expander and Gate, Limiter, Maximiser, Dynamics, Multiband Compressor, Mastering, Dither, Polarity Invert | The suite's shared tone and dynamics effects, run over the selection |
 | Match | EQ Match | Gives the selection the reference's tonal balance (Amount) |
 | Match | Ambience Match | Adds the reference's room tone where the selection's background is quieter |
 | Voice and pitch | Pitch Shift, Voice Pitch, Voice Formant | The shared pitch effects, run over the selection |

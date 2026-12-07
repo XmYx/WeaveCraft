@@ -126,6 +126,11 @@ suite and are checked there.
 | Pitch Shift | Module: the shared pitch shifter | Generic technical term |
 | EQ Match | Module: match a reference's tonal balance | Generic technical term; see the note below |
 | Ambience Match | Module: match a reference's room tone | Generic words |
+| Learned Rebuild, Rebuild (learned) | Module and Spectral Repair mode: rebuild a long gap with a model learned from the clip | Generic words |
+| Fade In, Fade Out, Peak Normalise, Reverse, Phase Rotate, DC Offset | Modules: edits | Generic technical terms |
+| De-rumble, De-wind, De-hiss, De-crackle, De-rustle, De-tone | Modules: restoration | Generic audio-editing terms |
+| Room Tone Fill, Leveller | Modules: fill with room tone, ride the level | Generic words |
+| Three-band EQ, Graphic EQ, Spectral Filter, Maximiser, Polarity Invert | Module names for shared effects | Generic technical terms |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
 | Open File, Channel, Add Marker, Write File | Wide files in the Spectrogram | Generic words |

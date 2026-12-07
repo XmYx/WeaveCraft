@@ -20,6 +20,7 @@ pub mod assist;
 pub mod dialogue;
 pub mod fft;
 pub mod inpaint;
+pub mod learned;
 pub mod live;
 pub mod matching;
 pub mod midi;

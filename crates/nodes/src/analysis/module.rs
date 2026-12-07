@@ -22,6 +22,8 @@ use super::loudness::{Target, gain_to, measure};
 use super::select::{Selection, blend};
 use super::{db, gain};
 
+mod restore;
+
 /// One parameter of a module.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Param {
@@ -48,10 +50,12 @@ pub enum Group {
     Match,
     /// Pitch and voice character.
     Voice,
+    /// Equalisers, filters and dynamics.
+    Tone,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::Edit, Group::Repair, Group::Match, Group::Voice];
+    pub const ALL: [Group; 5] = [Group::Edit, Group::Repair, Group::Tone, Group::Match, Group::Voice];
 
     /// The English name (the app translates it).
     pub fn label(self) -> &'static str {
@@ -60,6 +64,7 @@ impl Group {
             Group::Repair => "Repair",
             Group::Match => "Match",
             Group::Voice => "Voice and pitch",
+            Group::Tone => "Tone and dynamics",
         }
     }
 }
@@ -89,8 +94,8 @@ fn tool(id: &str, label: &str, about: &str, group: Group, params: Vec<Param>) ->
 
 /// The clip tools written here.
 fn tools() -> Vec<ModuleDef> {
-    let mut mode = p("mode", "Repair by", 0.0, 1.0, 0.0, "");
-    mode.choices = vec!["Fill from around", "Turn down"];
+    let mut mode = p("mode", "Repair by", 0.0, 2.0, 0.0, "");
+    mode.choices = vec!["Fill from around", "Turn down", "Rebuild (learned)"];
     vec![
         tool("gain", "Gain", "Turns the selection up or down.", Group::Edit, vec![p("gain", "Gain", -48.0, 48.0, 0.0, "dB")]),
         tool(
@@ -127,7 +132,7 @@ fn tools() -> Vec<ModuleDef> {
             ..tool(
                 "spectral_repair",
                 "Spectral Repair",
-                "Repairs the selected time and frequency box: fills it from the sound around it, or turns it down.",
+                "Repairs the selected time and frequency box: fills it from the sound around it, rebuilds it with a model learned from that sound, or turns it down.",
                 Group::Repair,
                 vec![mode, p("reduction", "Turn down by", 0.0, 80.0, 30.0, "dB")],
             )
@@ -171,13 +176,38 @@ const NODE_TEXT: &[(&str, &str, &str)] = &[
 
 const VOICE: &[&str] = &["fx.pitch_shifter", "fx.voice_pitch", "fx.voice_formant", "voice.creature"];
 
+/// The shared tone and dynamics effects that also work as clip modules, with their names and
+/// lines (they live in the Live node library, so the Spectral filter alone does not find them).
+const TONE: &[(&str, &str, &str)] = &[
+    ("fx.parametric_eq", "Parametric EQ", "Shapes the tone with a few bell and shelf bands."),
+    ("fx.parametric_eq_full", "Parametric EQ (many bands)", "Shapes the tone with many bell, shelf and cut bands."),
+    ("fx.simple_eq", "Three-band EQ", "Turns the lows, mids and highs up or down."),
+    ("fx.graphic_eq_10", "Graphic EQ (10 bands)", "Sets the level of ten octave bands."),
+    ("fx.graphic_eq_20", "Graphic EQ (20 bands)", "Sets the level of twenty half-octave bands."),
+    ("fx.graphic_eq_30", "Graphic EQ (30 bands)", "Sets the level of thirty third-octave bands."),
+    ("fx.notch_filter", "Notch Filter", "Cuts one narrow band, such as a single whine."),
+    ("fx.scientific_filter", "Filter", "A precise low-pass, high-pass, band-pass or band-stop filter."),
+    ("fx.fft_filter", "Spectral Filter", "Draws a gain curve over the spectrum."),
+    ("fx.speech_enhance", "Speech Enhance", "Brings speech forward: clarity and presence."),
+    ("fx.vocal_enhancer", "Vocal Enhancer", "Warms and brightens a voice."),
+    ("fx.compressor", "Compressor", "Evens out the level by turning loud parts down."),
+    ("fx.gate", "Expander and Gate", "Turns quiet parts further down, or shuts them."),
+    ("fx.limiter", "Limiter", "Holds the peaks under a ceiling."),
+    ("fx.maximizer", "Maximiser", "Raises the loudness while holding the peaks."),
+    ("fx.dynamics_rack", "Dynamics", "Gate, compressor and limiter in one."),
+    ("fx.multiband_compressor", "Multiband Compressor", "Compresses lows, mids and highs each on their own."),
+    ("fx.mastering", "Mastering", "Final tone, width and loudness in one pass."),
+    ("fx.dither", "Dither", "Adds shaped dither before a lower bit depth."),
+    ("fx.invert", "Polarity Invert", "Turns the waveform upside down."),
+];
+
 /// The node types that work as modules: one sound in, sound out, on the audio clock, listed in
 /// the Spectral workspace, and not one of the live versions of tools that are modules already.
 fn from_nodes() -> Vec<ModuleDef> {
     crate::registry()
         .iter()
         .filter(|d| {
-            d.workspace == Workspace::Spectral
+            (d.workspace == Workspace::Spectral || TONE.iter().any(|t| t.0 == d.kind))
                 && d.clock == Clock::Audio
                 && d.inputs.len() == 1
                 && d.inputs.first().is_some_and(|i| i.1 == DataKind::Audio)
@@ -186,13 +216,19 @@ fn from_nodes() -> Vec<ModuleDef> {
                 && !d.kind.starts_with("spectral.live_")
         })
         .map(|d| {
-            let (label, about) = NODE_TEXT.iter().find(|t| t.0 == d.kind).map_or((d.label.as_str(), d.about), |t| (t.1, t.2));
+            let (label, about) = NODE_TEXT.iter().chain(TONE).find(|t| t.0 == d.kind).map_or((d.label.as_str(), d.about), |t| (t.1, t.2));
             let params = d
                 .params
                 .iter()
                 .map(|q| Param { key: q.key.clone(), label: q.label.clone(), min: q.min, max: q.max, default: q.default, unit: "", choices: q.choices.clone() })
                 .collect();
-            let group = if VOICE.contains(&d.kind.as_str()) { Group::Voice } else { Group::Repair };
+            let group = if VOICE.contains(&d.kind.as_str()) {
+                Group::Voice
+            } else if TONE.iter().any(|t| t.0 == d.kind) {
+                Group::Tone
+            } else {
+                Group::Repair
+            };
             ModuleDef { id: d.kind.clone(), label: label.into(), about: about.into(), group, params, reference: false, band: false }
         })
         .collect()
@@ -203,6 +239,7 @@ pub fn all() -> &'static [ModuleDef] {
     static ALL: OnceLock<Vec<ModuleDef>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut v = tools();
+        v.extend(restore::defs());
         v.extend(from_nodes());
         v
     })
@@ -294,6 +331,9 @@ pub fn process_in(id: &str, values: &Values, clip: &[f32], range: Range<usize>, 
         Processed { samples, removed, regions: 0, gain_db: 0.0 }
     };
     let reference = || cx.reference.filter(|r| !r.is_empty()).ok_or_else(|| "Choose a reference: a saved selection to match".to_string());
+    if let Some(r) = restore::run(id, &v, clip, start..end, sr) {
+        return r.map(kept);
+    }
     Ok(match id {
         "gain" => by_gain(&clean, val(&v, "gain")),
         "normalise" => {
@@ -343,11 +383,13 @@ pub fn process_in(id: &str, values: &Values, clip: &[f32], range: Range<usize>, 
 const REPAIR_CONTEXT: f64 = 20.0;
 
 /// `clip[range]` repaired inside the band `band` (the whole spectrum when `None`): filled from
-/// the sound around it (inpainting), or turned down by the reduction.
+/// the sound around it (inpainting by example), rebuilt by a learned model, or turned down by
+/// the reduction.
 fn spectral_repair(clip: &[f32], range: Range<usize>, sr: u32, v: &Values, band: Option<(f64, f64)>) -> Result<Vec<f32>, String> {
     let dry: Vec<f32> = clip.get(range.clone()).unwrap_or_default().iter().map(|s| super::clean(*s)).collect();
     let (lo, hi) = band.unwrap_or((0.0, f64::from(sr) / 2.0));
-    if val(v, "mode") >= 0.5 {
+    let mode = val(v, "mode").round() as i64;
+    if mode == 1 {
         let g = gain(-val(v, "reduction"));
         return Ok(band_apply(&dry, sr, lo, hi, |_| g));
     }
@@ -356,7 +398,8 @@ fn spectral_repair(clip: &[f32], range: Range<usize>, sr: u32, v: &Values, band:
     let b = (range.end + ctx).min(clip.len());
     let around = clip.get(a..b).unwrap_or_default();
     let models = crate::spectral_models::Models::installed();
-    let filled = models.inpaint(around, sr, (range.start - a, range.end - a), &|| false)?;
+    let gap = (range.start - a, range.end - a);
+    let filled = if mode == 2 { models.rebuild(around, sr, gap, &|| false)? } else { models.inpaint(around, sr, gap, &|| false)? };
     let wet: Vec<f32> = filled.get(range.start - a..range.end - a).unwrap_or_default().to_vec();
     Ok(in_band(&dry, &wet, sr, lo, hi))
 }
