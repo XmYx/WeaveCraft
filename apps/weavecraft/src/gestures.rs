@@ -443,7 +443,7 @@ mod tests {
             Command::Connect { edge: Edge { from: s, to: s } },
             Command::Disconnect { edge: Edge { from: s, to: s } },
             Command::AddNode { node: spec.clone() },
-            Command::AddWired { node: spec, wire: weavecraft_engine::NewWire::FromOutput { from: s, port: 0 } },
+            Command::AddWired { node: spec, wire: weavecraft_engine::NewWire::FromOutput { from: s, port: 0 }, parent: None },
             Command::SetParam { id: NodeId(1), key: "value".into(), value: Some(0.0) },
             Command::SetMacroValue { name: "m".into(), value: 0.0 },
             Command::SetMorphPoint { x: 0.0, y: 0.0 },
