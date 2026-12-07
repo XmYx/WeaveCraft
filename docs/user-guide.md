@@ -2166,6 +2166,18 @@ runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds"
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
 
+**Host scripts.** The `hosts/` folder of the source has scripts that drive `weavecraft-cli serve`
+from other programs (each folder's header says how to install it). **Blender** (`hosts/blender`,
+an add-on: Sequencer > Add > WeaveCraft Sound, or `blender -b --python` for batch use) renders the
+patch to the scene's length, or one file per stretch between timeline markers, and lays the files
+into the Video Sequencer at their frames. **Godot** (`hosts/godot`, the `WeaveCraftRemote` class)
+renders to a length or to markers and hands back `AudioStreamWAV` streams for an
+`AudioStreamPlayer`, and sets parameters while the game runs. **REAPER** (`hosts/reaper`, a Lua
+ReaScript) renders to the time selection, or one file per project marker inside it, and inserts
+them on the selected track. Start the server with the folder the sounds go to as its
+`--automation-write-root`; the scripts ask for that folder. The Blender and Godot scripts were run
+against the server (Blender 5.0, Godot 4.7); the REAPER script has not been run yet.
+
 **Remote control from the app.** The **Remote** panel (Live lower tabs) serves the open document
 the same way from the window itself: tick **Serve remote control**. A browser on this machine opens
 the address the panel shows (`http://127.0.0.1:7700/remote`) to get the **web remote**: plain forms
