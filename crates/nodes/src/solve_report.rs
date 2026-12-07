@@ -84,6 +84,28 @@ pub fn survey_text(points: &[Survey], distances: &[Measure]) -> String {
     s
 }
 
+/// The survey a printed marker gives: the corners of the lowest-numbered marker seen whole in two
+/// or more views, as a square of side `size` lying on the ground (Y = 0, the solve's up is -Y)
+/// centred on the origin, top edge along +X. Corner ids are the Marker Finder's
+/// ([`crate::fiducial::CORNER_BASE`] + 4 · marker + corner).
+pub fn marker_survey(obs: &[weavecraft_vision::solve::Observation], size: f64) -> Vec<Survey> {
+    use crate::fiducial::CORNER_BASE;
+    if !(size.is_finite() && size > 0.0) {
+        return Vec::new();
+    }
+    let mut views: BTreeMap<u32, std::collections::BTreeSet<u32>> = BTreeMap::new();
+    for o in obs.iter().filter(|o| o.track >= CORNER_BASE) {
+        views.entry(o.track).or_default().insert(o.view);
+    }
+    let seen = |t: u32| views.get(&t).is_some_and(|v| v.len() >= 2);
+    let marker = views.keys().map(|t| (t - CORNER_BASE) / 4).find(|m| (0..4).all(|k| seen(CORNER_BASE + m * 4 + k)));
+    let Some(m) = marker else { return Vec::new() };
+    let h = size / 2.0;
+    // seen from above, the marker's top edge runs along +X and its left edge towards -Z
+    let at = [[-h, 0.0, h], [h, 0.0, h], [h, 0.0, -h], [-h, 0.0, -h]];
+    at.iter().enumerate().map(|(k, xyz)| Survey { track: CORNER_BASE + m * 4 + k as u32, xyz: *xyz, sigma: size * 0.01 }).collect()
+}
+
 fn num(v: f64) -> String {
     if v.is_finite() { format!("{v:.3}") } else { "0".into() }
 }
@@ -156,6 +178,27 @@ mod tests {
         assert_eq!(t.bad_lines, vec![5, 6, 7]);
         let again = parse_survey(&survey_text(&t.points, &t.distances));
         assert_eq!((again.points, again.distances), (t.points, t.distances));
+    }
+
+    #[test]
+    fn a_marker_seen_whole_twice_gives_four_corners_of_its_size() {
+        use crate::fiducial::CORNER_BASE;
+        use weavecraft_vision::solve::Observation;
+        let mut obs = Vec::new();
+        for view in 0..2 {
+            // marker 3 whole in both views; marker 1 misses a corner
+            for k in 0..4 {
+                obs.push(Observation { track: CORNER_BASE + 12 + k, view, x: 0.0, y: 0.0 });
+            }
+            for k in 0..3 {
+                obs.push(Observation { track: CORNER_BASE + 4 + k, view, x: 0.0, y: 0.0 });
+            }
+        }
+        let s = marker_survey(&obs, 0.2);
+        assert_eq!(s.iter().map(|p| p.track).collect::<Vec<_>>(), (0..4).map(|k| CORNER_BASE + 12 + k).collect::<Vec<_>>());
+        let side = ((s[0].xyz[0] - s[1].xyz[0]).powi(2) + (s[0].xyz[2] - s[1].xyz[2]).powi(2)).sqrt();
+        assert!((side - 0.2).abs() < 1e-12);
+        assert!(marker_survey(&obs, f64::NAN).is_empty() && marker_survey(&obs[..3], 0.2).is_empty());
     }
 
     #[test]
