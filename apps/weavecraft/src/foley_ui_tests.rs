@@ -267,9 +267,9 @@ fn the_picture_panel_plays_a_movie_in_time_with_the_transport() {
     let add = |h: &mut Harness<'static, WeaveApp>, path: &std::path::Path| {
         h.state_mut().ui.picture.add_path.clear();
         field(h, "Picture folder").focus();
-        h.run();
+        h.step();
         h.event(Event::Text(path.display().to_string()));
-        h.run();
+        h.step();
         press_on(h, "Add Picture", Key::Enter);
     };
     add(&mut h, &broken);
@@ -277,7 +277,7 @@ fn the_picture_panel_plays_a_movie_in_time_with_the_transport() {
     assert!(h.state().session.document().extras.media.is_empty());
     add(&mut h, &movie);
     assert_eq!(h.state().session.document().extras.media.len(), 1, "the movie is a media reference: {}", h.state().status);
-    h.run();
+    h.step();
     assert!(h.query_all_by_label_contains("of 4 at 24 fps").next().is_some(), "the movie's own frame count and rate");
     assert!(h.state().ui.picture.textures.contains_key(&0), "the first frame is shown");
     h.state_mut().set_playing(true);
@@ -285,7 +285,7 @@ fn the_picture_panel_plays_a_movie_in_time_with_the_transport() {
         if h.state().runner.time() >= 0.1 {
             break;
         }
-        h.run();
+        h.step();
     }
     let at = h.state().runner.time();
     let shown = h.state().ui.picture.textures.keys().copied().max().unwrap();
