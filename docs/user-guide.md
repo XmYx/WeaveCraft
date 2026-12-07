@@ -706,6 +706,20 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   switch back and forth while it plays. A playhead runs across the note canvas.
 - **Edit file** and **Export Edit** write the rendered edits as a WAV file at the clip's sample
   rate.
+- **Scale**, **Root** and **Tuning** choose what **Correct Pitch to Scale** snaps each note's
+  pitch centre to, by **Amount**: a named scale (chromatic, major, minor, harmonic minor, dorian,
+  mixolydian, the pentatonics, blues) in **Equal** temperament (any **Steps per octave**; 24 is
+  quarter tones), in **Just intonation**, or every step of a **Scala file** (`.scl`, the public
+  text format) read by **Load Tuning**. **Level Notes** moves each note's level toward the
+  average by the amount.
+- **Detect Tempo** finds the recording's beats, following its drift, and shows them on the
+  **Tempo lane** under the notes with the local tempo. Click or drag a beat, or focus the lane and
+  use Left and Right to pick one and Delete to remove it; **Earlier** and **Later** move it 10 ms,
+  **Add Beat After**, **Remove Beat**, **Double Tempo** and **Halve Tempo** edit the map, and
+  **Undo Tempo Edit** takes each edit back. **Quantise to Beats** moves each note's start toward
+  the nearest step of a **Grid** of 1/1 to 1/4 beat on those beats, by the amount.
+- The chord lane under the tempo lane names the chords the notes make, a bar at a time.
+  **Export MIDI** writes the notes and the chords as two tracks at the detected tempo.
 
 Limits: note edits are not part of the document or its undo history. Playback uses the default
 output device (see [Spectrogram](#spectrogram)).

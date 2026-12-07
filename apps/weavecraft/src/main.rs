@@ -39,6 +39,7 @@ mod live_panels;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
+mod notes_tools;
 mod notes_view;
 mod output_window;
 mod palette;

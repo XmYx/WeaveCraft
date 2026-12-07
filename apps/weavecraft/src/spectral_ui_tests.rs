@@ -339,3 +339,56 @@ fn a_transcript_puts_words_on_the_timeline_and_finding_a_phrase_selects_it() {
     assert!((s.start - 2.0).abs() < 0.01 && (s.end - 3.0).abs() < 0.01, "{s:?} {}", h.state().status);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn notes_snap_to_a_loaded_tuning_and_the_tempo_lane_edits_by_keys() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-scales-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let scl = dir.join("quarter.scl");
+    std::fs::write(&scl, "! quarter.scl\nQuarter tones\n 24\n!\n".to_string() + &(1..=24).map(|k| format!(" {}.0\n", k * 50)).collect::<String>()).unwrap();
+    let mut h = harness();
+    h.get_by_label("Notes").click();
+    h.run();
+    h.query_all_by_label("Demo clip").next().expect("a demo clip button").click();
+    h.run();
+    h.get_by_label("Detect notes").click();
+    settle(&mut h);
+    h.state_mut().notes_tools.tuning = crate::notes_tools::TuningKind::Scala;
+    h.state_mut().notes_tools.scala_path = scl.display().to_string();
+    h.run();
+    h.get_by_label("Load Tuning").click();
+    h.run();
+    assert_eq!(h.state().notes_tools.scala.as_ref().map(|t| t.cents.len()), Some(24), "{}", h.state().clip.message);
+    h.get_by_label("Correct Pitch to Scale").click();
+    h.run();
+    assert!(h.state().clip.message.ends_with("notes edited"), "{}", h.state().clip.message);
+    assert!(h.state().clip.can_undo());
+    // the tempo lane: detect, pick a beat by keys, delete it, undo
+    h.get_by_label("Detect Tempo").click();
+    h.run();
+    let beats = h.state().notes_tools.tempo.as_ref().map_or(0, |m| m.beats.len());
+    assert!(beats >= 4, "{beats} beats");
+    h.get_by_label("Tempo lane").focus();
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    h.key_press(Key::ArrowRight);
+    h.run();
+    assert_eq!(h.state().notes_tools.beat, Some(1));
+    h.key_press(Key::Delete);
+    h.run();
+    assert_eq!(h.state().notes_tools.tempo.as_ref().map(|m| m.beats.len()), Some(beats - 1));
+    h.get_by_label("Undo Tempo Edit").click();
+    h.run();
+    assert_eq!(h.state().notes_tools.tempo.as_ref().map(|m| m.beats.len()), Some(beats));
+    h.get_by_label("Quantise to Beats").click();
+    h.run();
+    assert!(h.state().clip.message.ends_with("notes edited"), "{}", h.state().clip.message);
+    // MIDI with the chords as a second track
+    h.state_mut().clip.path = dir.join("take.wav").display().to_string();
+    h.get_by_label("Export MIDI").click();
+    h.run();
+    let midi = std::fs::read(dir.join("take.mid")).expect("a MIDI file");
+    assert!(midi.windows(6).any(|w| w == b"Chords"), "a chord track");
+    let _ = std::fs::remove_dir_all(dir);
+}

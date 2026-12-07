@@ -119,10 +119,12 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         if ui.button(tl!("Export MIDI")).clicked() {
             let p = std::path::PathBuf::from(format!("{}.mid", app.clip.path.trim().trim_end_matches(".wav")));
             let p = if app.clip.path.trim().is_empty() { std::path::PathBuf::from("notes.mid") } else { p };
-            app.clip.export_midi(&p);
+            crate::notes_tools::export_midi(app, &p);
         }
     });
+    crate::notes_tools::scale_rows(app, ui, &notes);
     canvas(app, ui, &notes);
+    crate::notes_tools::lanes(app, ui, &notes);
     inspector(app, ui);
 }
 
