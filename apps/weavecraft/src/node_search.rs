@@ -11,6 +11,10 @@
 //! lands where the wire was let go and is wired up in the same undo step
 //! ([`Command::AddWired`]).
 //!
+//! Any node type listed in the Browser, Command Search or the node search can also be dragged
+//! onto the editor: a ghost follows the pointer, and letting go adds the node there (one undo
+//! step), wired to the output it is let go on when one of its inputs fits.
+//!
 //! Every node type wears an icon of the suite's set ([`weavecraft_nodes::icons`]); this module
 //! draws it in node headers, the node library and the searches.
 
@@ -250,10 +254,12 @@ pub fn open_at_pointer(app: &mut WeaveApp, ctx: &Context) {
         Some(p) => (p, app.graph.editor_point(min, p)),
         None => (min + app.graph.size * 0.5, app.graph.centre()),
     };
-    open(app, screen, at, None);
+    open_at(app, screen, at, None);
 }
 
-fn open(app: &mut WeaveApp, screen: Pos2, at: [f32; 2], wire: Option<Loose>) {
+/// Opens the search with its box at the window point `screen`; the pick lands at the editor
+/// point `at`, wired to `wire` when there is one.
+pub fn open_at(app: &mut WeaveApp, screen: Pos2, at: [f32; 2], wire: Option<Loose>) {
     app.ui.palette.close();
     let s = &mut app.ui.node_search;
     s.open = true;
@@ -279,6 +285,55 @@ pub struct OutPort {
     pub kind: DataKind,
 }
 
+/// A node type being dragged from a list (the Browser, Command Search, the node search) onto
+/// the editor: its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NodeDrag(pub String);
+
+/// Makes `row`, a list row standing for node type `kind`, something that can be dragged onto
+/// the editor. A click still does what it did.
+pub fn drag_source(row: egui::Response, kind: &str) -> egui::Response {
+    let row = row.interact(egui::Sense::drag());
+    row.dnd_set_drag_payload(NodeDrag(kind.to_string()));
+    row
+}
+
+/// While a node type is dragged over the editor: its ghost at the pointer, and the output it
+/// would be wired to ringed. When it is let go on the canvas the node is added there (wired to
+/// that output in the same step) and selected.
+fn dropped_type(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: &Drawn<'_>) {
+    let Some(drag) = egui::DragAndDrop::payload::<NodeDrag>(ctx) else { return };
+    let Some(def) = weavecraft_nodes::def(&drag.0) else { return };
+    let Some(p) = ctx.pointer_latest_pos().filter(|p| drawn.canvas.contains(*p)) else { return };
+    let pal = app.theme.palette(app.light);
+    let z = app.graph.zoom.max(0.7);
+    // the output under the pointer that a port of the dragged type fits
+    let target = drawn.outs.iter().filter(|o| o.at.distance(p) <= 12.0 * z).find_map(|o| {
+        let wire = Loose::Output(o.socket, o.kind);
+        port_for(def, wire).map(|port| (o, wire, port))
+    });
+    if let Some((o, _, _)) = target {
+        painter.circle_stroke(o.at, 9.0 * z, Stroke::new(2.0, pal.accent));
+    }
+    let zoom = app.graph.zoom;
+    let ghost = Rect::from_min_size(p + vec2(16.0, -16.0) * zoom, vec2(crate::graph_view::NODE_W, 40.0) * zoom);
+    painter.rect_filled(ghost, 6.0 * zoom, pal.raised.gamma_multiply(0.7));
+    painter.rect_stroke(ghost, 6.0 * zoom, Stroke::new(1.5, pal.accent), egui::StrokeKind::Inside);
+    let font = egui::FontId::proportional(13.0 * zoom.clamp(0.6, 1.5));
+    painter.text(ghost.left_top() + vec2(8.0, 6.0) * zoom, egui::Align2::LEFT_TOP, tl!(def.label.as_str()), font, pal.text);
+    if !drawn.released {
+        return;
+    }
+    egui::DragAndDrop::clear_payload(ctx);
+    let at = app.graph.editor_point(drawn.canvas.min, p);
+    app.ui.node_search.close(Some(p));
+    app.ui.palette.close();
+    match target {
+        Some((_, wire, port)) => app.place_found(def, Some(port), at, Some(wire)),
+        None => app.place_found(def, None, at, None),
+    }
+}
+
 /// What the editor drew this frame, for [`wires`].
 pub struct Drawn<'a> {
     /// The editor's canvas.
@@ -296,6 +351,7 @@ pub struct Drawn<'a> {
 /// dragged from an input (drawn to the pointer, dropped on an output to wire it), and a loose
 /// wire let go on empty canvas, which opens the search for it.
 pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: &Drawn<'_>, cmds: &mut Vec<Command>) {
+    dropped_type(app, ctx, painter, drawn);
     let pal = app.theme.palette(app.light);
     let z = app.graph.zoom.max(0.7);
     let pointer = ctx.pointer_latest_pos();
@@ -327,7 +383,7 @@ pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: 
                 }
             } else if empty(p) {
                 let at = app.graph.editor_point(canvas.min, p);
-                open(app, p, at, Some(Loose::Input(to, kind)));
+                open_at(app, p, at, Some(Loose::Input(to, kind)));
             }
         }
     }
@@ -335,7 +391,7 @@ pub fn wires(app: &mut WeaveApp, ctx: &Context, painter: &egui::Painter, drawn: 
         && empty(p)
     {
         let at = app.graph.editor_point(canvas.min, p);
-        open(app, p, at, Some(Loose::Output(from, kind)));
+        open_at(app, p, at, Some(Loose::Output(from, kind)));
     }
 }
 
@@ -440,7 +496,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                             .horizontal(|ui| {
                                 icon(ui, f.def);
                                 let text = format!("{}   ·   {}", tl!(f.def.label.as_str()), tl!(f.def.family.label()));
-                                ui.selectable_label(i == index, text).on_hover_text(tl!(f.def.about))
+                                drag_source(ui.selectable_label(i == index, text), &f.def.kind).on_hover_text(tl!(f.def.about))
                             })
                             .inner;
                         if row.clicked() {

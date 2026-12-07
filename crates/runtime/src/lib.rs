@@ -110,7 +110,7 @@ impl Player {
     }
 
     fn node(&self, name: &str) -> Result<(NodeId, &'static weavecraft_nodes::NodeDef), Error> {
-        let n = self.doc.graph.nodes().find(|n| n.name == name).ok_or_else(|| Error::NoNode(name.into()))?;
+        let n = self.doc.graph.all_nodes().into_iter().find(|n| n.name == name).ok_or_else(|| Error::NoNode(name.into()))?;
         let def = weavecraft_nodes::def(&n.kind).ok_or_else(|| Error::NoNode(name.into()))?;
         Ok((n.id, def))
     }
@@ -128,7 +128,7 @@ impl Player {
     /// Every parameter of every node, with its range and current value.
     pub fn params(&self) -> Vec<Param> {
         let mut out = Vec::new();
-        for n in self.doc.graph.nodes() {
+        for n in self.doc.graph.all_nodes() {
             let Some(def) = weavecraft_nodes::def(&n.kind) else { continue };
             for p in &def.params {
                 let value = self.runner.param(n.id, &p.key).unwrap_or(p.default);

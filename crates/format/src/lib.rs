@@ -17,8 +17,12 @@ pub mod merge;
 
 /// The format tag every file carries.
 pub const FORMAT: &str = "weavecraft";
-/// The version this build writes. It reads this version and every earlier one.
-pub const VERSION: u32 = 1;
+/// The newest version this build writes. It reads this version and every earlier one.
+pub const VERSION: u32 = 2;
+/// The version of a document without subgraphs. Version 2 added subgraphs; a document that has
+/// none is still written as version 1, so builds before subgraphs keep opening it, while one that
+/// has them is refused there instead of losing what is inside its subgraphs.
+const VERSION_FLAT: u32 = 1;
 /// The file extension.
 pub const EXTENSION: &str = "weave";
 
@@ -53,7 +57,8 @@ pub fn to_bytes(doc: &Document) -> Result<Vec<u8>, FormatError> {
         version: u32,
         document: &'a Document,
     }
-    let mut bytes = serde_json::to_vec_pretty(&Out { format: FORMAT, version: VERSION, document: doc })?;
+    let version = if doc.graph.depth() > 0 { VERSION } else { VERSION_FLAT };
+    let mut bytes = serde_json::to_vec_pretty(&Out { format: FORMAT, version, document: doc })?;
     bytes.push(b'\n');
     Ok(bytes)
 }

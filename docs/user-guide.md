@@ -160,6 +160,35 @@ Each port carries one kind: audio, control, MIDI, texture, geometry, splat, even
 spectrum, data or any. An output feeds an input when the kinds match or one side is "any". An
 input takes one wire; an output feeds many.
 
+### Subgraphs
+
+A **subgraph** is a node that holds a graph of its own, to tidy a large patch or to treat a group
+of nodes as one. Inside it, an **Inputs** node stands for the subgraph's inputs and an **Outputs**
+node for its outputs: a wire into the subgraph's input carries on from the Inputs node's output
+of the same name, and whatever feeds the Outputs node leaves through the subgraph's output.
+
+The node editor does not open subgraphs yet: for now they are made and changed with the commands
+at the end of this section, and the editor shows a subgraph as one node.
+
+- **Collapse to Subgraph** moves chosen nodes (all from one graph) into a new subgraph in their
+  place. Every wire that crossed the edge of the selection now goes through a new port: one input
+  per outside output that fed the selection (an output that fed several of the chosen nodes is one
+  input), one output per chosen output that fed the rest. Nothing about the sound or picture
+  changes, and the nodes keep their parameters, links, snapshots and Perform controls.
+- **Expand Subgraph** puts the nodes back where the subgraph was and joins the wires through its
+  ports again. If a port of the "any" kind sits between two kinds that do not fit, the expand is
+  refused and says which; disconnect that wire first.
+- **Ports**: add an input or output (pick its kind), rename one, or remove one together with the
+  wires on it. The Inputs and Outputs nodes cannot be deleted; remove their ports instead.
+- Subgraphs nest, up to 16 deep. They run on every clock exactly as their nodes would outside, are
+  saved with the document, and each of these edits is one undo step.
+
+From the command line or an agent, the same edits are the `collapse_to_subgraph`,
+`expand_subgraph`, `add_node_in`, `rename_node`, `add_subgraph_port`, `remove_subgraph_port` and
+`rename_subgraph_port` commands (`weavecraft-cli run`, or the MCP `apply` tool; `commands` lists
+them with examples), and the MCP `describe` tool lists what is inside each subgraph. A file with a
+subgraph needs this version of WeaveCraft or newer to open.
+
 ### Files
 
 Documents are `.weave` files (UTF-8 JSON). They hold the title, the transport (sample rate,
@@ -300,6 +329,10 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
   port in the same step, so one **Undo** takes back both the node and its wire. A wire from an
   input that already has one replaces it, and undo puts the old one back. Let go of a wire from an
   input on an output to wire the two directly.
+- **Drag a node type in**: drag any node type from the Browser, Command Search or the node
+  search onto the editor. A ghost of the node follows the pointer; let go and the node is added
+  there and selected, in one undo step. Let go on an output that one of its inputs fits (the
+  output is ringed) and it is wired to it in the same step. Escape while dragging cancels.
 - **Icons**: every node type wears an icon of the suite's set in its header, in the Browser, in
   Command Search and in the node search, so families and common nodes read at a glance.
 - **Wire**: drag from an output to an input, or click the output and then the input. While a wire

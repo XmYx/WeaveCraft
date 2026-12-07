@@ -78,6 +78,9 @@ suite and are checked there.
 | Macro | One control that moves many parameters | Generic |
 | Snapshot | A saved copy of every parameter | Generic |
 | Watch (an output) | Show an output's value as it runs | Generic |
+| Subgraph | A node that holds a graph of its own | Generic technical term |
+| Collapse to Subgraph, Expand Subgraph | Move selected nodes into a subgraph, and back out | Generic words |
+| Inputs, Outputs (subgraph ports) | The nodes inside a subgraph that stand for its exposed ports | Generic |
 | Favourites | Starred node types | Generic |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
@@ -101,6 +104,7 @@ suite and are checked there.
 | Add Node | The node search that drops a node at the pointer | Generic |
 | Find Node at Pointer | Tab over the node editor: a search box at the pointer that places the picked node type there | Generic words |
 | Add Wired Node | A node picked after letting go of a wire on empty canvas, added and wired as one undo step | Generic words |
+| Drag a node type in | Dragging a node type from a list onto the node editor, with a ghost preview | Generic words |
 | Node icons | The suite icon each node type wears in its header, the library and the searches | Generic |
 | Keyboard Shortcuts | The shortcut overlay: the keys of the current context, grouped and searchable (F1) | Generic |
 | Radial Menu | A ring of the current panel's tools around the pointer (Q, middle click) | Generic words |

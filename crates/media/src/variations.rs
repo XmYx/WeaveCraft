@@ -100,7 +100,7 @@ pub fn vary(doc: &Document, seed: u64, spread: f64) -> Document {
     if spread == 0.0 {
         return out;
     }
-    let ids: Vec<_> = doc.graph.nodes().filter(|n| n.kind.starts_with("foley.")).map(|n| (n.id, n.kind.clone(), n.params.clone())).collect();
+    let ids: Vec<_> = doc.graph.all_nodes().into_iter().filter(|n| n.kind.starts_with("foley.")).map(|n| (n.id, n.kind.clone(), n.params.clone())).collect();
     for (id, kind, params) in ids {
         let Some(def) = weavecraft_nodes::def(&kind) else { continue };
         for p in def.params.iter().filter(|p| p.choices.is_empty()) {
