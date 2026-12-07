@@ -145,14 +145,14 @@ fn listener(at: &SocketAddr) -> std::io::Result<UdpSocket> {
 
 /// Closes `socket` and says why when the network switch has been turned off while the node
 /// runs; it opens again when its address is next edited with the switch on.
-fn gate<T>(socket: &mut Option<T>, problem: &mut Option<String>) {
+pub(crate) fn gate<T>(socket: &mut Option<T>, problem: &mut Option<String>) {
     if weavecraft_core::network::is_off() && socket.take().is_some() {
         *problem = weavecraft_core::network::allowed("this node").err();
     }
 }
 
 /// A send target from a text, or the problem with it.
-fn target(text: &str, default_port: u16) -> Result<Option<(SocketAddr, UdpSocket)>, String> {
+pub(crate) fn target(text: &str, default_port: u16) -> Result<Option<(SocketAddr, UdpSocket)>, String> {
     if text.trim().is_empty() {
         return Ok(None);
     }
