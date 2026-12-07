@@ -453,8 +453,9 @@ impl Processor for Gltf {
         } else {
             match read_scene_file(path) {
                 Ok(s) => {
-                    // a scene read without its faces says why; other notes are not problems
-                    let note = s.tris.is_empty().then(|| s.warnings.first().cloned()).flatten();
+                    // a glTF read by the points-only reader says why its faces are missing; the
+                    // shared readers' notes are not problems
+                    let note = s.warnings.iter().find(|w| w.starts_with("faces not read")).cloned();
                     (Some(Arc::new(s)), note)
                 }
                 Err(e) => (None, Some(e)),

@@ -47,6 +47,7 @@ pub mod midi_io;
 pub mod movie;
 mod net;
 mod noise;
+pub mod ocio;
 mod ops_audio;
 mod ops_geometry;
 mod ops_shader;
@@ -432,6 +433,7 @@ pub fn registry() -> &'static [NodeDef] {
         curve::defs(&mut v);
         perform::defs(&mut v);
         lut::defs(&mut v);
+        ocio::defs(&mut v);
         mapping::defs(&mut v);
         scene3d::defs(&mut v);
         cross::defs(&mut v);
