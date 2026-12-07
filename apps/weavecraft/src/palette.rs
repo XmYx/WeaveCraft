@@ -176,12 +176,15 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     let text = format!("{}   ·   {}", it.label, it.detail);
                     let row = ui
                         .horizontal(|ui| {
-                            if let Pick::Node(kind) = &it.pick
-                                && let Some(d) = weavecraft_nodes::def(kind)
-                            {
+                            let kind = if let Pick::Node(kind) = &it.pick { weavecraft_nodes::def(kind) } else { None };
+                            if let Some(d) = kind {
                                 crate::node_search::icon(ui, d);
                             }
-                            ui.selectable_label(i == index, text)
+                            let row = ui.selectable_label(i == index, text);
+                            match kind {
+                                Some(d) => crate::node_search::drag_source(row, &d.kind),
+                                None => row,
+                            }
                         })
                         .inner;
                     if row.clicked() {

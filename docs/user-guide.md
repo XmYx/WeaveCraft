@@ -266,6 +266,10 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
   port in the same step, so one **Undo** takes back both the node and its wire. A wire from an
   input that already has one replaces it, and undo puts the old one back. Let go of a wire from an
   input on an output to wire the two directly.
+- **Drag a node type in**: drag any node type from the Browser, Command Search or the node
+  search onto the editor. A ghost of the node follows the pointer; let go and the node is added
+  there and selected, in one undo step. Let go on an output that one of its inputs fits (the
+  output is ringed) and it is wired to it in the same step. Escape while dragging cancels.
 - **Icons**: every node type wears an icon of the suite's set in its header, in the Browser, in
   Command Search and in the node search, so families and common nodes read at a glance.
 - **Wire**: drag from an output to an input, or click the output and then the input. While a wire

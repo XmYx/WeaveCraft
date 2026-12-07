@@ -101,6 +101,7 @@ suite and are checked there.
 | Add Node | The node search that drops a node at the pointer | Generic |
 | Find Node at Pointer | Tab over the node editor: a search box at the pointer that places the picked node type there | Generic words |
 | Add Wired Node | A node picked after letting go of a wire on empty canvas, added and wired as one undo step | Generic words |
+| Drag a node type in | Dragging a node type from a list onto the node editor, with a ghost preview | Generic words |
 | Node icons | The suite icon each node type wears in its header, the library and the searches | Generic |
 | Keyboard Shortcuts | The list of shortcuts | Generic |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |

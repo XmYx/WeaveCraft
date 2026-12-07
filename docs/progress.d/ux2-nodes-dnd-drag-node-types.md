@@ -1,0 +1,1 @@
+- 2026-12-07: Node types drag from the Browser, Command Search and the node search onto the node editor: a ghost follows the pointer, and letting go adds the node there in one undo step, wired to the output it is let go on (`add_wired`) when one of its inputs fits.
