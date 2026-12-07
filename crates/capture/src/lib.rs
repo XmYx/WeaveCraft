@@ -174,7 +174,8 @@ pub struct Posed {
 }
 
 /// The photo with lens distortion removed, so a pinhole camera with the same focal length and
-/// centre describes it; pixels that come from outside the photo get a zero mask. Pixel centres are
+/// centre describes it; the photo's alpha mask moves with its pixels and pixels that come from
+/// outside the photo get a zero mask. Pixel centres are
 /// at integers, as in `weavecraft-vision`.
 fn undistort(p: &Photo, c: &Intrinsics) -> Photo {
     if c.lens == Intrinsics::pinhole(1.0, 1.0, 1.0).lens {
@@ -199,7 +200,9 @@ fn undistort(p: &Photo, c: &Intrinsics) -> Photo {
             let (sx, sy) = (c.cx + fx * xd, c.cy + fy * yd);
             let inside = sx >= -0.5 && sy >= -0.5 && sx <= w as f64 - 0.5 && sy <= h as f64 - 0.5;
             for k in 0..4 {
-                let v = if k == 3 { if inside { 255.0 } else { 0.0 } } else { sample(sx, sy, k) };
+                // alpha is the photo's own mask (an occluder or background painted out), kept;
+                // outside the photo nothing is known
+                let v = if k == 3 && !inside { 0.0 } else { sample(sx, sy, k) };
                 if let Some(o) = out.get_mut((y * w + x) * 4 + k) {
                     *o = v.round().clamp(0.0, 255.0) as u8;
                 }
@@ -482,13 +485,17 @@ mod tests {
 
     #[test]
     fn undistortion_leaves_a_pinhole_photo_alone_and_masks_the_border() {
-        let p = Photo { name: "a".into(), width: 8, height: 8, rgba: vec![200; 256] };
+        // the left half is painted out in the photo's alpha (an occluder mask)
+        let rgba = (0..64).flat_map(|i| [200, 200, 200, if i % 8 < 4 { 0 } else { 255 }]).collect();
+        let p = Photo { name: "a".into(), width: 8, height: 8, rgba };
         let mut c = Intrinsics::pinhole(8.0, 8.0, 8.0);
         assert_eq!(undistort(&p, &c), p);
         c.lens.k1 = 0.5;
         let u = undistort(&p, &c);
         // the corners map outside the photo and are masked out; the centre stays
         assert_eq!(u.rgba[3], 0);
-        assert_eq!(u.rgba[(4 * 8 + 4) * 4 + 3], 255);
+        assert_eq!(u.rgba[(4 * 8 + 6) * 4 + 3], 255);
+        // the painted-out half stays out of training
+        assert_eq!(u.rgba[(4 * 8 + 1) * 4 + 3], 0, "the photo's mask survives undistortion");
     }
 }

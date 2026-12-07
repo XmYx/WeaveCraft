@@ -34,11 +34,17 @@ suite and are checked there.
 | Learn | Tips, example documents and node help | Generic |
 | Stop at (watchpoint) | Stops the engine when an output reaches a limit | Generic words |
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
+| Show Flow | Animates values and events moving along the wires | Generic words |
+| Module, Module panel, Expose | A subgraph played from its own panel of inner parameters | Generic words |
+| Components (panel), component, package, Save as Component, Install Package | The library of saved modules and installed packages | Generic words |
+| Compute only what is seen | Lazy evaluation: idle unseen nodes, reuse steady results | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
 | Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |
 | Edit Mapping, Soft edges, Warp, Mask | The output mapping's controls | Generic technical words (checked 2026-12-07) |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
+| In app, Export Launcher | Outputs shown in the control app, and a launcher that opens a document as one | Generic words |
+| Tutorials (Start Tutorial, Stop Tutorial), User guide | Step-by-step tutorials checked in the app, and the guide in the Learn panel | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |
@@ -64,11 +70,14 @@ suite and are checked there.
 | Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
 | Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
 | Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
+| Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
+| Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
+| Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
@@ -107,6 +116,13 @@ suite and are checked there.
 | Isolate dialogue | Split a clip into dialogue and background | Generic words; see note below |
 | Export cameras | Write the solve as a COLMAP text model | Generic words; COLMAP named as a file format only |
 | Add Track Error Browser | Add the error-ranking node | Generic words |
+| Refine Solve | Refine the kept camera solve | Generic words |
+| Survey, Survey Track, Add Distance | Known track positions and measured distances for the solve | Generic words |
+| Tracker jumps, Solve error | The error list's two sources | Generic words |
+| Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
+| Point edits, Keep traced shapes | Moved roto shape points | Generic words |
+| Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
+| Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
@@ -114,6 +130,10 @@ suite and are checked there.
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
+| Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
+| Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
+| Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |

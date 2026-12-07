@@ -183,6 +183,11 @@ struct Slot {
     /// Parameters gliding to their values after a recall with a fade: (parameter index, start
     /// value, target, the time the fade began, seconds).
     fades: Vec<(usize, f64, f64, f64, f64)>,
+    /// Its outputs depend only on its inputs and parameters ([`weavecraft_nodes::STEADY`]).
+    steady: bool,
+    /// What a steady node last ran on (its inputs and parameters), while lazy evaluation keeps
+    /// its result; `None` until it ran.
+    seen: Option<(Vec<Value>, Vec<f64>)>,
 }
 
 /// A running parameter fade: its serial, start value, seconds, target and the time it began.
@@ -232,6 +237,15 @@ pub struct Runner {
     /// Each parameter fade that is running: its start value, seconds and target, and the time it
     /// began, so an unrelated edit does not start it again.
     fades: BTreeMap<(NodeId, String), RunningFade>,
+    /// Compute only what is seen ([`weavecraft_graph::Extras::lazy`]).
+    lazy: bool,
+    /// The nodes a window shows (selected, watched, probed): with lazy evaluation they and what
+    /// feeds them run even when no output needs them.
+    views: BTreeSet<NodeId>,
+    /// Nodes left out of every plan by lazy evaluation.
+    idle: BTreeSet<NodeId>,
+    /// Ticks a steady node skipped because nothing it reads had changed.
+    reused: u64,
     /// MIDI that arrived since the last block, for the MIDI In nodes (at most [`MAX_MIDI`]).
     midi_pending: Vec<MidiMsg>,
     /// This block's MIDI for the MIDI In nodes, as packed events; `None` without an input port.
@@ -308,6 +322,10 @@ impl Runner {
             bands: Bands::default(),
             channels: BTreeMap::new(),
             fades: BTreeMap::new(),
+            lazy: false,
+            views: BTreeSet::new(),
+            idle: BTreeSet::new(),
+            reused: 0,
             midi_pending: Vec::new(),
             midi_in: Value::None,
             midi_out_open: Value::None,
@@ -325,6 +343,7 @@ impl Runner {
     /// edited without a jump.
     pub fn update(&mut self, doc: &Document) {
         self.transport = doc.transport.sanitized();
+        self.lazy = doc.extras.lazy;
         let old_cook: BTreeMap<NodeId, Cook> = self.slots.iter().map(|s| (s.id, s.cook)).collect();
         let mut old: BTreeMap<NodeId, Slot> = self.slots.drain(..).map(|s| (s.id, s)).collect();
         self.index.clear();
@@ -391,6 +410,8 @@ impl Runner {
                 proc_problem: false,
                 links: Vec::new(),
                 fades: Vec::new(),
+                steady: def.is_some_and(|d| d.steady),
+                seen: None,
             });
         }
         // A channel whose value changed starts its glide now; the others keep gliding.
@@ -531,10 +552,50 @@ impl Runner {
     }
 
     /// One plan per clock, in the topological order of that clock's own wires.
+    /// The slots lazy evaluation runs: every node with no outputs (a sink: an output, a sender),
+    /// every node a window shows, and everything that feeds them by wire, queue or link.
+    fn needed(&self) -> BTreeSet<usize> {
+        let mut need: BTreeSet<usize> = BTreeSet::new();
+        let mut todo: Vec<usize> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.outputs.is_empty() || self.views.contains(&s.id) || self.probes.keys().any(|(id, _)| *id == s.id) || self.probe == Some(Some(s.id))
+            })
+            .map(|(k, _)| k)
+            .collect();
+        while let Some(k) = todo.pop() {
+            if !need.insert(k) {
+                continue;
+            }
+            let Some(slot) = self.slots.get(k) else { continue };
+            for src in &slot.inputs {
+                match *src {
+                    Src::Direct(from, _) => todo.push(from),
+                    Src::Queue(q) => todo.extend(self.queues.get(q).map(|q| q.from.0)),
+                    Src::None => {}
+                }
+            }
+            for l in &slot.links {
+                if let links::Source::Node(from, _) = l.source {
+                    todo.push(from);
+                }
+            }
+        }
+        need
+    }
+
     fn plan(&mut self) {
         self.plans.clear();
+        let need = if self.lazy { Some(self.needed()) } else { None };
+        self.idle = match &need {
+            Some(n) => self.slots.iter().enumerate().filter(|(k, _)| !n.contains(k)).map(|(_, s)| s.id).collect(),
+            None => BTreeSet::new(),
+        };
         for clock in Clock::ALL {
-            let members: Vec<usize> = self.slots.iter().enumerate().filter(|(_, s)| s.clock == clock).map(|(k, _)| k).collect();
+            let members: Vec<usize> =
+                self.slots.iter().enumerate().filter(|(k, s)| s.clock == clock && need.as_ref().is_none_or(|n| n.contains(k))).map(|(k, _)| k).collect();
             if members.is_empty() {
                 continue;
             }
@@ -626,12 +687,18 @@ impl Runner {
         if self.probes.len() >= MAX_PROBES && !self.probes.contains_key(&(id, port)) {
             return false;
         }
+        let new = !self.probes.contains_key(&(id, port));
         self.probes.entry((id, port)).or_default();
+        if new && self.lazy {
+            self.plan();
+        }
         true
     }
 
     pub fn unwatch(&mut self, id: NodeId, port: usize) {
-        self.probes.remove(&(id, port));
+        if self.probes.remove(&(id, port)).is_some() && self.lazy {
+            self.plan();
+        }
     }
 
     pub fn is_watched(&self, id: NodeId, port: usize) -> bool {
@@ -646,6 +713,28 @@ impl Runner {
     /// The last frame a texture output showed.
     pub fn frame(&self) -> Option<&Arc<Image>> {
         self.frame.as_ref()
+    }
+
+    /// Tells lazy evaluation which nodes a window shows; they run with what feeds them.
+    pub fn set_views(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+        let views: BTreeSet<NodeId> = ids.into_iter().collect();
+        if views != self.views {
+            self.views = views;
+            if self.lazy {
+                self.plan();
+            }
+        }
+    }
+
+    /// Whether lazy evaluation leaves this node out (nothing seen needs it).
+    pub fn is_idle(&self, id: NodeId) -> bool {
+        self.idle.contains(&id)
+    }
+
+    /// How many nodes lazy evaluation leaves out, and how many ticks steady nodes kept their last
+    /// result.
+    pub fn lazy_stats(&self) -> (usize, u64) {
+        (self.idle.len(), self.reused)
     }
 
     /// Frames the render clock has produced.
@@ -927,6 +1016,7 @@ impl Runner {
         let Some(mut proc) = slot.proc.take() else { return };
         let mut outputs = std::mem::take(&mut slot.outputs);
         let mut cost = 0.0f32;
+        let (mut reused, mut seen) = (false, None);
         let queued: Vec<usize> = slot.inputs.iter().filter_map(|i| if let Src::Queue(q) = i { Some(*q) } else { None }).collect();
         for q in &queued {
             if let Some(queue) = self.queues.get_mut(*q) {
@@ -950,20 +1040,38 @@ impl Runner {
                 }
             };
             let n = slot.inputs.len() + live.len();
-            let t = Instant::now();
-            if n <= STACK_INPUTS {
-                // The inputs are gathered on the stack, so a tick never allocates (the audio
-                // clock must not).
-                let mut buf: [&Value; STACK_INPUTS] = [&NONE; STACK_INPUTS];
+            // The inputs are gathered on the stack, so a tick never allocates (the audio clock
+            // must not); only a node with more inputs than that takes the heap.
+            let mut buf: [&Value; STACK_INPUTS] = [&NONE; STACK_INPUTS];
+            let heap: Vec<&Value>;
+            let inputs: &[&Value] = if n <= STACK_INPUTS {
                 for (d, v) in buf.iter_mut().zip(slot.inputs.iter().map(resolve).chain(live.iter())) {
                     *d = v;
                 }
-                proc.process(cx, &slot.params, buf.get(..n).unwrap_or(&[]), &mut outputs);
+                buf.get(..n).unwrap_or(&[])
             } else {
-                let inputs: Vec<&Value> = slot.inputs.iter().map(resolve).chain(live.iter()).collect();
-                proc.process(cx, &slot.params, &inputs, &mut outputs);
+                heap = slot.inputs.iter().map(resolve).chain(live.iter()).collect();
+                &heap
+            };
+            // a steady node whose inputs and parameters are what it last ran on keeps its result
+            let same = self.lazy
+                && slot.steady
+                && slot.seen.as_ref().is_some_and(|(vals, params)| {
+                    *params == slot.params && vals.len() == inputs.len() && vals.iter().zip(inputs).all(|(a, b)| same_value(a, b))
+                });
+            if same {
+                reused = true;
+            } else {
+                let t = Instant::now();
+                proc.process(cx, &slot.params, inputs, &mut outputs);
+                cost = t.elapsed().as_secs_f32() * 1.0e6;
+                if self.lazy && slot.steady {
+                    seen = Some((inputs.iter().map(|v| (*v).clone()).collect(), slot.params.clone()));
+                }
             }
-            cost = t.elapsed().as_secs_f32() * 1.0e6;
+        }
+        if reused {
+            self.reused += 1;
         }
         let said = proc.problem();
         // what a MIDI Out node sent waits for the host
@@ -998,6 +1106,9 @@ impl Runner {
             slot.proc = Some(proc);
             slot.outputs = outputs;
             slot.ticks += 1;
+            if seen.is_some() {
+                slot.seen = seen;
+            }
             slot.cook.add(cost);
             if bad {
                 let id = slot.id;
@@ -1085,6 +1196,23 @@ impl Runner {
         if shown.is_some() {
             self.frame = shown;
         }
+    }
+}
+
+/// Whether two input values are the same for a steady node: the same shared picture, geometry or
+/// text (one allocation, so it cannot have changed), or the same number; streams of audio, events
+/// and notes are never the same, so a node fed one always runs.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::None, Value::None) => true,
+        (Value::Control(x), Value::Control(y)) => x.to_bits() == y.to_bits(),
+        (Value::Texture(x), Value::Texture(y)) => Arc::ptr_eq(x, y),
+        (Value::Geometry(x), Value::Geometry(y)) => Arc::ptr_eq(x, y),
+        (Value::Splat(x), Value::Splat(y)) => Arc::ptr_eq(x, y),
+        (Value::Track(x), Value::Track(y)) => Arc::ptr_eq(x, y),
+        (Value::Spectrum(x), Value::Spectrum(y)) => Arc::ptr_eq(x, y),
+        (Value::Data(x), Value::Data(y)) => Arc::ptr_eq(x, y),
+        _ => false,
     }
 }
 
@@ -1579,6 +1707,39 @@ mod tests {
         r.update(&d);
         r.run_for(0.01);
         assert_eq!(r.param(v, "value"), Some(0.3));
+    }
+
+    #[test]
+    fn lazy_evaluation_runs_only_what_is_seen_and_reuses_steady_results() {
+        let mut d = Document::new("t");
+        let solid = add(&mut d, "texture.solid", &[("r", 0.8)]);
+        let levels = add(&mut d, "texture.levels", &[]);
+        let out = add(&mut d, "texture.out", &[]);
+        wire(&mut d, solid, 0, levels, 0);
+        wire(&mut d, levels, 0, out, 0);
+        let stray = add(&mut d, "texture.noise", &[]);
+        let mut r = Runner::new(&d, 256);
+        r.run_for(0.1);
+        assert!(!r.is_idle(stray) && r.ticks(stray) > 0, "off: every node runs");
+        d.extras.lazy = true;
+        r.update(&d);
+        let before = r.ticks(stray);
+        r.run_for(0.2);
+        assert!(r.is_idle(stray) && r.ticks(stray) == before, "the noise feeds nothing seen");
+        assert!(r.frame().is_some(), "the output still shows");
+        let (idle, reused) = r.lazy_stats();
+        assert_eq!(idle, 1);
+        assert!(reused > 0, "the steady chain kept its result while nothing changed");
+        // a window showing the noise brings it back
+        r.set_views([stray]);
+        r.run_for(0.05);
+        assert!(!r.is_idle(stray) && r.ticks(stray) > before);
+        // a changed parameter runs the steady node again
+        let shown = r.frame().cloned();
+        d.graph.set_param(solid, "r", Some(0.1)).unwrap();
+        r.update(&d);
+        r.run_for(0.05);
+        assert!(r.frame().is_some_and(|f| shown.as_ref().is_none_or(|s| !Arc::ptr_eq(f, s))), "a new picture after the change");
     }
 
     #[test]

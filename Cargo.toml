@@ -68,6 +68,8 @@ thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# multicast DNS needs the port shared with the system's own responder (SO_REUSEADDR/SO_REUSEPORT)
+socket2 = { version = "0.6", features = ["all"] }
 log = "0.4"
 # linear algebra for the tracker and camera solver (Apache-2.0)
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }

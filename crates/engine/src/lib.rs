@@ -12,15 +12,16 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{DataKind, Workspace, clean_name, limits};
-use weavecraft_graph::cues::{MAX_CUES, MAX_FADE};
+use weavecraft_graph::cues::{MAX_CUES, MAX_FADE, MAX_WATCHPOINTS};
 use weavecraft_graph::extras::{
     MAX_BINDS, MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
 use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
+use weavecraft_graph::{AppOutput, Component, ModulePanel, PanelParam};
 use weavecraft_graph::{
     Bind, Bookmark, Channel, ChannelPreset, ChannelValue, Cue, DeviceSettings, Document, Edge, Extras, Fade, Graph, GraphError, Group, GroupId, Link,
     LinkSource, Macro, MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket,
-    Transport,
+    Transport, Watchpoint,
 };
 
 pub use weavecraft_format::FormatError;
@@ -127,6 +128,34 @@ pub enum Command {
     /// Goes to the cue at `index`: recalls its snapshot and channel preset over its fade time.
     GoCue {
         index: usize,
+    },
+    /// Sets the watchpoint on an output (replacing the one there).
+    SetWatchpoint {
+        watchpoint: Watchpoint,
+    },
+    RemoveWatchpoint {
+        node: NodeId,
+        port: u16,
+    },
+    /// Computes only what is seen (`true`), or every node on every tick.
+    SetLazy {
+        on: bool,
+    },
+    /// Puts a component (a saved module) in at `pos`, every node inside it with a fresh id; its
+    /// panel comes with it.
+    InsertComponent {
+        component: Box<Component>,
+        #[serde(default)]
+        pos: [f32; 2],
+    },
+    /// Sets the parameters a module's panel shows (empty takes the panel away).
+    SetModulePanel {
+        node: NodeId,
+        params: Vec<PanelParam>,
+    },
+    /// Sets the outputs the control app shows beside its main picture.
+    SetAppOutputs {
+        outputs: Vec<AppOutput>,
     },
     /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
     /// bottom right); `None` empties the corner.
@@ -348,7 +377,16 @@ pub enum Command {
     SetFootageChain {
         chain: Vec<ChainEntry>,
     },
+    /// Sets several parameters of one node as one step: a corner dragged on the footage moves
+    /// its x and y together. At most [`MAX_SET_PARAMS`]; all or none are set.
+    SetParams {
+        id: NodeId,
+        values: Vec<(String, Option<f64>)>,
+    },
 }
+
+/// The most parameters one [`Command::SetParams`] sets.
+pub const MAX_SET_PARAMS: usize = 64;
 
 /// The wire an [`Command::AddWired`] node comes with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +437,13 @@ impl Command {
             Command::RemoveCue { .. } => "Remove Cue",
             Command::MoveCue { .. } => "Move Cue",
             Command::GoCue { .. } => "Go to Cue",
+            Command::SetWatchpoint { .. } => "Set Watchpoint",
+            Command::RemoveWatchpoint { .. } => "Remove Watchpoint",
+            Command::SetLazy { on: true } => "Compute Only What Is Seen",
+            Command::SetLazy { on: false } => "Compute Every Node",
+            Command::InsertComponent { .. } => "Insert Component",
+            Command::SetModulePanel { .. } => "Change Module Panel",
+            Command::SetAppOutputs { .. } => "Change Control App Outputs",
             Command::SetMorphCorner { .. } => "Set Morph Corner",
             Command::SetMorphPoint { .. } => "Move Morph Point",
             Command::ToggleFavourite { .. } => "Toggle Favourite",
@@ -443,6 +488,7 @@ impl Command {
             Command::MoveFootage { .. } => "Move Footage",
             Command::SetFootageCamera { .. } => "Set Footage Camera",
             Command::SetFootageChain { .. } => "Edit Footage Chain",
+            Command::SetParams { .. } => "Change Parameters",
         }
     }
 }
@@ -476,6 +522,8 @@ enum Inverse {
     Frames(Vec<NodeFrame>),
     /// The extras as they were and where the group's nodes were.
     GroupMove(Box<Extras>, Vec<NodeMove>),
+    /// The graph and the extras as they were.
+    GraphExtras(Box<Graph>, Box<Extras>),
 }
 
 #[derive(Clone, Debug)]
@@ -717,6 +765,26 @@ impl Session {
                 let before = g.set_param(id, key, value)?;
                 (Applied::Done, Inverse::Param(id, clean_name(key), before), cmd)
             }
+            Command::SetParams { id, ref values } => {
+                if values.len() > MAX_SET_PARAMS {
+                    return Err(EngineError::TooMany("parameters in one step"));
+                }
+                let mut before: Vec<(NodeId, String, Option<f64>)> = Vec::with_capacity(values.len());
+                for (key, value) in values {
+                    match g.set_param(id, key, *value) {
+                        Ok(old) => before.push((id, clean_name(key), old)),
+                        Err(e) => {
+                            // all or none: what was set is put back
+                            for (n, k, v) in before.into_iter().rev() {
+                                let _ = g.set_param(n, &k, v);
+                            }
+                            return Err(e.into());
+                        }
+                    }
+                }
+                let extras = Box::new(self.doc.extras.clone());
+                (Applied::Done, Inverse::Params(before, extras), cmd)
+            }
             Command::SetText { id, ref key, ref value } => {
                 let before = g.set_text(id, key, value.as_deref())?;
                 (Applied::Done, Inverse::Text(id, clean_name(key), before), cmd)
@@ -762,6 +830,20 @@ impl Session {
                 };
                 // the redo hands out the same ids, so later steps that name them still find them
                 (applied, Inverse::Graph(before), Command::PasteNodes { nodes, edges, offset, ids })
+            }
+            Command::InsertComponent { ref component, pos } => {
+                let c = (**component).clone().checked()?;
+                let (graph, extras) = (Box::new(self.doc.graph.clone()), Box::new(self.doc.extras.clone()));
+                let (node, map) = self.doc.graph.renumbered(&c.node, pos);
+                let id = node.id;
+                self.doc.graph.insert(node)?;
+                let params: Vec<PanelParam> = c.panel.iter().filter_map(|p| map.get(&p.node).map(|n| PanelParam { node: *n, ..p.clone() })).collect();
+                if !params.is_empty() {
+                    self.doc.extras.panels.retain(|m| m.node != id);
+                    self.doc.extras.panels.push(ModulePanel { node: id, params });
+                    self.doc.extras = std::mem::take(&mut self.doc.extras).sanitized();
+                }
+                (Applied::Node(id), Inverse::GraphExtras(graph, extras), cmd)
             }
             Command::MoveGroup { id, pos, ref nodes } => {
                 let old = Box::new(self.doc.extras.clone());
@@ -1102,6 +1184,52 @@ impl Session {
                 let c = ex.cues.remove(*from);
                 ex.cues.insert(*to, c);
             }
+            Command::SetWatchpoint { watchpoint } => {
+                let w = *watchpoint;
+                let n = self.doc.graph.node(w.node).ok_or(GraphError::Invalid("watchpoint node"))?;
+                if usize::from(w.port) >= n.outputs.len() {
+                    return Err(GraphError::Invalid("watchpoint output").into());
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.watchpoints.iter_mut().find(|x| x.node == w.node && x.port == w.port) {
+                    *slot = w;
+                } else if ex.watchpoints.len() >= MAX_WATCHPOINTS {
+                    return Err(EngineError::TooMany("watchpoints"));
+                } else {
+                    ex.watchpoints.push(w);
+                }
+            }
+            Command::RemoveWatchpoint { node, port } => {
+                let ex = &mut self.doc.extras;
+                let at = ex.watchpoints.iter().position(|x| x.node == *node && x.port == *port).ok_or(EngineError::NoName("watchpoint", node.to_string()))?;
+                ex.watchpoints.remove(at);
+            }
+            Command::SetLazy { on } => self.doc.extras.lazy = *on,
+            Command::SetAppOutputs { outputs } => {
+                for o in outputs {
+                    let n = self.doc.graph.node(o.node).ok_or(GraphError::Invalid("app output node"))?;
+                    if usize::from(o.port) >= n.outputs.len() {
+                        return Err(GraphError::Invalid("app output port").into());
+                    }
+                }
+                self.doc.extras.app_outputs = outputs.clone();
+            }
+            Command::SetModulePanel { node, params } => {
+                let n = self.doc.graph.node(*node).ok_or(GraphError::Invalid("module node"))?;
+                let inner = n.subgraph.as_ref().ok_or(GraphError::Invalid("a module panel belongs to a subgraph node"))?;
+                let params = weavecraft_graph::component::sanitized_params(params.clone());
+                if let Some(p) = params.iter().find(|p| inner.graph.node(p.node).is_none()) {
+                    return Err(EngineError::NoName("parameter inside the module", p.key.clone()));
+                }
+                let ex = &mut self.doc.extras;
+                ex.panels.retain(|m| m.node != *node);
+                if !params.is_empty() {
+                    if ex.panels.len() >= weavecraft_graph::component::MAX_PANELS {
+                        return Err(EngineError::TooMany("module panels"));
+                    }
+                    ex.panels.push(ModulePanel { node: *node, params });
+                }
+            }
             Command::GoCue { index } => {
                 let cue = self.doc.extras.cues.get(*index).cloned().ok_or(GraphError::Invalid("cue index"))?;
                 if let Some(p) = &cue.channels {
@@ -1377,6 +1505,10 @@ impl Session {
             Inverse::Transport(t) => self.doc.transport = t,
             Inverse::Workspace(w) => self.doc.workspace = w,
             Inverse::Extras(e) => self.doc.extras = *e,
+            Inverse::GraphExtras(graph, extras) => {
+                self.doc.graph = *graph;
+                self.doc.extras = *extras;
+            }
             Inverse::Params(values, e) => {
                 for (id, key, before) in values.into_iter().rev() {
                     g.set_param(id, &key, before)?;
@@ -1564,9 +1696,25 @@ mod tests {
         let before = s.document().clone();
         assert!(s.apply(Command::RemoveNode { id: NodeId(7) }).is_err());
         assert!(s.apply(Command::SetParam { id: NodeId(7), key: "x".into(), value: Some(1.0) }).is_err());
+        let many = (0..=MAX_SET_PARAMS).map(|k| (format!("p{k}"), Some(1.0))).collect();
+        assert!(s.apply(Command::SetParams { id: NodeId(7), values: many }).is_err());
         assert_eq!(s.document(), &before);
         assert!(!s.can_undo());
         assert!(matches!(s.undo(), Err(EngineError::NothingToUndo)));
+    }
+
+    #[test]
+    fn set_params_is_one_step_and_all_or_none() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("track.plane", vec![], vec![]));
+        let steps = s.history().len();
+        let values = vec![("x0".to_string(), Some(0.1)), ("y0".to_string(), Some(0.2))];
+        s.apply(Command::SetParams { id: a, values }).unwrap();
+        assert_eq!(s.history().len(), steps + 1, "one undo step");
+        let get = |s: &Session, k: &str| s.document().graph.node(a).and_then(|n| n.params.get(k).copied());
+        assert_eq!((get(&s, "x0"), get(&s, "y0")), (Some(0.1), Some(0.2)));
+        s.undo().unwrap();
+        assert_eq!((get(&s, "x0"), get(&s, "y0")), (None, None), "both come back at once");
     }
 
     #[test]
@@ -1588,6 +1736,67 @@ mod tests {
         let opened = Session::open(&p).unwrap();
         assert_eq!(opened.document().title, "B");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_component_goes_in_with_fresh_ids_and_its_panel_and_comes_out_in_one_undo_step() {
+        let mut s = Session::new("Lib");
+        let mut lfo = spec("control.lfo", vec![], vec![Port::new("out", DataKind::Control)]);
+        lfo.params.insert("rate".into(), 2.0);
+        let a = add(&mut s, lfo);
+        let m = match s.apply(Command::CollapseToSubgraph { nodes: vec![a], name: "Wobble".into() }).unwrap() {
+            Applied::Node(id) => id,
+            other => panic!("{other:?}"),
+        };
+        s.apply(Command::SetModulePanel { node: m, params: vec![PanelParam { node: a, key: "rate".into(), label: "Speed".into() }] }).unwrap();
+        assert!(s.apply(Command::SetModulePanel { node: a, params: vec![] }).is_err(), "only a module has a panel");
+        let node = s.document().graph.node(m).cloned().unwrap();
+        let panel = s.document().extras.panels[0].params.clone();
+        let c = Component { name: "Wobble".into(), about: String::new(), node, panel };
+        let before = s.document().graph.total_nodes();
+        let id = match s.apply(Command::InsertComponent { component: Box::new(c.clone()), pos: [300.0, 0.0] }).unwrap() {
+            Applied::Node(id) => id,
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(id, m);
+        assert_eq!(s.document().graph.total_nodes(), before * 2, "a whole second copy");
+        let p = s.document().extras.panels.iter().find(|p| p.node == id).cloned().expect("the copy's panel");
+        assert!(p.params[0].node != a && s.document().graph.node(p.params[0].node).is_some(), "its panel names the copy's own node");
+        s.undo().unwrap();
+        assert_eq!(s.document().graph.total_nodes(), before);
+        assert_eq!(s.document().extras.panels.len(), 1);
+        let json = serde_json::to_string(&Command::InsertComponent { component: Box::new(c), pos: [0.0, 0.0] }).unwrap();
+        assert!(serde_json::from_str::<Command>(&json).is_ok(), "the command travels as JSON");
+    }
+
+    #[test]
+    fn the_control_app_outputs_are_checked_saved_and_undone() {
+        let mut s = Session::new("App");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        s.apply(Command::SetAppOutputs { outputs: vec![AppOutput { node: a, port: 0 }, AppOutput { node: a, port: 0 }] }).unwrap();
+        assert_eq!(s.document().extras.app_outputs.len(), 1, "each output once");
+        assert!(s.apply(Command::SetAppOutputs { outputs: vec![AppOutput { node: a, port: 4 }] }).is_err());
+        s.undo().unwrap();
+        assert!(s.document().extras.app_outputs.is_empty());
+    }
+
+    #[test]
+    fn watchpoints_and_lazy_evaluation_are_saved_one_undo_step_each() {
+        let mut s = Session::new("Debug");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let w = Watchpoint { node: a, port: 0, limit: 0.5, above: true };
+        s.apply(Command::SetWatchpoint { watchpoint: w }).unwrap();
+        s.apply(Command::SetWatchpoint { watchpoint: Watchpoint { limit: f64::NAN, ..w } }).unwrap();
+        assert_eq!(s.document().extras.watchpoints.len(), 1, "one per output");
+        assert_eq!(s.document().extras.watchpoints[0].limit, 0.0, "a limit that is not a number is held");
+        assert!(s.apply(Command::SetWatchpoint { watchpoint: Watchpoint { port: 3, ..w } }).is_err(), "no such output");
+        s.apply(Command::SetLazy { on: true }).unwrap();
+        let saved: Document = serde_json::from_str(&serde_json::to_string(s.document()).unwrap()).unwrap();
+        assert!(saved.extras.lazy && saved.extras.watchpoints.len() == 1, "both are saved");
+        s.undo().unwrap();
+        assert!(!s.document().extras.lazy);
+        s.apply(Command::RemoveWatchpoint { node: a, port: 0 }).unwrap();
+        assert!(s.apply(Command::RemoveWatchpoint { node: a, port: 0 }).is_err());
     }
 
     #[test]
