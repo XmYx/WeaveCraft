@@ -384,7 +384,16 @@ pub enum Command {
     SetFootageChain {
         chain: Vec<ChainEntry>,
     },
+    /// Sets several parameters of one node as one step: a corner dragged on the footage moves
+    /// its x and y together. At most [`MAX_SET_PARAMS`]; all or none are set.
+    SetParams {
+        id: NodeId,
+        values: Vec<(String, Option<f64>)>,
+    },
 }
+
+/// The most parameters one [`Command::SetParams`] sets.
+pub const MAX_SET_PARAMS: usize = 64;
 
 /// The wire an [`Command::AddWired`] node comes with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,6 +495,7 @@ impl Command {
             Command::MoveFootage { .. } => "Move Footage",
             Command::SetFootageCamera { .. } => "Set Footage Camera",
             Command::SetFootageChain { .. } => "Edit Footage Chain",
+            Command::SetParams { .. } => "Change Parameters",
         }
     }
 }
@@ -761,6 +771,26 @@ impl Session {
             Command::SetParam { id, ref key, value } => {
                 let before = g.set_param(id, key, value)?;
                 (Applied::Done, Inverse::Param(id, clean_name(key), before), cmd)
+            }
+            Command::SetParams { id, ref values } => {
+                if values.len() > MAX_SET_PARAMS {
+                    return Err(EngineError::TooMany("parameters in one step"));
+                }
+                let mut before: Vec<(NodeId, String, Option<f64>)> = Vec::with_capacity(values.len());
+                for (key, value) in values {
+                    match g.set_param(id, key, *value) {
+                        Ok(old) => before.push((id, clean_name(key), old)),
+                        Err(e) => {
+                            // all or none: what was set is put back
+                            for (n, k, v) in before.into_iter().rev() {
+                                let _ = g.set_param(n, &k, v);
+                            }
+                            return Err(e.into());
+                        }
+                    }
+                }
+                let extras = Box::new(self.doc.extras.clone());
+                (Applied::Done, Inverse::Params(before, extras), cmd)
             }
             Command::SetText { id, ref key, ref value } => {
                 let before = g.set_text(id, key, value.as_deref())?;
@@ -1692,9 +1722,25 @@ mod tests {
         let before = s.document().clone();
         assert!(s.apply(Command::RemoveNode { id: NodeId(7) }).is_err());
         assert!(s.apply(Command::SetParam { id: NodeId(7), key: "x".into(), value: Some(1.0) }).is_err());
+        let many = (0..=MAX_SET_PARAMS).map(|k| (format!("p{k}"), Some(1.0))).collect();
+        assert!(s.apply(Command::SetParams { id: NodeId(7), values: many }).is_err());
         assert_eq!(s.document(), &before);
         assert!(!s.can_undo());
         assert!(matches!(s.undo(), Err(EngineError::NothingToUndo)));
+    }
+
+    #[test]
+    fn set_params_is_one_step_and_all_or_none() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("track.plane", vec![], vec![]));
+        let steps = s.history().len();
+        let values = vec![("x0".to_string(), Some(0.1)), ("y0".to_string(), Some(0.2))];
+        s.apply(Command::SetParams { id: a, values }).unwrap();
+        assert_eq!(s.history().len(), steps + 1, "one undo step");
+        let get = |s: &Session, k: &str| s.document().graph.node(a).and_then(|n| n.params.get(k).copied());
+        assert_eq!((get(&s, "x0"), get(&s, "y0")), (Some(0.1), Some(0.2)));
+        s.undo().unwrap();
+        assert_eq!((get(&s, "x0"), get(&s, "y0")), (None, None), "both come back at once");
     }
 
     #[test]

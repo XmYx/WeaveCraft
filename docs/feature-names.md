@@ -117,6 +117,13 @@ suite and are checked there.
 | Isolate dialogue | Split a clip into dialogue and background | Generic words; see note below |
 | Export cameras | Write the solve as a COLMAP text model | Generic words; COLMAP named as a file format only |
 | Add Track Error Browser | Add the error-ranking node | Generic words |
+| Refine Solve | Refine the kept camera solve | Generic words |
+| Survey, Survey Track, Add Distance | Known track positions and measured distances for the solve | Generic words |
+| Tracker jumps, Solve error | The error list's two sources | Generic words |
+| Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
+| Point edits, Keep traced shapes | Moved roto shape points | Generic words |
+| Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
+| Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
@@ -124,6 +131,10 @@ suite and are checked there.
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
+| Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
+| Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
+| Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |

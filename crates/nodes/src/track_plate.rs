@@ -28,7 +28,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "track.stabilise",
             "Stabilise",
             place(),
-            "Removes camera shake using the frame's tracks: smooths the move, or locks the shot to its first frame.",
+            "Removes camera shake using the frame's tracks: smooths the move (live, or both ways over the whole shot once it has played), or locks the shot to its first frame.",
             stabilise,
         )
         .i("in", K::Texture)
@@ -36,7 +36,8 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("out", K::Texture)
         .c("model", "Follow", 1, &MODELS)
         .p("smooth", "Smoothing (frames)", 15.0, 0.0, 200.0)
-        .p("lock", "Lock to first frame", 0.0, 0.0, 1.0),
+        .p("lock", "Lock to first frame", 0.0, 0.0, 1.0)
+        .p("shot", "Whole shot (frames, 0 = live)", 0.0, 0.0, 5000.0),
     );
     v.push(
         NodeDef::new(
@@ -89,10 +90,23 @@ struct Stab {
     path: Matrix3<f64>,
     smooth: Matrix3<f64>,
     key: Vec<f64>,
+    /// With a whole shot: the frame in the shot, the path of each frame of the first pass, and
+    /// the two-sided warps once the shot has played.
+    frame: usize,
+    recorded: Vec<Matrix3<f64>>,
+    warps: Option<Vec<Matrix3<f64>>>,
 }
 
 fn stabilise(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Stab { prev: BTreeMap::new(), path: Matrix3::identity(), smooth: Matrix3::identity(), key: Vec::new() })
+    Box::new(Stab {
+        prev: BTreeMap::new(),
+        path: Matrix3::identity(),
+        smooth: Matrix3::identity(),
+        key: Vec::new(),
+        frame: 0,
+        recorded: Vec::new(),
+        warps: None,
+    })
 }
 
 impl Processor for Stab {
@@ -104,6 +118,9 @@ impl Processor for Stab {
             self.prev.clear();
             self.path = Matrix3::identity();
             self.smooth = Matrix3::identity();
+            self.frame = 0;
+            self.recorded.clear();
+            self.warps = None;
         }
         let cur = input(i, 1).track().map(|t| pixels(t, w, h)).unwrap_or_default();
         if let Some(m) = step(&self.prev, &cur, model(pv(p, 0))) {
@@ -114,7 +131,23 @@ impl Processor for Stab {
         let n = pv(p, 1).max(0.0);
         let a = 1.0 / (1.0 + n);
         self.smooth = self.smooth * (1.0 - a) + self.path * a;
-        let correction = if pv(p, 2) >= 0.5 { self.path } else { self.smooth.try_inverse().map_or(Matrix3::identity(), |inv| inv * self.path) };
+        let mut correction = if pv(p, 2) >= 0.5 { self.path } else { self.smooth.try_inverse().map_or(Matrix3::identity(), |inv| inv * self.path) };
+        // a whole shot: the first pass records the path, then every frame is smoothed both ways
+        let shot = count(pv(p, 3), 5000);
+        if shot > 0 {
+            let index = self.frame % shot;
+            if self.warps.is_none() && self.recorded.len() == index {
+                self.recorded.push(self.path);
+                if index + 1 == shot {
+                    let radius = if pv(p, 2) >= 0.5 { None } else { Some(n.round() as usize) };
+                    self.warps = Some(weavecraft_vision::stabilise::stabilise(&self.recorded, radius));
+                }
+            }
+            if let Some(m) = self.warps.as_ref().and_then(|w| w.get(index)) {
+                correction = *m;
+            }
+            self.frame = self.frame.wrapping_add(1);
+        }
         set(o, 0, Value::Texture(Arc::new(image(&warp(&rgba(img), &correction)))));
     }
 }
@@ -225,5 +258,29 @@ mod tests {
         // the box in frame 5 (x 20..26) is painted over with the background behind it
         let removed = po[1].texture().unwrap();
         assert!((removed.px[15 * 48 + 22][0] - bg(27, 15)[0]).abs() < 1e-4, "{:?}", removed.px[15 * 48 + 22]);
+    }
+
+    #[test]
+    fn a_whole_shot_is_smoothed_both_ways_so_a_steady_pan_is_kept_without_lag() {
+        let s = Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 };
+        // smoothing over 2 frames, translation, a 6-frame shot
+        let sp = [0.0, 2.0, 0.0, 6.0];
+        let mut live = stabilise(&s);
+        let mut whole = stabilise(&s);
+        let (mut lo, mut wo) = (vec![Value::None], vec![Value::None]);
+        for f in (0..6).chain(0..4) {
+            let (im, tr, _) = shot(f);
+            live.process(&Cx::at(0.0, 0.03, 0), &[0.0, 2.0, 0.0, 0.0], &[&im, &tr], &mut lo);
+            whole.process(&Cx::at(0.0, 0.03, 0), &sp, &[&im, &tr], &mut wo);
+        }
+        // the second pass's frame 3 sits in the middle of a straight pan: no correction at all
+        let (input, _, _) = shot(3);
+        let (a, b) = (input.texture().unwrap(), wo[0].texture().unwrap());
+        let off: f32 = (8..24).flat_map(|y| (8..40).map(move |x| y * 48 + x)).map(|k| (a.px[k][0] - b.px[k][0]).abs()).sum();
+        assert!(off < 1e-2, "{off}");
+        // while live smoothing lags behind the pan
+        let l = lo[0].texture().unwrap();
+        let lag: f32 = (8..24).flat_map(|y| (8..40).map(move |x| y * 48 + x)).map(|k| (a.px[k][0] - l.px[k][0]).abs()).sum();
+        assert!(lag > off + 1.0, "{lag}");
     }
 }

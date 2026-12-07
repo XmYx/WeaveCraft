@@ -94,6 +94,7 @@ pub fn command_catalogue() -> Value {
         {"cmd": "connect", "about": "Wire an output to an input.", "example": {"cmd": "connect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
         {"cmd": "disconnect", "about": "Remove a wire.", "example": {"cmd": "disconnect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
         {"cmd": "set_param", "about": "Set a parameter (value null clears it).", "example": {"cmd": "set_param", "id": 0, "key": "freq", "value": 440.0}},
+        {"cmd": "set_params", "about": "Set several parameters of one node as one undo step (at most 64; all or none).", "example": {"cmd": "set_params", "id": 0, "values": [["x0", 0.25], ["y0", 0.3]]}},
         {"cmd": "move_node", "about": "Move a node in the editor.", "example": {"cmd": "move_node", "id": 0, "pos": [120.0, 40.0]}},
         {"cmd": "rename", "about": "Rename the document.", "example": {"cmd": "rename", "title": "Set"}},
         {"cmd": "set_transport", "about": "Sample rate, frame rate and tempo.", "example": {"cmd": "set_transport", "transport": {"sample_rate": 48000, "frame_rate": 60.0, "bpm": 120.0}}},
