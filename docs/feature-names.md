@@ -139,6 +139,7 @@ suite and are checked there.
 | Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
+| Link to OSC message | A parameter's menu entry that learns the next OSC address | Open protocol name; generic words (checked 2026-12-07) |
 | Link to MIDI controller, Unlink | A parameter's menu entries that learn a hardware knob or fader, or remove the link | Open protocol name; generic words |
 | Send time code | The MIDI Out setting that sends MIDI time code quarter frames | Generic technical words |
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |

@@ -260,6 +260,7 @@ impl WeaveApp {
     /// graph keeps running), and reopens them, and lost cameras, when they are back.
     pub(crate) fn check_audio(&mut self) {
         self.check_midi();
+        self.check_osc_learn();
         if let Some(live) = self.audio.live.as_mut()
             && !live.waiting()
             && live.clock.stats().snapshot().lost

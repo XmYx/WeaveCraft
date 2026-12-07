@@ -39,6 +39,7 @@ mod node_search;
 #[cfg(test)]
 mod node_search_tests;
 mod notes_view;
+mod osc_learn;
 mod output_window;
 mod palette;
 mod panels;
