@@ -45,6 +45,7 @@ pub enum Pane {
     Tracks,
     Models,
     Variations,
+    Library,
     SplatView,
     Selection,
     Console,
@@ -59,7 +60,7 @@ pub enum Pane {
 }
 
 impl Pane {
-    pub const ALL: [Pane; 27] = [
+    pub const ALL: [Pane; 28] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -76,6 +77,7 @@ impl Pane {
         Pane::Tracks,
         Pane::Models,
         Pane::Variations,
+        Pane::Library,
         Pane::SplatView,
         Pane::Selection,
         Pane::Console,
@@ -107,6 +109,7 @@ impl Pane {
             Pane::Tracks => tl!("Tracks"),
             Pane::Models => tl!("Sound Models"),
             Pane::Variations => tl!("Variations"),
+            Pane::Library => tl!("Sound Library"),
             Pane::SplatView => tl!("Splat View"),
             Pane::Selection => tl!("Selection"),
             Pane::Capture => tl!("Capture"),
@@ -141,6 +144,9 @@ impl Pane {
             Pane::Tracks => tl!("The error browser: tracks ranked by how badly they jump; planar tracks, shapes and solves are in the footage view."),
             Pane::Models => tl!("The sound models; material and object editors arrive in phase 7."),
             Pane::Variations => tl!("Batch variations of a patch, named and tagged for a sound library."),
+            Pane::Library => {
+                tl!("Every sound model, voice preset and saved patch: search, filter by tag, a map of similar sounds, and find by an example recording.")
+            }
             Pane::SplatView => tl!("Open a splat scene to look around it: orbit, select and edit."),
             Pane::Selection => tl!("Splat selection tools and edits."),
             Pane::Capture => tl!("Photos or video frames to trained splats."),
@@ -212,7 +218,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let top = if ws == Workspace::Spectral { tabs(&[main, Pane::Notes]) } else { tabs(&[main]) };
     let centre = Node::split(Axis::Y, SplitSize::FixedSecond(220.0), top, bottom);
     let side: Vec<Pane> = match ws {
-        Workspace::Foley => vec![Pane::Variations, Pane::Picture],
+        Workspace::Foley => vec![Pane::Variations, Pane::Library, Pane::Picture],
         Workspace::Spectral => vec![Pane::Layers, Pane::Modules],
         // photos to splats sits beside the selection tools
         Workspace::Splat => vec![side_view(ws), Pane::Capture],
@@ -334,6 +340,7 @@ impl Bodies<'_> {
                     Pane::Morph => crate::live_panels::morph(self.app, ui),
                     Pane::Variations => crate::foley_panels::variations_panel(self.app, ui),
                     Pane::Picture => crate::foley_panels::picture_panel(self.app, ui),
+                    Pane::Library => crate::sound_library::show(self.app, ui),
                     Pane::Notes => crate::notes_view::show(self.app, ui),
                     Pane::Perform => crate::perform::show(self.app, ui),
                     Pane::Learn => crate::learn::show(self.app, ui),

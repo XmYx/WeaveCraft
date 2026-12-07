@@ -523,22 +523,9 @@ fn card_json(card: &weavecraft_ai::ModelCard, status: &weavecraft_ai::ModelStatu
     })
 }
 
-/// The largest recording `foley` reads.
-const MAX_RECORDING_BYTES: u64 = 512 << 20;
-
 /// A recording as mono samples (channels averaged).
 fn recording(path: &Path) -> Result<weavecraft_foley_match::Recording, String> {
-    let len = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-    if len > MAX_RECORDING_BYTES {
-        return Err(format!("{} is larger than {} MB", path.display(), MAX_RECORDING_BYTES >> 20));
-    }
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let ext = path.extension().and_then(|e| e.to_str());
-    let (_, buffer) = craft_audio::decode(&bytes, ext).map_err(|e| format!("{}: {e}", path.display()))?;
-    let channels = buffer.channels.len().max(1) as f32;
-    let frames = buffer.frames();
-    let mono: Vec<f32> = (0..frames).map(|i| buffer.channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() / channels).collect();
-    weavecraft_foley_match::Recording::new(f64::from(buffer.sample_rate), mono)
+    weavecraft_foley_match::read_recording(path)
 }
 
 fn match_json(m: &weavecraft_foley_match::Match) -> serde_json::Value {

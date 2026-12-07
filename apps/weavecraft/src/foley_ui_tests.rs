@@ -4,7 +4,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use weavecraft_engine::Command;
 use weavecraft_graph::{Edge, Socket};
 
@@ -69,4 +69,115 @@ fn a_foley_model_found_by_keys_is_heard() {
     h.run();
     play(&mut h, 30);
     assert!(loudest(&h) > 0.005, "the stream was heard: {}", loudest(&h));
+}
+
+/// Runs frames until `done` or about a minute has passed (background jobs).
+fn wait(h: &mut Harness<'static, WeaveApp>, done: impl Fn(&WeaveApp) -> bool) {
+    for _ in 0..3000 {
+        h.run();
+        if done(h.state()) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("timed out: {}", h.state().status);
+}
+
+/// The text field named `label` (its visible label carries the same name).
+fn field<'a>(h: &'a Harness<'static, WeaveApp>, label: &'a str) -> egui_kittest::Node<'a> {
+    h.query_all_by_label(label).find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput).unwrap()
+}
+
+/// Focuses the control named `label` and presses `key` on it.
+fn press_on(h: &mut Harness<'static, WeaveApp>, label: &str, key: Key) {
+    h.get_by_label(label).focus();
+    h.run();
+    h.key_press(key);
+    h.run();
+}
+
+/// The Foley workspace with the Sound Library in front, its saved patches in `dir`.
+fn library(dir: &std::path::Path) -> Harness<'static, WeaveApp> {
+    let mut app = WeaveApp::with_context(
+        &egui::Context::default(),
+        Cli { workspace: Some(weavecraft_core::Workspace::Foley), panel: Some(crate::dock::Pane::Library), ..Cli::default() },
+    );
+    app.ui.library.dir = dir.display().to_string();
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1100.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    wait(&mut h, |a| a.ui.library.loaded && a.ui.library.map_job.is_none());
+    h
+}
+
+#[test]
+fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-lib-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut h = library(&dir);
+    let lib = &h.state().ui.library;
+    assert_eq!(lib.map.len(), lib.entries.len(), "every entry has a place on the map");
+    assert!(h.query_by_label("Similarity map").is_some());
+    // a word typed into the search narrows the list
+    field(&h, "Search sounds").focus();
+    h.run();
+    h.event(Event::Text("metal".into()));
+    h.run();
+    let shown = crate::sound_library::visible(&h.state().ui.library);
+    assert!(!shown.is_empty() && shown.len() < h.state().ui.library.entries.len());
+    press_on(&mut h, "Impact · Metal", Key::Enter);
+    let picked = h.state().ui.library.selected.map(|i| h.state().ui.library.entries[i].patch.name.clone());
+    assert_eq!(picked.as_deref(), Some("Impact · Metal"));
+    press_on(&mut h, "Add to Graph", Key::Enter);
+    let doc = h.state().session.document();
+    let added = doc.graph.nodes().find(|n| n.kind == "foley.impact").expect("the entry was added");
+    assert_eq!(added.params.get("material").copied(), Some(1.0), "with its material");
+    assert!(h.state().can_undo(), "one undo step");
+    // a tag filter by keyboard: only voice presets are left
+    h.state_mut().ui.library.query.clear();
+    h.run();
+    press_on(&mut h, "Tag voice", Key::Space);
+    let shown = crate::sound_library::visible(&h.state().ui.library);
+    assert!(!shown.is_empty());
+    assert!(shown.iter().all(|i| h.state().ui.library.entries[*i].patch.kind.starts_with("voice.")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_recording_finds_its_model_and_fits_it_into_the_graph() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-lib-rec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // the "recording": three hits of a glass impact, as a WAV file
+    let def = weavecraft_nodes::def("foley.impact").unwrap();
+    let mut params: std::collections::BTreeMap<String, f64> = def.params.iter().map(|p| (p.key.clone(), p.default)).collect();
+    params.insert("material".into(), 2.0);
+    let truth = weavecraft_foley_match::Patch { kind: "foley.impact".into(), name: "truth".into(), params };
+    let samples = weavecraft_foley_match::render(&truth, 48_000.0, 1.8, &[(0.05, 1.0), (0.6, 0.7), (1.2, 0.9)]).unwrap();
+    let wav = dir.join("glass.wav");
+    std::fs::write(&wav, weavecraft_media::render::wav_bytes(&samples, 48_000, None, None).unwrap()).unwrap();
+    let mut h = library(&dir);
+    field(&h, "Example recording").focus();
+    h.run();
+    h.event(Event::Text(wav.display().to_string()));
+    h.run();
+    press_on(&mut h, "Find by Recording", Key::Enter);
+    wait(&mut h, |a| a.ui.library.find_job.is_none());
+    let lib = &h.state().ui.library;
+    let best = lib.ranked.first().map(|(i, _)| lib.entries[*i].patch.name.clone());
+    assert_eq!(best.as_deref(), Some("Impact · Glass"), "{}", h.state().status);
+    assert_eq!(lib.selected, lib.ranked.first().map(|(i, _)| *i), "the best match is selected");
+    press_on(&mut h, "Fit to Recording", Key::Enter);
+    wait(&mut h, |a| a.ui.library.fit_job.is_none());
+    let doc = h.state().session.document();
+    assert!(doc.graph.nodes().any(|n| n.kind == "foley.impact" && n.name.ends_with("(fitted)")), "{}", h.state().status);
+    // saving the fitted node puts it in the library folder and the list
+    h.state_mut().ui.library.save_tags = "glass, mine".into();
+    press_on(&mut h, "Save Selected Node", Key::Enter);
+    wait(&mut h, |a| a.ui.library.map_job.is_none());
+    assert!(h.state().ui.library.entries.iter().any(|e| e.tags.contains(&"mine".to_string())), "{}", h.state().status);
+    let _ = std::fs::remove_dir_all(&dir);
 }

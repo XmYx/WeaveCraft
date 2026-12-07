@@ -858,11 +858,36 @@ Plays a folder of numbered pictures in time with the transport, to make sound to
 **Picture folder** and **Add Picture**; it shows **Frame … of … at … fps**. The folder is kept as
 a media reference in the document, so **Package Project…** carries it.
 
+### Sound Library
+
+Every Foley model with each of its named choices (**Impact · Metal**, **Footsteps · Snow**), the
+voice racks' presets (**Creature Voice · Giant**, **Machine Voice · Radio** and more) and the
+patches you saved, each with tags.
+
+- **Search sounds** narrows the list by words in the name, type or tags; the tag buttons under it
+  filter by tag (an entry must carry every tag that is on).
+- The **Similarity map** places every entry by how it sounds: each is played the same way and
+  described (spectral shape, brightness, noisiness, envelope), and similar sounds land close
+  together. A click picks the nearest dot; the list is the keyboard's way to the same entries,
+  and the picked entry is ringed and named on the map.
+- **Add to Graph** (or a double click) adds the entry as a node with its settings, one undo step.
+  A voice preset is an effect: wire a voice or any sound into it.
+- **Save Selected Node** writes the graph's selected sound node into the **Library folder** (by
+  default `sound-library` in WeaveCraft's settings folder) with the **Tags** typed beside it; it
+  shows up in the list, the map and the tag filters. **Reload Library** reads the folder again.
+
 ### Foley by example
 
-From the command line, `weavecraft-cli foley match <recording>` ranks the Foley models and named
-patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
-fits the closest one's parameters and level and saves the patch. These are not in the app yet.
+In the Sound Library, type an **Example recording** (a WAV, AIFF, MP3 or other file the app reads)
+and press **Find by Recording**: every sound source in the library is played the way the
+recording plays (one trigger per onset found in it), compared with it level-independently, and
+listed closest first with its distance; the closest three are numbered on the map and the best is
+selected. **Fit to Recording** then adjusts the selected model's numeric settings (or the best
+match's) by analysis by synthesis and adds the fitted node to the graph, one undo step.
+
+The same from the command line: `weavecraft-cli foley match <recording>` ranks the Foley models
+and named patches, and `foley fit <recording> --out fitted.weave` fits the closest one and saves
+the patch.
 
 Limits: nine models and two physics sources; the material and object editors are not built.
 
@@ -983,11 +1008,14 @@ Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration a
 are listed first in the Spectral workspace. Effects that need several channels, only measure, or
 make sound on their own are left out of the library.
 
-WeaveCraft adds four of its own: **De-plosive** lowers the bass band only while it bursts well
+WeaveCraft adds five of its own: **De-plosive** lowers the bass band only while it bursts well
 above both the treble and its own recent level (the thump of a p or b); **Mouth De-click** finds
 short spikes against the recent curvature of the sound and bridges them, 64 samples late;
-**Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
-voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
+**Breath Control** lowers quiet, noisy stretches between phrases; **Creature Voice** is a
+voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance); and
+**Machine Voice** is a rack for robots, radios and announcers (ring modulation, a metallic comb,
+bit and rate reduction and a narrow band). Both racks have named presets in the Foley workspace's
+**Sound Library**.
 
 ### Control (10 nodes)
 

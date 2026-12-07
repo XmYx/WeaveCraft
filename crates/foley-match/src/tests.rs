@@ -96,3 +96,64 @@ fn a_fitted_patch_becomes_a_playable_document() {
     let wind = document(&patch("foley.wind", &[]), "wind").unwrap();
     assert_eq!(wind.graph.node_count(), 2, "no trigger, no metro");
 }
+
+mod catalog_tests {
+    use super::*;
+    use crate::catalog::*;
+
+    #[test]
+    fn the_library_holds_models_and_voice_presets_with_tags_to_filter_by() {
+        let lib = builtin();
+        assert!(lib.iter().any(|e| e.origin == Origin::Rack && e.patch.kind == "voice.machine"));
+        let metal: Vec<_> = lib.iter().filter(|e| matches(e, "", &["metal".to_string()])).collect();
+        assert!(metal.iter().any(|e| e.patch.name == "Impact · Metal"));
+        assert!(metal.iter().all(|e| e.tags.contains(&"metal".to_string())));
+        assert!(lib.iter().filter(|e| matches(e, "orc", &[])).count() == 1, "words find names");
+        assert!(lib.iter().filter(|e| matches(e, "", &["voice".into(), "monster".into()])).all(|e| e.origin == Origin::Rack));
+        assert!(all_tags(&lib).contains(&"ambience".to_string()));
+        assert!(!lib.iter().find(|e| e.origin == Origin::Rack).unwrap().is_source());
+    }
+
+    #[test]
+    fn the_map_puts_alike_sounds_together() {
+        let lib = builtin();
+        let pick = |name: &str| lib.iter().find(|e| e.patch.name == name).unwrap().clone();
+        let entries = vec![pick("Impact · Metal"), pick("Impact · Metal"), pick("Wind"), pick("Creature Voice · Giant")];
+        let descs = describe_all(&entries, || {});
+        assert!(descs.iter().all(Option::is_some), "every entry is heard, racks through the test voice");
+        let at = layout(&descs);
+        let d = |a: usize, b: usize| ((at[a][0] - at[b][0]).powi(2) + (at[a][1] - at[b][1]).powi(2)).sqrt();
+        assert!(d(0, 1) < 0.01, "the same sound lands in the same place");
+        assert!(d(0, 2) > 0.2 && d(0, 3) > 0.2, "other sounds land apart");
+        assert!(at.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+        assert_eq!(layout(&[None, None]), vec![[0.5, 0.5]; 2]);
+    }
+
+    #[test]
+    fn saved_patches_come_back_and_hostile_files_are_refused() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = patch("foley.impact", &[("pitch", 1234.0)]);
+        p.name = "My Bell".into();
+        let a = save(&dir, &p, &parse_tags("Bell, metal  bell")).unwrap();
+        let b = save(&dir, &p, &[]).unwrap();
+        assert_ne!(a, b, "a taken name is numbered");
+        std::fs::write(dir.join("bad.patch.json"), "{not json").unwrap();
+        std::fs::write(dir.join("evil.patch.json"), r#"{"name":"x","kind":"foley.impact","params":{"pitch":1e308,"gain":-5}}"#).unwrap();
+        std::fs::write(dir.join("text.patch.json"), r#"{"name":"t","kind":"data.text"}"#).unwrap();
+        let (got, bad) = read_dir(&dir);
+        assert_eq!(bad, 2, "unreadable and soundless files are counted, not read");
+        let mine = got.iter().find(|e| e.origin == Origin::Saved(a.clone())).unwrap();
+        assert_eq!(mine.patch.params["pitch"], 1234.0);
+        assert_eq!(mine.tags, vec!["bell".to_string(), "metal".into(), "saved".into()]);
+        let evil = got.iter().find(|e| e.patch.name == "x").unwrap();
+        let def = weavecraft_nodes::def("foley.impact").unwrap();
+        for q in &def.params {
+            let v = evil.patch.params[&q.key];
+            assert!(v >= q.min && v <= q.max, "{} = {v} is held to its range", q.key);
+        }
+        let spec = mine.spec([0.0, 0.0]).unwrap();
+        assert_eq!(spec.name, "My Bell");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

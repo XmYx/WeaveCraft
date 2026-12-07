@@ -67,3 +67,31 @@ pub fn render(patch: &Patch, rate: f64, seconds: f64, onsets: &[(f64, f64)]) -> 
     }
     Some(out)
 }
+
+/// Renders `patch`, an effect, with `source` on every audio input. `None` for an unknown node type
+/// or one with no audio output.
+pub fn render_through(patch: &Patch, rate: f64, source: &[f32]) -> Option<Vec<f32>> {
+    let def = weavecraft_nodes::def(&patch.kind)?;
+    let audio_out = def.outputs.iter().position(|(_, k)| *k == DataKind::Audio)?;
+    let audio_in: Vec<usize> = def.inputs.iter().enumerate().filter(|(_, (_, k))| *k == DataKind::Audio).map(|(i, _)| i).collect();
+    let mut proc = def.make(&Setup { sample_rate: rate, frame_rate: 60.0, seed: 7 });
+    let params = def.resolve(&patch.params);
+    let total = source.len().min((crate::MAX_SECONDS * rate) as usize);
+    let mut out = Vec::with_capacity(total);
+    let mut outputs = vec![Value::None; def.outputs.len()];
+    let dt = BLOCK as f64 / rate;
+    let mut pos = 0usize;
+    while pos < total {
+        let end = (pos + BLOCK).min(total);
+        let mut block = source.get(pos..end).unwrap_or(&[]).to_vec();
+        block.resize(BLOCK, 0.0);
+        let src = Value::Audio(block);
+        let inputs: Vec<&Value> = (0..def.inputs.len()).map(|i| if audio_in.contains(&i) { &src } else { &NONE }).collect();
+        let cx = Cx { sample_rate: rate, frame_rate: 60.0, bpm: 120.0, time: pos as f64 / rate, dt, frames: BLOCK };
+        proc.process(&cx, &params, &inputs, &mut outputs);
+        let got = outputs.get(audio_out).and_then(Value::audio).unwrap_or(&[]);
+        out.extend((0..end - pos).map(|k| got.get(k).copied().filter(|v| v.is_finite()).unwrap_or(0.0)));
+        pos += BLOCK;
+    }
+    Some(out)
+}

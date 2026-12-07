@@ -10803,6 +10803,7 @@ dependencies = [
  "weavecraft-capture",
  "weavecraft-core",
  "weavecraft-engine",
+ "weavecraft-foley-match",
  "weavecraft-format",
  "weavecraft-graph",
  "weavecraft-media",
@@ -10914,7 +10915,10 @@ dependencies = [
 name = "weavecraft-foley-match"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-audio",
  "serde",
+ "serde_json",
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-nodes",
