@@ -30,6 +30,9 @@ craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 craft-font-catalog = { workspace = true }
 skrifa = { workspace = true }
+# GDTF fixture files and MVR scenes: a zip holding XML
+craft-zip = { workspace = true }
+craft-xml = { workspace = true }
 
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so the audio-clock test needs no `unsafe`.

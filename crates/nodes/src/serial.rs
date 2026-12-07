@@ -205,8 +205,9 @@ fn open(path: String, baud: u32, problem: &Arc<Mutex<Option<String>>>) -> Result
     Ok(Link { out: out_tx, events: ev_rx, stop })
 }
 
-/// What both nodes keep about their device.
-struct Port {
+/// What a node keeps about its serial device (the Serial Port and Board nodes, and DMX Out for a
+/// USB DMX widget).
+pub(crate) struct Port {
     link: Option<Link>,
     device: String,
     /// The speed the link was opened at.
@@ -216,7 +217,7 @@ struct Port {
 }
 
 impl Port {
-    fn new() -> Port {
+    pub(crate) fn new() -> Port {
         Port { link: None, device: String::new(), baud: None, open: false, problem: Arc::new(Mutex::new(None)) }
     }
 
@@ -226,14 +227,14 @@ impl Port {
         }
     }
 
-    fn set_device(&mut self, text: &str) {
+    pub(crate) fn set_device(&mut self, text: &str) {
         self.device = text.trim().to_string();
         self.baud = None; // opens again on the next tick
     }
 
     /// Opens (or reopens, after the speed changed) the device and drains what arrived into
     /// `got`. True on the tick the device opened.
-    fn tick(&mut self, baud: u32, got: &mut Vec<u8>) -> bool {
+    pub(crate) fn tick(&mut self, baud: u32, got: &mut Vec<u8>) -> bool {
         if self.baud != Some(baud) {
             self.link = None;
             self.open = false;
@@ -265,12 +266,21 @@ impl Port {
         opened
     }
 
-    fn write(&self, bytes: Vec<u8>) -> bool {
+    pub(crate) fn write(&self, bytes: Vec<u8>) -> bool {
         self.open && self.link.as_ref().is_some_and(|l| l.out.try_send(bytes).is_ok())
     }
 
-    fn problem(&self) -> Option<String> {
+    pub(crate) fn problem(&self) -> Option<String> {
         self.problem.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Closes the device and forgets it.
+    pub(crate) fn close(&mut self) {
+        self.link = None;
+        self.open = false;
+        self.device.clear();
+        self.baud = None;
+        self.say(None);
     }
 }
 

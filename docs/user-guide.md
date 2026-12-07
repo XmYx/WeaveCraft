@@ -750,11 +750,32 @@ universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
 - `at x y w h`: the part of the picture the group covers, as fractions of it.
 - `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
   for strips wired back and forth.
+- `gdtf FILE` (and `mode N` or `mode NAME`): take each fixture's channels from a GDTF fixture file
+  (the open fixture-type format lighting makers publish) instead of `order`: the mode's footprint
+  sets how many channels a fixture takes, and its red, green, blue and white channels get the
+  colour (white the part the three share) while a dimmer channel is sent at full. `mode` picks the
+  DMX mode by its number from 1 or its name (without spaces); the first mode is the default. For
+  example `universe 1 strip 12 gdtf /show/wash.gdtf mode 2`. Paths with spaces cannot be written.
 
 **Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
 and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
 error mark. The node reports how many fixtures and universes it fills and how many packets it has
-sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
+sent. Limits: a GDTF fixture with several colour cells (an LED bar) is mapped as one pixel, with
+the first cell's channels.
+
+**USB DMX.** **DMX Out**'s **Protocol** can be **USB DMX widget**: its **Send to** is then the
+widget's serial device (`/dev/ttyUSB0`, `COM3`), and each packet goes out as the widget's "send
+DMX" message (the widely used USB DMX "Pro" style protocol: start byte, label 6, length, the levels,
+end byte), at the same packet rate. Widgets that need the computer to time each DMX break
+themselves (the simplest FTDI cables) are not supported. It was checked against a file standing in
+for the widget, not a physical one.
+
+**RDM discovery.** The **RDM Discover** node (Data) asks the Art-Net nodes on a **Universe** for
+their table of RDM devices (ArtTodRequest) every **Ask every (s)** seconds and lists the devices
+that answer by their RDM unique ids (`7FF0:00000002`, one per line), with a count. Type an Art-Net
+node's address, or a broadcast address (`2.255.255.255`), into **Ask**; nodes answer to port 6454
+of this computer, so set **Listen on** to `0.0.0.0:6454` on a lighting network. It lists devices;
+it does not read or change their settings.
 
 ### Devices
 
@@ -1805,7 +1826,8 @@ View.
 | Microcontroller Board | Talks to a board running Firmata over a serial device: analog inputs 0 to 3 as controls (0 to 1), one PWM pin and one digital pin driven from controls (see [MIDI and OSC](#midi-and-osc)) |
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
-| DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| DMX Out | Sends DMX levels over Art-Net, E1.31 (sACN) or a USB DMX widget: a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| RDM Discover | Lists the RDM devices behind Art-Net nodes on a universe by their unique ids (see [Pixel mapping](#pixel-mapping)) |
 | Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
 | Laser Out | Draws its points as one path on a network laser projector over the ILDA Digital Network (IDN, UDP port 7255), at a set scan rate, with the beam off on the way back to the start (see [MIDI and OSC](#midi-and-osc)) |
 | Value to Text | Shows a control value as text |

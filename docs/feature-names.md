@@ -226,6 +226,7 @@ suite and are checked there.
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
+| RDM Discover, USB DMX widget | A node that lists RDM devices through Art-Net; DMX Out's USB protocol choice | Open protocol names; generic words (checked 2026-12-08) |
 | Laser Out | A node that draws points on a network laser projector (ILDA Digital Network) | Generic words; open protocol name (checked 2026-12-08) |
 | Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
 | De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
