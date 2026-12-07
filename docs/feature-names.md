@@ -36,6 +36,8 @@ suite and are checked there.
 | Step One Block | Runs the stopped engine for one audio block | Generic words |
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
+| Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |
+| Edit Mapping, Soft edges, Warp, Mask | The output mapping's controls | Generic technical words (checked 2026-12-07) |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
@@ -145,8 +147,13 @@ suite and are checked there.
 | Play Recording, Play Selection, Play Preview, Play Clip, Play Edit, Play Mix, Play (a stem) | Spectral workspace playback buttons | Generic words |
 | Compare with original | Switches between a clip and its rendered edit while it plays | Generic words |
 | Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
+| Fulldome Master | Equirectangular to dome fisheye | Generic words; "fulldome" and "dome master" are the field's common terms (checked 2026-12-07) |
+| Video Stream Out | Motion JPEG over HTTP from a texture | Generic words (checked 2026-12-07) |
+| Pixel Map Out, Fixture patch | Pixel mapping to DMX over many universes | Generic words; "pixel mapping" is the field's common term (checked 2026-12-07) |
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
+| Output channels; Channels (All, One, Pair), First channel | Output channel count and Audio Out routing | Generic words (checked 2026-12-07) |
+| Link to OSC message | A parameter's menu entry that learns the next OSC address | Open protocol name; generic words (checked 2026-12-07) |
 | Link to MIDI controller, Unlink | A parameter's menu entries that learn a hardware knob or fader, or remove the link | Open protocol name; generic words |
 | Send time code | The MIDI Out setting that sends MIDI time code quarter frames | Generic technical words |
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
