@@ -16,6 +16,7 @@ pub mod cues;
 pub mod extras;
 pub mod footage;
 pub mod layout;
+pub mod outputs;
 pub mod subgraph;
 pub use cues::{Cue, Fade, Watchpoint};
 pub use extras::{
@@ -24,6 +25,7 @@ pub use extras::{
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
 pub use layout::{Group, GroupId, NodeFrame, NodeMove};
+pub use outputs::{Mapping, Mask, MaskShape, Output, OutputSource};
 pub use subgraph::{Flat, INPUTS, OUTPUTS, SUBGRAPH, Subgraph};
 
 /// A node's id, unique within its graph and never reused while the graph lives.

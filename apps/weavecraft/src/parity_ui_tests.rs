@@ -148,13 +148,13 @@ fn the_output_window_opens_from_the_view_menu_action_and_goes_full_screen() {
     let ctx = h.ctx.clone();
     h.state_mut().act(&ctx, crate::actions::Action::OutputWindow);
     h.run();
-    assert!(h.state().ui.output_window.open);
-    assert!(h.query_by_label("Output picture, full window").is_some(), "the window shows the output picture");
+    assert!(crate::output_window::first_open(h.state()));
+    assert!(h.query_by_label("Output picture, Output 1").is_some(), "the window shows the output picture");
     h.state_mut().act(&ctx, crate::actions::Action::OutputFullscreen);
-    assert!(h.state().ui.output_window.fullscreen && h.state().ui.output_window.open);
+    assert!(crate::output_window::first_fullscreen(h.state()));
     h.state_mut().act(&ctx, crate::actions::Action::OutputWindow);
     h.run();
-    assert!(h.query_by_label("Output picture, full window").is_none(), "closed again");
+    assert!(h.query_by_label("Output picture, Output 1").is_none(), "closed again");
 }
 
 /// The keys of the first Curve node.

@@ -43,13 +43,16 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod noise;
 mod ops_audio;
 mod ops_geometry;
+mod ops_shader;
 mod ops_texture;
 mod ops_value;
 pub mod panorama;
 mod perform;
 mod physics;
+pub mod pixelmap;
 pub mod proto;
 pub mod raw;
 pub mod records;
@@ -63,6 +66,7 @@ mod spectral;
 pub mod spectral_models;
 mod splat;
 mod splatfx;
+pub mod stream_out;
 mod texture;
 mod track;
 mod track_head;
@@ -102,6 +106,29 @@ impl Cx {
     }
 }
 
+/// The device channels an audio output plays on (0-based).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Route {
+    /// Every channel (a mono mix on all of them).
+    #[default]
+    All,
+    /// One channel.
+    One(u16),
+    /// Two neighbouring channels, the first given.
+    Pair(u16),
+}
+
+impl Route {
+    /// Whether it plays on channel `c` of `channels`.
+    pub fn plays_on(self, c: usize, channels: usize) -> bool {
+        match self {
+            Route::All => true,
+            Route::One(k) => usize::from(k) == c,
+            Route::Pair(k) => c == usize::from(k) || (c == usize::from(k) + 1 && c < channels),
+        }
+    }
+}
+
 /// The work one node does on each tick of its clock.
 ///
 /// `params` holds the node's parameters in its definition's order, already held to their
@@ -115,6 +142,11 @@ pub trait Processor: Send {
     /// every other node.
     fn tap(&self) -> Option<&Value> {
         None
+    }
+
+    /// Which output channels an output node's [`Processor::tap`] plays on.
+    fn route(&self) -> Route {
+        Route::All
     }
 
     /// The node's text parameters (prompts, labels), in its definition's order, with defaults
@@ -396,6 +428,7 @@ pub fn registry() -> &'static [NodeDef] {
         cross::defs(&mut v);
         texture::defs(&mut v);
         ops_texture::defs(&mut v);
+        ops_shader::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
@@ -425,6 +458,8 @@ pub fn registry() -> &'static [NodeDef] {
         live::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
+        stream_out::defs(&mut v);
+        pixelmap::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);

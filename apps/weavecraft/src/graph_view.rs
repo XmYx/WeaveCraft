@@ -157,6 +157,10 @@ pub struct GraphView {
     wire_drag: bool,
     pub wires: Wires,
     pub minimap: bool,
+    /// A live viewer under every node shows its first output.
+    pub viewers: bool,
+    /// What the node viewers remember.
+    pub viewer: crate::node_viewer::State,
     /// The live output is drawn behind the graph.
     pub backdrop: bool,
     /// A moved node lands on the grid.
@@ -199,6 +203,8 @@ impl Default for GraphView {
             wire_drag: false,
             wires: Wires::All,
             minimap: true,
+            viewers: false,
+            viewer: crate::node_viewer::State::default(),
             backdrop: false,
             snap: true,
             bookmark_name: String::new(),
@@ -488,6 +494,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
     if let Some(at) = app.graph.goto.take() {
         app.graph.centre_on(at);
+    }
+    if app.graph.viewers {
+        let g = &app.session.document().graph;
+        app.graph.viewer.prune(|n| g.node(n).is_some());
     }
     let id = ui.scope_id().with("weave-graph");
     let bg = ui.interact(rect, id, Sense::click_and_drag());
@@ -834,6 +844,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             painter.circle_filled(c, 7.0 * z.max(0.7), color);
             painter.text(c, egui::Align2::CENTER_CENTER, "!", egui::FontId::proportional(11.0 * z.max(0.7)), pal.canvas);
             mark.on_hover_text(format!("{}: {}", d.name, p.text));
+        }
+        if app.graph.viewers {
+            let spot = crate::node_viewer::Spot { node: d.id, name: &d.name, at: d.rect, zoom: z };
+            crate::node_viewer::draw(app, ui, &painter, &pal, &spot);
         }
         // the edges and corners resize the node under the pointer (or the one being resized);
         // the ports, added after, win where they overlap
@@ -1242,7 +1256,7 @@ fn canvas_menu(app: &WeaveApp, ui: &mut Ui, picked: &mut Vec<Action>, wires: &mu
             }
         }
     });
-    for a in [Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap] {
+    for a in [Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap, Action::ToggleViewers] {
         if crate::toolbar::entry(app, ui, a) {
             picked.push(a);
             ui.close();
@@ -1330,6 +1344,7 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, cmds: &mut Vec<Command>) {
         crate::toolbar::action_button(app, ui, "graph-minimap", Action::ToggleMinimap);
         crate::toolbar::action_button(app, ui, "graph-backdrop", Action::ToggleBackdrop);
         crate::toolbar::action_button(app, ui, "graph-snap", Action::ToggleSnap);
+        crate::toolbar::action_button(app, ui, "graph-viewers", Action::ToggleViewers);
         crate::toolbar::rule(ui);
         let out = craft_ui::buttons::IconButton::new(crate::toolbar::icon("bookmark"))
             .label(tl!("Bookmarks").to_string())
