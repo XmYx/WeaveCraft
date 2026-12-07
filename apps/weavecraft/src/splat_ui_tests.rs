@@ -473,3 +473,15 @@ fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timelin
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_file(&out).unwrap();
 }
+
+// ---- splat effects ----
+
+#[test]
+fn splat_dissolve_offers_its_colliders_in_the_inspector() {
+    let mut h = harness(Cli::default());
+    h.state_mut().add_node("splat.dissolve");
+    h.run();
+    for control in ["Collider", "Collider X", "Collider radius or half size", "Ground height"] {
+        assert!(h.query_all_by_label_contains(control).next().is_some(), "{control} in the inspector");
+    }
+}

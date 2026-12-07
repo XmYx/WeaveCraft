@@ -1132,7 +1132,7 @@ there is no shader node.
 
 | Node | Does |
 |---|---|
-| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane, as its amount rises; each splat leaves at its own moment |
+| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane and a **Collider** (none, a sphere or a box, at **Collider X**, **Y**, **Z** with **Collider radius or half size**) that they flow around, as its amount rises; each splat leaves at its own moment |
 | Splat Cross-dissolve | Turns scene A into scene B splat by splat, each fading and growing at its own moment |
 | Splat Cloud | A cloud of coloured Gaussians in a sphere, for testing and looks |
 | Points to Splats | One round Gaussian per point, in the point's colour |
