@@ -286,7 +286,7 @@ label and number.
 | Where | Keys |
 |---|---|
 | Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
-| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap, V node viewers |
 | Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
 | Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
 | Foley workspace | Alt+R Render Variations |
@@ -373,9 +373,13 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
   zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
   (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
-  live output drawn behind the graph), **Snap to Grid** (G); and **Bookmarks**: name a place with
+  live output drawn behind the graph), **Snap to Grid** (G), **Node Viewers** (V); and **Bookmarks**: name a place with
   **Add Bookmark**, click it to go back, × to delete it. The single-letter keys listen everywhere
   in the Live workspace, and in the other workspaces while the pointer is over the editor.
+- **Node Viewers** (V, also in View): a live viewer under every node shows its first output
+  while the graph runs: a texture as a thumbnail, audio as its waveform, points seen from above
+  with their count, and any other value as its number with a sparkline of its recent history.
+  Each viewer reads out as "*node* viewer: *value*" to a screen reader.
 - **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
   hover it to read what is wrong. The Inspector shows the same text.
 

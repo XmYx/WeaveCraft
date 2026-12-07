@@ -67,6 +67,7 @@ suite and are checked there.
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
 | Attribute Create, Attribute Math, Move by Attribute, Delete by Attribute, Merge, Colour by Attribute | Point operators on named per-point attributes (nodes) | Generic 3D terms |
+| Node Viewers | A live viewer under every node in the editor | Generic words |
 
 ## Commands and tools
 

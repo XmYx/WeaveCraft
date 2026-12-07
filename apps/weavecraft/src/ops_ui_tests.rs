@@ -4,7 +4,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use weavecraft_engine::{Applied, Command};
 use weavecraft_graph::{Edge, NodeId, Socket};
 use weavecraft_nodes::Value;
@@ -199,4 +199,44 @@ fn point_operators_from_the_search_make_attributes_and_use_them_to_move_delete_a
     for id in [create, maths, push, delete, copies] {
         assert!(h.state().runner.problems().get(&id).is_none(), "{:?}", h.state().runner.problems().get(&id));
     }
+}
+
+#[test]
+fn v_puts_a_live_viewer_under_every_node_that_follows_the_running_graph() {
+    let mut h = harness();
+    let lfo = add(&mut h, "control.lfo", [20.0, 20.0]);
+    param(&mut h, lfo, "rate", 3.0);
+    add(&mut h, "texture.gradient", [260.0, 20.0]);
+    add(&mut h, "audio.osc", [500.0, 20.0]);
+    add(&mut h, "geometry.sphere", [740.0, 20.0]);
+    assert!(!h.state().graph.viewers);
+    assert!(h.query_all_by_label_contains(" viewer: ").next().is_none(), "no viewers until asked");
+    h.hover_at(h.get_by_label("Node graph").rect().center());
+    h.run();
+    h.key_press(Key::V);
+    h.run();
+    assert!(h.state().graph.viewers, "V turned the viewers on");
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    for node in ["LFO", "Gradient", "Oscillator", "Sphere"] {
+        assert!(h.query_all_by_label_contains(&format!("{node} viewer: ")).next().is_some(), "{node} has a viewer");
+    }
+    let before = h_label(&h, "LFO viewer: ");
+    let mut changed = false;
+    for _ in 0..6 {
+        h.state_mut().runner.run_for(0.05);
+        h.run();
+        changed |= h_label(&h, "LFO viewer: ") != before;
+    }
+    assert!(changed, "the LFO's viewer follows its value: {before}");
+    assert!(h.state().graph.viewer.history(lfo).len() > 3, "and keeps a sparkline");
+    assert!(h_label(&h, "Gradient viewer: ").contains('×'), "a texture shows its picture and size");
+    h.key_press(Key::V);
+    h.run();
+    assert!(h.query_all_by_label_contains(" viewer: ").next().is_none(), "V again hides them");
+}
+
+/// The accessible name of the first widget whose name contains `part`.
+fn h_label(h: &Harness<'static, WeaveApp>, part: &str) -> String {
+    h.query_all_by_label_contains(part).next().and_then(|n| n.accesskit_node().label()).unwrap_or_default()
 }
