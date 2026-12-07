@@ -150,6 +150,30 @@ fn the_clock_keeps_the_device_fed_with_sound() {
 }
 
 #[test]
+fn a_device_buffer_larger_than_the_latency_is_kept_fed() {
+    // Before the clock learned the device's buffer size, a device asking for 1024 frames a
+    // callback found only the configured two blocks queued and ran dry on every callback.
+    let (doc, _) = tone();
+    let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
+    let frames = 1024;
+    let mut buf = vec![0.0f32; frames * clock.config().channels];
+    let period = Duration::from_secs_f64(frames as f64 / f64::from(clock.sample_rate()));
+    for _ in 0..4 {
+        side.fill(&mut buf);
+        std::thread::sleep(period);
+    }
+    let warm = clock.stats().snapshot().xruns;
+    let callbacks = 24;
+    for _ in 0..callbacks {
+        side.fill(&mut buf);
+        std::thread::sleep(period);
+    }
+    let dry = clock.stats().snapshot().xruns - warm;
+    assert!(dry * 4 < callbacks, "{dry} of {callbacks} callbacks ran dry once the buffer size was known");
+    assert!(clock.latency_frames() >= frames, "the reported latency covers the device's buffer");
+}
+
+#[test]
 fn an_edit_is_swapped_in_without_stopping_the_clock() {
     let (doc, silent) = tone();
     let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();

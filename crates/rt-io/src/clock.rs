@@ -88,11 +88,9 @@ impl AudioClock {
     pub fn spawn(doc: &Document, config: ClockConfig) -> Result<(AudioClock, OutputSide, Option<InputSide>), RtError> {
         let config = config.sanitized();
         let stats = Arc::new(Stats::default());
-        let out_len = config.block * config.channels * config.latency_blocks;
-        let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_len);
+        let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_capacity(&config));
         let (input_side, input_ring, tap) = if config.input_channels > 0 {
-            // Room for the latency plus two blocks, so a device callback larger than a block fits.
-            let in_len = config.block * config.input_channels * (config.latency_blocks + 2);
+            let in_len = in_capacity(&config);
             let (p, c) = rtrb::RingBuffer::<f32>::new(in_len);
             // Half a second (at 48 kHz) for the window, which reads once a frame.
             let (tp, tc) = rtrb::RingBuffer::<f32>::new(24_000 * config.input_channels);
@@ -124,7 +122,7 @@ impl AudioClock {
             midi: Vec::with_capacity(weavecraft_sched::MAX_MIDI),
         };
         // Prefill on this thread, so the device's first callback finds sound waiting.
-        while worker.out.slots() >= config.block * config.channels {
+        while worker.wants_block() {
             worker.step();
         }
         let flag = stop.clone();
@@ -182,17 +180,17 @@ impl AudioClock {
     }
 
     /// Frames the output ring holds ahead of the device: the latency this host adds on top of
-    /// the device's own buffer.
+    /// the device's own buffer. It grows to the device's buffer plus a block once the device
+    /// has asked for more than the configured latency in one callback.
     pub fn latency_frames(&self) -> usize {
-        self.config.block * self.config.latency_blocks
+        target_samples(&self.config, self.stats.output_request()) / self.config.channels.max(1)
     }
 
     /// A fresh output side for a reopened output device (the old device's side is dropped
     /// with its stream). The graph keeps running and keeps its state: the show goes on where it
     /// was. `None` when the clock has stopped.
     pub fn reattach_output(&self) -> Option<OutputSide> {
-        let len = self.config.block * self.config.channels * self.config.latency_blocks;
-        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        let (p, c) = rtrb::RingBuffer::<f32>::new(out_capacity(&self.config));
         self.send(Msg::Output(p)).then(|| OutputSide { ring: c, stats: self.stats.clone() })
     }
 
@@ -202,8 +200,7 @@ impl AudioClock {
         if self.config.input_channels == 0 {
             return None;
         }
-        let len = self.config.block * self.config.input_channels * (self.config.latency_blocks + 2);
-        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        let (p, c) = rtrb::RingBuffer::<f32>::new(in_capacity(&self.config));
         self.send(Msg::Input(c)).then(|| InputSide { ring: p, stats: self.stats.clone() })
     }
 
@@ -228,6 +225,29 @@ impl Drop for AudioClock {
     }
 }
 
+/// The output ring's size: room for the most latency a device can ask for
+/// ([`MAX_LATENCY_BLOCKS`] blocks, and at least 4096 frames for devices whose own buffer is
+/// large), of which the clock keeps [`target_samples`] queued.
+fn out_capacity(config: &ClockConfig) -> usize {
+    (config.block * MAX_LATENCY_BLOCKS).max(4096 + config.block) * config.channels
+}
+
+/// The input ring's size: the output's room plus two blocks, so a device that delivers its
+/// buffer in one burst while the clock runs ahead never overflows it.
+fn in_capacity(config: &ClockConfig) -> usize {
+    ((config.block * MAX_LATENCY_BLOCKS).max(4096 + config.block) + 2 * config.block) * config.input_channels
+}
+
+/// Samples the clock keeps queued for the output device: the configured latency, or the
+/// largest device buffer seen plus one block when the device asks for more at once (so every
+/// callback finds a whole buffer waiting), rounded up to whole blocks and held to the ring.
+fn target_samples(config: &ClockConfig, device_request: usize) -> usize {
+    let block = config.block * config.channels;
+    let configured = block * config.latency_blocks;
+    let device = if device_request > 0 { device_request.div_ceil(block.max(1)) * block + block } else { 0 };
+    configured.max(device).min(out_capacity(config))
+}
+
 struct Worker {
     runner: Runner,
     out: rtrb::Producer<f32>,
@@ -245,7 +265,6 @@ struct Worker {
 
 impl Worker {
     fn run(mut self, stop: &AtomicBool) {
-        let need = self.config.block * self.config.channels;
         let block_time = Duration::from_secs_f64(self.config.block as f64 / f64::from(self.runner.sample_rate().max(1)));
         // Wake at least four times a block, so the ring is refilled well before the device needs it.
         let nap = (block_time / 4).max(Duration::from_micros(100));
@@ -258,7 +277,7 @@ impl Worker {
                     Err(mpsc::TryRecvError::Disconnected) => return,
                 }
             }
-            if self.out.slots() >= need {
+            if self.wants_block() {
                 self.step();
             } else {
                 match self.rx.recv_timeout(nap) {
@@ -268,6 +287,13 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// Whether the output ring has less than the target queued and room for one more block.
+    fn wants_block(&self) -> bool {
+        let need = self.config.block * self.config.channels;
+        let queued = self.out.buffer().capacity().saturating_sub(self.out.slots());
+        self.out.slots() >= need && queued + need <= target_samples(&self.config, self.stats.output_request()).max(need)
     }
 
     fn apply(&mut self, msg: Msg) {
