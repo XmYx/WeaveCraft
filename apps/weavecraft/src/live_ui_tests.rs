@@ -55,7 +55,8 @@ fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps
     mode.focus();
     h.run();
     press(&mut h, Key::Space);
-    h.get_all_by_label("Expression").find(|n| n.accesskit_node().role() == Role::Button).expect("the menu's Expression item").click();
+    // the open menu is the topmost layer, so its item is the last one listed
+    h.get_all_by_label("Expression").filter(|n| n.accesskit_node().role() == Role::Button).last().expect("the menu's Expression item").click();
     h.run();
     let expr = |h: &Harness<'static, WeaveApp>| match h.state().session.document().extras.link(id, "freq").map(|l| l.source.clone()) {
         Some(LinkSource::Expr { expr }) => expr,

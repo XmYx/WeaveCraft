@@ -118,7 +118,7 @@ pub fn tick(app: &mut WeaveApp) {
     let r = &mut app.ui.remote;
     r.frames = r.frames.wrapping_add(1);
     // a document opened or replaced elsewhere is picked up within a second too
-    if r.dirty || r.frames % 60 == 0 {
+    if r.dirty || r.frames.is_multiple_of(60) {
         r.dirty = false;
         if let Some(host) = &r.host {
             let now = app.session.document().clone();
