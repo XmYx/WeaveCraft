@@ -84,6 +84,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.noise", "grid_small"),
     ("texture.out", "monitor"),
     ("texture.panorama_view", "globe"),
+    ("texture.pattern", "layout_grid"),
     ("texture.scope", "chart_line"),
     ("texture.sequence", "layers"),
     ("texture.shape", "pentagon"),

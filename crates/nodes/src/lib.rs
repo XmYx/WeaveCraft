@@ -45,6 +45,7 @@ pub mod movie;
 mod net;
 mod noise;
 pub mod panorama;
+mod patterns;
 mod perform;
 mod physics;
 pub mod proto;
@@ -382,6 +383,7 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        patterns::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);

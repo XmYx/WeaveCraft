@@ -155,6 +155,8 @@ suite and are checked there.
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
 | Noise Channel, Noise Field | Noise as a wandering control value and as a 3D field of points (nodes) | Generic words |
 | Smooth random, Sample and hold, Pulse width, Length (note lengths, dotted, triplet) | LFO waves and settings | Generic synthesis and music terms |
+| Shape (was Circle), Pattern | Texture generator nodes | Generic words |
+| Rounded rectangle, Ring, Polygon, Star; Grid, Checker, Stripes, Rings, Dots; Angular, Diamond | Shape, pattern and gradient kinds | Generic geometry words |
 | Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |
 
 ## AI features
