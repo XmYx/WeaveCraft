@@ -939,11 +939,14 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (12 nodes)
+### Audio (15 nodes)
 
 | Node | Does |
 |---|---|
 | Test Signal | A test sound: a sine at a level in dB full scale, white or pink noise, a logarithmic or linear sweep between two frequencies over a time (once or repeating; the restart input starts it again), or an impulse train |
+| Synth Voice | One synth voice: two detuned oscillators (sine, saw, square, triangle) through a resonant low-pass filter with its own envelope, and a level envelope; each trigger plays the note (parameter or note input) for the gate time, its value the velocity |
+| Drum Hit | A synthesised kick, snare, closed or open hat, clap or tom, struck by each trigger (its value is the velocity), with tune, decay and tone |
+| Granular | Records the last ten seconds of its input and plays them back as overlapping grains: size, grains per second, how far back (or the position input), spray, pitch and pitch spread; Freeze stops recording so the grains keep playing what is held |
 | Oscillator | A band-limited oscillator; its frequency follows the freq input when connected |
 | Noise | White or pink noise |
 | Gain | Scales a signal; the gain input multiplies the parameter |
