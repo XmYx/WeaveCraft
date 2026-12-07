@@ -718,6 +718,20 @@ fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
 }
 
 #[test]
+fn the_output_channel_count_is_picked_in_the_devices_pane_and_saved_with_the_document() {
+    let app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Output channels").next().is_some(), "the pane offers the output channel count");
+    h.get_by_label_contains("Output channels").click();
+    h.run();
+    h.get_by_label("8").click();
+    h.run();
+    assert_eq!(h.state().session.document().extras.devices.output_channels, 8);
+    h.state_mut().undo();
+    assert_eq!(h.state().session.document().extras.devices.output_channels, 0, "one undo step");
+}
+
+#[test]
 fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     app.add_node(weavecraft_nodes::live::AUDIO_INPUT);
@@ -797,6 +811,22 @@ fn the_midi_section_says_when_there_are_no_ports_and_reports_a_port_that_cannot_
     h.state_mut().runner.run_for(0.01);
     assert!(h.state().runner.problems().values().any(|p| p.text.contains("no MIDI input")));
     assert_eq!(crate::audio_io::describe_midi(weavecraft_nodes::proto::midi::MidiMsg::note_on(0, 60, 100)), "Note on 60, velocity 100, channel 1");
+}
+
+#[test]
+fn link_to_osc_message_is_in_a_parameters_menu_from_the_keyboard() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node("control.osc_in");
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap();
+    let mut h = panel(app, crate::panels::inspector);
+    h.query_all_by_label_contains("Frequency").next().expect("the frequency slider").focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    h.run();
+    h.get_by_label("Link to OSC message").click();
+    h.run();
+    assert_eq!(h.state().ui.osc_learn.waiting.as_ref().map(|(n, k)| (*n, k.as_str())), Some((id, "freq")), "{}", h.state().status);
 }
 
 #[test]
