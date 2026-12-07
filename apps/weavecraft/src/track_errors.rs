@@ -464,7 +464,8 @@ mod tests {
     #[test]
     fn the_list_can_be_reordered_and_narrowed_to_the_bad_tracks() {
         let row = |id, mean, max, bad| Row { id, mean, max, bad, series: Vec::new() };
-        let report = Report { frames: 3, limit: 5.0, rows: vec![row(4, 1.0, 9.0, true), row(2, 3.0, 4.0, false), row(9, 2.0, 6.0, true)] };
+        let report =
+            Report { frames: 3, unit: "‰".to_string(), limit: 5.0, rows: vec![row(4, 1.0, 9.0, true), row(2, 3.0, 4.0, false), row(9, 2.0, 6.0, true)] };
         let ids = |sort, only_bad| listed(&report, sort, only_bad).iter().map(|r| r.id).collect::<Vec<_>>();
         assert_eq!(ids(Sort::Worst, false), [4, 9, 2]);
         assert_eq!(ids(Sort::Mean, false), [2, 9, 4]);
