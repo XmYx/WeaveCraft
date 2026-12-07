@@ -292,6 +292,8 @@ fn an_audio_expression_from_the_search_keeps_state_from_sample_to_sample_in_the_
         &block[..block.len().min(8)]
     );
     text(&mut h, ex, "expr", "s0 = x\ns0 +");
+    // the engine gathers node problems as it runs
+    h.state_mut().runner.run_for(0.05);
     h.run();
     let mark = h_label(&h, "Audio Expression has a problem");
     assert!(mark.contains("line 2"), "a broken line is named: {mark}");
