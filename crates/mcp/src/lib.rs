@@ -345,6 +345,9 @@ impl Tools for WeaveTools {
                         "seconds": {"type": "number", "description": "How long to run, up to 60 s (default 2)"},
                         "wav": string("Where to write the sound (.wav)"),
                         "png": string("Where to write the last frame (.png)"),
+                        "frames": string("Write every frame instead of the last: a .mov file, or the first part of numbered picture files"),
+                        "format": {"type": "string", "enum": ["png", "exr", "prores"], "description": "How `frames` are written (default png)"},
+                        "fps": {"type": "number", "description": "Frames per second for `frames` (default the document's)"},
                         "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"}
                     }),
                     &[],
@@ -520,6 +523,28 @@ impl Tools for WeaveTools {
                     (Err(e), _) | (_, Err(e)) => return err(e),
                 };
                 let embed = args.get("embed_graph").and_then(Value::as_bool).unwrap_or(true);
+                if args.get("frames").is_some() {
+                    use weavecraft_media::sequence::{PictureFormat, SequenceOptions, render_sequence};
+                    let frames = match self.out_path(args, "frames") {
+                        Ok(Some(p)) => p,
+                        Ok(None) => return err("`frames` must be a path"),
+                        Err(e) => return err(e),
+                    };
+                    let format = match args.get("format").and_then(Value::as_str) {
+                        Some(f) => match PictureFormat::from_id(f) {
+                            Some(f) => f,
+                            None => return err("`format` is png, exr or prores"),
+                        },
+                        None => PictureFormat::Png,
+                    };
+                    let fps = args.get("fps").and_then(Value::as_f64).unwrap_or(self.session.document().transport.frame_rate);
+                    if !(fps.is_finite() && (1.0..=240.0).contains(&fps)) {
+                        return err("`fps` must be between 1 and 240");
+                    }
+                    let opts = SequenceOptions { seconds, fps, pictures: Some((frames, format)), wav, embed };
+                    let (done, cancel) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
+                    return render_sequence(self.session.document(), &opts, &done, &cancel).map_or_else(err, ok);
+                }
                 weavecraft_media::render::render_files(self.session.document(), seconds, wav.as_deref(), png.as_deref(), embed).map_or_else(err, ok)
             }
             "describe" => ok(describe(self.session.document())),
@@ -963,6 +988,9 @@ mod tests {
         assert!(!other.join("x.weave").exists());
         assert!(!is_error(&call(&mut s, 3, "save", json!({"path": p(&write, "x.weave")}))));
         assert!(is_error(&call(&mut s, 4, "render", json!({"seconds": 0.1, "wav": p(&other, "r.wav")}))));
+        assert!(is_error(&call(&mut s, 40, "render", json!({"seconds": 0.1, "frames": p(&other, "shot"), "format": "png"}))), "frames obey the write root");
+        let r = call(&mut s, 41, "render", json!({"seconds": 0.1, "frames": p(&write, "shot"), "format": "gif"}));
+        assert!(is_error(&r) || r.get("error").is_some(), "an unknown picture format is refused: {r}");
         assert!(is_error(&call(&mut s, 5, "render", json!({"seconds": 0.1, "png": p(&write, "../elsewhere/r.png")}))));
         assert!(!other.join("r.wav").exists() && !other.join("r.png").exists());
         assert!(is_error(&call(&mut s, 6, "variations", json!({"dir": p(&other, "v"), "count": 1, "seconds": 0.1}))));

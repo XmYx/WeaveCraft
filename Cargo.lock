@@ -10972,7 +10972,10 @@ dependencies = [
  "chrono",
  "craft-atomic",
  "craft-audio",
+ "craft-exr",
+ "craft-media",
  "craft-png",
+ "craft-video",
  "craft-zip",
  "serde",
  "serde_json",
@@ -11094,6 +11097,7 @@ version = "0.2.0"
 dependencies = [
  "craft-gpu-device",
  "log",
+ "naga",
  "thiserror 2.0.21",
  "wgpu",
 ]
