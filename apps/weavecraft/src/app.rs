@@ -47,6 +47,16 @@ pub struct WeaveApp {
     pub spectral: crate::spectral::SpectralView,
     /// The Spectral workspace's batch of files.
     pub batch: crate::batch_ui::Batch,
+    /// The Spectrogram's transcript.
+    pub words: crate::words_ui::Words,
+    /// The Notes pane's scale, tempo and chord tools.
+    pub notes_tools: crate::notes_tools::NotesTools,
+    /// The Notes pane's chords mode.
+    pub poly: crate::poly_view::PolyEditor,
+    /// The Notes pane's other tracks and guide.
+    pub tracks: crate::tracks_view::Tracks,
+    /// The Spectrogram's wide file.
+    pub wide: crate::wide_ui::Wide,
     /// The node library's search text.
     pub lib_filter: String,
     /// The Capture panel: photos to splats.
@@ -144,6 +154,11 @@ impl WeaveApp {
             splat,
             spectral,
             batch: crate::batch_ui::Batch::default(),
+            words: crate::words_ui::Words::default(),
+            notes_tools: crate::notes_tools::NotesTools::default(),
+            poly: crate::poly_view::PolyEditor::default(),
+            tracks: crate::tracks_view::Tracks::default(),
+            wide: crate::wide_ui::Wide::default(),
             lib_filter: String::new(),
             capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,
@@ -200,7 +215,7 @@ impl WeaveApp {
             return;
         };
         let path = req.result_path();
-        if let Err(e) = crate::bridge::save(&path, self.spectral.clip(), self.spectral.sample_rate) {
+        if let Err(e) = crate::bridge::save(&path, &self.spectral.mix(), self.spectral.sample_rate) {
             self.status = tlf!("Not sent back: {error}", error = e);
             return;
         }

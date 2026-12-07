@@ -56,6 +56,7 @@ mod node_search;
 #[cfg(test)]
 mod node_search_tests;
 mod node_viewer;
+mod notes_tools;
 mod notes_view;
 #[cfg(test)]
 mod ops_ui_tests;
@@ -69,6 +70,7 @@ mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
+mod poly_view;
 mod radial;
 mod remote_host;
 #[cfg(test)]
@@ -95,11 +97,14 @@ mod track_errors;
 mod track_export;
 #[cfg(test)]
 mod track_ui_tests;
+mod tracks_view;
 #[cfg(test)]
 mod ui_pass_tests;
 #[cfg(test)]
 mod ui_tests;
 mod view_options;
+mod wide_ui;
+mod words_ui;
 
 use std::path::PathBuf;
 

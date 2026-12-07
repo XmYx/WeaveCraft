@@ -128,6 +128,16 @@ suite and are checked there.
 | Ambience Match | Module: match a reference's room tone | Generic words |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
+| Open File, Channel, Add Marker, Write File | Wide files in the Spectrogram | Generic words |
+| Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
+| Correct Pitch to Scale, Level Notes, Quantise to Beats | Note macros | Generic words |
+| Tracks and guide, Match Pitch to Guide, Quantise to Guide, Align to Guide, Make Double | Several takes against a guide | Generic words |
+| One voice, Chords | The Notes pane's two editors | Generic words |
+| Assign as Overtone, Free Overtone, Overtone levels | Chord note corrections and timbre | Generic words |
+| Detect Tempo, Tempo lane | The recording's beats, edited | Generic words |
+| Import Transcript, Find words, Export Subtitles | Words on the Spectrogram's timeline | Generic words |
+| AI Transcribe | Speech to words with times by an installed model | Generic word with the AI label |
+| Cut to Layer, Copy to Layer, Merge Back | Lift a selection into a layer and put it back | Generic words |
 | Repair Assistant | Finds problems and proposes a chain of fixes | Generic words; see the note below |
 | Bypass, Listen to removed, Loop | Module preview choices | Generic words |
 | Detect notes, Render edits, Export MIDI | Note tools | Generic words |

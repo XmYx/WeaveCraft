@@ -785,12 +785,44 @@ readout under the pointer.
   out**, and a **Name**. **Save Selection** keeps it (in the app's settings folder), **Saved
   selections** loads one, **Select Similar** finds the events that look like it, **Deselect** or
   Esc clears.
+- **Select by** picks how dragging selects: **Box** (a time and frequency box), **Lasso** (draw
+  around the sound), **Brush** (paint over it; hold Shift to add strokes), **Harmonics** (drag
+  over a note's lowest harmonic: the strongest pitch in that band is followed frame by frame with
+  its **Overtones**, each **Width** cents either side) or **Transients** (drag over a stretch:
+  its hits and onsets are selected, more or fewer as **Pickiness** says). The outline, the dabs
+  or the tool's name are drawn on the selection. The modules work on the selection's box.
+- **Cut to Layer** lifts what is selected out of the recording into a layer; **Copy to Layer**
+  copies it and leaves the recording as it was. Each layer has a lane under the bar with
+  **Play** (the layer alone), **Mute**, **Solo**, **Merge Back** (into the recording) and
+  **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
+  **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
+  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
+- **Words**: type a **Transcript file** (SubRip `.srt` subtitles, or lines of
+  `start<TAB>end<TAB>text` in seconds) and **Import Transcript**; a cue of several words shares
+  its time among them by their length. **AI Transcribe** writes down what is said with word
+  times when an AI speech model is installed, and says why not otherwise (none is in the
+  catalogue yet). The words in view sit on a strip under the bar; clicking one selects the audio
+  it covers. **Find words** and **Find Next** (or Enter) select where a phrase is said, the last
+  word matching as a prefix, and step through every place. **Export Subtitles** writes the words
+  as a `.srt` file beside the transcript file. The transcript keeps its times when the recording
+  is shortened, so import it again after cutting silences.
 - **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
   same.
 - **Play Recording** and **Play Selection** play through the audio output; the playhead on the
   picture follows what you hear, and the text beside the buttons says how far in it is. Click the
   button again to stop. **Play Selection** loops while **Loop** (in Modules) is on. Space or Enter
   on a focused Play button works as a click.
+- **Audio file** and **Open File** open a file of any channel count (up to 64) and sample rate
+  (up to 384 kHz), WAV or a compressed format, into the Spectrogram in place of the recording.
+  **Channel** picks which channel to edit (L, R, C, LFE, Ls, Rs and the height channels for
+  stereo, 5.1, 7.1 and 7.1.2; numbers otherwise); each keeps its edits when you switch. The
+  file's markers are drawn on the picture with their names; **Add Marker** adds one (named by
+  **Marker name**) at the selection's start or the playhead, **Markers** jumps to one, **Remove
+  Last Marker** drops the last. **Title** and **Description** are the file's own. **Write to** and
+  **Write File** write every channel with its edits at the file's rate, with the markers and the
+  title, description, keywords and creator, as 32-bit float WAV. Edits that change a channel's
+  length (shortening) are refused at writing, since every channel must stay as long as the others.
+  The Spectrogram holds two minutes of a channel; a longer channel keeps the rest unedited.
 - **Export to**: type the path of a WAV file, then **Export Recording** or **Export Selection**
   writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
   `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.
@@ -894,6 +926,44 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   switch back and forth while it plays. A playhead runs across the note canvas.
 - **Edit file** and **Export Edit** write the rendered edits as a WAV file at the clip's sample
   rate.
+- **Scale**, **Root** and **Tuning** choose what **Correct Pitch to Scale** snaps each note's
+  pitch centre to, by **Amount**: a named scale (chromatic, major, minor, harmonic minor, dorian,
+  mixolydian, the pentatonics, blues) in **Equal** temperament (any **Steps per octave**; 24 is
+  quarter tones), in **Just intonation**, or every step of a **Scala file** (`.scl`, the public
+  text format) read by **Load Tuning**. **Level Notes** moves each note's level toward the
+  average by the amount.
+- **Detect Tempo** finds the recording's beats, following its drift, and shows them on the
+  **Tempo lane** under the notes with the local tempo. Click or drag a beat, or focus the lane and
+  use Left and Right to pick one and Delete to remove it; **Earlier** and **Later** move it 10 ms,
+  **Add Beat After**, **Remove Beat**, **Double Tempo** and **Halve Tempo** edit the map, and
+  **Undo Tempo Edit** takes each edit back. **Quantise to Beats** moves each note's start toward
+  the nearest step of a **Grid** of 1/1 to 1/4 beat on those beats, by the amount.
+- The chord lane under the tempo lane names the chords the notes make, a bar at a time.
+  **Export MIDI** writes the notes and the chords as two tracks at the detected tempo.
+- **Edit**: **One voice** is the editor above; **Chords** edits the notes inside chords.
+  **Detect chord notes** finds every pitch sounding in each frame (up to six) and joins them into
+  notes, in the background. Click a note, or Tab to the canvas and use Left and Right; Up and Down
+  move its pitch a semitone (Shift: ten cents), R rejects or restores it, A assigns it as an
+  overtone of the note below it that sounds with it (its energy then moves with that note; a
+  line ties them), Shift+A frees it. The panel under the canvas has the same as buttons, **Split**
+  and **Join with next**, **Pitch** and **Level** sliders, and **Overtone levels**: the
+  fundamental's and each overtone's level in dB, for changing the note's timbre on its own.
+  **Render chord edits** renders them (each edited note is lifted out with a harmonic mask, moved
+  and added back, so the other notes stay as recorded); **Play Edit** and **Export Edit** then
+  play and write the result. **Undo chord edit** and **Redo chord edit** step through the edits.
+- **Tracks and guide** holds more takes beside the clip (up to 16): type a **Track file** and
+  **Add Track** (its notes are detected in the background), or **Make Double** to add a double
+  of the clip (the same performance with a slow wander of up to **Double width** × 25 ms in
+  timing and × 12 cents in pitch). Their notes are drawn faintly behind the clip's own. One take
+  is the **Guide**; **Edit** swaps a take with the clip, so any take can be edited, and
+  **Remove** drops it. **Match Pitch to Guide** moves each note that sounds in unison (or
+  octaves) with a guide note to the guide's pitch centre and vibrato, by **Amount**, and leaves
+  harmonies at their own pitch; **Quantise to Guide** moves note starts toward the guide's note
+  starts. With **All tracks** both work on every take, not only the clip (**Undo Track Edit**
+  takes back the other takes' edits; the clip's go through Undo note edit). **Protect** leaves a
+  stretch (from, to, seconds) as recorded. **Align to Guide** plays the clip in time with the
+  guide (dynamic time warping on the sound itself, as tight as **Tightness**, protected stretches
+  kept), and Play Edit and Export Edit use the result.
 
 Limits: note edits are not part of the document or its undo history. Playback uses the default
 output device (see [Spectrogram](#spectrogram)).

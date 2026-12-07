@@ -421,17 +421,6 @@ impl ClipState {
         let sounds: Vec<(String, &[f32])> = s.stems.iter().map(|x| (x.id.clone(), x.samples.as_slice())).collect();
         crate::spectral::export_folder(&self.stems_dir, &sounds, s.sample_rate)
     }
-
-    /// Writes the active notes as a Standard MIDI File.
-    pub fn export_midi(&mut self, path: &Path) {
-        let Some(n) = &self.notes else { return };
-        let notes = weavecraft_spectral::midi::from_notes(n);
-        let bytes = weavecraft_spectral::midi::write_smf(&[("Notes", notes)], 120.0);
-        self.message = match craft_atomic::atomic_write(path, &bytes) {
-            Ok(()) => tlf!("Wrote {file}", file = path.display()),
-            Err(e) => tlf!("Could not write {file}: {error}", file = path.display(), error = e),
-        };
-    }
 }
 
 /// The words for how stems were made: the model's "AI …" name, or signal processing.

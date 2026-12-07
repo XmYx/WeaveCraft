@@ -7,6 +7,7 @@
 
 pub mod loudness;
 pub mod module;
+pub mod region;
 pub mod scale;
 pub mod select;
 pub mod stft;

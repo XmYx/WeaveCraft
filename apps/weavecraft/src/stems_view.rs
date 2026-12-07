@@ -106,7 +106,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
 }
 
 /// One lane: the signal's peak envelope across the clip's length.
-fn lane(ui: &Ui, rect: Rect, x: &[f32], len: usize, fg: Color32, bg: Color32) {
+pub(crate) fn lane(ui: &Ui, rect: Rect, x: &[f32], len: usize, fg: Color32, bg: Color32) {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 3.0, bg);
     let cols = rect.width().max(1.0) as usize;

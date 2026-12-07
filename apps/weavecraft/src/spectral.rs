@@ -10,6 +10,7 @@ use egui::{Color32, ColorImage, Context, TextureHandle, TextureOptions};
 use weavecraft_graph::NodeId;
 use weavecraft_nodes::analysis::loudness::{self, Meter, Reading};
 use weavecraft_nodes::analysis::module::{self, Edit, Presets, Values};
+use weavecraft_nodes::analysis::region::{self, Shape};
 use weavecraft_nodes::analysis::select::{Book, DEFAULT_SIMILARITY, Selection, find_similar};
 use weavecraft_nodes::analysis::stft::{Analyzer, Column, Display, RowMap, analyse, column_at, levels, snap_fft};
 
@@ -54,6 +55,8 @@ pub enum Sound {
     Mix,
     /// One stem alone (Layers).
     Stem(usize),
+    /// One layer cut or copied out of the recording, alone (Spectrogram).
+    Layer(usize),
 }
 
 /// A pane's playback: at most one sound at a time, on its own output stream (see
@@ -261,6 +264,61 @@ impl Modules {
     }
 }
 
+/// How dragging on the spectrogram selects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    /// A time and frequency box.
+    #[default]
+    Box,
+    /// A free outline.
+    Lasso,
+    /// Painted strokes (Shift adds to the last ones).
+    Brush,
+    /// The strongest pitch in a dragged band, followed with its overtones.
+    Harmonic,
+    /// The onsets inside a dragged box.
+    Transient,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 5] = [Tool::Box, Tool::Lasso, Tool::Brush, Tool::Harmonic, Tool::Transient];
+
+    /// The English name (the app translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::Box => "Box",
+            Tool::Lasso => "Lasso",
+            Tool::Brush => "Brush",
+            Tool::Harmonic => "Harmonics",
+            Tool::Transient => "Transients",
+        }
+    }
+
+    /// What the tool says it does.
+    pub fn about(self) -> &'static str {
+        match self {
+            Tool::Box => "Drag a box of time and frequency",
+            Tool::Lasso => "Draw around what to select",
+            Tool::Brush => "Paint over what to select; hold Shift to add strokes",
+            Tool::Harmonic => "Drag over a note's lowest harmonic: it is followed with its overtones",
+            Tool::Transient => "Drag over a stretch: its hits and onsets are selected",
+        }
+    }
+}
+
+/// The most layers a recording keeps.
+pub const MAX_LAYERS: usize = 32;
+
+/// A part of the recording lifted out by a shaped selection. The recording and its layers sum to
+/// what was recorded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub name: String,
+    pub samples: Vec<f32>,
+    pub mute: bool,
+    pub solo: bool,
+}
+
 /// The repair assistant's last look at the recording: what it found and which fixes are on.
 #[derive(Default)]
 pub struct Assistant {
@@ -307,7 +365,13 @@ pub struct SpectralView {
     pub similar: Vec<Selection>,
     pub book: Book,
     pub mods: Modules,
-    history: Vec<Vec<f32>>,
+    /// How dragging selects.
+    pub tool: Tool,
+    /// What inside the selection's box is selected.
+    pub shape: Shape,
+    /// Parts lifted out of the recording.
+    pub layers: Vec<Layer>,
+    history: Vec<(Vec<f32>, Vec<Layer>)>,
     store: Option<PathBuf>,
     thumb: Option<(TextureHandle, String)>,
     sel_reading: Option<(String, Reading)>,
@@ -353,6 +417,9 @@ impl SpectralView {
             similar: Vec::new(),
             book: Book::default(),
             mods: Modules::default(),
+            tool: Tool::Box,
+            shape: Shape::Box,
+            layers: Vec::new(),
             history: Vec::new(),
             store: None,
             thumb: None,
@@ -369,6 +436,9 @@ impl SpectralView {
         let sel = self.selection.as_ref().map(|s| (s.start, s.end, s.low, s.high, s.fade_in, s.fade_out));
         match what {
             Sound::Selection => format!("{sel:?}|{}|{}|{}", self.revision, self.clip.len(), self.mods.looping),
+            Sound::Recording => {
+                self.layers.iter().map(|l| format!("{}{}", u8::from(l.mute), u8::from(l.solo))).collect::<Vec<_>>().join(",") + &format!("|{}", self.revision)
+            }
             Sound::Preview => format!(
                 "{sel:?}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}",
                 self.revision,
@@ -389,7 +459,8 @@ impl SpectralView {
     /// loops; an error when there is nothing to play.
     fn sound(&mut self, what: Sound) -> Result<(Vec<f32>, f64, bool), String> {
         match what {
-            Sound::Recording => Ok((self.clip.clone(), 0.0, false)),
+            Sound::Recording => Ok((self.mix(), 0.0, false)),
+            Sound::Layer(i) => self.layers.get(i).map(|l| (l.samples.clone(), 0.0, false)).ok_or_else(|| tl!("Nothing to play").to_string()),
             Sound::Selection | Sound::Preview => {
                 let start = self.selection.as_ref().map(|s| s.start).ok_or_else(|| tl!("Select some audio first").to_string())?;
                 let audio = if what == Sound::Selection { self.selected_audio().to_vec() } else { self.preview_audio() };
@@ -435,7 +506,8 @@ impl SpectralView {
     /// would put in) to the typed path as WAV at the recording's sample rate.
     pub fn export(&mut self, what: Sound, path: &str) -> Result<PathBuf, String> {
         let audio = match what {
-            Sound::Recording => self.clip.clone(),
+            Sound::Recording => self.mix(),
+            Sound::Layer(i) => self.layers.get(i).map(|l| l.samples.clone()).ok_or_else(|| tl!("Nothing to export").to_string())?,
             Sound::Selection => self.selected_audio().to_vec(),
             Sound::Preview => {
                 if self.selection.is_none() {
@@ -471,6 +543,7 @@ impl SpectralView {
     /// Keeps `sel`, held inside the clip and the band.
     pub fn select(&mut self, sel: Selection) {
         self.similar.clear();
+        self.shape = Shape::Box;
         self.selection = Some(sel.sanitised(self.duration(), f64::from(self.sample_rate) / 2.0));
     }
 
@@ -531,10 +604,7 @@ impl SpectralView {
         let sel = self.selection.clone().ok_or_else(|| "Select some audio first".to_string())?;
         let sr = f64::from(self.sample_rate);
         let e = self.run_module(&sel)?;
-        self.history.push(self.clip.clone());
-        if self.history.len() > MAX_HISTORY {
-            self.history.remove(0);
-        }
+        self.remember();
         let range = module::splice(&mut self.clip, &e);
         self.rebuild();
         let mut s = sel;
@@ -604,15 +674,92 @@ impl SpectralView {
             let fixed = weavecraft_nodes::chain::run_in(&work, range.clone(), self.sample_rate, s)?;
             let _replaced: Vec<f32> = work.splice(range.clone(), fixed).collect();
         }
-        self.history.push(std::mem::replace(&mut self.clip, work));
-        if self.history.len() > MAX_HISTORY {
-            self.history.remove(0);
-        }
+        self.remember();
+        self.clip = work;
         self.rebuild();
         self.similar.clear();
         self.assistant.findings.clear();
         self.assistant.on.clear();
         Ok(steps.len())
+    }
+
+    /// Keeps the recording and its layers as they are now, for Undo Edit.
+    fn remember(&mut self) {
+        self.history.push((self.clip.clone(), self.layers.clone()));
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+    }
+
+    /// Selects `sel` with `shape` inside it.
+    pub fn select_shaped(&mut self, sel: Selection, shape: Shape) {
+        self.select(sel);
+        self.shape = shape.sanitised();
+    }
+
+    /// The recording with its layers mixed back in, as mute and solo say.
+    pub fn mix(&self) -> Vec<f32> {
+        let any_solo = self.layers.iter().any(|l| l.solo);
+        let mut out = self.clip.clone();
+        for l in self.layers.iter().filter(|l| if any_solo { l.solo } else { !l.mute }) {
+            for (o, v) in out.iter_mut().zip(&l.samples) {
+                *o += v;
+            }
+        }
+        out
+    }
+
+    /// Lifts what the selection's shape selects into a new layer: cut out of the recording, or
+    /// copied (the recording keeps it). One edit Undo Edit takes back. Returns the layer's index.
+    pub fn lift_to_layer(&mut self, copy: bool) -> Result<usize, String> {
+        let sel = self.selection.clone().ok_or_else(|| tl!("Select some audio first").to_string())?;
+        if self.layers.len() >= MAX_LAYERS {
+            return Err(tl!("Too many layers: merge or delete one first").to_string());
+        }
+        let (range, part) = region::split(&self.clip, self.sample_rate, &sel, &self.shape).ok_or_else(|| tl!("Select some audio first").to_string())?;
+        if part.iter().all(|v| v.abs() < 1e-7) {
+            return Err(tl!("The selection holds no sound").to_string());
+        }
+        self.remember();
+        let mut samples = vec![0.0f32; self.clip.len()];
+        for (k, v) in range.clone().zip(&part) {
+            if let Some(d) = samples.get_mut(k) {
+                *d = *v;
+            }
+            if !copy && let Some(c) = self.clip.get_mut(k) {
+                *c -= v;
+            }
+        }
+        let name = tlf!("{shape} {n}", shape = tl!(self.shape.label()), n = self.layers.len() + 1);
+        self.layers.push(Layer { name, samples, mute: false, solo: false });
+        if !copy {
+            self.rebuild();
+        }
+        Ok(self.layers.len() - 1)
+    }
+
+    /// Puts layer `i` back into the recording.
+    pub fn merge_layer(&mut self, i: usize) -> bool {
+        if i >= self.layers.len() {
+            return false;
+        }
+        self.remember();
+        let l = self.layers.remove(i);
+        for (c, v) in self.clip.iter_mut().zip(&l.samples) {
+            *c += v;
+        }
+        self.rebuild();
+        true
+    }
+
+    /// Throws layer `i` away (what it held leaves the mix).
+    pub fn delete_layer(&mut self, i: usize) -> bool {
+        if i >= self.layers.len() {
+            return false;
+        }
+        self.remember();
+        self.layers.remove(i);
+        true
     }
 
     pub fn can_undo_edit(&self) -> bool {
@@ -621,8 +768,9 @@ impl SpectralView {
 
     /// Takes back the last applied edit.
     pub fn undo_edit(&mut self) -> bool {
-        let Some(old) = self.history.pop() else { return false };
+        let Some((old, layers)) = self.history.pop() else { return false };
         self.clip = old;
+        self.layers = layers;
         self.rebuild();
         if let Some(s) = self.selection.take() {
             self.selection = Some(s.sanitised(self.duration(), f64::from(self.sample_rate) / 2.0));
@@ -710,6 +858,8 @@ impl SpectralView {
         self.selection = None;
         self.similar.clear();
         self.history.clear();
+        self.layers.clear();
+        self.shape = Shape::Box;
         self.playback.stop();
         self.revision += 1;
     }
