@@ -25,17 +25,25 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .size(),
     );
     v.push(
-        NodeDef::new("texture.gradient", "Gradient", place(), "A two-colour ramp: horizontal, vertical or radial.", gradient)
-            .i("offset", K::Control)
-            .o("out", K::Texture)
-            .c("shape", "Shape", 0, &["Horizontal", "Vertical", "Radial"])
-            .p("r0", "From red", 0.02, 0.0, 1.0)
-            .p("g0", "From green", 0.02, 0.0, 1.0)
-            .p("b0", "From blue", 0.1, 0.0, 1.0)
-            .p("r1", "To red", 0.5, 0.0, 1.0)
-            .p("g1", "To green", 0.1, 0.0, 1.0)
-            .p("b1", "To blue", 0.4, 0.0, 1.0)
-            .size(),
+        NodeDef::new(
+            "texture.gradient",
+            "Gradient",
+            place(),
+            "A two-colour ramp: horizontal, vertical, radial, angular or diamond, turned by an angle, repeated, mirrored or held at its ends.",
+            gradient,
+        )
+        .i("offset", K::Control)
+        .o("out", K::Texture)
+        .c("shape", "Shape", 0, &["Horizontal", "Vertical", "Radial", "Angular", "Diamond"])
+        .p("r0", "From red", 0.02, 0.0, 1.0)
+        .p("g0", "From green", 0.02, 0.0, 1.0)
+        .p("b0", "From blue", 0.1, 0.0, 1.0)
+        .p("r1", "To red", 0.5, 0.0, 1.0)
+        .p("g1", "To green", 0.1, 0.0, 1.0)
+        .p("b1", "To blue", 0.4, 0.0, 1.0)
+        .p("angle", "Angle (°)", 0.0, -3600.0, 3600.0)
+        .c("ends", "Ends", 0, &["Repeat", "Mirror", "Hold"])
+        .size(),
     );
     v.push(
         NodeDef::new(
@@ -68,7 +76,13 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .size(),
     );
     v.push(
-        NodeDef::new("texture.shape", "Circle", place(), "A soft-edged circle; its radius and position can follow control inputs.", shape)
+        NodeDef::new(
+            "texture.shape",
+            "Shape",
+            place(),
+            "A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star, turned and stretched; its radius and position can follow control inputs.",
+            shape,
+        )
             .i("radius", K::Control)
             .i("x", K::Control)
             .i("y", K::Control)
@@ -80,6 +94,12 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .p("r", "Red", 1.0, 0.0, 1.0)
             .p("g", "Green", 0.55, 0.0, 1.0)
             .p("b", "Blue", 0.2, 0.0, 1.0)
+            .c("kind", "Kind", 0, crate::patterns::SHAPE_KINDS)
+            .p("sides", "Points", 5.0, 3.0, 64.0)
+            .p("inner", "Inner radius", 0.5, 0.0, 1.0)
+            .p("corner", "Corner radius", 0.25, 0.0, 1.0)
+            .p("rotate", "Rotate (°)", 0.0, -3600.0, 3600.0)
+            .plog("stretch", "Stretch", 1.0, 0.05, 20.0)
             .size(),
     );
     v.push(
@@ -203,22 +223,36 @@ fn gradient(_: &Setup) -> Box<dyn Processor> {
 
 impl Processor for Gradient {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
-        let (w, h) = size(p, 7);
+        let (w, h) = size(p, 9);
         let a = [pv(p, 1) as f32, pv(p, 2) as f32, pv(p, 3) as f32];
         let b = [pv(p, 4) as f32, pv(p, 5) as f32, pv(p, 6) as f32];
         let shift = ctl(i, 0, 0.0) as f32;
         let shift = if shift.is_finite() { shift } else { 0.0 };
-        let mode = count(pv(p, 0), 2);
+        let mode = count(pv(p, 0), 4);
+        let angle = pv(p, 7) as f32;
+        let turn = if angle.is_finite() { angle.clamp(-3600.0, 3600.0).to_radians() } else { 0.0 };
+        let (sin, cos) = turn.sin_cos();
+        let ends = count(pv(p, 8), 2);
         let aspect = w as f32 / h as f32;
         let mut img = Image::new(w, h);
         for (k, px) in img.px.iter_mut().enumerate() {
             let (x, y) = uv(k, w, h);
+            // about the centre, turned by the angle (the radial shape ignores it)
+            let (cx_, cy) = (x - 0.5, y - 0.5);
+            let (rx, ry) = (cx_ * cos + cy * sin, -cx_ * sin + cy * cos);
             let t = match mode {
-                0 => x,
-                1 => y,
-                _ => (((x - 0.5) * aspect).powi(2) + (y - 0.5).powi(2)).sqrt() * 2.0,
+                0 => rx + 0.5,
+                1 => ry + 0.5,
+                2 => ((cx_ * aspect).powi(2) + cy.powi(2)).sqrt() * 2.0,
+                3 => (ry.atan2(rx * aspect) / std::f32::consts::TAU).rem_euclid(1.0),
+                _ => ((rx * aspect).abs() + ry.abs()) * 2.0,
             };
-            let t = (t + shift).clamp(-1.0e6, 1.0e6).rem_euclid(1.0);
+            let t = (t + shift).clamp(-1.0e6, 1.0e6);
+            let t = match ends {
+                0 => t.rem_euclid(1.0),
+                1 => 1.0 - ((t.rem_euclid(2.0)) - 1.0).abs(),
+                _ => t.clamp(0.0, 1.0),
+            };
             *px = [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t), 1.0];
         }
         emit(o, img);
@@ -269,18 +303,27 @@ fn shape(_: &Setup) -> Box<dyn Processor> {
 
 impl Processor for Shape {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
-        let (w, h) = size(p, 7);
-        let px_ = ctl(i, 1, pv(p, 0)) as f32;
-        let py = ctl(i, 2, pv(p, 1)) as f32;
-        let r = ctl(i, 0, pv(p, 2)).clamp(0.0, 4.0) as f32;
+        let (w, h) = size(p, 13);
+        let held = |v: f64, limit: f64| if v.is_finite() { v.clamp(-limit, limit) as f32 } else { 0.0 };
+        let px_ = held(ctl(i, 1, pv(p, 0)), 100.0);
+        let py = held(ctl(i, 2, pv(p, 1)), 100.0);
+        let r = held(ctl(i, 0, pv(p, 2)), 4.0).max(0.0);
         let soft = (pv(p, 3) as f32).max(1e-4);
         let col = [pv(p, 4) as f32, pv(p, 5) as f32, pv(p, 6) as f32];
+        let kind = count(pv(p, 7), crate::patterns::SHAPE_KINDS.len() - 1);
+        let sides = count(pv(p, 8), 64).max(3);
+        let (inner, corner) = (pv(p, 9) as f32, pv(p, 10) as f32);
+        let (sin, cos) = held(pv(p, 11), 3600.0).to_radians().sin_cos();
+        let stretch = held(pv(p, 12), 20.0).max(0.05);
         let aspect = w as f32 / h as f32;
         let mut img = Image::new(w, h);
         for (k, px) in img.px.iter_mut().enumerate() {
             let (x, y) = uv(k, w, h);
-            let d = (((x - px_) * aspect).powi(2) + (y - py).powi(2)).sqrt();
-            let a = ((r - d) / soft + 0.5).clamp(0.0, 1.0);
+            let (dx, dy) = ((x - px_) * aspect, y - py);
+            // into the shape's own frame: turned back, then unstretched
+            let (lx, ly) = ((dx * cos + dy * sin) / stretch, -dx * sin + dy * cos);
+            let d = crate::patterns::shape_distance(kind, lx, ly, r, inner, corner, sides);
+            let a = (-d / soft + 0.5).clamp(0.0, 1.0);
             *px = [col[0], col[1], col[2], if a.is_finite() { a } else { 0.0 }];
         }
         emit(o, img);
@@ -615,7 +658,11 @@ mod tests {
     #[test]
     fn a_circle_over_a_solid_composites() {
         let bg = run(solid, &[0.0, 0.0, 1.0, 1.0, 32.0, 32.0], &[]);
-        let dot = run(shape, &[0.5, 0.5, 0.25, 0.01, 1.0, 0.0, 0.0, 32.0, 32.0], &[]);
+        let dot = run(
+            shape,
+            &params("texture.shape", &[("radius", 0.25), ("soft", 0.01), ("r", 1.0), ("g", 0.0), ("b", 0.0), ("width", 32.0), ("height", 32.0)]),
+            &[],
+        );
         let out = run(blend, &[0.0, 1.0], &[&bg, &dot]);
         let img = out.texture().unwrap();
         assert_eq!(img.get(16, 16), [1.0, 0.0, 0.0, 1.0]);
@@ -655,6 +702,52 @@ mod tests {
                 seen.push(img.px.clone());
             }
         }
+    }
+
+    /// The alpha a Shape of `set` draws, summed over the picture.
+    fn coverage(set: &[(&str, f64)]) -> f32 {
+        let mut all = vec![("width", 64.0), ("height", 64.0), ("soft", 0.001)];
+        all.extend_from_slice(set);
+        let out = run(shape, &params("texture.shape", &all), &[]);
+        out.texture().unwrap().px.iter().map(|q| q[3]).sum()
+    }
+
+    #[test]
+    fn the_shape_kinds_turn_and_stretch() {
+        let circle = coverage(&[]);
+        let square = coverage(&[("kind", 1.0)]);
+        let star = coverage(&[("kind", 5.0), ("inner", 0.4)]);
+        assert!(square > circle && star < circle, "{square} {circle} {star}");
+        // a square turned by 45° shows the same area and other pixels
+        let turned = coverage(&[("kind", 1.0), ("rotate", 45.0)]);
+        assert!((turned - square).abs() < square * 0.05, "{turned} {square}");
+        let a = run(shape, &params("texture.shape", &[("kind", 1.0), ("width", 32.0), ("height", 32.0)]), &[]);
+        let b = run(shape, &params("texture.shape", &[("kind", 1.0), ("rotate", 30.0), ("width", 32.0), ("height", 32.0)]), &[]);
+        assert_ne!(a.texture().unwrap().px, b.texture().unwrap().px);
+        assert!(coverage(&[("stretch", 1.6), ("radius", 0.15)]) > coverage(&[("radius", 0.15)]) * 1.4, "stretching widens");
+    }
+
+    #[test]
+    fn gradient_shapes_and_ends() {
+        let pic = |set: &[(&str, f64)]| {
+            let mut all = vec![("width", 32.0), ("height", 32.0)];
+            all.extend_from_slice(set);
+            run(gradient, &params("texture.gradient", &all), &[]).texture().unwrap().px.clone()
+        };
+        let shapes: Vec<_> = (0..5).map(|k| pic(&[("shape", k as f64)])).collect();
+        for (k, a) in shapes.iter().enumerate() {
+            for b in &shapes[k + 1..] {
+                assert_ne!(a, b, "shape {k} draws like another");
+            }
+        }
+        // a horizontal ramp turned a quarter is a vertical one
+        let turned = pic(&[("angle", 90.0)]);
+        let diff: f32 = turned.iter().zip(&shapes[1]).map(|(a, b)| (a[0] - b[0]).abs()).sum::<f32>() / turned.len() as f32;
+        assert!(diff < 0.02, "{diff}");
+        // held ends never wrap: the right edge is the To colour; repeat wraps there
+        let held = run(gradient, &params("texture.gradient", &[("ends", 2.0), ("width", 32.0), ("height", 8.0)]), &[&Value::Control(0.5)]);
+        let img = held.texture().unwrap();
+        assert!((img.get(31, 4)[0] - 0.5).abs() < 1e-3, "held at the To colour");
     }
 
     #[test]

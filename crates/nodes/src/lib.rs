@@ -50,6 +50,7 @@ mod ops_shader;
 mod ops_texture;
 mod ops_value;
 pub mod panorama;
+mod patterns;
 mod perform;
 mod physics;
 pub mod pixelmap;
@@ -429,6 +430,7 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        patterns::defs(&mut v);
         ops_texture::defs(&mut v);
         ops_shader::defs(&mut v);
         panorama::defs(&mut v);

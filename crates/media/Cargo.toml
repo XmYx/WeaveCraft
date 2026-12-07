@@ -16,6 +16,7 @@ weavecraft-ai = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-format = { workspace = true }
 weavecraft-nodes = { workspace = true }
+weavecraft-spectral = { workspace = true }
 weavecraft-sched = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-png = { workspace = true }
