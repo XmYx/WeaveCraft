@@ -3,7 +3,7 @@
 
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
-use crate::expr::Program;
+use crate::expr::{ExprError, Program};
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, audio_out, ctl, finite, input, pv, set};
 
 /// What a control expression can read: its four inputs, the transport time in seconds and in
