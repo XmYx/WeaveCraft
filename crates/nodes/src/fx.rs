@@ -47,7 +47,11 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
                     default: f64::from(p.default).clamp(lo, hi),
                     min: lo,
                     max: hi,
-                    choices: Vec::new(),
+                    choices: if p.choices.len() >= 2 && lo == 0.0 && (hi - lo - (p.choices.len() - 1) as f64).abs() < 1e-6 {
+                        p.choices.to_vec()
+                    } else {
+                        Vec::new()
+                    },
                     log: p.log_scale && lo > 0.0,
                 }
             })

@@ -19,7 +19,7 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
                                                  split into stems that sum back to the source (by the
                                                  AI model when installed, else signal processing); --mix
                                                  also writes their mix without the muted stems
-  weavecraft-cli spectral module <in> --module gain|normalise|shorten [--set key=value]... [--from S --to S]
+  weavecraft-cli spectral module <in> --module <id> [--set key=value]... [--from S --to S] [--low HZ --high HZ] [--reference REF.wav]
                                  [--fade-in S] [--fade-out S] --out <out.wav> [--result r.wav] [--removed d.wav]
                                                  the Modules pane headless: run a module on a time selection
                                                  (the whole file by default), write the file with the edit
@@ -136,25 +136,30 @@ const MAX_SETS: usize = 64;
 fn module_edit(args: &[String], input: &Path) -> Result<(), String> {
     let (x, sr, _) = read(input)?;
     let id = flag(args, "--module").unwrap_or_else(|| "gain".into());
-    let def = module::module(&id).ok_or_else(|| format!("no module {id}; one of {}", module::MODULES.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))?;
+    let def =
+        module::module(&id).ok_or_else(|| format!("no module {id}; one of {}", module::all().iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")))?;
     let mut values = module::defaults(def);
     for pair in args.windows(2).filter(|w| w[0] == "--set").map(|w| &w[1]).take(MAX_SETS) {
         let (key, value) = pair.split_once('=').ok_or_else(|| format!("--set takes key=value, not {pair}"))?;
-        let p = def
-            .params
-            .iter()
-            .find(|p| p.key == key.trim())
-            .ok_or_else(|| format!("{} has no setting {key}; it has {}", def.id, def.params.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")))?;
+        let p =
+            def.params.iter().find(|p| p.key == key.trim()).ok_or_else(|| {
+                format!("{} has no setting {key}; it has {}", def.id, def.params.iter().map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
+            })?;
         let v = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{key} takes a number"))?;
         values.insert(p.key.to_string(), v.clamp(p.min, p.max));
     }
     let rate = f64::from(sr);
     let duration = x.len() as f64 / rate;
-    let mut sel = Selection::new(num(args, "--from", 0.0)?, num(args, "--to", duration)?, 0.0, rate / 2.0);
+    let band = flag(args, "--low").is_some() || flag(args, "--high").is_some();
+    let mut sel = Selection::new(num(args, "--from", 0.0)?, num(args, "--to", duration)?, num(args, "--low", 0.0)?, num(args, "--high", rate / 2.0)?);
     sel.fade_in = num(args, "--fade-in", 0.0)?;
     sel.fade_out = num(args, "--fade-out", 0.0)?;
     let sel = sel.sanitised(duration, rate / 2.0);
-    let e = module::edit(def.id, &values, &x, rate, &sel)?;
+    let reference = match flag(args, "--reference") {
+        Some(p) => Some(read(Path::new(&p))?.0),
+        None => None,
+    };
+    let e = module::edit_with(&def.id, &values, &x, rate, &sel, reference.as_deref(), band)?;
     if let Some(p) = flag(args, "--result") {
         write(Path::new(&p), &e.replacement, sr)?;
     }

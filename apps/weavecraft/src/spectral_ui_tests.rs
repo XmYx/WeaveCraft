@@ -151,3 +151,65 @@ fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() 
     assert!(dir.join("stems/vocals.wav").exists(), "{}", h.state().clip.message);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The level of `hz` in `x` at 48 kHz, by correlation with a sine and a cosine.
+fn level_at(x: &[f32], hz: f64) -> f64 {
+    let (mut c, mut s) = (0.0f64, 0.0f64);
+    for (k, v) in x.iter().enumerate() {
+        let ph = std::f64::consts::TAU * hz * k as f64 / 48_000.0;
+        c += f64::from(*v) * ph.cos();
+        s += f64::from(*v) * ph.sin();
+    }
+    2.0 * (c * c + s * s).sqrt() / x.len().max(1) as f64
+}
+
+#[test]
+fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_runs_by_keyboard() {
+    use weavecraft_spectral::assist::Problem;
+    let mut h = harness();
+    h.state_mut().spectral.playback.device = Some(NO_DEVICE.into());
+    let x: Vec<f32> = (0..144_000)
+        .map(|k| {
+            let t = k as f64 / 48_000.0;
+            let voice = 0.3 * (std::f64::consts::TAU * 440.0 * t).sin() * (0.6 + 0.4 * (std::f64::consts::TAU * 2.0 * t).sin());
+            (voice + 0.15 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32
+        })
+        .collect();
+    h.state_mut().spectral.load(x.clone(), 48_000);
+    h.run();
+    h.get_by_label("Modules").click();
+    h.run();
+    h.get_by_label("Repair Assistant").click();
+    h.run();
+    // Diagnose by keyboard
+    h.get_by_label("Diagnose").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    let found: Vec<Problem> = h.state().spectral.assistant.findings.iter().map(|f| f.problem).collect();
+    assert!(found.contains(&Problem::Hum), "{found:?}");
+    assert!(h.query_all_by_label("Hum").next().is_some(), "each finding is a switch named by its problem");
+    h.get_by_label("Apply Fixes").click();
+    h.run();
+    let after = h.state().spectral.clip().to_vec();
+    assert_eq!(after.len(), x.len());
+    assert!(level_at(&after[24_000..120_000], 50.0) < 0.5 * level_at(&x[24_000..120_000], 50.0), "{}", h.state().status);
+    assert!(level_at(&after[24_000..120_000], 440.0) > 0.7 * level_at(&x[24_000..120_000], 440.0), "the tone stays");
+    h.get_by_label("Undo Edit").click();
+    h.run();
+    assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes all the fixes back");
+    // a repair module chosen from the search runs on the selection
+    h.state_mut().spectral.select(weavecraft_nodes::analysis::select::Selection::new(0.5, 2.5, 0.0, 24_000.0));
+    h.state_mut().spectral.mods.query = "hum".into();
+    h.run();
+    h.get_by_label("De-hum").focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().spectral.mods.id, "fx.dehum");
+    assert!(h.query_all_by_label("Frequency").next().is_some(), "the effect's 50 or 60 Hz switch is a menu");
+    h.get_by_label("Apply").click();
+    h.run();
+    let fixed = h.state().spectral.clip().to_vec();
+    assert!(level_at(&fixed[48_000..96_000], 50.0) < 0.5 * level_at(&x[48_000..96_000], 50.0), "{}", h.state().status);
+}
