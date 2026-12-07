@@ -293,7 +293,7 @@ mod tests {
         assert!(disc.pos.iter().all(|q| (q[0] * q[0] + q[2] * q[2]).sqrt() <= 1.0 + 1e-4 && (q[1] + 1.0).abs() < 1e-4));
         let sphere = birth(3.0);
         assert!(sphere.pos.iter().all(|q| ((q[0] * q[0] + (q[1] + 1.0).powi(2) + q[2] * q[2]).sqrt() - 1.0).abs() < 1e-3), "on the sphere");
-        let pts = Value::Geometry(Arc::new(Points { pos: vec![[5.0, 5.0, 5.0]], color: vec![[1.0; 4]] }));
+        let pts = Value::Geometry(Arc::new(Points::new(vec![[5.0, 5.0, 5.0]], vec![[1.0; 4]])));
         let from = swarm(&[("shape", 4.0), ("speed", 0.0), ("gravity", 0.0)], 30, |_| vec![Value::None, Value::None, pts.clone()]);
         assert!(!from.pos.is_empty() && from.pos.iter().all(|q| *q == [5.0, 5.0, 5.0]), "born on the input points");
     }
