@@ -462,16 +462,10 @@ fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timelin
     h.step();
     h.run();
     assert!(!h.state().splat.clip.as_ref().unwrap().playing);
-    // leave the button, so A reaches the viewer and a later Space cannot start it again
-    h.ctx.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
-    h.run();
-    // select every splat of this frame and move them up through the whole clip
-    h.key_press(Key::A);
-    h.run();
+    // select every splat of this frame (A acts on the viewer, and the Selection panel has the
+    // focus now) and move them up through the whole clip
+    press(&mut h, "Select All");
+    assert!(h.state().splat.session.scene.selected_count() > 0, "{}", h.state().status);
     h.state_mut().splat.clip.as_mut().unwrap().move_by = [0.0, 3.0, 0.0];
     h.run();
     press(&mut h, "Move in Range");
