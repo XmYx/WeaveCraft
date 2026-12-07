@@ -12,6 +12,7 @@ use weavecraft_nodes::analysis::select::Selection;
 use weavecraft_nodes::analysis::stft::FFT_SIZES;
 
 use crate::app::WeaveApp;
+use crate::spectral::Assistant;
 use crate::spectral::Sound;
 use crate::theme::Palette;
 
@@ -531,18 +532,28 @@ pub(crate) fn apply_module(app: &mut WeaveApp) {
 }
 
 fn param(ui: &mut Ui, p: &Param, values: &mut Values) {
-    let mut v = values.get(p.key).copied().unwrap_or(p.default);
+    let mut v = values.get(&p.key).copied().unwrap_or(p.default);
     let before = v;
-    if p.min == 0.0 && p.max == 1.0 && p.unit.is_empty() {
+    if !p.choices.is_empty() {
+        let at = (v.round().max(0.0) as usize).min(p.choices.len() - 1);
+        let shown = p.choices.get(at).copied().unwrap_or("");
+        egui::ComboBox::from_label(tl!(p.label.as_str())).selected_text(tl!(shown)).show_ui(ui, |ui| {
+            for (k, c) in p.choices.iter().enumerate() {
+                if ui.selectable_label(k == at, tl!(*c)).clicked() {
+                    v = k as f64;
+                }
+            }
+        });
+    } else if p.min == 0.0 && p.max == 1.0 && p.unit.is_empty() && p.default.fract() == 0.0 {
         let mut on = v >= 0.5;
-        ui.checkbox(&mut on, tl!(p.label));
+        ui.checkbox(&mut on, tl!(p.label.as_str()));
         v = if on { 1.0 } else { 0.0 };
     } else {
         let suffix = if p.unit.is_empty() { String::new() } else { format!(" {}", p.unit) };
-        ui.add(egui::Slider::new(&mut v, p.min..=p.max).suffix(suffix).text(tl!(p.label)));
+        ui.add(egui::Slider::new(&mut v, p.min..=p.max).suffix(suffix).text(tl!(p.label.as_str())));
     }
     if v != before {
-        values.insert(p.key.to_string(), v);
+        values.insert(p.key.clone(), v);
     }
 }
 
@@ -555,21 +566,50 @@ pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
     let search = ui.label(tl!("Search")).id;
     ui.add(egui::TextEdit::singleline(&mut app.spectral.mods.query).hint_text(tl!("Module name")).desired_width(f32::INFINITY)).labelled_by(search);
     let mut choose = None;
-    ui.horizontal_wrapped(|ui| {
-        for m in module::search(&app.spectral.mods.query) {
-            if ui.selectable_label(app.spectral.mods.id == m.id, tl!(m.label)).on_hover_text(tl!(m.about)).clicked() {
-                choose = Some(m.id);
-            }
+    let found = module::search(&app.spectral.mods.query);
+    for group in module::Group::ALL {
+        let of: Vec<&'static module::ModuleDef> = found.iter().copied().filter(|m| m.group == group).collect();
+        if of.is_empty() {
+            continue;
         }
-    });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(tl!(group.label())).color(pal.weak));
+            for m in of {
+                if ui.selectable_label(app.spectral.mods.id == m.id, tl!(m.label.as_str())).on_hover_text(tl!(m.about.as_str())).clicked() {
+                    choose = Some(m.id.as_str());
+                }
+            }
+        });
+    }
     if let Some(id) = choose {
         app.spectral.mods.choose(id);
     }
     let Some(def) = module::module(app.spectral.mods.id) else { return };
-    ui.label(egui::RichText::new(tl!(def.about)).color(pal.weak));
+    ui.label(egui::RichText::new(tl!(def.about.as_str())).color(pal.weak));
     ui.add_space(4.0);
-    for p in def.params {
+    for p in &def.params {
         param(ui, p, &mut app.spectral.mods.values);
+    }
+    if def.reference {
+        let names: Vec<String> = app.spectral.book.items.iter().map(|s| s.name.clone()).collect();
+        if names.is_empty() {
+            ui.label(egui::RichText::new(tl!("Save a selection of the sound to match first; it becomes the reference.")).color(pal.weak));
+        } else {
+            let shown = if app.spectral.mods.reference.is_empty() { tl!("Choose...").to_string() } else { app.spectral.mods.reference.clone() };
+            egui::ComboBox::from_label(tl!("Reference")).selected_text(shown).show_ui(ui, |ui| {
+                for n in names {
+                    if ui.selectable_label(app.spectral.mods.reference == n, &n).clicked() {
+                        app.spectral.mods.reference = n;
+                    }
+                }
+            });
+        }
+    }
+    if def.band {
+        ui.label(egui::RichText::new(tl!("Works on the selected time and frequency box.")).color(pal.weak));
+    } else {
+        ui.checkbox(&mut app.spectral.mods.band, tl!("Only the selected frequencies"))
+            .on_hover_text(tl!("Change only the selection's frequency band and leave the rest as it was"));
     }
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -692,6 +732,71 @@ pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
             }
         }
     }
+    ui.add_space(6.0);
+    assistant_section(app, ui);
+    crate::batch_ui::section(app, ui);
+}
+
+/// The repair assistant: looks at the selection (or the whole recording), lists what it finds
+/// with a proposed fix for each, and applies the fixes that are switched on as one edit.
+fn assistant_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    egui::CollapsingHeader::new(tl!("Repair Assistant")).id_salt("repair-assistant").default_open(false).show(ui, |ui| {
+        let scope = if app.spectral.selection.is_some() { tl!("Looks at the selection.") } else { tl!("Looks at the whole recording.") };
+        ui.label(egui::RichText::new(scope).color(pal.weak));
+        let has_audio = !app.spectral.clip().is_empty();
+        let (mut diagnose, mut apply, mut open, mut select) = (false, false, None::<usize>, None::<(f64, f64)>);
+        ui.horizontal(|ui| {
+            diagnose = ui.add_enabled(has_audio, egui::Button::new(tl!("Diagnose"))).on_hover_text(tl!("Find problems and propose a fix for each")).clicked();
+            let any_on = app.spectral.assistant.on.iter().any(|o| *o);
+            apply = ui
+                .add_enabled(any_on && app.spectral.findings_current(), egui::Button::new(tl!("Apply Fixes")))
+                .on_hover_text(tl!("Run the switched-on fixes in order, as one edit"))
+                .clicked();
+        });
+        if !app.spectral.findings_current() && !app.spectral.assistant.findings.is_empty() {
+            ui.label(egui::RichText::new(tl!("The recording changed: diagnose it again")).color(pal.weak));
+        }
+        let Assistant { findings, on, .. } = &mut app.spectral.assistant;
+        for (k, (f, on)) in findings.iter().zip(on.iter_mut()).enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(on, tl!(f.problem.label()));
+                ui.label(egui::RichText::new(tl!(f.detail.as_str())).color(pal.text));
+                if let Some(first) = f.regions.first()
+                    && ui.button(tl!("Select")).on_hover_text(tl!("Select where it happens first")).clicked()
+                {
+                    select = Some(*first);
+                }
+                if module::module(&f.fix.node).is_some()
+                    && ui.button(tl!("Open in Modules")).on_hover_text(tl!("Load the fix as a module to preview and tune it")).clicked()
+                {
+                    open = Some(k);
+                }
+            });
+        }
+        if diagnose {
+            let n = app.spectral.diagnose();
+            app.status = if n == 0 { tl!("No problems found").to_string() } else { tlf!("{count} problems found", count = n) };
+        }
+        if apply {
+            app.status = match app.spectral.apply_assistant() {
+                Ok(n) => tlf!("{count} fixes applied", count = n),
+                Err(e) => e,
+            };
+        }
+        if let Some((a, b)) = select {
+            let nyq = f64::from(app.spectral.sample_rate) / 2.0;
+            app.spectral.select(Selection::new(a, b.max(a + 0.01), 0.0, nyq));
+        }
+        if let Some(k) = open
+            && let Some(f) = app.spectral.assistant.findings.get(k).cloned()
+        {
+            app.spectral.mods.choose(&f.fix.node);
+            for (key, v) in f.fix.params {
+                app.spectral.mods.values.insert(key, v);
+            }
+        }
+    });
 }
 
 /// The loudness readout: the measurements, a bar for the momentary level and how the programme
