@@ -286,7 +286,7 @@ label and number.
 | Where | Keys |
 |---|---|
 | Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
-| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap, V node viewers |
 | Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
 | Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
 | Foley workspace | Alt+R Render Variations |
@@ -373,9 +373,13 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
   zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
   (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
-  live output drawn behind the graph), **Snap to Grid** (G); and **Bookmarks**: name a place with
+  live output drawn behind the graph), **Snap to Grid** (G), **Node Viewers** (V); and **Bookmarks**: name a place with
   **Add Bookmark**, click it to go back, × to delete it. The single-letter keys listen everywhere
   in the Live workspace, and in the other workspaces while the pointer is over the editor.
+- **Node Viewers** (V, also in View): a live viewer under every node shows its first output
+  while the graph runs: a texture as a thumbnail, audio as its waveform, points seen from above
+  with their count, and any other value as its number with a sparkline of its recent history.
+  Each viewer reads out as "*node* viewer: *value*" to a screen reader.
 - **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
   hover it to read what is wrong. The Inspector shows the same text.
 
@@ -824,9 +828,25 @@ Procedural and physically modelled sound.
 
 ### Sound Models
 
-The main view: one button per Foley model (**Impact**, **Footsteps**, **Wind**, **Rain**) that
-adds it to the graph, a scope of the sound that played last, and the live picture. Drive the models with triggers (a
-**Metronome**, the **Bouncing Ball**'s contacts) and shape them in the Inspector.
+The main view: one button per Foley model (**Impact**, **Footsteps**, **Wind**, **Rain**,
+**Whoosh**, **Engine**, **Debris**, **Fire**, **Water**) that adds it to the graph, a scope of the
+sound that played last, and the live picture. Drive the models with triggers (a **Metronome**, the
+**Bouncing Ball**'s contacts) or controls (an LFO, a Curve, a MIDI fader) and shape them in the
+Inspector. Physics contacts are heard live: while audio is on, the audio clock runs the physics
+clock inside each block, so a landing strikes its sound on the sample it happens.
+
+- **Whoosh**: each trigger is one pass of **Pass length**, closest at **Closest at** (a share of
+  the length), as strong as the trigger; **Sweep** sets how far the pitch rises and falls with the
+  pass, **Whistle** adds a narrow tone. Wire a control into **speed** to sweep it by hand.
+- **Engine**: firing pulses at **Revs per minute** with 1 to 8 **Cylinders** (four-stroke) through
+  the body's resonance at **Body (Hz)**; **Load** makes it louder and harsher, **Roughness** makes
+  it lope. The revs follow their input like a flywheel.
+- **Debris**: a trigger breaks loose **Pieces per trigger** small pieces of stone, wood, glass or
+  metal that fall over **Spread**; each hit on the **pieces** input (particle contacts, say) is one
+  more piece.
+- **Fire**: a roar with crackles and the odd pop; **Intensity** drives both.
+- **Water**: a stream of bubbles that rise in pitch as they close, over a wash; **Flow** sets how
+  many.
 
 ### Variations
 
@@ -848,8 +868,7 @@ From the command line, `weavecraft-cli foley match <recording>` ranks the Foley 
 patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
 fits the closest one's parameters and level and saves the patch. These are not in the app yet.
 
-Limits: four models (impact, footsteps, wind, rain) and two physics sources; the material and
-object editors are not built.
+Limits: nine models and two physics sources; the material and object editors are not built.
 
 ## The Splat workspace
 
@@ -969,7 +988,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (11 nodes)
+### Audio (19 nodes)
 
 | Node | Does |
 |---|---|
@@ -980,6 +999,14 @@ the same list. Below, each family's nodes as the app names them.
 | Filter | A resonant filter whose cutoff can be modulated |
 | Echo | A feedback delay of up to two seconds |
 | Level | Follows a signal's loudness (RMS and peak) as control values |
+| Pan | Places a mono signal between a left and a right output, equal power or linear; the position can follow an input |
+| Audio Math | Combines two signals sample by sample: add, subtract, multiply (ring modulation), min, max, or the absolute value of a; b falls back to a constant |
+| Crossfade | Fades from signal a to signal b by a position, equal power or linear, gliding across each block so a jump does not click |
+| Sidechain Compressor | Turns a signal down above a threshold (ratio, soft knee, attack, release, makeup), listening to itself or to a sidechain input, and gives the reduction in decibels |
+| Meter | Held peak and RMS in decibels and a clip light that stays on for the hold time |
+| DC Block | Removes a constant offset and drift below a set cutoff |
+| Saturate | Drives a signal into a soft curve, a hard clip or a wavefold, with output level and a mix with the clean sound |
+| Control to Audio | Turns a control value into an audio signal, glided so it never clicks |
 | Audio Out | The document's audio output; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
@@ -1004,7 +1031,7 @@ short spikes against the recent curvature of the sound and bridges them, 64 samp
 **Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
 voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
-### Control (10 nodes)
+### Control (19 nodes)
 
 | Node | Does |
 |---|---|
@@ -1012,19 +1039,31 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | LFO | A low-frequency oscillator: offset plus depth times the wave |
 | Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
 | Map Range | Maps a value from one range to another |
-| Math | Combines two values; each input falls back to its parameter |
+| Math | Combines two values: add, subtract, multiply, divide, min, max, power, modulo, average, distance, or the angle from b to a in turns; each input falls back to its parameter |
+| Function | Applies one function to a value: absolute, negate, reciprocal, square root, square, exponential, natural log, sine and cosine (in turns), floor, ceiling, round, fraction, sign, one minus, decibels to gain and gain to decibels |
+| Clamp | Keeps a value inside a range: held at the ends, wrapped around, or folded back; the ends can follow inputs |
+| Quantise | Snaps a value to steps of a set size from an offset, to the nearest step, down or up |
+| Compare | Gives 1 when a test of a against b holds (equal within a tolerance, not equal, less, at most, more, at least), else 0 |
+| Logic | And, or, exclusive or, not-and, not-or and not, on values read as true above a threshold; gives 1 or 0 |
+| Select | Picks one of four values by an index, or fades between neighbouring values at fractional indices |
+| Slew | Follows its input no faster than a rise rate and a fall rate, in units a second |
+| Lag | Glides towards its input with separate rise and fall times, like a level meter |
+| Sample and Hold | Holds its input at each trigger, or follows it while a gate is open and holds when it closes |
 | Smooth | Glides towards its input |
 | Note to Hz | Converts a MIDI note number to a frequency |
 | OSC In | Listens for OSC messages on a port and gives the first number of the latest one matching an address pattern (`*`, `?`, `[a-z]`, `{a,b}`), as a value, events and the message text |
 | OSC Out | Sends its input as an OSC message to a port or address, when it changes or every time, at most a set number of times a second |
 | Touch In | Reads fingers and tagged objects from a TUIO touch surface or tracker, as points (the surface spans -1..1) and the first touch's position |
 
-### Events (4 nodes)
+### Events (7 nodes)
 
 | Node | Does |
 |---|---|
 | Metronome | Triggers on every beat division, in time with the transport |
-| Counter | Counts triggers and wraps at its length |
+| Counter | Counts triggers up or down and wraps at its length |
+| Trigger | Fires a trigger when a value crosses a threshold (rising, falling or both), ignoring jitter inside its hysteresis, and gives whether it is above |
+| Change | Fires a trigger whenever a value moves by more than a tolerance, and gives how far it moved |
+| Toggle | Each trigger flips its value between 0 and 1; reset sets it back to where it starts |
 | Random | A new random value on every trigger |
 | Step Sequencer | Steps through up to eight notes, one per trigger |
 
@@ -1040,7 +1079,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (20 nodes)
+### Texture (29 nodes)
 
 | Node | Does |
 |---|---|
@@ -1056,9 +1095,18 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
 | Noise | Animated fractal value noise |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
-| Blend | Composites b over a with a blend mode and amount |
+| Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
+| Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
+| Curves | Remaps tones of all colours, one colour or the alpha: input black and white points, a gamma, a smooth curve through shadow, middle and highlight levels, and output black and white |
+| Blur | A smooth blur of a set radius in pixels (up to 256, the radius can follow an input), both ways or along one axis |
+| Crop | Cuts the edges off a texture, giving the smaller picture or keeping the size with the edges cleared |
+| Tile | Repeats a texture across and down with an offset; every other copy can be mirrored |
+| Mirror | Reflects the left, right, top or bottom half onto the other, or the top-left quarter into all four, about a centre line; or flips the picture |
+| Key | Makes part of a picture transparent by its brightness or by closeness to a key colour, with tolerance, soft edge and invert; also gives the matte |
+| Threshold | White above a brightness and black below, or the picture cut out where it is darker; with a soft edge and a level input |
+| Displace | Shifts each pixel by a map: the map's red and green move it across and down, or its brightness pushes along the slope; edges hold or repeat |
 | Feedback | Mixes each frame with the last one, moved and faded: trails and tunnels |
 | Scope | Draws the latest audio block as a waveform |
 | Spectrum View | Draws a spectrum as bars on a log frequency axis |
@@ -1068,7 +1116,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
 there is no shader node.
 
-### Geometry (7 nodes)
+### Geometry (14 nodes)
 
 | Node | Does |
 |---|---|
@@ -1076,9 +1124,24 @@ there is no shader node.
 | Path Resample | Spaces a path's points evenly, trimmed from a start to an end fraction, and gives the point a fraction of the way along as x and y |
 | Grid | A flat grid of points |
 | Sphere | Points spread evenly over a sphere |
-| Transform 3D | Rotates, scales and moves points; the spin input turns them about Y |
+| Transform 3D | Rotates, scales and moves points, each one sized by a named attribute if given; the spin input turns them about Y |
+| Attribute Create | Gives every point a named value: a constant, its number along the set (0 to 1 mapped to a range), a random value, animated noise at the point, or its distance from the centre |
+| Attribute Math | Works out a named value for every point from two others or a constant: add, subtract, multiply, divide, min, max, power, modulo, average, step and distance. Names can be attributes or the built-ins `x`, `y`, `z`, `r`, `g`, `b`, `a`, `index` and `radius`; writing `x`, `y`, `z` or a colour moves or tints the points |
+| Move by Attribute | Moves every point along X, Y, Z or away from the centre by its attribute times an amount |
+| Delete by Attribute | Removes the points whose attribute is less than, at most, equal to, at least, more than or between values, or keeps only those |
+| Instance | Copies a shape to every point of a point set, sized and turned by the points' `scale` and `turn` attributes, coloured by either |
+| Merge | Joins up to four point sets; an attribute missing from one set reads 0 there |
+| Colour by Attribute | Colours points along a two-colour ramp by an attribute between a low and a high end |
 | Displace | Pushes points along their direction from the origin by animated noise |
 | Render Points | Draws points through a perspective camera |
+
+Points carry up to 16 named attributes, one number per point, which travel through every geometry
+node; Particles give each point its `age`. Attribute Math, Move by Attribute and Transform 3D run
+on the graphics card when their Run on is Graphics card, or on Automatic from 20,000 points up,
+with the same arithmetic on the processor when there is no card (a node set to Graphics card says
+so in its mark). Instance sizes each copy by its point's `scale`
+attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
+point's attributes and a `copy` attribute naming the point.
 
 ### Splat (8 nodes)
 
@@ -1146,7 +1209,7 @@ View.
 | Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
 | Particles | Emits particles that fly, fall and fade |
 
-### Foley (4 nodes)
+### Foley (9 nodes)
 
 | Node | Does |
 |---|---|
@@ -1154,6 +1217,11 @@ View.
 | Footsteps | Heel-and-toe steps on a surface, one per trigger |
 | Wind | Wind with gusts |
 | Rain | Raindrops over a soft hiss |
+| Whoosh | Air rushing past: each trigger is one pass; the speed input sweeps it by hand |
+| Engine | Firing pulses at its revs through the body's resonance; load makes it bark |
+| Debris | A shower of small pieces per trigger, or one piece per hit on its pieces input |
+| Fire | A low roar with crackles and the odd pop |
+| Water | Running water: bubbles over a wash; flow sets how many |
 
 ### Data (6 nodes)
 
