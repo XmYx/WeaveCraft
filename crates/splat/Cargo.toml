@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 weavecraft-nodes = { workspace = true }
 weavecraft-splat-format = { workspace = true }
+weavecraft-vision = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

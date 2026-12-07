@@ -99,6 +99,10 @@ suite and are checked there.
 | Place in the World | Scale, level, origin and location of a splat scene | Generic words |
 | Export Scene, Export Collision Voxels, Export Web Viewer | Splat exports | Generic words |
 | Pose and train | Structure from motion then splat training | Generic words |
+| Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
+| Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
+| Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |
