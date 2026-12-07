@@ -75,6 +75,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.blend", "blend"),
     ("texture.clip_deck", "layers"),
     ("texture.feedback", "refresh"),
+    ("texture.fulldome", "circle"),
     ("texture.gradient", "gradient"),
     ("texture.levels", "adjustment_levels"),
     ("texture.lut", "adjustment_color_lookup"),

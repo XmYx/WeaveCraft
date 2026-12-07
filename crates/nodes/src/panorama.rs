@@ -56,6 +56,21 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("frame", K::Texture)
         .c("layout", "Layout", 0, &["Side by side", "Over and under", "Red and cyan anaglyph"]),
     );
+    v.push(
+        NodeDef::new(
+            "texture.fulldome",
+            "Fulldome Master",
+            Place { family: Family::Texture, workspace: Workspace::Live, clock: Clock::Render },
+            "Turns a 360° equirectangular picture into a square fisheye master for a dome projector or player, tilted and turned.",
+            dome,
+        )
+        .i("panorama", K::Texture)
+        .o("out", K::Texture)
+        .p("fov", "Dome angle (degrees)", 180.0, 90.0, 230.0)
+        .p("tilt", "Tilt toward the front (degrees)", 0.0, -90.0, 90.0)
+        .p("yaw", "Turn (degrees)", 0.0, -180.0, 180.0)
+        .p("size", "Size (pixels)", 1024.0, 64.0, 2048.0),
+    );
 }
 
 /// Turns `d` by roll (about the view axis), then pitch (up), then yaw (right); radians.
@@ -116,6 +131,48 @@ impl Processor for View {
         };
         let img = panorama_view(pano, side(pv(p, 4)), side(pv(p, 5)), ctl(i, 1, pv(p, 0)), ctl(i, 2, pv(p, 1)), pv(p, 2), pv(p, 3));
         set(o, 0, Value::Texture(Arc::new(img)));
+    }
+}
+
+/// A `size`×`size` fisheye dome master of `pano` (the azimuthal equidistant projection that
+/// planetarium and dome players take): the zenith in the middle, the horizon on the circle when
+/// the dome angle `fov` is 180°, the front at the bottom. `tilt` leans the dome toward the
+/// front, `yaw` turns it, in degrees. Outside the circle is black.
+pub fn fulldome(pano: &Image, size: u32, fov: f64, tilt: f64, yaw: f64) -> Image {
+    let mut out = Image::new(size, size);
+    let n = out.width as usize;
+    let fin = |v: f64, d: f64| if v.is_finite() { v } else { d };
+    let half = fin(fov, 180.0).clamp(90.0, 230.0).to_radians() * 0.5;
+    let (tilt, yaw) = (fin(tilt, 0.0).clamp(-90.0, 90.0).to_radians(), fin(yaw, 0.0).to_radians());
+    for (k, px) in out.px.iter_mut().enumerate() {
+        let x = 2.0 * ((k % n) as f64 + 0.5) / n as f64 - 1.0;
+        let y = 1.0 - 2.0 * ((k / n) as f64 + 0.5) / n as f64;
+        let r = (x * x + y * y).sqrt();
+        if r > 1.0 {
+            *px = [0.0, 0.0, 0.0, 1.0];
+            continue;
+        }
+        let (theta, phi) = (r * half, y.atan2(x));
+        let d = [theta.sin() * phi.cos(), theta.cos(), -theta.sin() * phi.sin()];
+        *px = look(pano, turn(d, yaw, -tilt, 0.0));
+    }
+    out
+}
+
+struct Dome;
+
+fn dome(_: &Setup) -> Box<dyn Processor> {
+    Box::new(Dome)
+}
+
+impl Processor for Dome {
+    fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let Some(pano) = input(i, 0).texture() else {
+            set(o, 0, Value::None);
+            return;
+        };
+        let size = side(pv(p, 3));
+        set(o, 0, Value::Texture(Arc::new(fulldome(pano, size, pv(p, 0), pv(p, 1), pv(p, 2)))));
     }
 }
 
@@ -211,6 +268,59 @@ impl Processor for Join {
             (None, None) => Value::None,
         };
         set(o, 0, out);
+    }
+}
+
+#[cfg(test)]
+mod dome_tests {
+    use super::*;
+
+    /// Sky blue above the horizon, red ground below, and a green mark straight ahead on the
+    /// ground just under the horizon.
+    fn world() -> Image {
+        let (w, h) = (360u32, 180u32);
+        let mut img = Image::new(w, h);
+        for (k, px) in img.px.iter_mut().enumerate() {
+            let (x, y) = ((k % 360) as i64, (k / 360) as i64);
+            *px = if y < 90 {
+                [0.0, 0.0, 1.0, 1.0]
+            } else if (y - 100).abs() < 8 && (x - 180).abs() < 20 {
+                [0.0, 1.0, 0.0, 1.0]
+            } else {
+                [1.0, 0.0, 0.0, 1.0]
+            };
+        }
+        img
+    }
+
+    fn at(img: &Image, x: f32, y: f32) -> [f32; 4] {
+        img.sample(x, y)
+    }
+
+    #[test]
+    fn a_half_dome_shows_the_sky_inside_its_circle_and_black_outside() {
+        let d = fulldome(&world(), 128, 180.0, 0.0, 0.0);
+        assert_eq!((d.width, d.height), (128, 128));
+        assert!(at(&d, 0.5, 0.5)[2] > 0.9, "the zenith is sky");
+        assert!(at(&d, 0.5, 0.2)[2] > 0.9 && at(&d, 0.3, 0.5)[2] > 0.9, "inside is sky");
+        assert!(d.get(0, 0)[..3].iter().all(|c| *c == 0.0), "a corner is outside the dome");
+    }
+
+    #[test]
+    fn a_wider_dome_reaches_below_the_horizon_and_a_tilt_brings_the_front_into_view() {
+        let wide = fulldome(&world(), 128, 230.0, 0.0, 0.0);
+        assert!(at(&wide, 0.5, 0.995)[0] > 0.5, "past 180 degrees the ground shows at the rim");
+        // the front is at the bottom of the master: tilting forward lifts the mark ahead into it
+        let flat = fulldome(&world(), 256, 180.0, 0.0, 0.0);
+        let tilted = fulldome(&world(), 256, 180.0, 30.0, 0.0);
+        let green = |img: &Image| img.px.iter().filter(|p| p[1] > 0.5).count();
+        assert_eq!(green(&flat), 0);
+        assert!(green(&tilted) > 0, "the mark below the horizon ahead comes into view");
+        let green_rows: Vec<usize> = tilted.px.iter().enumerate().filter(|(_, p)| p[1] > 0.5).map(|(k, _)| k / 256).collect();
+        assert!(green_rows.iter().all(|r| *r > 128), "and it is in the front half, at the bottom");
+        // hostile numbers still give a picture
+        let h = fulldome(&world(), 16, f64::NAN, f64::INFINITY, -1.0e300);
+        assert!(h.px.iter().all(|p| p.iter().all(|c| c.is_finite())));
     }
 }
 
