@@ -82,6 +82,19 @@ pub struct SplatUi {
     pub web_path: String,
     pub cell: f32,
     pub agent_height: f32,
+    /// The active object's new name, typed in the Objects section.
+    pub rename: String,
+    /// The object the active one merges into.
+    pub merge_into: usize,
+    /// A second splat file to add as an object.
+    pub add_path: String,
+    /// The COLMAP text folder Import Cameras reads.
+    pub cameras_path: String,
+    /// Adjust Colour: brightness and saturation factors, hue turn (degrees), tint per channel.
+    pub brightness: f32,
+    pub saturation: f32,
+    pub hue_deg: f32,
+    pub tint: [f32; 3],
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -112,6 +125,14 @@ impl Default for SplatUi {
             web_path: "viewer.html".to_string(),
             cell: 0.1,
             agent_height: 1.7,
+            rename: String::new(),
+            merge_into: 0,
+            add_path: String::new(),
+            cameras_path: String::new(),
+            brightness: 1.0,
+            saturation: 1.0,
+            hue_deg: 0.0,
+            tint: [1.0; 3],
             texture: None,
             shown: None,
             marquee: None,
@@ -151,6 +172,17 @@ impl SplatUi {
         let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
         self.set_scene(scene);
         Ok(())
+    }
+
+    /// Adds the splats of another PLY, compressed PLY or SPZ file as a new object (one undo step,
+    /// "Add Object"), so two scenes can be lined up and merged. Returns the new object.
+    pub fn add_file(&mut self, path: &Path) -> Result<usize, String> {
+        let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Scene").to_string();
+        let at = self.session.add_object(&name, scene.to_cloud()).map_err(|e| e.to_string())?;
+        self.active = at;
+        self.revision += 1;
+        Ok(at)
     }
 
     pub fn load_sample(&mut self) {
@@ -362,6 +394,11 @@ fn display_menu(app: &mut WeaveApp, ui: &mut Ui) {
     changed |= ui.add(egui::Slider::new(&mut s.exposure, -4.0..=4.0).text(tl!("Exposure (stops)"))).changed();
     changed |= ui.add(egui::Slider::new(&mut s.fov_deg, 10.0..=120.0).text(tl!("Field of view (°)"))).changed();
     changed |= ui.add(egui::Slider::new(&mut s.background, 0.0..=1.0).text(tl!("Background"))).changed();
+    egui::ComboBox::from_label(tl!("Draw splats as")).selected_text(tl!(s.look.label())).show_ui(ui, |ui| {
+        for l in weavecraft_splat::Look::ALL {
+            changed |= ui.selectable_value(&mut s.look, l, tl!(l.label())).changed();
+        }
+    });
     ui.separator();
     changed |= ui.checkbox(&mut s.show_grid, tl!("Grid")).changed();
     egui::ComboBox::from_label(tl!("Grid plane")).selected_text(tl!(s.grid_plane.label())).show_ui(ui, |ui| {
@@ -552,6 +589,15 @@ fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
             }
         }
     };
+    if s.look == weavecraft_splat::Look::Rings {
+        let stroke = Stroke::new(1.0, pal.text.gamma_multiply(0.7));
+        for ring in weavecraft_splat::ring_loops(scene) {
+            let pts: Vec<Pos2> = ring.iter().filter_map(|p| to_screen(*p)).collect();
+            if pts.len() == ring.len() {
+                painter.add(egui::Shape::line(pts, stroke));
+            }
+        }
+    }
     if s.show_grid {
         lines(weavecraft_splat::grid_segments(bounds, s.grid_plane), Stroke::new(1.0, pal.line.gamma_multiply(0.8)));
     }
@@ -607,6 +653,7 @@ pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
         egui::CollapsingHeader::new(tl!("Select")).default_open(true).show(ui, |ui| select_section(app, ui));
         egui::CollapsingHeader::new(tl!("Edit Selection")).default_open(true).show(ui, |ui| edit_section(app, ui));
         egui::CollapsingHeader::new(tl!("Transform")).default_open(false).show(ui, |ui| transform_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Adjust Colour")).default_open(false).show(ui, |ui| colour_section(app, ui));
         egui::CollapsingHeader::new(tl!("Measure and Notes")).default_open(false).show(ui, |ui| measure_section(app, ui));
         egui::CollapsingHeader::new(tl!("Place in the World")).default_open(false).show(ui, |ui| world_section(app, ui));
         egui::CollapsingHeader::new(tl!("Export")).default_open(false).show(ui, |ui| export_section(app, ui));
@@ -641,6 +688,96 @@ fn objects(app: &mut WeaveApp, ui: &mut Ui) {
     for c in cmds {
         run(app, c);
     }
+    object_tools(app, ui);
+}
+
+/// Rename, merge and remove the active object, and add another file as an object.
+fn object_tools(app: &mut WeaveApp, ui: &mut Ui) {
+    let n = app.splat.session.scene.objects.len();
+    let active = app.splat.active;
+    let name = app.splat.session.scene.objects.get(active).map(|o| o.name.clone()).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Object name")).id;
+        ui.add(egui::TextEdit::singleline(&mut app.splat.rename).hint_text(name.clone()).desired_width(140.0)).labelled_by(l);
+        let new = app.splat.rename.trim().to_string();
+        if ui.add_enabled(!new.is_empty(), egui::Button::new(tl!("Rename Object"))).clicked() && run(app, Command::Rename { object: active, name: new }) {
+            app.splat.rename.clear();
+        }
+    });
+    if n > 1 {
+        if app.splat.merge_into >= n || app.splat.merge_into == active {
+            app.splat.merge_into = usize::from(active == 0);
+        }
+        let target = app.splat.session.scene.objects.get(app.splat.merge_into).map(|o| o.name.clone()).unwrap_or_default();
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_label(tl!("Merge into")).selected_text(target).show_ui(ui, |ui| {
+                for (i, o) in app.splat.session.scene.objects.iter().enumerate() {
+                    if i != active {
+                        ui.selectable_value(&mut app.splat.merge_into, i, o.name.clone());
+                    }
+                }
+            });
+            if ui.button(tl!("Merge Objects")).on_hover_text(tlf!("Move every splat of {name} into the chosen object", name = name)).clicked() {
+                let into = app.splat.merge_into;
+                if run(app, Command::Merge { from: active, into }) {
+                    app.splat.active = if into > active { into - 1 } else { into };
+                }
+            }
+        });
+        if ui.button(tl!("Remove Object")).on_hover_text(tlf!("Take {name} out of the scene", name = name)).clicked()
+            && run(app, Command::RemoveObject { object: active })
+        {
+            app.splat.active = active.saturating_sub(1);
+        }
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Add file")).id;
+        ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply or .spz")).desired_width(180.0)).labelled_by(l);
+        let path = app.splat.add_path.trim().to_string();
+        if ui.add_enabled(!path.is_empty(), egui::Button::new(tl!("Add as Object"))).clicked() {
+            let path = std::path::PathBuf::from(path);
+            app.status = match app.splat.add_file(&path) {
+                Ok(_) => tlf!("Added {file} as an object", file = path.display()),
+                Err(e) => tlf!("Could not open {file}: {error}", file = path.display(), error = e),
+            };
+        }
+    });
+}
+
+/// Brightness, saturation, hue and tint for the selection (the active object when nothing is
+/// selected), applied as one Adjust Colour step.
+fn colour_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let any = selected(app) > 0;
+    ui.label(
+        egui::RichText::new(if any { tl!("Changes the selected splats.") } else { tl!("Nothing is selected: changes the whole active object.") })
+            .color(pal.weak),
+    );
+    let s = &mut app.splat;
+    ui.add(egui::Slider::new(&mut s.brightness, 0.0..=4.0).text(tl!("Brightness")));
+    ui.add(egui::Slider::new(&mut s.saturation, 0.0..=4.0).text(tl!("Saturation")));
+    ui.add(egui::Slider::new(&mut s.hue_deg, -180.0..=180.0).text(tl!("Hue turn (°)")));
+    for (k, name) in [tl!("Tint red"), tl!("Tint green"), tl!("Tint blue")].into_iter().enumerate() {
+        ui.add(egui::Slider::new(&mut s.tint[k], 0.0..=2.0).text(name));
+    }
+    ui.horizontal(|ui| {
+        if ui.button(tl!("Apply Colour")).clicked() {
+            let (brightness, saturation, hue_deg, tint) = (app.splat.brightness, app.splat.saturation, app.splat.hue_deg, app.splat.tint);
+            let make = |object| Command::AdjustColor { object, brightness, saturation, hue_deg, tint };
+            if any {
+                each_selected(app, make);
+            } else {
+                let object = app.splat.active;
+                run(app, make(object));
+            }
+        }
+        if ui.button(tl!("Reset Sliders")).clicked() {
+            app.splat.brightness = 1.0;
+            app.splat.saturation = 1.0;
+            app.splat.hue_deg = 0.0;
+            app.splat.tint = [1.0; 3];
+        }
+    });
 }
 
 fn select_section(app: &mut WeaveApp, ui: &mut Ui) {
@@ -779,6 +916,50 @@ fn measure_section(app: &mut WeaveApp, ui: &mut Ui) {
         };
         let name = tlf!("Camera {n}", n = app.splat.session.scene.cameras.len() + 1);
         run(app, Command::AddCamera { name, pos: view.eye(), rot: q, fov_deg: view.fov_deg });
+    }
+    cameras_section(app, ui);
+}
+
+/// The scene's cameras, with Import Cameras from a photogrammetry model or a Track solve.
+fn cameras_section(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    ui.separator();
+    ui.label(egui::RichText::new(tlf!("{count} cameras", count = app.splat.session.scene.cameras.len())).color(pal.text));
+    let mut remove = None;
+    for (i, c) in app.splat.session.scene.cameras.iter().enumerate().take(50) {
+        ui.horizontal(|ui| {
+            ui.label(&c.name);
+            if ui.small_button(tlf!("Remove camera {n}", n = i + 1)).clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        run(app, Command::RemoveCamera { index });
+    }
+    let l = ui.label(tl!("Camera model folder")).id;
+    ui.add(egui::TextEdit::singleline(&mut app.splat.cameras_path).hint_text(tl!("A folder with cameras.txt and images.txt")).desired_width(f32::INFINITY))
+        .labelled_by(l);
+    let folder = app.splat.cameras_path.trim().to_string();
+    if ui
+        .add_enabled(!folder.is_empty(), egui::Button::new(tl!("Import Cameras")))
+        .on_hover_text(tl!("Adds the camera of every photo in a COLMAP text model, as photogrammetry tools and Track solves write it"))
+        .clicked()
+    {
+        let folder = std::path::PathBuf::from(folder);
+        match weavecraft_splat::import::colmap_cameras(&folder) {
+            Ok((cmd, skipped)) => {
+                if run(app, cmd) {
+                    let count = app.splat.session.scene.cameras.len();
+                    app.status = if skipped > 0 {
+                        tlf!("Imported cameras: the scene has {count}; {skipped} unreadable lines skipped", count = count, skipped = skipped)
+                    } else {
+                        tlf!("Imported cameras: the scene has {count}", count = count)
+                    };
+                }
+            }
+            Err(e) => app.status = tlf!("Cameras not imported: {error}", error = e),
+        }
     }
 }
 

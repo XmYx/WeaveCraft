@@ -130,6 +130,10 @@ pub enum Command {
         rot: [f32; 4],
         fov_deg: f32,
     },
+    /// Adds several cameras at once (an import), one undo step; as many as still fit.
+    AddCameras {
+        cameras: Vec<CameraPose>,
+    },
     RemoveCamera {
         index: usize,
     },
@@ -218,6 +222,7 @@ impl Command {
             Command::Rename { .. } => "Rename Object",
             Command::SetOpacity { .. } => "Change Opacity",
             Command::AddCamera { .. } => "Add Camera",
+            Command::AddCameras { .. } => "Import Cameras",
             Command::RemoveCamera { .. } => "Remove Camera",
             Command::AddNote { .. } => "Add Note",
             Command::RemoveNote { .. } => "Remove Note",
@@ -344,6 +349,17 @@ impl Command {
                 let fov = if fov_deg.is_finite() { fov_deg.clamp(5.0, 150.0) } else { 50.0 };
                 s.cameras.push(CameraPose { name: clean_name(name), pos: math::fin3(*pos), rot: normalize(*rot), fov_deg: fov });
                 Ok(applied(1))
+            }
+            Command::AddCameras { cameras } => {
+                let room = MAX_CAMERAS.saturating_sub(s.cameras.len());
+                if room == 0 && !cameras.is_empty() {
+                    return Err(SplatError::Invalid("too many cameras"));
+                }
+                for c in cameras.iter().take(room) {
+                    let fov = if c.fov_deg.is_finite() { c.fov_deg.clamp(5.0, 150.0) } else { 50.0 };
+                    s.cameras.push(CameraPose { name: clean_name(&c.name), pos: math::fin3(c.pos), rot: normalize(c.rot), fov_deg: fov });
+                }
+                Ok(applied(cameras.len().min(room)))
             }
             Command::RemoveCamera { index } => {
                 if *index >= s.cameras.len() {
