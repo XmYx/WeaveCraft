@@ -86,6 +86,8 @@ mod track_export;
 #[cfg(test)]
 mod track_ui_tests;
 #[cfg(test)]
+mod track_ui_tests;
+#[cfg(test)]
 mod ui_pass_tests;
 #[cfg(test)]
 mod ui_tests;
