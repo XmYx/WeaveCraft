@@ -1,6 +1,6 @@
 //! Radial menus: a ring of the tools of the panel that has the keys, around the pointer.
 //!
-//! Q opens it (`actions.rs`), and so does a middle click. Hold Q, point at a slice and let go to
+//! Q opens it (`actions.rs`), and so does a middle click; the focus lands on the first slice. Hold Q, point at a slice and let go to
 //! run it; or tap Q and pick with the pointer, the arrow keys and Enter, or a slice's number.
 //! Escape steps back out of a ring inside the ring, then closes it. In the node editor the ring
 //! holds the node families (each opens the node search for that family) and the editing
@@ -174,7 +174,8 @@ fn open_ring(app: &mut WeaveApp, ctx: &Context, at: Pos2, held: Held) {
     let centre = if inner.is_positive() { inner.clamp(at) } else { screen.center() };
     app.ui.palette.close();
     let since = ctx.input(|i| i.time);
-    app.ui.radial.open = Some(Open { centre, ring: Ring::Main, hot: None, held, since, pointed: false, focus: false });
+    // like any menu, it opens with the focus on its first entry
+    app.ui.radial.open = Some(Open { centre, ring: Ring::Main, hot: Some(0), held, since, pointed: false, focus: true });
     app.status = tlf!("{menu}: arrows or a number to pick, Escape to close", menu = title(app, Ring::Main));
 }
 
@@ -282,7 +283,8 @@ pub fn keys(app: &mut WeaveApp, ctx: &Context) -> bool {
             (Ring::Main, _) | (_, None) => app.ui.radial.close(),
             (_, Some(o)) => {
                 o.ring = Ring::Main;
-                o.hot = None;
+                o.hot = Some(0);
+                o.focus = true;
             }
         }
     }

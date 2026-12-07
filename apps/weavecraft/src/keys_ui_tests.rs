@@ -94,7 +94,7 @@ fn the_radial_menu_picks_by_number_and_reads_as_a_menu() {
 }
 
 #[test]
-fn the_editor_ring_opens_the_node_search_for_a_family_by_arrows() {
+fn the_editor_ring_opens_the_node_search_for_a_family_by_keys() {
     let mut h = harness(Cli::default());
     // Escape closes the main ring
     h.key_press(Key::Q);
@@ -105,8 +105,10 @@ fn the_editor_ring_opens_the_node_search_for_a_family_by_arrows() {
     assert!(!h.state().ui.radial.is_open(), "Escape closes it");
     h.key_press(Key::Q);
     h.run();
-    // the first slice is Add Node, a ring of its own
+    // the focus is on the first slice, Add Node, a ring of its own; Right and Left come back to it
     h.key_press(Key::ArrowRight);
+    h.run();
+    h.key_press(Key::ArrowLeft);
     h.run();
     h.key_press(Key::Enter);
     h.run();
