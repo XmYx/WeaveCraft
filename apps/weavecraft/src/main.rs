@@ -11,6 +11,7 @@ mod i18n;
 mod actions;
 mod app;
 mod audio_io;
+mod batch_ui;
 mod bridge;
 mod capture_panel;
 mod channels;
