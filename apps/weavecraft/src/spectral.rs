@@ -711,7 +711,7 @@ impl SpectralView {
 
     /// Lifts what the selection's shape selects into a new layer: cut out of the recording, or
     /// copied (the recording keeps it). One edit Undo Edit takes back. Returns the layer's index.
-    pub fn to_layer(&mut self, copy: bool) -> Result<usize, String> {
+    pub fn lift_to_layer(&mut self, copy: bool) -> Result<usize, String> {
         let sel = self.selection.clone().ok_or_else(|| tl!("Select some audio first").to_string())?;
         if self.layers.len() >= MAX_LAYERS {
             return Err(tl!("Too many layers: merge or delete one first").to_string());

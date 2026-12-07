@@ -158,7 +158,7 @@ pub fn strip(app: &mut WeaveApp, ui: &mut Ui) {
                 }
             }
         });
-        ui.label(egui::RichText::new(tlf!("{rate} Hz, {count} channels", rate = src.sample_rate, count = n)).color(pal.weak));
+        ui.label(egui::RichText::new(tlf!("{name}: {rate} Hz, {count} channels", name = src.name, rate = src.sample_rate, count = n)).color(pal.weak));
         let l = ui.label(egui::RichText::new(tl!("Title")).color(pal.weak));
         ui.add(egui::TextEdit::singleline(&mut src.title).desired_width(120.0)).labelled_by(l.id);
         let l = ui.label(egui::RichText::new(tl!("Description")).color(pal.weak));

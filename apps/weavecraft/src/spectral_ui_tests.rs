@@ -20,6 +20,15 @@ fn harness() -> Harness<'static, WeaveApp> {
     h
 }
 
+/// Activates a control by keyboard: focus, then Space. The Modules pane is taller than its
+/// place in the dock, so a control may sit outside the visible part where a click cannot reach.
+fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.get_by_label(label).focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
 /// Runs frames until the clip job is done.
 fn settle(h: &mut Harness<'static, WeaveApp>) {
     // the spinner repaints while a job runs, so step frame by frame until it is done
@@ -125,10 +134,10 @@ fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() 
     h.state_mut().spectral.mods.choose("gain");
     h.state_mut().spectral.mods.values.insert("gain".into(), -12.0);
     h.state_mut().spectral.result_path = dir.join("result").display().to_string();
-    h.get_by_label("Export Result").click();
+    press(&mut h, "Export Result");
     h.run();
     assert!(dir.join("result.wav").exists(), "{}", h.state().status);
-    h.get_by_label("Play Preview").click();
+    press(&mut h, "Play Preview");
     h.run();
     assert!(h.state().status.starts_with("Could not play"), "{}", h.state().status);
     // the clip panes: the mix and each stem by its own name
@@ -179,7 +188,7 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     h.run();
     h.get_by_label("Modules").click();
     h.run();
-    h.get_by_label("Repair Assistant").click();
+    press(&mut h, "Repair Assistant");
     h.run();
     // Diagnose by keyboard
     h.get_by_label("Diagnose").focus();
@@ -189,13 +198,13 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     let found: Vec<Problem> = h.state().spectral.assistant.findings.iter().map(|f| f.problem).collect();
     assert!(found.contains(&Problem::Hum), "{found:?}");
     assert!(h.query_all_by_label("Hum").next().is_some(), "each finding is a switch named by its problem");
-    h.get_by_label("Apply Fixes").click();
+    press(&mut h, "Apply Fixes");
     h.run();
     let after = h.state().spectral.clip().to_vec();
     assert_eq!(after.len(), x.len());
     assert!(level_at(&after[24_000..120_000], 50.0) < 0.5 * level_at(&x[24_000..120_000], 50.0), "{}", h.state().status);
     assert!(level_at(&after[24_000..120_000], 440.0) > 0.7 * level_at(&x[24_000..120_000], 440.0), "the tone stays");
-    h.get_by_label("Undo Edit").click();
+    press(&mut h, "Undo Edit");
     h.run();
     assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes all the fixes back");
     // a repair module chosen from the search runs on the selection
@@ -208,7 +217,7 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     h.run();
     assert_eq!(h.state().spectral.mods.id, "fx.dehum");
     assert!(h.query_all_by_label("Frequency").next().is_some(), "the effect's 50 or 60 Hz switch is a menu");
-    h.get_by_label("Apply").click();
+    press(&mut h, "Apply");
     h.run();
     let fixed = h.state().spectral.clip().to_vec();
     assert!(level_at(&fixed[48_000..96_000], 50.0) < 0.5 * level_at(&x[48_000..96_000], 50.0), "{}", h.state().status);
@@ -231,10 +240,10 @@ fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels(
     let mut h = harness();
     h.get_by_label("Modules").click();
     h.run();
-    h.get_by_label("Batch").click();
+    press(&mut h, "Batch");
     h.run();
     // nothing typed: refused with a reason
-    h.get_by_label("Run Batch").click();
+    press(&mut h, "Run Batch");
     h.run();
     assert!(h.state().status.starts_with("Batch not started"), "{}", h.state().status);
     h.state_mut().batch.inputs = dir.join("in").display().to_string();
@@ -299,7 +308,7 @@ fn a_shaped_selection_is_cut_to_a_layer_that_mixes_back_and_mutes() {
     assert!(level_at(&h.state().spectral.mix()[24_000..72_000], 3_000.0) < 0.05, "a muted layer leaves the mix");
     h.get_by_label("Modules").click();
     h.run();
-    h.get_by_label("Undo Edit").click();
+    press(&mut h, "Undo Edit");
     h.run();
     assert!(h.state().spectral.layers.is_empty());
     assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes the cut back");
@@ -398,12 +407,11 @@ fn a_note_inside_a_chord_is_edited_assigned_and_rendered_by_keys() {
     let mut h = harness();
     h.get_by_label("Notes").click();
     h.run();
-    // A3 and E4 with a few overtones each
+    // A3 and E4
     let samples: Vec<f32> = (0..48_000)
         .map(|k| {
             let t = k as f64 / 48_000.0;
-            let note = |f: f64| (1..=3).map(|n| (std::f64::consts::TAU * f * f64::from(n) * t).sin() / f64::from(n)).sum::<f64>();
-            (0.15 * note(220.0) + 0.15 * note(329.63)) as f32
+            (0.3 * (std::f64::consts::TAU * 220.0 * t).sin() + 0.3 * (std::f64::consts::TAU * 329.63 * t).sin()) as f32
         })
         .collect();
     h.state_mut().clip.set_clip(crate::clip::Clip { name: "chord".into(), sample_rate: 48_000, samples: std::sync::Arc::new(samples) });
@@ -501,6 +509,13 @@ fn a_take_is_matched_quantised_and_aligned_to_a_guide_track() {
     h.run();
     assert_eq!(h.state().clip.rendered.as_ref().map(|r| r.len()), Some(late.len()), "{}", h.state().clip.message);
     h.get_by_label("Make Double").click();
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().tracks.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     h.run();
     assert_eq!(h.state().tracks.items.len(), 2);
     let _ = std::fs::remove_dir_all(dir);

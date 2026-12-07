@@ -68,7 +68,7 @@ fn tools_strip(app: &mut WeaveApp, ui: &mut Ui) {
         }
     });
     if cut || copy {
-        app.status = match app.spectral.to_layer(copy) {
+        app.status = match app.spectral.lift_to_layer(copy) {
             Ok(i) => tlf!("Made layer {name}", name = app.spectral.layers.get(i).map(|l| l.name.clone()).unwrap_or_default()),
             Err(e) => e,
         };
