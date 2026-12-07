@@ -1723,7 +1723,7 @@ fn clip_edit(app: &mut WeaveApp, what: &str, change: impl FnOnce(&mut weavecraft
 fn add_clip_to_graph(app: &mut WeaveApp, file: &str) {
     use weavecraft_engine::Command as G;
     use weavecraft_graph::{Edge, Socket};
-    let mut add = |app: &mut WeaveApp, kind: &str| {
+    let add = |app: &mut WeaveApp, kind: &str| {
         app.add_node(kind);
         app.selected
     };
