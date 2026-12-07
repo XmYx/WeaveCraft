@@ -444,9 +444,12 @@ fn a_tutorial_ticks_its_steps_off_as_they_are_done_and_the_guide_is_searchable()
     wire(app, osc, 0, out, 0);
     h.run();
     assert!(h.query_all_by_label_contains("Now 4.").next().is_some(), "three steps done");
+    // a playing app repaints every frame: step a few, then stop so the rest can settle
     h.state_mut().set_playing(true);
-    h.run();
+    h.run_steps(4);
     assert!(h.state().status.contains("finished"), "{}", h.state().status);
+    h.state_mut().set_playing(false);
+    h.run_steps(2);
     // the user guide, by section, found by the same search
     type_into(&mut h, "Search help", "cue list");
     assert!(h.query_all_by_label_contains("Guide: Cue List").next().is_some());
