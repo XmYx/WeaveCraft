@@ -167,8 +167,21 @@ of nodes as one. Inside it, an **Inputs** node stands for the subgraph's inputs 
 node for its outputs: a wire into the subgraph's input carries on from the Inputs node's output
 of the same name, and whatever feeds the Outputs node leaves through the subgraph's output.
 
-The node editor does not open subgraphs yet: for now they are made and changed with the commands
-at the end of this section, and the editor shows a subgraph as one node.
+In the node editor a subgraph is drawn as a stack of two nodes:
+
+- **Collapse to Subgraph** (Ctrl+E, the Edit menu or a node's context menu) moves the selected
+  nodes into a new subgraph in their place, and selects it.
+- **Open Subgraph**: double-click it, press Tab with the pointer over the editor while it is
+  selected, or press Ctrl+Down. The editor then shows its inside, and a bar above it shows the way
+  down from the main graph. Each step of the bar goes back out to that graph; so do **Leave
+  Subgraph** (Ctrl+Up) and Escape when nothing is selected. Nodes added, pasted or dropped while a
+  subgraph is open go inside it. Groups belong to the main graph.
+- **Expand Subgraph** (Ctrl+Shift+E) puts its nodes back and selects them.
+- The **Inspector** of a subgraph, or of the Inputs or Outputs node inside one, names it and lists
+  its exposed inputs and outputs: type in a port's field to rename it, use its bin button to remove
+  it with its wires, and **Add Input** or **Add Output** to add one of the kind you pick.
+- Copying a subgraph (Ctrl+C, Ctrl+D, or cut) copies everything inside it; the copy is a separate
+  subgraph that runs beside the original.
 
 - **Collapse to Subgraph** moves chosen nodes (all from one graph) into a new subgraph in their
   place. Every wire that crossed the edge of the selection now goes through a new port: one input
@@ -179,7 +192,8 @@ at the end of this section, and the editor shows a subgraph as one node.
   ports again. If a port of the "any" kind sits between two kinds that do not fit, the expand is
   refused and says which; disconnect that wire first.
 - **Ports**: add an input or output (pick its kind), rename one, or remove one together with the
-  wires on it. The Inputs and Outputs nodes cannot be deleted; remove their ports instead.
+  wires on it. The Inputs and Outputs nodes cannot be deleted or copied; remove their ports
+  instead.
 - Subgraphs nest, up to 16 deep. They run on every clock exactly as their nodes would outside, are
   saved with the document, and each of these edits is one undo step.
 
