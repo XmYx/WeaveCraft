@@ -117,6 +117,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.panorama_view", "globe"),
     ("texture.scope", "chart_line"),
     ("texture.sequence", "layers"),
+    ("texture.shader", "fx"),
     ("texture.shape", "pentagon"),
     ("texture.solid", "square"),
     ("texture.spectrum", "chart_line"),

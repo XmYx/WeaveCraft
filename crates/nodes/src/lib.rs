@@ -45,6 +45,7 @@ pub mod movie;
 mod net;
 mod ops_audio;
 mod ops_geometry;
+mod ops_shader;
 mod ops_texture;
 mod ops_value;
 pub mod panorama;
@@ -388,6 +389,7 @@ pub fn registry() -> &'static [NodeDef] {
         cross::defs(&mut v);
         texture::defs(&mut v);
         ops_texture::defs(&mut v);
+        ops_shader::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);

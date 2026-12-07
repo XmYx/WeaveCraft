@@ -241,3 +241,34 @@ fn v_puts_a_live_viewer_under_every_node_that_follows_the_running_graph() {
 fn h_label(h: &Harness<'static, WeaveApp>, part: &str) -> String {
     h.query_all_by_label_contains(part).next().and_then(|n| n.accesskit_node().label()).unwrap_or_default()
 }
+
+#[test]
+fn a_shader_node_from_the_search_draws_on_the_graphics_card_and_names_a_mistakes_line() {
+    let mut h = harness();
+    let grad = add(&mut h, "texture.gradient", [20.0, 20.0]);
+    let sh = place_by_search(&mut h, "Shader", "texture.shader", [300.0, 40.0]);
+    param(&mut h, sh, "width", 64.0);
+    param(&mut h, sh, "height", 32.0);
+    param(&mut h, sh, "p2", 0.75);
+    wire(&mut h, (grad, 0), (sh, 0));
+    text(&mut h, sh, "code", "fn shade(uv: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(uv.x, u.p.y, sample_a(uv).b, 1.0);\n}\n");
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    let drew = h.state().runner.output(sh, 0).and_then(Value::texture).cloned();
+    match drew {
+        Some(t) => {
+            assert_eq!((t.width, t.height), (64, 32));
+            assert!(t.get(60, 4)[0] > t.get(2, 4)[0], "red follows uv.x");
+            assert!((t.get(10, 10)[1] - 0.75).abs() < 1e-4, "green is the P2 number");
+        }
+        None => {
+            let p = h.state().runner.problems().get(&sh).map(|p| p.text.clone()).unwrap_or_default();
+            assert!(p.contains("graphics card"), "with no picture the node says why: {p}");
+        }
+    }
+    text(&mut h, sh, "code", "fn shade(uv: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(nope);\n}\n");
+    h.state_mut().runner.run_for(0.05);
+    h.run();
+    let mark = h_label(&h, "Shader has a problem");
+    assert!(mark.contains("line 2"), "the mark names the user's line: {mark}");
+}
