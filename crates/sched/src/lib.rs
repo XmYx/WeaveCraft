@@ -28,6 +28,7 @@ use weavecraft_nodes::value::MAX_EVENTS;
 use weavecraft_nodes::{Cx, Event, Image, NONE, Note, Processor, Setup, Value};
 
 mod links;
+pub mod variation;
 pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
 /// Audio frames per block unless the caller asks for another size.

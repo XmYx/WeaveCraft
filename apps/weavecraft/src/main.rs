@@ -76,6 +76,7 @@ mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
 mod shortcut_overlay;
+mod sound_library;
 mod spectral;
 mod spectral_ui;
 #[cfg(test)]

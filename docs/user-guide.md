@@ -535,9 +535,21 @@ whatever the Curve is wired to: a pitch, a filter, a shape's position. **Pick Ke
 to pick it and drag it; double-click empty space to add one; **Delete Key** removes the picked
 one. With the canvas focused, Left and Right pick keys, Up and Down move the picked key's value,
 Insert adds a key after it and Backspace removes it (Delete stays the node editor's). Each change
-is one undo step on the node's typed keys. Limits: the editor writes one value column, does not
-edit a Curve's file, has no tangents, and does not edit track or shape curves in the Track
-workspace.
+is one undo step on the node's typed keys. **Value range** sets what the canvas spans while you
+draw: **From** and **To** (a pitch from 100 to 2000 Hz, a cutoff, an angle) over **Length (s)**, so
+a gesture drawn high is a high pitch; off, the canvas spans the keys' own range. **Between keys**
+on the node chooses straight lines, smooth (eased) curves or held steps.
+
+The Curve node also plays a curve from a file: a key table (time, then values, as animation tools
+export), a **BVH** motion capture (each joint channel a column: `Hips.Xposition`,
+`LeftArm.Zrotation`, …, at the file's frame time) or a **glTF** animation (`.gltf` or `.glb`: each
+animated node's translation, rotation, scale and morph weights a column, sampled at every key
+time). **Value column** picks the column, so a hand's rotation or a door's position drives a sound
+in sync with the motion.
+
+Limits: the editor writes one value column, does not edit a Curve's file, and does not edit track
+or shape curves in the Track workspace; FBX and Alembic files are not read (closed or heavyweight
+formats; export the curve as glTF, BVH or a table).
 
 ### Outputs and mapping
 
@@ -1246,19 +1258,54 @@ Batch variations of the patch into named, tagged WAV files for a sound library. 
 the number of takes, **Length (s)**, **Variation amount**, **Seed** and **Folder**; under **Name
 and tag for sound libraries**, **Category**, **Subcategory**, **Creator** and **Source**. **Render
 Variations** renders in the background; each take's peak is listed. The same plan always gives
-the same files.
+the same files. Tick **Game manifest** to also write `<Name>_manifest.csv` and
+`<Name>_manifest.json` beside the takes (event, random container, category, seed, length and
+levels per take) for game audio tools to import with the files.
+
+**Play Next Take** hears the batch the way a game's random container plays it: each press picks
+the next take by the **Playback** rule (**Random, no repeats**; **Shuffled rounds**, every take once
+per round; or **In order**) and plays it live from the start, without changing the document (the
+next edit or rewind plays the patch itself again). Take *n* sounds the same as file *n* of the
+batch, and as take *n* of the runtime's `Container` with the same seed and amount.
 
 ### Picture
 
-Plays a folder of numbered pictures in time with the transport, to make sound to picture. Type a
-**Picture folder** and **Add Picture**; it shows **Frame … of … at … fps**. The folder is kept as
+Plays a folder of numbered pictures, or a QuickTime or MP4 movie whose video is ProRes or Motion
+JPEG, in time with the transport, to make sound to picture. Type a **Picture folder** (or a movie
+file) and **Add Picture**; it shows **Frame … of … at … fps**: pictures play at the document's frame
+rate, a movie at its own. A movie in another codec is refused with a message naming its codec. The folder is kept as
 a media reference in the document, so **Package Project…** carries it.
+
+### Sound Library
+
+Every Foley model with each of its named choices (**Impact · Metal**, **Footsteps · Snow**), the
+voice racks' presets (**Creature Voice · Giant**, **Machine Voice · Radio** and more) and the
+patches you saved, each with tags.
+
+- **Search sounds** narrows the list by words in the name, type or tags; the tag buttons under it
+  filter by tag (an entry must carry every tag that is on).
+- The **Similarity map** places every entry by how it sounds: each is played the same way and
+  described (spectral shape, brightness, noisiness, envelope), and similar sounds land close
+  together. A click picks the nearest dot; the list is the keyboard's way to the same entries,
+  and the picked entry is ringed and named on the map.
+- **Add to Graph** (or a double click) adds the entry as a node with its settings, one undo step.
+  A voice preset is an effect: wire a voice or any sound into it.
+- **Save Selected Node** writes the graph's selected sound node into the **Library folder** (by
+  default `sound-library` in WeaveCraft's settings folder) with the **Tags** typed beside it; it
+  shows up in the list, the map and the tag filters. **Reload Library** reads the folder again.
 
 ### Foley by example
 
-From the command line, `weavecraft-cli foley match <recording>` ranks the Foley models and named
-patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
-fits the closest one's parameters and level and saves the patch. These are not in the app yet.
+In the Sound Library, type an **Example recording** (a WAV, AIFF, MP3 or other file the app reads)
+and press **Find by Recording**: every sound source in the library is played the way the
+recording plays (one trigger per onset found in it), compared with it level-independently, and
+listed closest first with its distance; the closest three are numbered on the map and the best is
+selected. **Fit to Recording** then adjusts the selected model's numeric settings (or the best
+match's) by analysis by synthesis and adds the fitted node to the graph, one undo step.
+
+The same from the command line: `weavecraft-cli foley match <recording>` ranks the Foley models
+and named patches, and `foley fit <recording> --out fitted.weave` fits the closest one and saves
+the patch.
 
 Limits: nine models and two physics sources; the material and object editors are not built.
 
@@ -1471,11 +1518,14 @@ Bitcrusher, GuitarSuite, Mastering, Vocal Enhancer and Dither. The restoration a
 are listed first in the Spectral workspace. Effects that need several channels, only measure, or
 make sound on their own are left out of the library.
 
-WeaveCraft adds four of its own: **De-plosive** lowers the bass band only while it bursts well
+WeaveCraft adds five of its own: **De-plosive** lowers the bass band only while it bursts well
 above both the treble and its own recent level (the thump of a p or b); **Mouth De-click** finds
 short spikes against the recent curvature of the sound and bridges them, 64 samples late;
-**Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
-voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
+**Breath Control** lowers quiet, noisy stretches between phrases; **Creature Voice** is a
+voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance); and
+**Machine Voice** is a rack for robots, radios and announcers (ring modulation, a metallic comb,
+bit and rate reduction and a narrow band). Both racks have named presets in the Foley workspace's
+**Sound Library**.
 
 ### Control (22 nodes)
 
@@ -2097,7 +2147,8 @@ From outside, `weavecraft-cli serve` lets other programs play and build the grap
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
 runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds": 4, "wav":
-"take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
+"take.wav"}`, or with `"markers": [1.5, 3.2, 4.0]` to render once and cut it into
+`take_01.wav`, `take_02.wav`, … one per stretch between markers, the first from the start), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
 
@@ -2273,6 +2324,11 @@ let mut player = weavecraft_runtime::Player::open(std::path::Path::new("footstep
 player.set("Impact", "size", 0.4)?;
 player.render(&mut buffer); // mono, at player.sample_rate()
 ```
+
+For variations at play time, `Container::new(doc, takes, amount, seed, Pick::Random)` is a random
+playback container: each `container.play()` picks a take (at random without repeating the last,
+in shuffled rounds, or in order), nudges the patch by that take's seed exactly as the batch and the
+app's **Play Next Take** do, and starts it; `container.render(&mut buffer)` plays it.
 
 Limits: a Rust API only; a C interface for engines in other languages would need `unsafe` code,
 which WeaveCraft does not allow. The sound is mono, a parameter change is heard from the next

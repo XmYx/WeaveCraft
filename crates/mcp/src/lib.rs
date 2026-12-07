@@ -351,7 +351,8 @@ impl Tools for WeaveTools {
                         "frames": string("Write every frame instead of the last: a .mov file, or the first part of numbered picture files"),
                         "format": {"type": "string", "enum": ["png", "exr", "prores"], "description": "How `frames` are written (default png)"},
                         "fps": {"type": "number", "description": "Frames per second for `frames` (default the document's)"},
-                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"}
+                        "embed_graph": {"type": "boolean", "description": "Keep the graph inside the files so they can be opened again (default true)"},
+                        "markers": {"type": "array", "items": {"type": "number"}, "description": "Timeline markers in seconds: render once to the last and write the sound between each pair of markers (from 0 to the first) to <wav stem>_01.wav, _02.wav, … beside `wav`, which is then required"}
                     }),
                     &[],
                 ),
@@ -547,6 +548,23 @@ impl Tools for WeaveTools {
                     let opts = SequenceOptions { seconds, fps, pictures: Some((frames, format)), wav, embed };
                     let (done, cancel) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
                     return render_sequence(self.session.document(), &opts, &done, &cancel).map_or_else(err, ok);
+                }
+                if let Some(markers) = args.get("markers") {
+                    let Some(list) = markers.as_array() else { return err("`markers` must be a list of seconds") };
+                    let Some(wav) = wav else { return err("rendering to markers needs `wav`, the name the region files are made from") };
+                    let marks: Option<Vec<f64>> = list.iter().take(weavecraft_media::render::MAX_MARKERS + 1).map(Value::as_f64).collect();
+                    let Some(marks) = marks else { return err("every marker must be a number of seconds") };
+                    let bounds = match weavecraft_media::render::region_bounds(&marks, MAX_AGENT_RENDER) {
+                        Ok(b) => b,
+                        Err(e) => return err(e),
+                    };
+                    let paths = weavecraft_media::render::region_paths(&wav, bounds.len() - 1);
+                    for p in &paths {
+                        if let Err(e) = self.roots.writable(p) {
+                            return err(e);
+                        }
+                    }
+                    return weavecraft_media::render::render_regions(self.session.document(), &bounds, &paths, embed).map_or_else(err, ok);
                 }
                 weavecraft_media::render::render_files(self.session.document(), seconds, wav.as_deref(), png.as_deref(), embed).map_or_else(err, ok)
             }

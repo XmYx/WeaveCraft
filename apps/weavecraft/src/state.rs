@@ -53,6 +53,12 @@ pub struct VariationsUi {
     pub subcategory: String,
     pub job: Option<Job<Vec<Take>>>,
     pub last: Vec<Take>,
+    /// How the audition picks the next take.
+    pub pick: weavecraft_sched::variation::Pick,
+    /// The audition's picker and the (count, seed, pick) it was made for.
+    pub picker: Option<(weavecraft_sched::variation::Picker, (usize, u64, weavecraft_sched::variation::Pick))>,
+    /// The take the audition is playing.
+    pub playing_take: Option<usize>,
 }
 
 /// The Picture panel's chosen sequence and decoded frames.
@@ -65,6 +71,8 @@ pub struct PictureUi {
     pub files_of: Option<String>,
     pub textures: BTreeMap<usize, egui::TextureHandle>,
     pub error: Option<String>,
+    /// The chosen movie file, open, when the picture is a movie rather than a folder.
+    pub movie: Option<weavecraft_nodes::movie::Movie>,
 }
 
 /// Which window is open over the app.
@@ -151,6 +159,7 @@ pub struct UiState {
     pub render: RenderUi,
     pub variations: VariationsUi,
     pub picture: PictureUi,
+    pub library: crate::sound_library::LibraryUi,
     pub console_filter: String,
     pub new_macro: String,
     pub snapshot_name: String,

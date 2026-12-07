@@ -279,6 +279,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
     poll_record(app, ctx);
     poll_models(app, ctx);
     crate::foley_panels::poll_batch(app, ctx);
+    crate::sound_library::poll(app, ctx);
     let mut dialog = app.ui.dialog;
     let mut open = dialog != Dialog::None;
     let title = match dialog {

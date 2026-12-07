@@ -17,6 +17,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod describe;
 mod drive;
 
@@ -26,10 +27,28 @@ use weavecraft_core::DataKind;
 use weavecraft_nodes::{Family, NodeDef, registry};
 
 pub use describe::{Descriptor, describe, distance};
-pub use drive::{onsets, render};
+pub use drive::{onsets, render, render_through};
 
 /// The longest recording analysed, in seconds; longer ones are cut.
 pub const MAX_SECONDS: f64 = 30.0;
+
+/// The largest recording file read.
+pub const MAX_RECORDING_BYTES: u64 = 512 << 20;
+
+/// A recording file (WAV, AIFF, MP3, AAC, …) as mono samples, channels averaged.
+pub fn read_recording(path: &std::path::Path) -> Result<Recording, String> {
+    let len = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if len > MAX_RECORDING_BYTES {
+        return Err(format!("{} is larger than {} MB", path.display(), MAX_RECORDING_BYTES >> 20));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ext = path.extension().and_then(|e| e.to_str());
+    let (_, buffer) = craft_audio::decode(&bytes, ext).map_err(|e| format!("{}: {e}", path.display()))?;
+    let channels = buffer.channels.len().max(1) as f32;
+    let frames = buffer.frames();
+    let mono: Vec<f32> = (0..frames).map(|i| buffer.channels.iter().map(|c| c.get(i).copied().unwrap_or(0.0)).sum::<f32>() / channels).collect();
+    Recording::new(f64::from(buffer.sample_rate), mono)
+}
 
 /// One patch: a node type and its parameters.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]

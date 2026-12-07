@@ -1,7 +1,9 @@
 //! Voice repair and voice effects, each allocation-free on the audio clock (buffers are made when
 //! the node is built): a de-plosive that tames low-frequency bursts, a mouth de-click that
-//! bridges short spikes, breath control that lowers quiet noisy stretches between phrases, and a
-//! creature voice rack (pitch, growl, rasp and body) for monsters, giants and small things.
+//! bridges short spikes, breath control that lowers quiet noisy stretches between phrases, a
+//! creature voice rack (pitch, growl, rasp and body) for monsters, giants and small things, and a
+//! machine voice rack (ring modulation, a metal comb, bit and rate reduction and a narrow band) for
+//! robots, radios and announcers.
 
 use std::f32::consts::TAU;
 
@@ -80,6 +82,26 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("rasp", "Rasp", 0.3, 0.0, 1.0)
         .p("body", "Body", 0.5, 0.0, 1.0)
         .plog("size", "Body resonance (Hz)", 450.0, 80.0, 3000.0)
+        .p("mix", "Mix", 1.0, 0.0, 1.0),
+    );
+    v.push(
+        NodeDef::new(
+            "voice.machine",
+            "Machine Voice",
+            place(Workspace::Foley),
+            "A voice rack for robots, radios and announcers: ring modulation, a metallic comb, bit and rate reduction and a narrow band.",
+            machine,
+        )
+        .i("in", K::Audio)
+        .o("out", K::Audio)
+        .plog("ring", "Ring frequency (Hz)", 60.0, 5.0, 2000.0)
+        .p("ring_mix", "Ring", 0.5, 0.0, 1.0)
+        .plog("metal", "Metal pitch (Hz)", 180.0, 40.0, 2000.0)
+        .p("metal_mix", "Metal", 0.4, 0.0, 0.95)
+        .p("bits", "Bits", 16.0, 2.0, 16.0)
+        .plog("rate", "Sample rate (Hz)", 48_000.0, 1000.0, 48_000.0)
+        .plog("band", "Band centre (Hz)", 1500.0, 200.0, 6000.0)
+        .p("narrow", "Narrow band", 0.0, 0.0, 1.0)
         .p("mix", "Mix", 1.0, 0.0, 1.0),
     );
 }
@@ -311,6 +333,74 @@ impl Processor for Creature {
     }
 }
 
+// --- machine voice ---
+
+/// The longest comb delay, in samples (40 Hz at 384 kHz fits).
+const COMB: usize = 9600;
+
+struct Machine {
+    sr: f32,
+    comb: Vec<f32>,
+    w: usize,
+    ring: f32,
+    held: f32,
+    hold: f32,
+    lp: f32,
+    bp: f32,
+}
+
+fn machine(s: &Setup) -> Box<dyn Processor> {
+    Box::new(Machine { sr: rate(s), comb: vec![0.0; COMB], w: 0, ring: 0.0, held: 0.0, hold: 1.0, lp: 0.0, bp: 0.0 })
+}
+
+impl Processor for Machine {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let ring_hz = pv(p, 0).clamp(1.0, 4000.0) as f32;
+        let ring_mix = pv(p, 1).clamp(0.0, 1.0) as f32;
+        let delay = ((self.sr / pv(p, 2).clamp(20.0, 4000.0) as f32) as usize).clamp(1, COMB - 1);
+        let feedback = pv(p, 3).clamp(0.0, 0.95) as f32;
+        let levels = 2f32.powf(pv(p, 4).clamp(2.0, 16.0) as f32 - 1.0);
+        let step = (pv(p, 5).clamp(100.0, 384_000.0) as f32 / self.sr).clamp(0.0, 1.0);
+        let f = 2.0 * (std::f32::consts::PI * (pv(p, 6).clamp(40.0, 12_000.0) as f32 / self.sr).min(0.24)).sin();
+        let narrow = pv(p, 7).clamp(0.0, 1.0) as f32;
+        let mix = pv(p, 8).clamp(0.0, 1.0) as f32;
+        let src = input(i, 0).audio();
+        let Some(out) = audio_out(o, 0, cx.frames) else { return };
+        for (k, d) in out.iter_mut().enumerate() {
+            let x = src.and_then(|s| s.get(k)).copied().map_or(0.0, finite);
+            // ring modulation: the voice times a sine, blended with itself
+            self.ring = (self.ring + ring_hz / self.sr).fract();
+            let mut y = x * (1.0 - ring_mix + ring_mix * (TAU * self.ring).sin());
+            // a metal comb: a short delay fed back on itself
+            let back = self.comb.get((self.w + COMB - delay) % COMB).copied().unwrap_or(0.0);
+            let c = y + back * feedback;
+            if let Some(slot) = self.comb.get_mut(self.w) {
+                *slot = finite(c);
+            }
+            self.w = (self.w + 1) % COMB;
+            y = c * (1.0 - feedback * 0.5);
+            // rate reduction: hold a sample until the slower clock ticks
+            self.hold += step;
+            if self.hold >= 1.0 {
+                self.hold -= 1.0;
+                self.held = y;
+            }
+            // bit reduction
+            y = (self.held.clamp(-1.0, 1.0) * levels).round() / levels;
+            // a narrow band, like a small speaker
+            self.lp += f * self.bp;
+            let hp = y - self.lp - 0.7 * self.bp;
+            self.bp += f * hp;
+            if !self.bp.is_finite() || !self.lp.is_finite() {
+                self.bp = 0.0;
+                self.lp = 0.0;
+            }
+            y = y * (1.0 - narrow) + self.bp * narrow * 1.4;
+            *d = finite(x * (1.0 - mix) + y * mix);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +487,28 @@ mod tests {
             }
         }
         assert!((180..270).contains(&(ups * 2)), "{} Hz", ups * 2);
+    }
+
+    #[test]
+    fn the_machine_voice_rings_and_reduces() {
+        let n = 24_000;
+        let sig = sine(300.0, 0.5, n);
+        let clean = run("voice.machine", &[("ring_mix", 0.0), ("metal_mix", 0.0), ("narrow", 0.0)], &sig);
+        // nothing on: the voice comes through
+        assert!((rms(&clean[4000..]) - rms(&sig[4000..])).abs() < 0.02);
+        // full ring modulation by 300 Hz moves the energy to 0 and 600 Hz: the 300 Hz sine is gone
+        let ringed = run("voice.machine", &[("ring", 300.0), ("ring_mix", 1.0), ("metal_mix", 0.0), ("narrow", 0.0)], &sig);
+        let at300 = |x: &[f32]| {
+            let (mut c, mut s) = (0.0f32, 0.0f32);
+            for (k, v) in x.iter().enumerate() {
+                c += v * (TAU * 300.0 * k as f32 / 48_000.0).cos();
+                s += v * (TAU * 300.0 * k as f32 / 48_000.0).sin();
+            }
+            (c * c + s * s).sqrt() / x.len() as f32
+        };
+        assert!(at300(&ringed[4000..]) < at300(&clean[4000..]) * 0.1);
+        let crushed = run("voice.machine", &[("ring_mix", 0.0), ("metal_mix", 0.0), ("bits", 2.0), ("narrow", 0.0)], &sig);
+        let levels: std::collections::BTreeSet<i32> = crushed[4000..].iter().map(|v| (v * 1000.0).round() as i32).collect();
+        assert!(levels.len() <= 3, "two bits leave a few levels: {levels:?}");
     }
 }
