@@ -66,6 +66,9 @@ suite and are checked there.
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
+| Attribute Create, Attribute Math, Move by Attribute, Delete by Attribute, Merge, Colour by Attribute | Point operators on named per-point attributes (nodes) | Generic 3D terms |
+| Node Viewers | A live viewer under every node in the editor | Generic words |
+| Shader | A node that runs a typed WGSL shader per pixel | Generic technical term |
 
 ## Commands and tools
 
@@ -73,6 +76,7 @@ suite and are checked there.
 |---|---|---|
 | New from Template | Start from a ready-made document | Generic |
 | Render to Files | Offline render to WAV and PNG | Generic words |
+| Record Live Picture, PNG sequence, OpenEXR sequence (HDR), ProRes movie | Live recording and the render's picture formats | Generic words; ProRes and OpenEXR are format names, kept as compatibility names (standards/naming.md rule 3), checked 2026-12-07 |
 | Package Project | The document and its media in one zip | Generic words |
 | Check Models | Open Models Needed | Generic words |
 | Send Back to Host | Return an edited file to the program that opened it | Generic words |
