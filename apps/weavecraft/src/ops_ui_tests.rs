@@ -128,3 +128,26 @@ fn texture_operators_from_the_search_cut_and_soften_a_picture_in_the_running_eng
     let w = i64::from(m.width);
     assert!((m.get(2, 4)[0] - m.get(w - 3, 4)[0]).abs() < 0.05, "Mirror reflects the left half onto the right");
 }
+
+#[test]
+fn audio_operators_from_the_search_drive_squeeze_and_measure_a_tone_on_the_audio_clock() {
+    let mut h = harness();
+    let osc = add(&mut h, "audio.osc", [20.0, 20.0]);
+    param(&mut h, osc, "amp", 1.0);
+    let sat = place_by_search(&mut h, "Saturate", "audio.saturate", [260.0, 40.0]);
+    let comp = place_by_search(&mut h, "Sidechain Compressor", "audio.compressor", [500.0, 40.0]);
+    let meter = place_by_search(&mut h, "Meter", "audio.meter", [740.0, 40.0]);
+    let pan = place_by_search(&mut h, "Pan", "audio.pan", [500.0, 300.0]);
+    param(&mut h, pan, "pan", -1.0);
+    wire(&mut h, (osc, 0), (sat, 0));
+    wire(&mut h, (sat, 0), (comp, 0));
+    wire(&mut h, (comp, 0), (meter, 0));
+    wire(&mut h, (osc, 0), (pan, 0));
+    let reduction = sample(&mut h, comp, 1, 0.5, 5);
+    assert!(reduction.iter().all(|r| *r > 3.0), "a full-scale tone is turned down: {reduction:?}");
+    let peak = sample(&mut h, meter, 0, 0.2, 2);
+    assert!(peak.iter().all(|p| *p < 0.0 && *p > -30.0), "the meter reads the squeezed tone below full scale: {peak:?}");
+    let runner = &h.state().runner;
+    let level = |port| runner.output(pan, port).and_then(Value::audio).map_or(0.0, |a| a.iter().fold(0.0f32, |m, s| m.max(s.abs())));
+    assert!(level(0) > 0.5 && level(1) < 1e-3, "panned hard left, the right output is silent");
+}
