@@ -30,6 +30,7 @@ pub mod expr;
 pub mod fft;
 pub mod fiducial;
 mod foley;
+pub mod footage;
 mod fx;
 mod geometry;
 pub mod icons;
@@ -383,6 +384,7 @@ pub fn registry() -> &'static [NodeDef] {
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
+        footage::defs(&mut v);
         clips::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);

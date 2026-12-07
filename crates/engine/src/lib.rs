@@ -20,6 +20,9 @@ use weavecraft_graph::{
 };
 
 pub use weavecraft_format::FormatError;
+use weavecraft_graph::{ChainEntry, FootageClip};
+
+mod footage;
 
 /// One edit. Each applied command is one undo step.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -176,6 +179,29 @@ pub enum Command {
     SetAppMode {
         on: bool,
     },
+    /// Adds a clip to the Track footage bin, or replaces the clip of that name (the caller has
+    /// read the footage for its frame count, rate and size).
+    AddFootage {
+        clip: FootageClip,
+    },
+    /// Takes a clip out of the footage bin and every chain entry that plays it.
+    RemoveFootage {
+        name: String,
+    },
+    /// Moves the bin's clip at `from` to `to`.
+    MoveFootage {
+        from: usize,
+        to: usize,
+    },
+    /// Sets the camera (0-based) a bin clip was shot with; clips of one camera share a lens.
+    SetFootageCamera {
+        name: String,
+        camera: u32,
+    },
+    /// Replaces the footage chain: bin clips in order, each with its in and out frames.
+    SetFootageChain {
+        chain: Vec<ChainEntry>,
+    },
 }
 
 /// The wire an [`Command::AddWired`] node comes with.
@@ -240,6 +266,11 @@ impl Command {
             Command::RemoveChannelPreset { .. } => "Remove Channel Preset",
             Command::SetAppMode { on: true } => "Open as Control App",
             Command::SetAppMode { on: false } => "Open as Editor",
+            Command::AddFootage { .. } => "Add Footage",
+            Command::RemoveFootage { .. } => "Remove Footage",
+            Command::MoveFootage { .. } => "Move Footage",
+            Command::SetFootageCamera { .. } => "Set Footage Camera",
+            Command::SetFootageChain { .. } => "Edit Footage Chain",
         }
     }
 }
@@ -795,7 +826,7 @@ impl Session {
                 let at = ex.channel_presets.iter().position(|p| p.name == name).ok_or(EngineError::NoName("channel preset", name))?;
                 ex.channel_presets.remove(at);
             }
-            _ => return Err(GraphError::Invalid("command").into()),
+            other => footage::run(&mut self.doc.extras.footage, other)?,
         }
         self.doc.extras = std::mem::take(&mut self.doc.extras).sanitized();
         let inv = match params {

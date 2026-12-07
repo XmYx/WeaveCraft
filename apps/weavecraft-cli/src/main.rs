@@ -28,6 +28,8 @@
 //!                                                 apply engine commands (one JSON object per line), then save
 //! weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
 //!                                                 track headless; exit 0 ok, 1 error, 3 bad tracks, 4 nothing tracked, 5 warnings
+//! weavecraft-cli footage <file.weave> list|add|remove|move|camera|chain …
+//!                                                 the Track footage bin and chain (`footage help`)
 //! weavecraft-cli marker <id> <out.png>            write printable marker `id` (0..31) for the Marker Finder
 //! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
 //!                                                 serve the MCP tools on stdio; file tools stay
@@ -80,6 +82,7 @@
 #![forbid(unsafe_code)]
 
 mod files;
+mod footage;
 mod live;
 mod splat4d;
 
@@ -116,6 +119,7 @@ const USAGE: &str = "usage:
                             [--stop-file F] [--wav out.wav] [--png out.png]
   weavecraft-cli run <file.weave> <commands.jsonl> [--out <file.weave>]
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
+  weavecraft-cli footage <file.weave> list|add|remove|move|camera|chain …   (footage help)
   weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
   weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
@@ -428,6 +432,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("serve") => serve(args),
         Some("lens") => lens(args),
+        Some("footage") => footage::run(args),
         Some("audio") => files::audio(args),
         Some("queue") => files::queue(args),
         Some("projector") => projector(args),
