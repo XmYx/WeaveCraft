@@ -10998,6 +10998,7 @@ dependencies = [
  "craft-video",
  "log",
  "nalgebra",
+ "proptest",
  "serde",
  "serde_json",
  "weavecraft-ai",
