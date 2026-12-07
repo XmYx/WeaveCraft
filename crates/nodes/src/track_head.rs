@@ -344,7 +344,7 @@ pub(crate) mod tests {
         let mut ho = vec![Value::None; 5];
         let mut xs = Vec::new();
         for (f, x) in [140usize, 150, 160].into_iter().enumerate() {
-            let cx = Cx::at(f as f64 / 30.0, 1.0 / 30.0, f as u64);
+            let cx = Cx::at(f as f64 / 30.0, 1.0 / 30.0, f);
             node.process(&cx, &p, &[&picture_with_light_at(x, 120)], &mut o);
             node.job.wait();
             node.process(&cx, &p, &[&picture_with_light_at(x, 120)], &mut o);
