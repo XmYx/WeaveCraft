@@ -201,7 +201,13 @@ pub(crate) fn tone(x: f32, p: &[f32; 8]) -> f32 {
     let f = fin(t * 4.0).clamp(0.0, 4.0);
     let i = (f.floor() as usize).min(3);
     let u = f - i as f32;
-    let y = |k: isize| ys[k.clamp(0, 4) as usize];
+    // past the ends the levels carry on in a straight line, so evenly spaced levels give a
+    // straight curve
+    let y = |k: isize| match k {
+        k if k < 0 => 2.0 * ys[0] - ys[1],
+        k if k > 4 => 2.0 * ys[4] - ys[3],
+        k => ys[k as usize],
+    };
     let (p0, p1, p2, p3) = (y(i as isize - 1), y(i as isize), y(i as isize + 1), y(i as isize + 2));
     // Catmull-Rom through the five levels, kept between its two neighbours so it never overshoots
     let c = 0.5 * ((2.0 * p1) + (-p0 + p2) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * u * u * u);
