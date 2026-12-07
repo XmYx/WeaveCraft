@@ -45,6 +45,9 @@ pub mod midi_io;
 pub mod movie;
 mod net;
 mod noise;
+mod ops_audio;
+mod ops_texture;
+mod ops_value;
 pub mod panorama;
 mod patterns;
 mod perform;
@@ -377,7 +380,9 @@ pub fn registry() -> &'static [NodeDef] {
     REG.get_or_init(|| {
         let mut v = Vec::new();
         audio::defs(&mut v);
+        ops_audio::defs(&mut v);
         control::defs(&mut v);
+        ops_value::defs(&mut v);
         script::defs(&mut v);
         curve::defs(&mut v);
         perform::defs(&mut v);
@@ -390,6 +395,7 @@ pub fn registry() -> &'static [NodeDef] {
         testsignal::defs(&mut v);
         gensound::defs(&mut v);
         text::defs(&mut v);
+        ops_texture::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
