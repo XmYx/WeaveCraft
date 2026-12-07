@@ -145,6 +145,7 @@ suite and are checked there.
 | Play Recording, Play Selection, Play Preview, Play Clip, Play Edit, Play Mix, Play (a stem) | Spectral workspace playback buttons | Generic words |
 | Compare with original | Switches between a clip and its rendered edit while it plays | Generic words |
 | Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
+| Pixel Map Out, Fixture patch | Pixel mapping to DMX over many universes | Generic words; "pixel mapping" is the field's common term (checked 2026-12-07) |
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
 | Link to OSC message | A parameter's menu entry that learns the next OSC address | Open protocol name; generic words (checked 2026-12-07) |
