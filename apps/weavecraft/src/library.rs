@@ -494,7 +494,6 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     match &app.ui.library.checked {
         Some(Ok(needed)) if needed.is_empty() => {
             ui.label(egui::RichText::new(tl!("It needs nothing beyond the graph: no network, files or devices.")).color(pal.weak));
-            allow = true;
         }
         Some(Ok(needed)) => {
             for (p, by) in needed {
@@ -504,25 +503,37 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         }
         Some(Err(e)) => {
             ui.label(egui::RichText::new(tlf!("Cannot install: {error}", error = e)).color(pal.bad));
-            allow = false;
         }
-        None => allow = false,
+        None => {}
     }
     app.ui.library.allow = allow;
     ui.horizontal(|ui| {
-        let can = allow && matches!(app.ui.library.checked, Some(Ok(_)));
+        let can = !app.ui.library.install_from.trim().is_empty();
         if ui.add_enabled(can, egui::Button::new(tl!("Install Package"))).clicked() {
             let from = PathBuf::from(app.ui.library.install_from.trim());
-            app.ui.library.checked = None;
-            app.ui.library.allow = false;
-            match install(&root, &from) {
-                Ok(m) => {
-                    app.status = tlf!("Installed package {name}", name = m.name);
-                    app.ui.library.install_from.clear();
+            // a package is read and checked first; one that reaches beyond the graph waits for Allow
+            match inspect(&root, &from) {
+                Err(e) => {
+                    app.status = tlf!("Could not install the package: {error}", error = e);
+                    app.ui.library.checked = Some(Err(e));
                 }
-                Err(e) => app.status = tlf!("Could not install the package: {error}", error = e),
+                Ok((_, needed)) if !needed.is_empty() && !allow => {
+                    app.status = tl!("The package reaches beyond the graph: tick Allow what it reaches to install it").to_string();
+                    app.ui.library.checked = Some(Ok(needed));
+                }
+                Ok(_) => {
+                    app.ui.library.checked = None;
+                    app.ui.library.allow = false;
+                    match install(&root, &from) {
+                        Ok(m) => {
+                            app.status = tlf!("Installed package {name}", name = m.name);
+                            app.ui.library.install_from.clear();
+                        }
+                        Err(e) => app.status = tlf!("Could not install the package: {error}", error = e),
+                    }
+                    app.ui.library.stale = true;
+                }
             }
-            app.ui.library.stale = true;
         }
     });
 }

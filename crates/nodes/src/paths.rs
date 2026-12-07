@@ -390,8 +390,8 @@ fn clip(a: &[P], b: &[P], op: usize) -> Option<Vec<Vec<P>>> {
         }
         (nodes, at_hit)
     };
-    let on_a = |e: usize| hits.iter().enumerate().filter(|(_, h)| h.0 == e).map(|(k, h)| (h.1, k)).collect();
-    let on_b = |e: usize| hits.iter().enumerate().filter(|(_, h)| h.2 == e).map(|(k, h)| (h.3, k)).collect();
+    let on_a = |e: usize| -> Vec<(f64, usize)> { hits.iter().enumerate().filter(|(_, h)| h.0 == e).map(|(k, h)| (h.1, k)).collect() };
+    let on_b = |e: usize| -> Vec<(f64, usize)> { hits.iter().enumerate().filter(|(_, h)| h.2 == e).map(|(k, h)| (h.3, k)).collect() };
     let (mut la, ha) = build(na, a, &on_a);
     let (mut lb, hb) = build(nb, b, &on_b);
     for (&ia, &ib) in ha.iter().zip(hb.iter()) {
@@ -411,7 +411,8 @@ fn clip(a: &[P], b: &[P], op: usize) -> Option<Vec<Vec<P>>> {
     for (list, start_in, flip) in [(&mut la, a_in_b, flip_a), (&mut lb, b_in_a, flip_b)] {
         let mut status = start_in;
         for n in list.iter_mut().filter(|n| n.inter) {
-            n.entry = !status != flip;
+            // entering the other polygon going forward (from outside), turned round when flipped
+            n.entry = status == flip;
             status = !status;
         }
     }

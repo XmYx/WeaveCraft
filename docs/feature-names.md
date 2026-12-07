@@ -71,6 +71,14 @@ suite and are checked there.
 | Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
 | Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
 | Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
+| Clip Grid (panel), layer, Add layer | Every Clip Deck as a row of clips to launch on the beat, with its blend mode | Generic words |
+| Tempo, Follow MIDI clock, Send MIDI clock, Share with peers, Keep | The running tempo and where it comes from | Generic words; MIDI clock is the MIDI standard's term |
+| Run Queue (panel), Re-run on save, Free model memory | Offline renders run one after another in the background | Generic words |
+| Sync (panel), Lead, Follow | One graph across several machines | Generic words |
+| Merge (panel), Set up git | A three-way merge of documents for version control | Generic words; git is the tool's own name |
+| Export (panel), Embed Kit, Device Bundle, Web Page | The document taken to other hosts | Generic words |
+| Agent tools | MCP tool calls answered on the open window's session | Generic words |
+| Path editor | Draws the path of a Path Curve node in the Inspector | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |

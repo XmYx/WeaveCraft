@@ -51,6 +51,8 @@ mod hands_tests;
 mod keys_ui_tests;
 mod learn;
 mod library;
+#[cfg(test)]
+mod live_core_ui_tests;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;

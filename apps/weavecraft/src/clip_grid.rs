@@ -89,7 +89,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         for l in &layers {
             let playing = app.runner.output(l.deck, 1).and_then(weavecraft_nodes::Value::control).map_or(0, |v| v.max(0.0) as usize);
             ui.label(&l.name);
-            let stop = ui.add(egui::Button::new("■").selected(l.asked == 0)).on_hover_text(tlf!("Stop {layer}", layer = l.name));
+            let stop_name = tlf!("Stop {layer}", layer = l.name);
+            let stop = ui.add(egui::Button::new("■").selected(l.asked == 0)).on_hover_text(stop_name.clone());
+            stop.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, stop_name.clone()));
             if stop.clicked() {
                 act = Some((l.deck, 0));
             }
@@ -118,13 +120,16 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 Some(b) => {
                     let now = app.session.document().graph.node(b).and_then(|n| n.params.get("mode")).copied().unwrap_or(0.0).max(0.0) as usize;
                     let mut pick = now;
+                    let name = tlf!("Blend mode of {layer}", layer = l.name);
                     egui::ComboBox::from_id_salt(("clip-grid-blend", l.deck.0))
                         .selected_text(blend_modes.get(now).map_or_else(String::new, |m| tl!(m).to_string()))
                         .show_ui(ui, |ui| {
                             for (i, m) in blend_modes.iter().enumerate() {
                                 ui.selectable_value(&mut pick, i, tl!(m));
                             }
-                        });
+                        })
+                        .response
+                        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name.clone()));
                     if pick != now {
                         blend_set = Some((b, pick));
                     }

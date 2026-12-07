@@ -185,14 +185,15 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         let q = &mut app.ui.run_queue;
         ui.add(egui::DragValue::new(&mut q.takes).range(1..=queue::MAX_COUNT).prefix(format!("{} ", tl!("Takes"))));
         ui.add(egui::DragValue::new(&mut q.seconds).range(0.1..=queue::MAX_SECONDS).speed(0.1).suffix(" s"));
-        ui.label(tl!("Folder"));
-        ui.add(egui::TextEdit::singleline(&mut q.dir).desired_width(220.0));
+        let l = ui.label(tl!("Folder"));
+        ui.add(egui::TextEdit::singleline(&mut q.dir).desired_width(220.0)).labelled_by(l.id);
     });
     ui.horizontal_wrapped(|ui| {
         if ui.button(tl!("Add open document")).on_hover_text(tl!("Queue the document as it is now")).clicked() {
             add_open(app);
         }
-        ui.add(egui::TextEdit::singleline(&mut app.ui.run_queue.add_path).desired_width(200.0).hint_text(tl!("Path of a .weave file")));
+        let l = ui.label(tl!("File"));
+        ui.add(egui::TextEdit::singleline(&mut app.ui.run_queue.add_path).desired_width(200.0).hint_text(tl!("Path of a .weave file"))).labelled_by(l.id);
         if ui.button(tl!("Add file")).clicked() {
             let p = app.ui.run_queue.add_path.clone();
             match add_file(app, &p) {
