@@ -72,7 +72,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 
 fn path_out(pts: Vec<[f32; 2]>) -> Value {
     let n = pts.len();
-    Value::Geometry(Arc::new(Points { pos: pts.into_iter().map(|[x, y]| [x, y, 0.0]).collect(), color: vec![[1.0; 4]; n] }))
+    Value::Geometry(Arc::new(Points::new(pts.into_iter().map(|[x, y]| [x, y, 0.0]).collect(), vec![[1.0; 4]; n])))
 }
 
 fn path_in(v: &Value) -> Vec<[f32; 2]> {

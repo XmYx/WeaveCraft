@@ -135,6 +135,7 @@ impl Processor for Particles {
                     [f, 0.4 + 0.5 * f, 0.2 + 0.8 * t * f, f]
                 })
                 .collect(),
+            attrs: vec![crate::value::Attr { name: "age".into(), values: self.list.iter().map(|q| q.age).collect() }],
         };
         set(o, 0, Value::Geometry(Arc::new(pts)));
     }
