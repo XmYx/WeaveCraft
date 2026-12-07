@@ -172,7 +172,8 @@ fn align_and_size_keys_act_on_the_selection_as_one_step_each() {
     point_at_graph(&mut h);
     let wires = h.state().graph.wires;
     // one node wider than the others, so matching widths has something to do
-    h.state_mut().apply(Command::ResizeNode { id: ids[1], pos: pos(&h, ids[1]), size: Some([260.0, 60.0]) });
+    let at = pos(&h, ids[1]);
+    h.state_mut().apply(Command::ResizeNode { id: ids[1], pos: at, size: Some([260.0, 60.0]) });
     h.run();
     let before = h.state().session.history().len();
     h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
