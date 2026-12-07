@@ -32,6 +32,9 @@ pub use links::EXPR_VARS as LINK_EXPR_VARS;
 
 /// Audio frames per block unless the caller asks for another size.
 pub const DEFAULT_BLOCK: usize = 128;
+/// Inputs (ports and live channels) a node's tick gathers on the stack; a node with more uses
+/// the heap.
+const STACK_INPUTS: usize = 96;
 /// The longest stretch of captured audio a runner keeps (ten minutes at 48 kHz).
 pub const MAX_CAPTURE: usize = 48_000 * 600;
 /// Items one cross-clock queue holds.
@@ -204,6 +207,9 @@ pub struct Runner {
     probe: Option<Option<NodeId>>,
     probed: Vec<f32>,
     last_block: Vec<f32>,
+    /// The last block on each output channel, interleaved (see [`Runner::set_output_channels`]).
+    bus: Vec<f32>,
+    bus_channels: usize,
     frame: Option<Arc<Image>>,
     frames: u64,
     dropped: u64,
@@ -286,6 +292,8 @@ impl Runner {
             probe: None,
             probed: Vec::new(),
             last_block: Vec::new(),
+            bus: Vec::new(),
+            bus_channels: 0,
             frame: None,
             frames: 0,
             dropped: 0,
@@ -650,6 +658,18 @@ impl Runner {
         &self.last_block
     }
 
+    /// Mixes each block onto `channels` output channels as the Audio Out nodes route them (at
+    /// most 64; 0 stops). Allocates once here, never in [`Runner::step`].
+    pub fn set_output_channels(&mut self, channels: usize) {
+        self.bus_channels = channels.min(64);
+        self.bus = vec![0.0; self.block * self.bus_channels];
+    }
+
+    /// The last block on each output channel, interleaved frame by frame.
+    pub fn last_bus(&self) -> &[f32] {
+        &self.bus
+    }
+
     /// The current value on a node's output, for viewers and agents.
     pub fn output(&self, id: NodeId, port: usize) -> Option<&Value> {
         self.index.get(&id).and_then(|k| self.slots.get(*k)).and_then(|s| s.outputs.get(port))
@@ -879,10 +899,15 @@ impl Runner {
     }
 
     fn run_clock(&mut self, clock: Clock, time: f64, dt: f64, frames: usize) {
-        let Some(plan) = self.plans.get(&clock).cloned() else { return };
+        // The plan is lent out while its nodes tick and put back after, so a block never copies
+        // it (the audio clock must not allocate).
+        let Some(plan) = self.plans.get_mut(&clock).map(std::mem::take) else { return };
         let cx = Cx { sample_rate: f64::from(self.transport.sample_rate), frame_rate: self.transport.frame_rate, bpm: self.transport.bpm, time, dt, frames };
-        for k in plan {
-            self.tick(k, &cx);
+        for k in &plan {
+            self.tick(*k, &cx);
+        }
+        if let Some(slot) = self.plans.get_mut(&clock) {
+            *slot = plan;
         }
     }
 
@@ -917,18 +942,27 @@ impl Runner {
                 Live::MidiOut => std::slice::from_ref(&self.midi_out_open),
                 Live::No => &[],
             };
-            let mut inputs: Vec<&Value> = slot
-                .inputs
-                .iter()
-                .map(|src| match *src {
+            let resolve = |src: &Src| -> &Value {
+                match *src {
                     Src::None => &NONE,
                     Src::Direct(s, p) => slots.get(s).and_then(|s| s.outputs.get(p)).unwrap_or(&NONE),
                     Src::Queue(q) => queues.get(q).map_or(&NONE, |q| &q.inbox),
-                })
-                .collect();
-            inputs.extend(live.iter());
+                }
+            };
+            let n = slot.inputs.len() + live.len();
             let t = Instant::now();
-            proc.process(cx, &slot.params, &inputs, &mut outputs);
+            if n <= STACK_INPUTS {
+                // The inputs are gathered on the stack, so a tick never allocates (the audio
+                // clock must not).
+                let mut buf: [&Value; STACK_INPUTS] = [&NONE; STACK_INPUTS];
+                for (d, v) in buf.iter_mut().zip(slot.inputs.iter().map(resolve).chain(live.iter())) {
+                    *d = v;
+                }
+                proc.process(cx, &slot.params, buf.get(..n).unwrap_or(&[]), &mut outputs);
+            } else {
+                let inputs: Vec<&Value> = slot.inputs.iter().map(resolve).chain(live.iter()).collect();
+                proc.process(cx, &slot.params, &inputs, &mut outputs);
+            }
             cost = t.elapsed().as_secs_f32() * 1.0e6;
         }
         let said = proc.problem();
@@ -983,6 +1017,30 @@ impl Runner {
         }
     }
 
+    /// Sums each audio output's block onto the channels it is routed to.
+    fn mix_bus(&mut self) {
+        let ch = self.bus_channels;
+        if ch == 0 {
+            return;
+        }
+        self.bus.fill(0.0);
+        for k in self.plans.get(&Clock::Audio).map(Vec::as_slice).unwrap_or(&[]) {
+            let Some(p) = self.slots.get(*k).and_then(|s| s.proc.as_ref()) else { continue };
+            let Some(a) = p.tap().and_then(Value::audio) else { continue };
+            let route = p.route();
+            for c in (0..ch).filter(|c| route.plays_on(*c, ch)) {
+                for (f, s) in a.iter().enumerate().take(self.block) {
+                    if let Some(d) = self.bus.get_mut(f * ch + c) {
+                        *d += if s.is_finite() { *s } else { 0.0 };
+                    }
+                }
+            }
+        }
+        for s in self.bus.iter_mut() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+    }
+
     fn collect_audio(&mut self) {
         self.last_block.clear();
         self.last_block.resize(self.block, 0.0);
@@ -995,6 +1053,7 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        self.mix_bus();
         // The output level parameter links read: RMS scaled so a full-scale sine reads 1,
         // smoothed over about a tenth of a second.
         let n = self.last_block.len().max(1) as f64;
