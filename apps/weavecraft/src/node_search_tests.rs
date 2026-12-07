@@ -56,6 +56,15 @@ fn ready(h: &Harness<'static, WeaveApp>) {
     assert!(h.state().ui.node_search.ready(), "not ready: {:?}, focused {focused:?}, keyboard taken {wants}, pointer {hover:?}", h.state().ui.node_search);
 }
 
+/// Presses Tab the way the app gets it: the raw input passes the app's raw-input hook first.
+fn press_tab(h: &mut Harness<'static, WeaveApp>) {
+    let key = |pressed| Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let mut raw = egui::RawInput { events: vec![key(true), key(false)], ..Default::default() };
+    h.state_mut().ui.node_search.take_tab(&mut raw);
+    h.input_mut().events.extend(raw.events);
+    h.run();
+}
+
 fn type_keys(h: &mut Harness<'static, WeaveApp>, text: &str) {
     h.event(Event::Text(text.into()));
     h.run();
@@ -68,8 +77,7 @@ fn tab_over_the_editor_opens_the_search_at_the_pointer_and_enter_places_the_type
     h.hover_at(p);
     h.run();
     ready(&h);
-    h.key_press(Key::Tab);
-    h.run();
+    press_tab(&mut h);
     assert!(h.state().ui.node_search.is_open(), "Tab over the canvas opens the search");
     assert!(h.query_all_by_label("Find Node").next().is_some(), "the search names itself");
     // the field has the keyboard: typed text lands in it without clicking
@@ -91,8 +99,7 @@ fn escape_closes_the_search_and_the_next_tab_moves_the_keyboard_on() {
     h.hover_at(on_canvas(&h, [400.0, 300.0]));
     h.run();
     ready(&h);
-    h.key_press(Key::Tab);
-    h.run();
+    press_tab(&mut h);
     assert!(h.state().ui.node_search.is_open());
     h.key_press(Key::ArrowDown);
     h.run();
@@ -101,8 +108,7 @@ fn escape_closes_the_search_and_the_next_tab_moves_the_keyboard_on() {
     assert!(!h.state().ui.node_search.is_open());
     assert!(h.state().session.document().graph.is_empty(), "nothing was added");
     // no trap: with the pointer still, Tab goes back to moving the keyboard through the window
-    h.key_press(Key::Tab);
-    h.run();
+    press_tab(&mut h);
     assert!(!h.state().ui.node_search.is_open());
     assert!(h.ctx.memory(|m| m.focused()).is_some(), "Tab focused a control");
 }

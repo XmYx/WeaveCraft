@@ -62,6 +62,8 @@ pub struct NodeSearch {
     canvas: Option<Pos2>,
     /// A wire being dragged from an input: the input, its kind and where it is drawn.
     from_input: Option<(Socket, DataKind, Pos2)>,
+    /// Tab was pressed while the search was ready; the editor opens it this frame.
+    tab: bool,
 }
 
 impl NodeSearch {
@@ -79,6 +81,18 @@ impl NodeSearch {
     #[cfg(test)]
     pub fn wire(&self) -> Option<Loose> {
         self.wire
+    }
+
+    /// Called with each frame's raw input, before the frame: while Tab would open the search, a
+    /// bare Tab press is taken out here (the UI framework otherwise takes every Tab for moving the
+    /// keyboard before the editor sees it) and opens the search when the editor draws.
+    pub fn take_tab(&mut self, raw: &mut egui::RawInput) {
+        if !self.ready || self.open {
+            return;
+        }
+        let before = raw.events.len();
+        raw.events.retain(|e| !matches!(e, egui::Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if modifiers.is_none()));
+        self.tab |= raw.events.len() != before;
     }
 
     fn close(&mut self, pointer: Option<Pos2>) {
@@ -213,10 +227,8 @@ pub fn header_icon(app: &WeaveApp, ui: &mut Ui, clip: Rect, id: NodeId, head: Re
 /// frame left it ready, remembers where the canvas is and whether Tab may open the search next
 /// frame.
 pub fn track_canvas(app: &mut WeaveApp, ctx: &Context, canvas: Rect, over: bool) {
-    // On the frame Tab is pressed egui has already handed the keyboard to the window's first
-    // control (often a text field, which turns the editor's shortcuts off), so the key is taken
-    // here on last frame's word; the search field then takes the keyboard back.
-    if app.ui.node_search.ready && !app.ui.node_search.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+    // Tab was taken from the raw input before the frame ([`NodeSearch::take_tab`])
+    if std::mem::take(&mut app.ui.node_search.tab) {
         open_at_pointer(app, ctx);
     }
     let pointer = ctx.pointer_hover_pos();
