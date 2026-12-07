@@ -98,6 +98,29 @@ impl Cx {
     }
 }
 
+/// The device channels an audio output plays on (0-based).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Route {
+    /// Every channel (a mono mix on all of them).
+    #[default]
+    All,
+    /// One channel.
+    One(u16),
+    /// Two neighbouring channels, the first given.
+    Pair(u16),
+}
+
+impl Route {
+    /// Whether it plays on channel `c` of `channels`.
+    pub fn plays_on(self, c: usize, channels: usize) -> bool {
+        match self {
+            Route::All => true,
+            Route::One(k) => usize::from(k) == c,
+            Route::Pair(k) => c == usize::from(k) || (c == usize::from(k) + 1 && c < channels),
+        }
+    }
+}
+
 /// The work one node does on each tick of its clock.
 ///
 /// `params` holds the node's parameters in its definition's order, already held to their
@@ -111,6 +134,11 @@ pub trait Processor: Send {
     /// every other node.
     fn tap(&self) -> Option<&Value> {
         None
+    }
+
+    /// Which output channels an output node's [`Processor::tap`] plays on.
+    fn route(&self) -> Route {
+        Route::All
     }
 
     /// The node's text parameters (prompts, labels), in its definition's order, with defaults

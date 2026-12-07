@@ -198,6 +198,9 @@ pub struct Runner {
     probe: Option<Option<NodeId>>,
     probed: Vec<f32>,
     last_block: Vec<f32>,
+    /// The last block on each output channel, interleaved (see [`Runner::set_output_channels`]).
+    bus: Vec<f32>,
+    bus_channels: usize,
     frame: Option<Arc<Image>>,
     frames: u64,
     dropped: u64,
@@ -275,6 +278,8 @@ impl Runner {
             probe: None,
             probed: Vec::new(),
             last_block: Vec::new(),
+            bus: Vec::new(),
+            bus_channels: 0,
             frame: None,
             frames: 0,
             dropped: 0,
@@ -591,6 +596,18 @@ impl Runner {
     /// The last block every audio output played, summed.
     pub fn last_block(&self) -> &[f32] {
         &self.last_block
+    }
+
+    /// Mixes each block onto `channels` output channels as the Audio Out nodes route them (at
+    /// most 64; 0 stops). Allocates once here, never in [`Runner::step`].
+    pub fn set_output_channels(&mut self, channels: usize) {
+        self.bus_channels = channels.min(64);
+        self.bus = vec![0.0; self.block * self.bus_channels];
+    }
+
+    /// The last block on each output channel, interleaved frame by frame.
+    pub fn last_bus(&self) -> &[f32] {
+        &self.bus
     }
 
     /// The current value on a node's output, for viewers and agents.
@@ -916,6 +933,30 @@ impl Runner {
         }
     }
 
+    /// Sums each audio output's block onto the channels it is routed to.
+    fn mix_bus(&mut self) {
+        let ch = self.bus_channels;
+        if ch == 0 {
+            return;
+        }
+        self.bus.fill(0.0);
+        for k in self.plans.get(&Clock::Audio).map(Vec::as_slice).unwrap_or(&[]) {
+            let Some(p) = self.slots.get(*k).and_then(|s| s.proc.as_ref()) else { continue };
+            let Some(a) = p.tap().and_then(Value::audio) else { continue };
+            let route = p.route();
+            for c in (0..ch).filter(|c| route.plays_on(*c, ch)) {
+                for (f, s) in a.iter().enumerate().take(self.block) {
+                    if let Some(d) = self.bus.get_mut(f * ch + c) {
+                        *d += if s.is_finite() { *s } else { 0.0 };
+                    }
+                }
+            }
+        }
+        for s in self.bus.iter_mut() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+    }
+
     fn collect_audio(&mut self) {
         self.last_block.clear();
         self.last_block.resize(self.block, 0.0);
@@ -928,6 +969,7 @@ impl Runner {
         for s in self.last_block.iter_mut() {
             *s = s.clamp(-1.0, 1.0);
         }
+        self.mix_bus();
         // The output level parameter links read: RMS scaled so a full-scale sine reads 1,
         // smoothed over about a tenth of a second.
         let n = self.last_block.len().max(1) as f64;

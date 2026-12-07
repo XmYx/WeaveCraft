@@ -133,7 +133,7 @@ const USAGE: &str = "usage:
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices [--midi]
   weavecraft-cli cameras [--modes]
-  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
+  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--outputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree

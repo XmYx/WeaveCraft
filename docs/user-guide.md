@@ -549,6 +549,15 @@ custom layouts yet), and the control app is the same window, not a separate expo
 Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
 [MIDI devices](#midi-devices).
 
+**Output channels** sets how many channels the output device plays (1 to 64; two by default),
+saved with the document. Each **Audio Out** node picks where its sound goes with **Channels**:
+**All** (the same sound on every channel, as before), **One** channel or a **Pair** of neighbouring
+channels, starting at **First channel**. Several Audio Out nodes on different channels make a
+multichannel show: front and rear speakers, a click track for the drummer on its own output, or
+one sound per loudspeaker of an installation. A channel past the device's last is silent. The
+routing happens on the audio clock with no allocation. `weavecraft-cli live --outputs N` does the
+same without a window.
+
 ## The Spectral workspace
 
 ![The Spectral workspace: the Spectral Clean-up template playing into the Spectrogram](images/weavecraft-spectral-dark.png)
@@ -950,7 +959,7 @@ the same list. Below, each family's nodes as the app names them.
 | Filter | A resonant filter whose cutoff can be modulated |
 | Echo | A feedback delay of up to two seconds |
 | Level | Follows a signal's loudness (RMS and peak) as control values |
-| Audio Out | The document's audio output; several outputs are summed |
+| Audio Out | The document's audio output, on every channel, one channel or a pair; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
