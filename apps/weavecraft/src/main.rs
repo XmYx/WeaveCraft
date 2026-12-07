@@ -61,6 +61,7 @@ mod param_modes;
 mod parity_ui_tests;
 mod perform;
 mod radial;
+mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
 mod shortcut_overlay;

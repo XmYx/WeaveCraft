@@ -64,11 +64,14 @@ suite and are checked there.
 | Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
 | Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
 | Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
+| Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
+| Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
+| Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |

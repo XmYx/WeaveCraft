@@ -58,10 +58,11 @@ pub enum Pane {
     Curves,
     Channels,
     Cues,
+    Remote,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 29] = [
+    pub const ALL: [Pane; 30] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -91,6 +92,7 @@ impl Pane {
         Pane::Curves,
         Pane::Channels,
         Pane::Cues,
+        Pane::Remote,
     ];
 
     pub fn label(self) -> String {
@@ -124,6 +126,7 @@ impl Pane {
             Pane::Curves => tl!("Curve Editor"),
             Pane::Channels => tl!("Channels"),
             Pane::Cues => tl!("Cue List"),
+            Pane::Remote => tl!("Remote"),
         }
         .to_string()
     }
@@ -159,6 +162,7 @@ impl Pane {
             Pane::Curves => tl!("A Curve node's keys against time: draw a gesture or edit the keys."),
             Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
             Pane::Channels => tl!("Named values the whole document shares, with glides, presets, OSC and MIDI."),
+            Pane::Remote => tl!("The document served for remote control: a web remote, an OSCQuery tree and OSC, optionally announced on the network."),
             Pane::Cues => tl!("The show's cues: each recalls a snapshot and channel preset over a fade; Go steps through them."),
         }
         .to_string()
@@ -224,6 +228,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
             Pane::Console,
             Pane::Monitor,
             Pane::Devices,
+            Pane::Remote,
         ])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
@@ -359,6 +364,7 @@ impl Bodies<'_> {
                     Pane::Curves => crate::curve_editor::show(self.app, ui),
                     Pane::Channels => crate::channels::show(self.app, ui),
                     Pane::Cues => crate::cue_list::show(self.app, ui),
+                    Pane::Remote => crate::remote_host::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });
