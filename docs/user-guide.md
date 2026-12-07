@@ -1002,11 +1002,40 @@ entry is listed with **Remove**. The survey is the Camera Solve's **Survey** tex
 inspector too; a change solves the kept shot again at once, and lines that are not understood are
 named on the node.
 
+**Lens.** Wire a **Camera Sensor**'s `fov` into the Camera Solve's `fov` input and the solve
+starts from that camera and lens instead of **Field of view guess (°)**; turn **Solve focal
+length** off to hold it. **Choose lens model** fits seven distortion models (none, three radial
+Brown-Conrady variants, the full Brown-Conrady model, two division models) to the shot's own
+tracks after the first solve, keeps the one the information criterion prefers and refines with it;
+the Tracks panel names it (**Lens model: …**), or says it was not used when the refit came out
+worse. **Zooming lens** gives every run of **Zoom: frames per focal length** frames a focal
+length (and, with **Solve distortion**, a distortion) of its own, so a zoom is solved; the `fov`
+output follows it frame by frame and can drive **Lens by Zoom and Focus**.
+
+**Printed markers.** Wire a **Marker Finder**'s `corners` into the Camera Solve's `markers`
+input and set **Printed marker size (units)**: the lowest-numbered marker seen whole in two or
+more frames becomes the ground (lying flat, centred on the origin, its top edge along X) and
+gives the solve its scale, so the camera comes out in real units. A survey of three or more
+points takes its place.
+
 **Moving objects.** Wire a tracker that follows only the object (a Plane or Mesh Warp Tracker on
 it, or Auto Track under the object's matte) into the Camera Solve's **object** input. After the
 camera, the solve finds the object's motion against it: **object_x/y/z** and **object_pan/tilt/
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
+
+### Export Shot
+
+**Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
+apps into a folder named `<document>-export` next to the saved document, one preset at a time:
+**Blender (script and USD)** (a Python script to run in Blender's Scripting workspace that builds
+the animated camera and the points, with the USD layer beside it), **USD camera and points**,
+**Nuke camera** (a camera node whose transform is an animated matrix, with focal length and film
+back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's cloud, dense when
+Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
+(from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
+focal lengths are given against. The camera presets wait for the solve; the others say what they
+need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
 
 ### Handles on the footage
 
@@ -1053,8 +1082,8 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. There is no export to 3D
-packages beyond the COLMAP text model.
+movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
+a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -1457,11 +1486,11 @@ View.
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
 | Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
 | Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
-| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
+| Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle; its `corners` output gives the Camera Solve the ground and the scale |
 | Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason. Its `object` input solves a moving object against the camera; Refinements refines the kept solve; the Survey text gives known positions and distances; `report` lists each track's reprojection error. |
 | Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
-| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
+| Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame. With **Whole shot (frames, 0 = live)** set to the shot's length, the first pass records the move and from then on every frame is smoothed both ways (no lag) |
 | Clean Plate | Builds a clean plate from the frames, leaving out what the matte covers, and paints it over the matte |
 | Matte to Shapes | Refines a matte's edges and traces it into Bézier shapes whose points are moved on the footage (kept as its Point edits); a plane track makes them follow, Keep traced shapes holds them without one |
 | Track Corrections | Moves tracks (or shape points) by hand corrections keyed over frames, made on the Tracks panel's curves |

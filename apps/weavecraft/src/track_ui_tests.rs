@@ -137,3 +137,23 @@ fn a_tracks_curve_is_corrected_and_the_key_removed_by_keyboard() {
     h.run();
     assert_eq!(weavecraft_nodes::track_fix::parse_keys(&keys(&h)).len(), 1, "undo brings the key back");
 }
+
+#[test]
+fn export_shot_offers_every_preset_and_says_what_is_missing() {
+    let mut h = solve_page();
+    let b = h.get_by_label("Export Shot");
+    b.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    for p in crate::track_export::Preset::ALL {
+        assert!(h.query_all_by_label(p.label()).next().is_some(), "{} offered", p.label());
+    }
+    // the camera presets wait for the solve; the ST-map needs a saved document first
+    let st = h.get_by_label("ST-map (EXR)");
+    st.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().status.contains("Save the document first"), "{}", h.state().status);
+}

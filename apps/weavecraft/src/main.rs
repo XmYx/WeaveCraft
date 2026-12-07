@@ -82,6 +82,7 @@ mod timeline;
 mod toolbar;
 mod track_curves;
 mod track_errors;
+mod track_export;
 #[cfg(test)]
 mod track_ui_tests;
 #[cfg(test)]
