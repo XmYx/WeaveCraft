@@ -69,6 +69,10 @@ pub enum Action {
     FitContent,
     Ungroup,
     GroupSelection,
+    CollapseSubgraph,
+    ExpandSubgraph,
+    EnterSubgraph,
+    LeaveSubgraph,
     Duplicate,
     Delete,
     DisconnectNode,
@@ -206,6 +210,10 @@ impl Action {
         Action::FitContent,
         Action::Ungroup,
         Action::GroupSelection,
+        Action::CollapseSubgraph,
+        Action::ExpandSubgraph,
+        Action::EnterSubgraph,
+        Action::LeaveSubgraph,
         Action::Duplicate,
         Action::Delete,
         Action::DisconnectNode,
@@ -301,6 +309,10 @@ impl Action {
             Action::FitContent => "Fit to Content",
             Action::Ungroup => "Ungroup",
             Action::GroupSelection => "Group Selection",
+            Action::CollapseSubgraph => "Collapse to Subgraph",
+            Action::ExpandSubgraph => "Expand Subgraph",
+            Action::EnterSubgraph => "Open Subgraph",
+            Action::LeaveSubgraph => "Leave Subgraph",
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
             Action::DisconnectNode => "Disconnect All Wires",
@@ -381,6 +393,10 @@ impl Action {
             Action::FitContent => "Sizes each selected node to its name and ports",
             Action::GroupSelection => "Puts a titled, coloured frame around the selected nodes; moving it moves them",
             Action::Ungroup => "Takes the selected group's frame away; its nodes stay",
+            Action::CollapseSubgraph => "Moves the selected nodes into one subgraph node; the wires that crossed the selection go through its ports",
+            Action::ExpandSubgraph => "Puts the selected subgraph's nodes back in its place, with their wires",
+            Action::EnterSubgraph => "Shows the inside of the selected subgraph (also a double click, or Tab with the pointer over it)",
+            Action::LeaveSubgraph => "Goes back out to the graph that holds this subgraph (also Escape with nothing selected)",
             Action::FrameSelected => "Brings the selected node to the middle of the view",
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
@@ -438,6 +454,10 @@ impl Action {
             Action::FitContent => "crop",
             Action::GroupSelection => "rect_dashed",
             Action::Ungroup => "squares_subtract",
+            Action::CollapseSubgraph => "new_folder",
+            Action::ExpandSubgraph => "split",
+            Action::EnterSubgraph => "arrow_down",
+            Action::LeaveSubgraph => "arrow_up",
             Action::Duplicate => "copy",
             Action::Delete | Action::SplatDelete => "trash",
             Action::DisconnectNode => "unlink",
@@ -498,7 +518,11 @@ impl Action {
             | Action::CycleWires
             | Action::ToggleMinimap
             | Action::ToggleBackdrop
-            | Action::ToggleSnap => Scope::Graph,
+            | Action::ToggleSnap
+            | Action::CollapseSubgraph
+            | Action::ExpandSubgraph
+            | Action::EnterSubgraph
+            | Action::LeaveSubgraph => Scope::Graph,
             Action::SpectralPlayRecording
             | Action::SpectralPlaySelection
             | Action::SpectralSimilar
@@ -568,6 +592,10 @@ impl Action {
             Action::FitContent => (alt, Key::C),
             Action::Ungroup => (cmd | shift, Key::G),
             Action::GroupSelection => (cmd, Key::G),
+            Action::CollapseSubgraph => (cmd, Key::E),
+            Action::ExpandSubgraph => (cmd | shift, Key::E),
+            Action::EnterSubgraph => (cmd, Key::ArrowDown),
+            Action::LeaveSubgraph => (cmd, Key::ArrowUp),
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
             Action::DisconnectNode => (shift, Key::X),
@@ -667,9 +695,10 @@ impl Action {
             // Tab moves the keyboard through the window unless the pointer is over the editor
             // and nothing has the keyboard
             Action::NodeSearch => app.ui.node_search.ready(),
+            Action::CollapseSubgraph | Action::ExpandSubgraph | Action::EnterSubgraph | Action::LeaveSubgraph => crate::subgraph_ui::enabled(app, self),
             Action::StepBlock => !app.playing,
             a if a.edits_selection() => crate::graph_edit::enabled(app, a),
-            Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
+            Action::DisconnectNode => app.selected.is_some_and(|s| app.shown_graph().edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             Action::SpectralPlayRecording => !spectral.clip().is_empty(),
             Action::SpectralPlaySelection => !spectral.clip().is_empty() && spectral.selection.is_some(),
             Action::SpectralSimilar | Action::SpectralDeselect | Action::SpectralApply => spectral.selection.is_some(),
@@ -878,7 +907,13 @@ impl WeaveApp {
                 let at = self.graph.menu_at.take();
                 self.ui.palette.open(crate::palette::Mode::Nodes, at);
             }
+            // Tab on a selected subgraph opens it; anywhere else it finds a node type
+            Action::NodeSearch if Action::EnterSubgraph.enabled(self) && self.selection().len() == 1 => self.enter_subgraph(),
             Action::NodeSearch => crate::node_search::open_at_pointer(self, ctx),
+            Action::CollapseSubgraph => self.collapse_selected(),
+            Action::ExpandSubgraph => self.expand_selected(),
+            Action::EnterSubgraph => self.enter_subgraph(),
+            Action::LeaveSubgraph => self.leave_subgraph(),
             Action::Shortcuts => crate::shortcut_overlay::toggle(self),
             Action::Radial => crate::radial::open_at_pointer(self, ctx),
             Action::Duplicate => self.duplicate_selected(),
@@ -984,7 +1019,7 @@ impl WeaveApp {
     /// Takes every wire off the selected node (one undo step per wire).
     fn disconnect_selected(&mut self) {
         let Some(id) = self.selected else { return };
-        let edges: Vec<_> = self.session.document().graph.edges().iter().filter(|e| e.from.node == id || e.to.node == id).copied().collect();
+        let edges: Vec<_> = self.shown_graph().edges().iter().filter(|e| e.from.node == id || e.to.node == id).copied().collect();
         let count = edges.len();
         for edge in edges {
             self.apply(Command::Disconnect { edge });

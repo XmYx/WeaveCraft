@@ -172,8 +172,12 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     ui.label(egui::RichText::new(format!("{} · {}", node.kind, tl!(node.clock.label()))).color(pal.weak));
     match def {
         Some(d) => ui.label(egui::RichText::new(tl!(d.about)).color(pal.weak)),
+        None if crate::subgraph_ui::is_subgraph_kind(&node.kind) => {
+            ui.label(egui::RichText::new(tl!("Part of a subgraph: a graph inside one node, wired to the outside through its ports.")).color(pal.weak))
+        }
         None => ui.label(egui::RichText::new(tl!("Unknown node type: it does nothing in this version.")).color(pal.weak)),
     };
+    crate::subgraph_ui::inspector(app, ui, id);
     ui.add_space(6.0);
     let mut cmds = Vec::new();
     let mut learn: Option<String> = None;
