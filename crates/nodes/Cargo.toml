@@ -29,6 +29,8 @@ craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 
 [dev-dependencies]
+# Counts allocations per thread through its own global allocator, so the audio-clock test needs no `unsafe`.
+allocation-counter = { workspace = true }
 proptest = { workspace = true }
 craft-png = { workspace = true }
 weavecraft-ai = { workspace = true, features = ["fake"] }

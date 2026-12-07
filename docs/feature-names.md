@@ -65,6 +65,7 @@ suite and are checked there.
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
+| Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
 
 ## Commands and tools
 
