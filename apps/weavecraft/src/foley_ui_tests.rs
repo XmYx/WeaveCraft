@@ -91,14 +91,9 @@ fn field<'a>(h: &'a Harness<'static, WeaveApp>, label: &'a str) -> egui_kittest:
 
 /// Focuses the control named `label` and presses `key` on it.
 fn press_on(h: &mut Harness<'static, WeaveApp>, label: &str, key: Key) {
-<<<<<<< HEAD
     // the control, not the text label that names it
     h.query_all_by_label(label).find(|n| n.accesskit_node().role() != egui::accesskit::Role::Label).expect(label).focus();
-    h.run();
-=======
-    h.get_by_label(label).focus();
     h.step();
->>>>>>> par3-foley-lib
     h.key_press(key);
     h.step();
     h.step();
