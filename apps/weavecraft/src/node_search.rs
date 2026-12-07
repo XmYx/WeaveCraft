@@ -65,6 +65,7 @@ pub struct NodeSearch {
 }
 
 impl NodeSearch {
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -75,6 +76,7 @@ impl NodeSearch {
     }
 
     /// The wire the search was opened for, if any.
+    #[cfg(test)]
     pub fn wire(&self) -> Option<Loose> {
         self.wire
     }
@@ -207,9 +209,16 @@ pub fn header_icon(app: &WeaveApp, ui: &mut Ui, clip: Rect, id: NodeId, head: Re
     6.0 * z + side + 4.0 * z
 }
 
-/// Called by the node editor each frame, after its keys: remembers where the canvas is and
-/// whether Tab may open the search next frame.
+/// Called by the node editor each frame, after its keys: opens the search on Tab when the last
+/// frame left it ready, remembers where the canvas is and whether Tab may open the search next
+/// frame.
 pub fn track_canvas(app: &mut WeaveApp, ctx: &Context, canvas: Rect, over: bool) {
+    // On the frame Tab is pressed egui has already handed the keyboard to the window's first
+    // control (often a text field, which turns the editor's shortcuts off), so the key is taken
+    // here on last frame's word; the search field then takes the keyboard back.
+    if app.ui.node_search.ready && !app.ui.node_search.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+        open_at_pointer(app, ctx);
+    }
     let pointer = ctx.pointer_hover_pos();
     let s = &mut app.ui.node_search;
     s.canvas = Some(canvas.min);
@@ -389,8 +398,9 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
         Some(w @ Loose::Input(..)) => tlf!("Nodes that feed {port}", port = port_name(app, w)),
     };
     let [x, y] = app.ui.node_search.screen;
-    let area =
-        egui::Area::new(egui::Id::new("weavecraft-node-search")).order(egui::Order::Foreground).fixed_pos(egui::pos2(x, y)).constrain(true).show(ctx, |ui| {
+    let area = egui::Area::new(egui::Id::unique("weavecraft-node-search")).order(egui::Order::Foreground).fixed_pos(egui::pos2(x, y)).constrain(true).show(
+        ctx,
+        |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(WIDTH);
                 let name = ui.label(egui::RichText::new(&title).strong()).id;
@@ -430,7 +440,8 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                 ui.add_space(2.0);
                 ui.label(egui::RichText::new(tl!("Up and Down to move · Enter to place · Escape to close")).small().color(pal.weak));
             });
-        });
+        },
+    );
     app.ui.node_search.index = index;
     let outside = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p)));
     let pointer = ctx.pointer_hover_pos();
