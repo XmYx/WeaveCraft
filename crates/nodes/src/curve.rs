@@ -405,8 +405,9 @@ mod tests {
         let gpath = dir.join("door.gltf");
         std::fs::write(&gpath, gltf).unwrap();
         c.set_texts(&[String::new(), gpath.display().to_string()]);
-        assert!(c.problem().is_none(), "{:?}", c.problem());
+        // the scene has three value columns; the next block picks column 1 again
         c.process(&Cx::at(0.5, 0.001, 0), &[0.0, 0.0, 0.0, 1.0, 1.0, 0.0], &[], &mut o);
+        assert!(c.problem().is_none(), "{:?}", c.problem());
         assert_eq!(o[0].control(), Some(1.0), "Door.translation.x a quarter of the way");
         let table = crate::scene3d::gltf_animation_table(&std::fs::read(&gpath).unwrap(), &dir).unwrap();
         assert!(table.starts_with("# time Door.translation.x Door.translation.y Door.translation.z"), "{table}");

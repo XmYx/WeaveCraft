@@ -173,7 +173,16 @@ fn a_recording_finds_its_model_and_fits_it_into_the_graph() {
     let best = lib.ranked.first().map(|(i, _)| lib.entries[*i].patch.name.clone());
     assert_eq!(best.as_deref(), Some("Impact · Glass"), "{}", h.state().status);
     assert_eq!(lib.selected, lib.ranked.first().map(|(i, _)| *i), "the best match is selected");
+    // the buttons were disabled while the ranking ran: let a frame draw them enabled again
+    h.step();
+    h.step();
+    assert!(!h.get_by_label("Fit to Recording").accesskit_node().is_disabled(), "Fit to Recording is enabled once the ranking is done");
     press_on(&mut h, "Fit to Recording", Key::Enter);
+    assert!(
+        h.state().ui.sound_library.fit_job.is_some() || h.state().session.document().graph.nodes().any(|n| n.name.ends_with("(fitted)")),
+        "Enter on Fit to Recording started the fit: {}",
+        h.state().status
+    );
     wait(&mut h, |a| a.ui.sound_library.fit_job.is_none());
     let doc = h.state().session.document();
     assert!(doc.graph.nodes().any(|n| n.kind == "foley.impact" && n.name.ends_with("(fitted)")), "{}", h.state().status);
