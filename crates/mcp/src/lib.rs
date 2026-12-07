@@ -85,7 +85,7 @@ pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&
 /// The engine commands, each with an example, for `commands` and for anyone writing a command
 /// file for `weavecraft-cli run`.
 pub fn command_catalogue() -> Value {
-    json!([
+    let mut all = json!([
         {"cmd": "add_node", "about": "Add a node (prefer the add_node tool).", "example": {"cmd": "add_node", "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
         {"cmd": "add_wired", "about": "Add a node wired to a port already in the graph, as one step: side from_output feeds the new node's input port from an existing output; side to_input feeds an existing input (replacing its wire) from the new node's output port.", "example": {"cmd": "add_wired", "node": {"kind": "audio.out", "name": "Audio Out", "clock": "audio"}, "wire": {"side": "from_output", "from": {"node": 0, "port": 0}, "port": 0}}},
         {"cmd": "remove_node", "about": "Delete a node and its wires.", "example": {"cmd": "remove_node", "id": 0}},
@@ -111,15 +111,6 @@ pub fn command_catalogue() -> Value {
         {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}},
         {"cmd": "set_link", "about": "Tie a parameter to a source while the graph runs: lfo (rate, wave), beat (cycles per beat, wave), envelope (beats, decay), level, node (node, port: a control output) or expr (expr over t, beat, bpm, level, base). depth scales the source around the parameter's value; replace sets the value to the source.", "example": {"cmd": "set_link", "link": {"node": 0, "key": "freq", "source": "beat", "cycles": 1.0, "wave": "sine", "depth": 100.0}}},
         {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}},
-        {"cmd": "move_nodes", "about": "Move several nodes as one step.", "example": {"cmd": "move_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0]}, {"id": 1, "pos": [220.0, 0.0]}]}},
-        {"cmd": "resize_node", "about": "Resize a node (size null fits its content).", "example": {"cmd": "resize_node", "id": 0, "pos": [0.0, 0.0], "size": [260.0, 120.0]}},
-        {"cmd": "arrange_nodes", "about": "Place and size several nodes as one step.", "example": {"cmd": "arrange_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0], "size": null}]}},
-        {"cmd": "remove_nodes", "about": "Delete several nodes and their wires as one step.", "example": {"cmd": "remove_nodes", "ids": [0, 1]}},
-        {"cmd": "paste_nodes", "about": "Add copies of nodes (as `graph` lists them, ids only tie the wires) offset by `offset`, with the wires between them.", "example": {"cmd": "paste_nodes", "nodes": [{"id": 0, "kind": "live.lfo", "name": "LFO", "clock": "control"}], "edges": [], "offset": [24.0, 24.0]}},
-        {"cmd": "add_group", "about": "A titled, coloured frame in the node editor (colour 0..7); returns its id.", "example": {"cmd": "add_group", "group": {"name": "Drums", "colour": 2, "pos": [0.0, 0.0], "size": [400.0, 240.0]}}},
-        {"cmd": "set_group", "about": "Rename, recolour or resize a group.", "example": {"cmd": "set_group", "group": {"id": 0, "name": "Beat", "colour": 4, "pos": [0.0, 0.0], "size": [420.0, 260.0]}}},
-        {"cmd": "move_group", "about": "Move a group's frame and the nodes inside it as one step.", "example": {"cmd": "move_group", "id": 0, "pos": [40.0, 0.0], "nodes": [{"id": 0, "pos": [60.0, 30.0]}]}},
-        {"cmd": "remove_group", "about": "Ungroup: the frame goes, its nodes stay.", "example": {"cmd": "remove_group", "id": 0}},
         {"cmd": "rename_node", "about": "Rename a node.", "example": {"cmd": "rename_node", "id": 0, "name": "Bass"}},
         {"cmd": "collapse_to_subgraph", "about": "Move nodes (all in one graph) into a new subgraph node; wires crossing the selection go through new exposed ports. Returns the subgraph's id.", "example": {"cmd": "collapse_to_subgraph", "nodes": [0, 1], "name": "Voice"}},
         {"cmd": "expand_subgraph", "about": "Put a subgraph's nodes back in its place and join its wires.", "example": {"cmd": "expand_subgraph", "id": 2}},
@@ -131,7 +122,24 @@ pub fn command_catalogue() -> Value {
         {"cmd": "move_footage", "about": "Move the footage bin's clip at `from` to `to`.", "example": {"cmd": "move_footage", "from": 1, "to": 0}},
         {"cmd": "set_footage_camera", "about": "The camera (0 to 15) a bin clip was shot with; clips of one camera share one solved lens and must have one picture size.", "example": {"cmd": "set_footage_camera", "name": "pickup", "camera": 1}},
         {"cmd": "set_footage_chain", "about": "Replace the footage chain: bin clips played in order, each from frame `start` to frame `end` (0-based, both included); a clip may come more than once; `continues` carries the trackers on from the entry before instead of starting a new shot. A Footage Chain node (texture.footage) plays it.", "example": {"cmd": "set_footage_chain", "chain": [{"clip": "plate", "start": 0, "end": 99}, {"clip": "pickup", "start": 10, "end": 40, "continues": false}]}}
-    ])
+    ]);
+    // the node editor's layout commands, in a list of their own (one `json!` this long hits the
+    // macro recursion limit)
+    let layout = json!([
+        {"cmd": "move_nodes", "about": "Move several nodes as one step.", "example": {"cmd": "move_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0]}, {"id": 1, "pos": [220.0, 0.0]}]}},
+        {"cmd": "resize_node", "about": "Resize a node (size null fits its content).", "example": {"cmd": "resize_node", "id": 0, "pos": [0.0, 0.0], "size": [260.0, 120.0]}},
+        {"cmd": "arrange_nodes", "about": "Place and size several nodes as one step.", "example": {"cmd": "arrange_nodes", "nodes": [{"id": 0, "pos": [0.0, 0.0], "size": null}]}},
+        {"cmd": "remove_nodes", "about": "Delete several nodes and their wires as one step.", "example": {"cmd": "remove_nodes", "ids": [0, 1]}},
+        {"cmd": "paste_nodes", "about": "Add copies of nodes (as `graph` lists them, ids only tie the wires) offset by `offset`, with the wires between them.", "example": {"cmd": "paste_nodes", "nodes": [{"id": 0, "kind": "live.lfo", "name": "LFO", "clock": "control"}], "edges": [], "offset": [24.0, 24.0]}},
+        {"cmd": "add_group", "about": "A titled, coloured frame in the node editor (colour 0..7); returns its id.", "example": {"cmd": "add_group", "group": {"name": "Drums", "colour": 2, "pos": [0.0, 0.0], "size": [400.0, 240.0]}}},
+        {"cmd": "set_group", "about": "Rename, recolour or resize a group.", "example": {"cmd": "set_group", "group": {"id": 0, "name": "Beat", "colour": 4, "pos": [0.0, 0.0], "size": [420.0, 260.0]}}},
+        {"cmd": "move_group", "about": "Move a group's frame and the nodes inside it as one step.", "example": {"cmd": "move_group", "id": 0, "pos": [40.0, 0.0], "nodes": [{"id": 0, "pos": [60.0, 30.0]}]}},
+        {"cmd": "remove_group", "about": "Ungroup: the frame goes, its nodes stay.", "example": {"cmd": "remove_group", "id": 0}}
+    ]);
+    if let (Some(all), Some(layout)) = (all.as_array_mut(), layout.as_array()) {
+        all.extend(layout.iter().cloned());
+    }
+    all
 }
 
 /// The footage bin and chain as JSON: the clips, the chain's segments, its length and problems.

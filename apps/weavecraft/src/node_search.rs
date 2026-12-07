@@ -67,7 +67,7 @@ pub struct NodeSearch {
 }
 
 impl NodeSearch {
-    #[cfg(test)]
+    /// Whether the search box is showing.
     pub fn is_open(&self) -> bool {
         self.open
     }
