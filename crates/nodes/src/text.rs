@@ -219,7 +219,7 @@ fn read_font(path: &str) -> Result<Face, String> {
     if meta.len() > MAX_FONT_BYTES {
         return Err(format!("{path} is larger than {} MB", MAX_FONT_BYTES >> 20));
     }
-    let bytes = Arc::new(Cow::Owned(std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?));
+    let bytes = Arc::new(Cow::<'static, [u8]>::Owned(std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?));
     FontRef::from_index(&bytes[..], 0).map_err(|_| format!("{path} is not a font this version reads"))?;
     let name = std::path::Path::new(path).file_stem().map_or_else(|| path.to_string(), |s| s.to_string_lossy().into_owned());
     Ok(Face { name, bytes, index: 0 })
