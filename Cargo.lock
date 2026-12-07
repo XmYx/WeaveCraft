@@ -11069,6 +11069,8 @@ dependencies = [
 name = "weavecraft-splat"
 version = "0.2.0"
 dependencies = [
+ "craft-atomic",
+ "craft-png",
  "proptest",
  "serde",
  "serde_json",

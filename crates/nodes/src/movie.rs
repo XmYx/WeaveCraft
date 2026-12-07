@@ -231,7 +231,7 @@ impl MovieWriter {
                 enc.encode(&f).map_err(|e| e.to_string())?
             }
             _ => {
-                let rgb: Vec<u8> = img.to_rgba8().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+                let rgb: Vec<u8> = img.to_rgba8().as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
                 craft_image_codecs::web::encode_jpeg_rgb8(self.width, self.height, &rgb, 90, false, true, None, None, None, None).map_err(|e| e.to_string())?
             }
         };
