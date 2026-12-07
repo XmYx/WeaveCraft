@@ -45,7 +45,11 @@ pub fn section(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add(egui::TextEdit::singleline(&mut f.key).password(true).desired_width(260.0)).labelled_by(l.id);
     });
     ui.horizontal(|ui| {
-        if ui.button(tl!("Use cloud key")).on_hover_text(tl!("Every cloud model node uses this endpoint and key until the app quits; it is never saved")).clicked() {
+        if ui
+            .button(tl!("Use cloud key"))
+            .on_hover_text(tl!("Every cloud model node uses this endpoint and key until the app quits; it is never saved"))
+            .clicked()
+        {
             remote::set_cloud(Some(remote::Cloud { endpoint: f.endpoint.clone(), key: f.key.clone() }));
             f.key.clear();
             app.status = match remote::cloud() {
