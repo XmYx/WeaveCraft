@@ -179,7 +179,7 @@ fn bytes_of(px: &[[f32; 4]]) -> Vec<u8> {
 fn upload(gpu: &Gpu, label: &str, input: Option<Input>) -> (wgpu::Buffer, [f32; 2]) {
     let usable = input.and_then(|i| {
         let n = (i.width as usize).checked_mul(i.height as usize)?;
-        (n > 0 && i.px.len() >= n).then(|| (i, n))
+        (n > 0 && i.px.len() >= n).then_some((i, n))
     });
     match usable {
         Some((i, n)) => {

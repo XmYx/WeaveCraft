@@ -11093,6 +11093,7 @@ version = "0.2.0"
 dependencies = [
  "craft-gpu-device",
  "log",
+ "naga",
  "thiserror 2.0.21",
  "wgpu",
 ]
