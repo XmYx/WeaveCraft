@@ -14,6 +14,8 @@
 use egui::{Sense, Stroke, Ui, pos2, vec2};
 use serde_json::Value;
 
+use weavecraft_graph::Segment;
+
 use crate::app::WeaveApp;
 
 const KIND: &str = "track.errors";
@@ -221,13 +223,22 @@ fn errors(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     if let Some(c) = chosen {
-        graph(ui, &c, report.limit, &pal);
+        let chain = app.session.document().extras.footage.segments();
+        graph(ui, &c, report.limit, &pal, &chain, report.frames);
     }
 }
 
-/// The error of one track over time, with the limit drawn across it; hovering reads the frame
-/// and its error.
-fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette) {
+/// The chain frame of point `k` of a series of `n` that ends on frame `frames` of the run, and
+/// the clip it is in: the run plays the chain from its first frame.
+pub fn chain_place(chain: &[Segment], frames: u64, n: usize, k: usize) -> Option<(u64, String, u32)> {
+    let f = frames.checked_sub(n as u64)?.checked_add(k as u64)?;
+    let at = weavecraft_graph::Footage::locate(chain, f)?;
+    chain.get(at.entry).map(|s| (f, s.name.clone(), at.frame))
+}
+
+/// The error of one track over time, with the limit drawn across it and, when the footage is a
+/// chain, a mark where each new shot starts; hovering reads the frame, its clip and its error.
+fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette, chain: &[Segment], frames: u64) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
     let label = tlf!("Error graph of track {id}", id = row.id);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
@@ -243,6 +254,14 @@ fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette) {
         return;
     }
     let x_of = |k: usize| rect.left() + 4.0 + k as f32 / (n - 1) as f32 * (rect.width() - 8.0);
+    // where the chain cuts to a new shot inside the graph's frames
+    for k in 1..n {
+        if let Some((f, _, _)) = chain_place(chain, frames, n, k)
+            && chain.iter().any(|s| s.cut && s.at == f)
+        {
+            ui.painter().line_segment([pos2(x_of(k), rect.top()), pos2(x_of(k), rect.bottom())], Stroke::new(1.0, pal.weak));
+        }
+    }
     // a run of frames with an error is one line; a missing frame breaks it
     let mut run: Vec<egui::Pos2> = Vec::new();
     for (k, e) in row.series.iter().enumerate() {
@@ -263,10 +282,13 @@ fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette) {
         let k = (((p.x - rect.left() - 4.0) / (rect.width() - 8.0).max(1.0)) * (n - 1) as f32).round().clamp(0.0, (n - 1) as f32) as usize;
         let x = x_of(k);
         ui.painter().line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, pal.line));
-        let text = match row.series.get(k).copied().flatten() {
+        let mut text = match row.series.get(k).copied().flatten() {
             Some(v) => tlf!("Frame {frame}: {error} ‰", frame = k + 1, error = format!("{v:.1}")),
             None => tlf!("Frame {frame}: not tracked", frame = k + 1),
         };
+        if let Some((_, clip, f)) = chain_place(chain, frames, n, k) {
+            text.push_str(&tlf!(" · {clip} frame {k}", clip = clip, k = f + 1));
+        }
         ui.painter().text(rect.left_top() + vec2(6.0, 4.0), egui::Align2::LEFT_TOP, text, small, pal.text);
     }
 }
@@ -282,6 +304,25 @@ mod tests {
         assert_eq!(r.rows.len(), 1);
         assert!(r.rows[0].bad);
         assert_eq!(r.rows[0].series, vec![Some(0.5), None, Some(9.25)]);
+    }
+
+    #[test]
+    fn a_graph_point_is_placed_in_the_chain_clip_it_came_from() {
+        use weavecraft_graph::{ChainEntry, Footage, FootageClip};
+        let clip = |name: &str| FootageClip { name: name.into(), path: name.into(), frames: 5, ..FootageClip::default() };
+        let f = Footage {
+            clips: vec![clip("A"), clip("B")],
+            chain: vec![
+                ChainEntry { clip: "A".into(), start: 0, end: 4, continues: false },
+                ChainEntry { clip: "B".into(), start: 2, end: 4, continues: false },
+            ],
+        };
+        let chain = f.segments();
+        // a series of 4 points ending on the run's 7th frame covers chain frames 3 to 6
+        assert_eq!(chain_place(&chain, 7, 4, 0).map(|p| (p.1, p.2)), Some(("A".into(), 3)));
+        assert_eq!(chain_place(&chain, 7, 4, 2).map(|p| (p.1, p.2)), Some(("B".into(), 2)));
+        assert_eq!(chain_place(&chain, 2, 4, 0), None, "a history longer than the run");
+        assert_eq!(chain_place(&chain, 100, 4, 0), None, "past the chain");
     }
 
     #[test]
