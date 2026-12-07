@@ -211,11 +211,11 @@ pub const GESTURES: [Gesture; 25] = [
         id: Id::PullApart,
         name: "Pull apart",
         pose: "Two pinches on empty canvas, pulled apart",
-        does: "Opens the node search between the hands; the picked node lands there.",
+        does: "Opens the ring of node families between the hands; the node picked through it lands there.",
         tier: Tier::Edit,
         plays: false,
         hold: 0.0,
-        ends: &[End::Act(Action::AddNode)],
+        ends: &[End::Act(Action::Radial), End::Act(Action::AddNode)],
         later: "",
     },
     Gesture {
@@ -422,9 +422,7 @@ pub fn list(app: &WeaveApp, ui: &mut egui::Ui, weak: egui::Color32) {
     });
 }
 
-/// The gestures that run an action, as English names, for the shortcut list's Hands column
-/// (wired in when the shortcut overlay with its columns lands).
-#[cfg(test)]
+/// The gestures that run an action, as English names, for the shortcut overlay's Hands column.
 pub fn for_action(a: Action) -> Vec<&'static str> {
     GESTURES.iter().filter(|g| g.later.is_empty() && g.ends.contains(&End::Act(a))).map(|g| g.name).collect()
 }

@@ -529,10 +529,10 @@ impl WeaveApp {
             }
             Intent::Escape => self.hands.key_event(Key::Escape),
             Intent::OpenPicker(at) => {
-                if let Some(canvas) = self.hands.seen.graph {
-                    self.graph.menu_at = Some(self.graph.editor_point(canvas.min, at));
-                }
-                self.act(ctx, Action::AddNode);
+                // the ring of node families; the family picked opens the node search, and the
+                // node picked there lands between the hands
+                let place = self.hands.seen.graph.map(|canvas| self.graph.editor_point(canvas.min, at));
+                crate::radial::open_at(self, ctx, at, crate::radial::Ring::Families, place);
             }
             Intent::Snip(at) => match self.hands.seen.wire_near(at, 24.0) {
                 Some(edge) => {

@@ -120,7 +120,8 @@ fn a_nodes_context_menu_opens_from_the_keyboard() {
     h.key_press_modifiers(Modifiers::SHIFT, Key::F10);
     h.run();
     assert!(h.state().selected.is_some(), "asking for a node's menu selects the node");
-    h.get_by_label("Disconnect All Wires").click();
+    // the entry's name carries its shortcut after the label
+    h.query_all_by_label_contains("Disconnect All Wires").next().expect("the menu entry").click();
     h.run();
     assert!(h.state().session.document().graph.edges().len() < wires, "the menu entry took the node's wires off");
     assert!(h.state().session.can_undo());

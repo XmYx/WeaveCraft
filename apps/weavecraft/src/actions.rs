@@ -1,14 +1,31 @@
-//! The app's commands in one table: each has a name, an icon from the suite's set, a shortcut and
-//! an enabled state, so the menus, the toolbar, the context menus, the command search and the
-//! shortcut list all show and run the same thing ([`WeaveApp::act`]).
+//! The app's commands in one table: each has a name, an icon from the suite's set, a shortcut, a
+//! scope and an enabled state, so the menus, the toolbar, the context menus, Command Search, the
+//! radial menus and the shortcut overlay all show and run the same thing ([`WeaveApp::act`]).
 //!
 //! Document changes still go through the engine's commands; an action is the user's side of one
 //! (or of a view change, which is not an undo step).
+//!
+//! ## Scopes
+//!
+//! A shortcut listens in one [`Scope`]: everywhere ([`Scope::Window`]), in one workspace
+//! ([`Scope::Workspace`]), in the node editor ([`Scope::Graph`]) or in one other panel
+//! ([`Scope::Panel`]). The panel that has the keys is the one the pointer last moved into or that
+//! last took the keyboard focus; F6 and Shift+F6 move the keys from panel to panel. Where two
+//! scopes could hear the same key the panel's wins, then the workspace's, then the window's; the
+//! tests below keep any two bindings that can be live at once apart.
+//!
+//! ## Adding a row
+//!
+//! Add the variant, put it in [`Action::ALL`], and give it a name, a scope and a shortcut (every
+//! action has one; the clash test says when a key is taken in its scope). An icon, a line of
+//! help, `enabled` and `checked` are optional. Then make `act` run it.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
+use weavecraft_core::Workspace;
 use weavecraft_engine::{Applied, Command};
 
 use crate::app::WeaveApp;
+use crate::dock::Pane;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -27,6 +44,7 @@ pub enum Action {
     AddNode,
     NodeSearch,
     Shortcuts,
+    Radial,
     Duplicate,
     Delete,
     DisconnectNode,
@@ -41,12 +59,43 @@ pub enum Action {
     ToggleSnap,
     ToggleLight,
     ResetPanels,
+    NextPanel,
+    PrevPanel,
     ToggleAppMode,
     StepBlock,
     OutputWindow,
     OutputFullscreen,
     ToggleHands,
     ShowLock,
+    WorkspaceLive,
+    WorkspaceSpectral,
+    WorkspaceTrack,
+    WorkspaceFoley,
+    WorkspaceSplat,
+    SpectralPlayRecording,
+    SpectralPlaySelection,
+    SpectralSimilar,
+    SpectralDeselect,
+    SpectralApply,
+    SpectralUndoEdit,
+    TrackFit,
+    TrackOverlay,
+    TrackNumbers,
+    TrackTrails,
+    TrackSolveNode,
+    TrackExportCameras,
+    FoleyRender,
+    SplatOrbitTool,
+    SplatSelectTool,
+    SplatMeasureTool,
+    SplatNoteTool,
+    SplatFrame,
+    SplatSelectAll,
+    SplatSelectNone,
+    SplatInvert,
+    SplatHide,
+    SplatLock,
+    SplatDelete,
 }
 
 /// Where an action's shortcut is listened for.
@@ -54,14 +103,47 @@ pub enum Action {
 pub enum Scope {
     /// Anywhere in the window.
     Window,
-    /// In the node editor, while no text field has the keyboard.
+    /// While this workspace is up, and no text field has the keyboard.
+    Workspace(Workspace),
+    /// In the node editor, while no text field has the keyboard (the editor runs these itself).
     Graph,
+    /// While this panel has the keys (see the module help), and no text field has the keyboard.
+    /// The node editor is [`Scope::Graph`], never `Panel(Pane::Graph)`.
+    Panel(Pane),
+}
+
+impl Scope {
+    /// The group's heading in the shortcut overlay.
+    pub fn label(self) -> String {
+        match self {
+            Scope::Window => tl!("Everywhere").to_string(),
+            Scope::Workspace(ws) => tlf!("{workspace} workspace", workspace = tl!(ws.label())),
+            Scope::Graph => tl!("Node editor").to_string(),
+            Scope::Panel(p) => tlf!("{panel} panel", panel = p.label()),
+        }
+    }
+
+    /// Whether this scope's keys listen with `ws` up and the keys on `pane`.
+    pub fn live(self, ws: Workspace, pane: Pane) -> bool {
+        match self {
+            Scope::Window => true,
+            Scope::Workspace(w) => w == ws,
+            // The editor listens where it has the keys, and where it is the workspace's main view
+            // unless the panel with the keys has keys of its own (which then win).
+            Scope::Graph => pane == Pane::Graph || (crate::dock::main_view(ws) == Pane::Graph && !has_panel_keys(pane)),
+            Scope::Panel(p) => p == pane,
+        }
+    }
+}
+
+/// Whether `pane` has shortcuts of its own.
+pub fn has_panel_keys(pane: Pane) -> bool {
+    Action::ALL.iter().any(|a| a.scope() == Scope::Panel(pane)) || extras().iter().any(|e| e.scope == Scope::Panel(pane) && !e.binds.is_empty())
 }
 
 impl Action {
-    /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
-    /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 35] = [
+    /// Every action, in the order menus and the overlay list them.
+    pub const ALL: &[Action] = &[
         Action::New,
         Action::Open,
         Action::SaveAs,
@@ -80,6 +162,7 @@ impl Action {
         Action::AddNode,
         Action::NodeSearch,
         Action::Shortcuts,
+        Action::Radial,
         Action::Duplicate,
         Action::Delete,
         Action::DisconnectNode,
@@ -94,10 +177,41 @@ impl Action {
         Action::ToggleSnap,
         Action::ToggleLight,
         Action::ResetPanels,
+        Action::NextPanel,
+        Action::PrevPanel,
         Action::ToggleAppMode,
         Action::StepBlock,
         Action::OutputWindow,
         Action::OutputFullscreen,
+        Action::WorkspaceLive,
+        Action::WorkspaceSpectral,
+        Action::WorkspaceTrack,
+        Action::WorkspaceFoley,
+        Action::WorkspaceSplat,
+        Action::SpectralPlayRecording,
+        Action::SpectralPlaySelection,
+        Action::SpectralSimilar,
+        Action::SpectralDeselect,
+        Action::SpectralApply,
+        Action::SpectralUndoEdit,
+        Action::TrackFit,
+        Action::TrackOverlay,
+        Action::TrackNumbers,
+        Action::TrackTrails,
+        Action::TrackSolveNode,
+        Action::TrackExportCameras,
+        Action::FoleyRender,
+        Action::SplatOrbitTool,
+        Action::SplatSelectTool,
+        Action::SplatMeasureTool,
+        Action::SplatNoteTool,
+        Action::SplatFrame,
+        Action::SplatSelectAll,
+        Action::SplatSelectNone,
+        Action::SplatInvert,
+        Action::SplatHide,
+        Action::SplatLock,
+        Action::SplatDelete,
     ];
 
     /// The English name (the caller translates it).
@@ -119,6 +233,7 @@ impl Action {
             Action::AddNode => "Add Node…",
             Action::NodeSearch => "Find Node at Pointer",
             Action::Shortcuts => "Keyboard Shortcuts",
+            Action::Radial => "Radial Menu",
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
             Action::DisconnectNode => "Disconnect All Wires",
@@ -134,12 +249,43 @@ impl Action {
             Action::ToggleSnap => "Snap to Grid",
             Action::ToggleLight => "Light Mode",
             Action::ResetPanels => "Reset Panels",
+            Action::NextPanel => "Keys to Next Panel",
+            Action::PrevPanel => "Keys to Previous Panel",
             Action::ToggleAppMode => "Control App View",
             Action::StepBlock => "Step One Block",
             Action::OutputWindow => "Show Output Window",
             Action::OutputFullscreen => "Full Screen Output",
             Action::ToggleHands => "Hands",
             Action::ShowLock => "Show Lock",
+            Action::WorkspaceLive => "Live Workspace",
+            Action::WorkspaceSpectral => "Spectral Workspace",
+            Action::WorkspaceTrack => "Track Workspace",
+            Action::WorkspaceFoley => "Foley Workspace",
+            Action::WorkspaceSplat => "Splat Workspace",
+            Action::SpectralPlayRecording => "Play Recording",
+            Action::SpectralPlaySelection => "Play Selection",
+            Action::SpectralSimilar => "Select Similar",
+            Action::SpectralDeselect => "Deselect",
+            Action::SpectralApply => "Apply Module",
+            Action::SpectralUndoEdit => "Undo Spectral Edit",
+            Action::TrackFit => "Fit Footage",
+            Action::TrackOverlay => "Show tracks",
+            Action::TrackNumbers => "Track Numbers",
+            Action::TrackTrails => "Track Trails",
+            Action::TrackSolveNode => "Select Camera Solve",
+            Action::TrackExportCameras => "Export cameras",
+            Action::FoleyRender => "Render Variations",
+            Action::SplatOrbitTool => "Orbit Tool",
+            Action::SplatSelectTool => "Select Tool",
+            Action::SplatMeasureTool => "Measure Tool",
+            Action::SplatNoteTool => "Note Tool",
+            Action::SplatFrame => "Frame All",
+            Action::SplatSelectAll => "Select All",
+            Action::SplatSelectNone => "Select None",
+            Action::SplatInvert => "Invert Selection",
+            Action::SplatHide => "Hide Selection",
+            Action::SplatLock => "Lock Selection",
+            Action::SplatDelete => "Delete Selection",
         }
     }
 
@@ -152,18 +298,26 @@ impl Action {
             Action::Palette => "Find any command, node type, template or panel by name",
             Action::AddNode => "Search the node library and add a node where the pointer is",
             Action::NodeSearch => "Over the node editor: a search box at the pointer that places the node type you pick there",
+            Action::Shortcuts => "Lists the keys of the panel and workspace you are in; type to search",
+            Action::Radial => "A ring of the tools of the panel that has the keys: hold and point, or tap and pick with the arrows or a number",
             Action::DisconnectNode => "Takes every wire off the selected node",
             Action::FrameSelected => "Brings the selected node to the middle of the view",
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
             Action::ToggleSnap => "A moved node lands on the grid",
             Action::ResetPanels => "This workspace's panels back in their first places",
+            Action::NextPanel | Action::PrevPanel => "Moves the panel shortcuts to another panel of this workspace",
             Action::OutputWindow => "The live output in a window of its own, for a second display",
             Action::OutputFullscreen => "The output window fills the chosen display; Escape in it leaves full screen",
             Action::StepBlock => "Runs the stopped engine for one audio block, then checks the watchpoints",
             Action::ToggleAppMode => "Shows only the Perform controls and the output; saved with the document, so it opens that way",
             Action::ToggleHands => "Play and edit with bare hands in front of the camera picked in the Devices pane; the keyboard and the mouse keep working",
             Action::ShowLock => "While Hands is on: only gestures that play the patch are live, and editing by hand needs the clutch",
+            Action::SpectralSimilar => "Find the events that look like this one",
+            Action::SpectralApply => "Replace the selection with the result",
+            Action::TrackSolveNode => "Selects the node, so the inspector shows its parameters",
+            Action::TrackExportCameras => "Writes the solved cameras and points as a COLMAP text model next to the document, for training splats.",
+            Action::FoleyRender => "Renders the batch of variations into the folder set in the Variations panel",
             _ => "",
         }
     }
@@ -178,19 +332,20 @@ impl Action {
             Action::Package => "folder",
             Action::CheckModels => "sparkles",
             Action::Redo => "redo",
-            Action::Undo => "undo",
+            Action::Undo | Action::SpectralUndoEdit => "undo",
             Action::Rewind => "step_back",
             Action::PlayStop if app.playing => "pause",
-            Action::PlayStop => "play",
+            Action::PlayStop | Action::SpectralPlayRecording | Action::SpectralPlaySelection => "play",
             Action::Palette => "search",
             Action::AddNode => "square_plus",
             Action::NodeSearch => "search",
             Action::Shortcuts => "keyboard",
+            Action::Radial => "compass",
             Action::Duplicate => "copy",
-            Action::Delete => "trash",
+            Action::Delete | Action::SplatDelete => "trash",
             Action::DisconnectNode => "unlink",
-            Action::FrameSelected => "target",
-            Action::FitView => "maximize_2",
+            Action::FrameSelected | Action::TrackSolveNode => "target",
+            Action::FitView | Action::SplatFrame => "maximize_2",
             Action::ZoomIn => "zoom_in",
             Action::ZoomOut => "zoom_out",
             Action::ZoomReset => return None,
@@ -201,6 +356,8 @@ impl Action {
             Action::ToggleLight if app.light => "moon",
             Action::ToggleLight => "sun",
             Action::ResetPanels => "panels_top_left",
+            Action::NextPanel => "panel_right",
+            Action::PrevPanel => "panel_left",
             Action::ToggleAppMode => "app_window",
             Action::StepBlock => "step_forward",
             Action::OutputWindow => "monitor",
@@ -208,14 +365,37 @@ impl Action {
             Action::ToggleHands => "hand",
             Action::ShowLock if app.hands.reader.show_lock => "lock",
             Action::ShowLock => "lock_open",
+            Action::WorkspaceLive => "radio",
+            Action::WorkspaceSpectral => "chart_line",
+            Action::WorkspaceTrack => "scan",
+            Action::WorkspaceFoley => "volume",
+            Action::WorkspaceSplat => "sparkles",
+            Action::SpectralSimilar => "wand",
+            Action::SpectralDeselect | Action::SplatSelectNone => "x_circle",
+            Action::SpectralApply => "check",
+            Action::TrackFit => "frame_placeholder",
+            Action::TrackOverlay => "eye",
+            Action::TrackNumbers => "list_numbered",
+            Action::TrackTrails => "spline",
+            Action::TrackExportCameras => "save",
+            Action::FoleyRender => "layers",
+            Action::SplatOrbitTool => "compass",
+            Action::SplatSelectTool | Action::SplatSelectAll => "marquee_rect",
+            Action::SplatMeasureTool => "ruler",
+            Action::SplatNoteTool => "note",
+            Action::SplatInvert => "swap_horizontal",
+            Action::SplatHide => "eye_off",
+            Action::SplatLock => "lock",
         })
     }
 
     pub fn scope(self) -> Scope {
+        use Workspace::{Foley, Spectral, Splat, Track};
         match self {
             Action::AddNode
             | Action::NodeSearch
             | Action::Delete
+            | Action::DisconnectNode
             | Action::FrameSelected
             | Action::FitView
             | Action::ZoomIn
@@ -225,6 +405,24 @@ impl Action {
             | Action::ToggleMinimap
             | Action::ToggleBackdrop
             | Action::ToggleSnap => Scope::Graph,
+            Action::SpectralPlayRecording
+            | Action::SpectralPlaySelection
+            | Action::SpectralSimilar
+            | Action::SpectralDeselect
+            | Action::SpectralApply
+            | Action::SpectralUndoEdit => Scope::Workspace(Spectral),
+            Action::TrackFit | Action::TrackOverlay | Action::TrackNumbers | Action::TrackTrails | Action::TrackSolveNode | Action::TrackExportCameras => {
+                Scope::Workspace(Track)
+            }
+            Action::FoleyRender => Scope::Workspace(Foley),
+            Action::SplatOrbitTool | Action::SplatSelectTool | Action::SplatMeasureTool | Action::SplatNoteTool => Scope::Workspace(Splat),
+            Action::SplatFrame
+            | Action::SplatSelectAll
+            | Action::SplatSelectNone
+            | Action::SplatInvert
+            | Action::SplatHide
+            | Action::SplatLock
+            | Action::SplatDelete => Scope::Panel(Pane::SplatView),
             _ => Scope::Window,
         }
     }
@@ -232,11 +430,16 @@ impl Action {
     pub fn shortcut(self) -> Option<KeyboardShortcut> {
         let cmd = Modifiers::COMMAND;
         let shift = Modifiers::SHIFT;
+        let alt = Modifiers::ALT;
         let none = Modifiers::NONE;
         let (mods, key) = match self {
+            Action::New => (cmd, Key::N),
             Action::Open => (cmd, Key::O),
             Action::SaveAs => (cmd | shift, Key::S),
             Action::Save => (cmd, Key::S),
+            Action::Render => (cmd | shift, Key::R),
+            Action::Package => (cmd | shift, Key::P),
+            Action::CheckModels => (cmd | shift, Key::M),
             Action::Redo => (cmd | shift, Key::Z),
             Action::Undo => (cmd, Key::Z),
             Action::Rewind => (cmd | shift, Key::Enter),
@@ -245,8 +448,10 @@ impl Action {
             Action::AddNode => (shift, Key::A),
             Action::NodeSearch => (none, Key::Tab),
             Action::Shortcuts => (none, Key::F1),
+            Action::Radial => (none, Key::Q),
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
+            Action::DisconnectNode => (shift, Key::X),
             Action::FrameSelected => (shift, Key::F),
             Action::FitView => (none, Key::F),
             Action::ZoomIn => (none, Key::Plus),
@@ -256,15 +461,45 @@ impl Action {
             Action::ToggleMinimap => (none, Key::M),
             Action::ToggleBackdrop => (none, Key::B),
             Action::ToggleSnap => (none, Key::G),
+            Action::ToggleLight => (cmd | shift, Key::L),
+            Action::ResetPanels => (cmd | shift, Key::Num0),
+            Action::NextPanel => (none, Key::F6),
+            Action::PrevPanel => (shift, Key::F6),
             Action::ToggleAppMode => (none, Key::F11),
             Action::ToggleHands => (cmd | shift, Key::H),
             Action::ShowLock => (cmd | shift, Key::K),
             Action::StepBlock => (none, Key::F8),
-            // New has none: it replaces the document, and nothing asks first yet.
-            Action::OutputWindow | Action::OutputFullscreen => return None,
-            Action::New | Action::Render | Action::Package | Action::CheckModels | Action::DisconnectNode | Action::ToggleLight | Action::ResetPanels => {
-                return None;
-            }
+            Action::OutputWindow => (cmd | shift, Key::O),
+            Action::OutputFullscreen => (cmd | shift, Key::F),
+            Action::WorkspaceLive => (cmd, Key::Num1),
+            Action::WorkspaceSpectral => (cmd, Key::Num2),
+            Action::WorkspaceTrack => (cmd, Key::Num3),
+            Action::WorkspaceFoley => (cmd, Key::Num4),
+            Action::WorkspaceSplat => (cmd, Key::Num5),
+            Action::SpectralPlayRecording => (alt, Key::P),
+            Action::SpectralPlaySelection => (alt | shift, Key::P),
+            Action::SpectralSimilar => (alt, Key::S),
+            Action::SpectralDeselect => (alt, Key::D),
+            Action::SpectralApply => (alt, Key::Enter),
+            Action::SpectralUndoEdit => (alt, Key::Z),
+            Action::TrackFit => (alt, Key::F),
+            Action::TrackOverlay => (alt, Key::O),
+            Action::TrackNumbers => (alt, Key::N),
+            Action::TrackTrails => (alt, Key::T),
+            Action::TrackSolveNode => (alt, Key::L),
+            Action::TrackExportCameras => (alt, Key::X),
+            Action::FoleyRender => (alt, Key::R),
+            Action::SplatOrbitTool => (alt, Key::O),
+            Action::SplatSelectTool => (alt, Key::S),
+            Action::SplatMeasureTool => (alt, Key::M),
+            Action::SplatNoteTool => (alt, Key::N),
+            Action::SplatFrame => (none, Key::F),
+            Action::SplatSelectAll => (none, Key::A),
+            Action::SplatSelectNone => (none, Key::D),
+            Action::SplatInvert => (none, Key::I),
+            Action::SplatHide => (none, Key::H),
+            Action::SplatLock => (none, Key::L),
+            Action::SplatDelete => (none, Key::Delete),
         };
         Some(KeyboardShortcut::new(mods, key))
     }
@@ -275,6 +510,7 @@ impl Action {
     }
 
     pub fn enabled(self, app: &WeaveApp) -> bool {
+        let spectral = &app.spectral;
         match self {
             Action::Undo => app.can_undo(),
             Action::Redo => app.can_redo(),
@@ -285,12 +521,22 @@ impl Action {
             Action::StepBlock => !app.playing,
             Action::ShowLock => app.hands.on,
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
+            Action::SpectralPlayRecording => !spectral.clip().is_empty(),
+            Action::SpectralPlaySelection => !spectral.clip().is_empty() && spectral.selection.is_some(),
+            Action::SpectralSimilar | Action::SpectralDeselect | Action::SpectralApply => spectral.selection.is_some(),
+            Action::SpectralUndoEdit => spectral.can_undo_edit(),
+            Action::TrackSolveNode => crate::footage::Solve::of(app).node.is_some(),
+            Action::TrackExportCameras => crate::footage::Solve::of(app).ready(),
+            Action::FoleyRender => app.ui.variations.job.is_none(),
+            Action::SplatFrame | Action::SplatSelectAll | Action::SplatSelectNone | Action::SplatInvert => app.splat.has_scene(),
+            Action::SplatHide | Action::SplatLock | Action::SplatDelete => crate::splat_view::selected(app) > 0,
             _ => true,
         }
     }
 
     /// For an action that switches something: whether it is on.
     pub fn checked(self, app: &WeaveApp) -> Option<bool> {
+        use crate::splat_view::Tool;
         match self {
             Action::ToggleBackdrop => Some(app.graph.backdrop),
             Action::ToggleSnap => Some(app.graph.snap),
@@ -300,6 +546,13 @@ impl Action {
             Action::OutputFullscreen => Some(app.ui.output_window.fullscreen),
             Action::ToggleHands => Some(app.hands.on),
             Action::ShowLock => Some(app.hands.reader.show_lock),
+            Action::TrackOverlay => Some(app.footage_overlay),
+            Action::TrackNumbers => Some(app.ui.track.ids),
+            Action::TrackTrails => Some(app.ui.track.trails),
+            Action::SplatOrbitTool => Some(app.splat.tool == Tool::Orbit),
+            Action::SplatSelectTool => Some(app.splat.tool == Tool::Select),
+            Action::SplatMeasureTool => Some(app.splat.tool == Tool::Measure),
+            Action::SplatNoteTool => Some(app.splat.tool == Tool::Note),
             _ => None,
         }
     }
@@ -317,7 +570,139 @@ impl Action {
     }
 }
 
+/// A key that is not an action of its own (a family of keys, or one a focused control reads),
+/// listed in the overlay and kept clear of the actions' keys.
+pub struct Extra {
+    pub scope: Scope,
+    /// The English description.
+    pub name: &'static str,
+    /// The keys as English text.
+    pub keys: &'static str,
+    /// The bindings it takes.
+    pub binds: Vec<KeyboardShortcut>,
+}
+
+/// The keys that are not in the action table.
+pub fn extras() -> Vec<Extra> {
+    let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+    let k = KeyboardShortcut::new;
+    let none = Modifiers::NONE;
+    let shift = Modifiers::SHIFT;
+    vec![
+        Extra { scope: Scope::Window, name: "Play or stop, with nothing focused", keys: "Space", binds: vec![k(none, Key::Space)] },
+        // the same key, held, while Hands is awake in Show lock: no binding of its own
+        Extra { scope: Scope::Window, name: "The clutch, while Hands is awake in Show lock", keys: "Space (held)", binds: Vec::new() },
+        Extra { scope: Scope::Window, name: "Context menu of the focused item", keys: "Menu, Shift+F10", binds: vec![k(none, Key::Menu), k(shift, Key::F10)] },
+        // Escape is read by whatever is open (a search, a menu, this list, the radial menu), so it
+        // takes no binding here; the editor binds it itself.
+        Extra { scope: Scope::Window, name: "Close a search, a menu or this list", keys: "Escape", binds: Vec::new() },
+        Extra {
+            scope: Scope::Window,
+            name: "In a radial menu: move, pick, pick by number, back",
+            keys: "Arrows, Enter, 1 … 9, Escape",
+            // read only while the ring is up, which takes every key first
+            binds: Vec::new(),
+        },
+        Extra { scope: Scope::Window, name: "Radial menu at the pointer", keys: "Shift+right click", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Pan the graph", keys: "Drag, or middle drag", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Zoom the graph", keys: "Scroll", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Wire two ports", keys: "Drag, or click an output then an input", binds: Vec::new() },
+        Extra {
+            scope: Scope::Workspace(Workspace::Spectral),
+            name: "Load preset 1 to 9 (with Shift, also apply it)",
+            keys: "Alt+1 … Alt+9",
+            binds: digits.iter().flat_map(|d| [k(Modifiers::ALT, *d), k(Modifiers::ALT | shift, *d)]).collect(),
+        },
+        Extra {
+            scope: Scope::Panel(Pane::Notes),
+            name: "Previous or next note; pitch up or down (with Shift, finer)",
+            keys: "Arrows",
+            binds: [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown].iter().flat_map(|a| [k(none, *a), k(shift, *a)]).collect(),
+        },
+        Extra {
+            scope: Scope::Panel(Pane::Notes),
+            name: "Split, join, reject, partial up (with Shift, down)",
+            keys: "S, J, R, O",
+            binds: vec![k(none, Key::S), k(none, Key::J), k(none, Key::R), k(none, Key::O), k(shift, Key::O)],
+        },
+    ]
+}
+
+/// Which panel has the keys: the one the pointer last moved into, or that last took the
+/// keyboard focus, or that F6 moved them to.
+#[derive(Debug, Default)]
+pub struct KeyTarget {
+    /// The panel, and the workspace it was picked in.
+    pane: Option<(Workspace, Pane)>,
+    /// The focused widget when it was last looked at, so only a change of focus moves the keys.
+    focus: Option<egui::Id>,
+}
+
+/// Notes a panel body that has just drawn: a pointer that moves inside it, or a focus that
+/// lands inside it, gives it the keys. The dock calls this after each body.
+pub fn note_panel(app: &mut WeaveApp, pane: Pane, ui: &egui::Ui) {
+    let rect = ui.max_rect();
+    let ctx = ui.ctx();
+    let moved_in =
+        ctx.input(|i| (i.pointer.delta() != egui::Vec2::ZERO || i.pointer.any_pressed()) && i.pointer.latest_pos().is_some_and(|p| rect.contains(p)));
+    let focus = ctx.memory(|m| m.focused());
+    let focus_in = focus.is_some() && focus != app.ui.keys.focus && focus.and_then(|id| ctx.read_response(id)).is_some_and(|r| rect.contains(r.rect.center()));
+    if moved_in || focus_in {
+        app.ui.keys.pane = Some((app.workspace, pane));
+    }
+    if focus_in {
+        app.ui.keys.focus = focus;
+    }
+}
+
+/// Takes a press of exactly this binding (egui's own match ignores extra Shift and Alt, which
+/// would let F answer Alt+F). A key most layouts type with Shift (+) still answers without it.
+fn consume_exact(i: &mut egui::InputState, s: &KeyboardShortcut) -> bool {
+    let shifted = matches!(s.logical_key, Key::Plus | Key::Questionmark | Key::Colon | Key::Pipe);
+    let mut hit = false;
+    i.events.retain(|e| {
+        let m = matches!(e, egui::Event::Key { key, modifiers, pressed: true, .. }
+            if *key == s.logical_key
+                && (modifiers.matches_exact(s.modifiers) || (shifted && !s.modifiers.shift && modifiers.matches_exact(s.modifiers | Modifiers::SHIFT))));
+        hit |= m;
+        !m
+    });
+    hit
+}
+
+/// Whether a binding would type a character into a text field (no Ctrl, Cmd or Alt, and not a
+/// function key).
+fn types_text(s: &KeyboardShortcut) -> bool {
+    let fkey = matches!(
+        s.logical_key,
+        Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::F5 | Key::F6 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11 | Key::F12 | Key::Escape
+    );
+    !(s.modifiers.command || s.modifiers.ctrl || s.modifiers.alt || s.modifiers.mac_cmd || fkey)
+}
+
 impl WeaveApp {
+    /// The panel that has the keys: the one picked in this workspace while it is still shown,
+    /// else the workspace's main view.
+    pub fn key_pane(&self) -> Pane {
+        match self.ui.keys.pane {
+            Some((ws, p)) if ws == self.workspace && self.docks.shows(ws, p) => p,
+            _ => crate::dock::main_view(self.workspace),
+        }
+    }
+
+    /// Moves the keys to the next (or previous) panel shown in this workspace and says which.
+    fn cycle_panel(&mut self, forward: bool) {
+        let shown: Vec<Pane> = Pane::ALL.into_iter().filter(|p| self.docks.shows(self.workspace, *p)).collect();
+        if shown.is_empty() {
+            return;
+        }
+        let now = shown.iter().position(|p| *p == self.key_pane()).unwrap_or(0);
+        let next = if forward { (now + 1) % shown.len() } else { (now + shown.len() - 1) % shown.len() };
+        let Some(pane) = shown.get(next).copied() else { return };
+        self.ui.keys.pane = Some((self.workspace, pane));
+        self.status = tlf!("Keys go to the {panel} panel", panel = pane.label());
+    }
+
     /// Runs an action. One that cannot run now (nothing selected, nothing to undo) says so in
     /// the status bar and changes nothing.
     pub fn act(&mut self, ctx: &egui::Context, a: Action) {
@@ -325,6 +710,7 @@ impl WeaveApp {
             self.status = tlf!("{action} is not available now", action = tl!(a.name(self)));
             return;
         }
+        use crate::splat_view::Tool;
         match a {
             Action::New => self.guarded(ctx, crate::state::Pending::New),
             Action::Open => self.ui.dialog = crate::state::Dialog::Open,
@@ -346,7 +732,8 @@ impl WeaveApp {
                 self.ui.palette.open(crate::palette::Mode::Nodes, at);
             }
             Action::NodeSearch => crate::node_search::open_at_pointer(self, ctx),
-            Action::Shortcuts => self.ui.shortcuts_open = !self.ui.shortcuts_open,
+            Action::Shortcuts => crate::shortcut_overlay::toggle(self),
+            Action::Radial => crate::radial::open_at_pointer(self, ctx),
             Action::Duplicate => self.duplicate_at(None),
             Action::Delete => {
                 if let Some(id) = self.selected.take() {
@@ -368,6 +755,8 @@ impl WeaveApp {
                 self.docks.reset(self.workspace);
                 self.status = tl!("Panels reset").to_string();
             }
+            Action::NextPanel => self.cycle_panel(true),
+            Action::PrevPanel => self.cycle_panel(false),
             Action::StepBlock => crate::debugger::step(self),
             Action::OutputWindow => self.ui.output_window.open = !self.ui.output_window.open,
             Action::OutputFullscreen => {
@@ -381,6 +770,49 @@ impl WeaveApp {
             }
             Action::ToggleHands => self.set_hands(!self.hands.on),
             Action::ShowLock => self.set_show_lock(!self.hands.reader.show_lock),
+            Action::WorkspaceLive => self.switch_workspace(Workspace::Live),
+            Action::WorkspaceSpectral => self.switch_workspace(Workspace::Spectral),
+            Action::WorkspaceTrack => self.switch_workspace(Workspace::Track),
+            Action::WorkspaceFoley => self.switch_workspace(Workspace::Foley),
+            Action::WorkspaceSplat => self.switch_workspace(Workspace::Splat),
+            Action::SpectralPlayRecording => crate::spectral_ui::toggle(self, crate::spectral::Sound::Recording),
+            Action::SpectralPlaySelection => crate::spectral_ui::toggle(self, crate::spectral::Sound::Selection),
+            Action::SpectralSimilar => {
+                let n = self.spectral.select_similar();
+                self.status = tlf!("{count} similar events found", count = n);
+            }
+            Action::SpectralDeselect => {
+                self.spectral.selection = None;
+                self.spectral.similar.clear();
+            }
+            Action::SpectralApply => crate::spectral_ui::apply_module(self),
+            Action::SpectralUndoEdit => {
+                if self.spectral.undo_edit() {
+                    self.status = tl!("Edit undone").to_string();
+                }
+            }
+            Action::TrackFit => self.ui.track.reset_view(),
+            Action::TrackOverlay => self.footage_overlay = !self.footage_overlay,
+            Action::TrackNumbers => self.ui.track.ids = !self.ui.track.ids,
+            Action::TrackTrails => self.ui.track.trails = !self.ui.track.trails,
+            Action::TrackSolveNode => self.selected = crate::footage::Solve::of(self).node,
+            Action::TrackExportCameras => {
+                if let Some(m) = crate::footage::Solve::of(self).model {
+                    self.status = crate::footage::export_model(self, &m);
+                }
+            }
+            Action::FoleyRender => crate::foley_panels::start_batch(self),
+            Action::SplatOrbitTool => self.splat.tool = Tool::Orbit,
+            Action::SplatSelectTool => self.splat.tool = Tool::Select,
+            Action::SplatMeasureTool => self.splat.tool = Tool::Measure,
+            Action::SplatNoteTool => self.splat.tool = Tool::Note,
+            Action::SplatFrame => self.splat.frame(),
+            Action::SplatSelectAll => crate::splat_view::select_all_objects(self, weavecraft_splat::Shape::All),
+            Action::SplatSelectNone => crate::splat_view::clear(self),
+            Action::SplatInvert => crate::splat_view::select_all_objects(self, weavecraft_splat::Shape::Invert),
+            Action::SplatHide => crate::splat_view::hide_selected(self),
+            Action::SplatLock => crate::splat_view::lock_selected(self),
+            Action::SplatDelete => crate::splat_view::delete_selected(self),
         }
     }
 
@@ -416,16 +848,23 @@ impl WeaveApp {
         self.status = tlf!("Disconnected {count} wires", count = count);
     }
 
-    /// Runs the shortcuts that work anywhere in the window. The node editor listens for its own
-    /// ([`Scope::Graph`]) while no text field has the keyboard.
+    /// Runs the shortcuts of the panel that has the keys, then the workspace's, then the
+    /// window's. The node editor runs its own ([`Scope::Graph`]) as it draws.
     pub fn window_shortcuts(&mut self, ctx: &egui::Context) {
-        for a in Action::ALL {
-            if a.scope() != Scope::Window {
-                continue;
-            }
-            let Some(s) = a.shortcut() else { continue };
-            if ctx.input_mut(|i| i.consume_shortcut(&s)) {
-                self.act(ctx, a);
+        let typing = ctx.egui_wants_keyboard_input();
+        let (ws, pane) = (self.workspace, self.key_pane());
+        for scope in [Scope::Panel(pane), Scope::Workspace(ws), Scope::Window] {
+            for &a in Action::ALL {
+                if a.scope() != scope {
+                    continue;
+                }
+                let Some(s) = a.shortcut() else { continue };
+                if typing && (scope != Scope::Window || types_text(&s)) {
+                    continue;
+                }
+                if ctx.input_mut(|i| consume_exact(i, &s)) {
+                    self.act(ctx, a);
+                }
             }
         }
         // Space plays and stops while nothing has the keyboard focus (a focused button keeps it).
@@ -439,12 +878,12 @@ impl WeaveApp {
     /// where another view shares the window with the editor: then only Fit View and Delete
     /// listen, as they always have.
     pub fn graph_shortcuts(&mut self, ctx: &egui::Context, all: bool) {
-        for a in Action::ALL {
+        for &a in Action::ALL {
             if a.scope() != Scope::Graph || !(all || matches!(a, Action::FitView | Action::Delete)) {
                 continue;
             }
             let Some(s) = a.shortcut() else { continue };
-            let hit = ctx.input_mut(|i| i.consume_shortcut(&s)) || (a == Action::ZoomIn && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Equals)));
+            let hit = ctx.input_mut(|i| consume_exact(i, &s)) || (a == Action::ZoomIn && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Equals)));
             if hit && a.enabled(self) {
                 self.act(ctx, a);
             }
@@ -452,73 +891,78 @@ impl WeaveApp {
     }
 }
 
-/// The list of shortcuts, in a window (Help ▸ Keyboard Shortcuts, F1).
-pub fn shortcuts_window(app: &mut WeaveApp, ctx: &egui::Context) {
-    if !app.ui.shortcuts_open {
-        return;
-    }
-    let pal = app.theme.palette(app.light);
-    let mut open = true;
-    egui::Window::new(tl!("Keyboard Shortcuts")).id(egui::Id::unique("weavecraft-shortcuts")).open(&mut open).collapsible(false).resizable(false).show(
-        ctx,
-        |ui| {
-            egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
-                egui::Grid::new("weavecraft-shortcut-grid").num_columns(2).spacing([28.0, 4.0]).striped(true).show(ui, |ui| {
-                    for a in Action::ALL {
-                        let keys = a.shortcut_text(ui.ctx());
-                        if keys.is_empty() {
-                            continue;
-                        }
-                        ui.label(tl!(a.name(app)));
-                        ui.label(egui::RichText::new(keys).monospace().color(pal.weak));
-                        ui.end_row();
-                    }
-                    for (name, keys) in [
-                        ("The clutch, while Hands is awake in Show lock", "Space (held)"),
-                        ("Play or stop, with nothing focused", "Space"),
-                        ("Workspaces", "Ctrl+1 … Ctrl+5"),
-                        ("Context menu of the focused item", "Menu, Shift+F10"),
-                        ("Pan the graph", "Drag, or middle drag"),
-                        ("Zoom the graph", "Scroll"),
-                        ("Wire two ports", "Drag, or click an output then an input"),
-                        ("Drop a half-made wire, close a search", "Escape"),
-                    ] {
-                        ui.label(tl!(name));
-                        ui.label(egui::RichText::new(tl!(keys)).monospace().color(pal.weak));
-                        ui.end_row();
-                    }
-                });
-                if app.hands.on {
-                    crate::gestures::list(app, ui, pal.weak);
-                }
-            });
-        },
-    );
-    if !open {
-        app.ui.shortcuts_open = false;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Every binding live with `ws` up and the keys on `pane`: the actions' and the extras'.
+    fn live(ws: Workspace, pane: Pane) -> Vec<(String, KeyboardShortcut)> {
+        let mut out: Vec<(String, KeyboardShortcut)> = Vec::new();
+        for &a in Action::ALL {
+            if let Some(s) = a.shortcut()
+                && a.scope().live(ws, pane)
+            {
+                out.push((format!("{a:?}"), s));
+            }
+        }
+        for e in extras() {
+            if e.scope.live(ws, pane) {
+                out.extend(e.binds.iter().map(|s| (e.name.to_string(), *s)));
+            }
+        }
+        out
+    }
+
     #[test]
-    fn every_icon_named_is_in_the_suite_set_and_no_two_actions_share_keys() {
+    fn no_two_bindings_clash_in_any_workspace_and_panel() {
+        for ws in Workspace::ALL {
+            for pane in Pane::ALL {
+                let binds = live(ws, pane);
+                for (i, (a, x)) in binds.iter().enumerate() {
+                    for (b, y) in binds.iter().skip(i + 1) {
+                        assert!(x != y, "{ws:?} with the keys on {pane:?}: {a} and {b} share {x:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_action_has_a_shortcut_and_is_listed_once() {
+        for &a in Action::ALL {
+            assert!(a.shortcut().is_some(), "{a:?} has no shortcut");
+            assert_ne!(a.scope(), Scope::Panel(Pane::Graph), "{a:?}: the editor's keys are Scope::Graph");
+        }
+        let mut seen = std::collections::HashSet::new();
+        assert!(Action::ALL.iter().all(|a| seen.insert(*a)), "an action is listed twice");
+    }
+
+    #[test]
+    fn a_bare_key_does_not_answer_the_same_key_with_alt() {
+        let ctx = egui::Context::default();
+        let mut app = WeaveApp::with_context(&ctx, crate::Cli { workspace: Some(Workspace::Track), ..crate::Cli::default() });
+        let press = |mods: Modifiers| {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::Key { key: Key::T, physical_key: None, pressed: true, repeat: false, modifiers: mods });
+            input
+        };
+        let before = app.ui.track.trails;
+        ctx.run_ui(press(Modifiers::ALT), |ui| app.window_shortcuts(ui.ctx())).textures_delta.clear();
+        assert_ne!(app.ui.track.trails, before, "Alt+T switches the trails");
+        let after = app.ui.track.trails;
+        ctx.run_ui(press(Modifiers::NONE), |ui| app.window_shortcuts(ui.ctx())).textures_delta.clear();
+        assert_eq!(app.ui.track.trails, after, "T alone is not Alt+T");
+    }
+
+    #[test]
+    fn every_icon_named_is_in_the_suite_set() {
         let mut app = WeaveApp::with_context(&egui::Context::default(), crate::Cli::default());
         for on in [false, true] {
             app.playing = on;
             app.light = on;
-            for a in Action::ALL {
+            for &a in Action::ALL {
                 if let Some(name) = a.icon_name(&app) {
                     assert!(craft_ui::primitives::has_icon(&craft_behavior::IconId::new(name)), "{a:?}: no suite icon {name:?}");
-                }
-            }
-        }
-        for (i, a) in Action::ALL.iter().enumerate() {
-            for b in Action::ALL.iter().skip(i + 1) {
-                if let (Some(x), Some(y)) = (a.shortcut(), b.shortcut()) {
-                    assert!(x != y, "{a:?} and {b:?} share {x:?}");
                 }
             }
         }

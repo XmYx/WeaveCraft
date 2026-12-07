@@ -249,13 +249,47 @@ The undo history is not saved with the document.
 | Ctrl+Shift+Enter | Rewind |
 | Ctrl+K | Command Search |
 | Ctrl+D | Duplicate the selected node |
-| F1 | The list of shortcuts |
+| F1 | The shortcut overlay: the keys of where you are |
+| Q (hold or tap), middle click | The radial menu |
+| F6, Shift+F6 | Give the panel keys to the next or previous panel |
 | Menu key, Shift+F10 | The context menu of the focused item |
 | Tab, Shift+Tab | Move between controls |
 | Tab with the pointer over the node editor and nothing focused | Find Node at Pointer |
 
 The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
 their sections.
+
+### Keys by context, the shortcut overlay and radial menus
+
+Every command has a shortcut, and each shortcut listens in one place: everywhere, in one
+workspace, in the node editor, or in one panel. The panel that has the keys is the one the
+pointer last moved into or that last took the focus; F6 and Shift+F6 move the keys to the next
+or previous panel, and the status bar says which. When two places could hear the same key, the
+panel wins, then the workspace, then the window. Keys with Ctrl or Alt work while you type in a
+field only when they listen everywhere; plain letters never do.
+
+**F1** opens the shortcut overlay: the keys of the panel and workspace you are in, grouped by
+where they listen. Type to search by name or by key ("alt+t"). **Every workspace and panel**
+lists them all, yours first. F1 or Escape closes it.
+
+**Q** opens a radial menu around the pointer with the tools of the panel that has the keys.
+Hold Q, point at a slice and let go to run it; or tap Q and pick with the pointer, the arrow
+keys and Enter, or the slice's number (1 … 9, 0). A middle click (without dragging) opens it
+too. In the node editor the first slice, **Add Node**, opens a ring of node families; a family
+opens the node search filtered to it. Escape steps back out of an inner ring, then closes the
+menu; a press outside closes it. Each slice is a menu item for screen readers, named by its
+label and number.
+
+| Where | Keys |
+|---|---|
+| Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
+| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
+| Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
+| Foley workspace | Alt+R Render Variations |
+| Splat workspace | Alt+O Orbit, Alt+S Select, Alt+M Measure, Alt+N Note tool |
+| Splat View panel | F Frame All, A Select All, D Select None, I Invert, H Hide, L Lock, Delete |
+| Notes panel | Arrows, S split, J join, R reject, O / Shift+O partial |
 
 Every control, node, port and drawn surface publishes a role and a name through the platform's
 accessibility tree: the workspace segments are radio buttons ("Live workspace"), each node is a
@@ -267,7 +301,7 @@ what does not work for you.
 Limits: there is no keyboard path to move a node, to remove one wire (a new wire into an input
 replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
 draw a spectrogram selection or to box-select splats. There is no
-shortcut editor, and the interface is in English only.
+shortcut editor (the keys are fixed), and the interface is in English only.
 
 ## The Live workspace
 
@@ -1209,7 +1243,7 @@ Perform controls, the Morph Pad, buttons, menus).
 | Grab and move | Pinch a node and drag | Move Node on release | Edit |
 | Wire | Pinch an output, drag to an input | Connect; on empty canvas, the list of nodes that fit | Edit |
 | Snip | Two fingers in a V, closed across a wire | Disconnect | Edit |
-| Pull apart | Two pinches on empty canvas, pulled apart | The node search between the hands | Edit |
+| Pull apart | Two pinches on empty canvas, pulled apart | The ring of node families between the hands; the node picked through it lands there | Edit |
 | Push together | Two pinches pushed together | Closes a search or a menu (Escape) | Free |
 | Copy off | Hold a node, pinch it with the other hand and pull | Duplicates it where the second hand lets go | Edit |
 | Throw away | Hold a node over the bin at the bottom of the editor for 0.8 s | Delete Node | Guarded |
@@ -1225,7 +1259,7 @@ Perform controls, the Morph Pad, buttons, menus).
 | Rewind circle | Index finger circles anticlockwise; clockwise to redo | Undo or Redo | Edit |
 | Play, Stop, Rewind | Pinch and hold a chip of the strip for 1 s | Play, Stop or Rewind | Guarded |
 
-Help ▸ Keyboard Shortcuts lists them too while Hands is on. One gesture of the design is not
+The shortcut overlay (F1) lists them too while Hands is on, and names the gesture beside each command it runs. One gesture of the design is not
 read yet: **Push and pull** (a node pushed to a deeper layer) waits for the layered 3D view.
 
 **Grab and turn.** A dial appears where the pinch started. A quarter turn of the wrist sweeps the
@@ -1285,7 +1319,7 @@ crossing the string, fires its **enter** trigger; **inside**, **x** and **y** fo
 the region's width). They also run on the audio clock while audio is on.
 
 Limits: no hand model yet (above); no layered 3D view; the pen does not draw Curve Editor keys;
-pull apart opens the node search, not yet a ring of node families or a subgraph; no interface
+pull apart opens the ring of node families and then the ordinary node search, not yet large tiles, and does not open a subgraph; no interface
 sounds; one performer (the first left and right hands in the work box).
 
 ## Live input devices
