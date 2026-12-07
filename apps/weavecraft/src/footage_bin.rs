@@ -48,7 +48,7 @@ pub struct BinUi {
 
 /// A small copy of `img` for a thumbnail, at most [`THUMB`] wide.
 fn small(img: &weavecraft_nodes::Image) -> egui::ColorImage {
-    let step = (img.width / THUMB).max(1) as usize;
+    let step = img.width.div_ceil(THUMB).max(1) as usize;
     let (w, h) = ((img.width as usize / step).max(1), (img.height as usize / step).max(1));
     let rgba = img.to_rgba8();
     let mut out = Vec::with_capacity(w * h * 4);
@@ -476,6 +476,8 @@ pub fn strip(app: &mut WeaveApp, ui: &mut Ui, rect: Rect) {
         want = Some(((u * total as f32) as u64).min(total - 1));
     }
     if resp.has_focus() {
+        // the left and right arrows step the strip instead of moving the keyboard on; Tab still leaves
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
         let now = shown.unwrap_or(0);
         let starts: Vec<u64> = segments.iter().map(|s| s.at).collect();
         ui.input_mut(|i| {
