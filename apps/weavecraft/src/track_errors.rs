@@ -16,6 +16,8 @@ use serde_json::Value;
 
 use weavecraft_graph::Segment;
 
+use weavecraft_engine::Command;
+
 use crate::app::WeaveApp;
 
 const KIND: &str = "track.errors";
@@ -36,6 +38,8 @@ pub struct Row {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub frames: u64,
+    /// The error's unit: ‰ of the picture for tracker jumps, px for the solve.
+    pub unit: String,
     pub limit: f32,
     pub rows: Vec<Row>,
 }
@@ -79,7 +83,8 @@ pub fn parse(text: &str) -> Option<Report> {
             series: t["series"].as_array().map(|a| a.iter().map(|x| x.as_f64().map(|f| f as f32)).collect()).unwrap_or_default(),
         })
         .collect();
-    Some(Report { frames: v["frames"].as_u64().unwrap_or(0), limit: v["limit"].as_f64().unwrap_or(0.0) as f32, rows })
+    let unit = if v["unit"].as_str() == Some("px") { "px" } else { "‰" };
+    Some(Report { frames: v["frames"].as_u64().unwrap_or(0), unit: unit.to_string(), limit: v["limit"].as_f64().unwrap_or(0.0) as f32, rows })
 }
 
 /// The rows to list: in `sort` order, only the bad ones when `only_bad`.
@@ -93,7 +98,7 @@ pub fn listed(report: &Report, sort: Sort, only_bad: bool) -> Vec<&Row> {
     rows
 }
 
-fn heading(ui: &mut Ui, text: &str, pal: &crate::theme::Palette) {
+pub(crate) fn heading(ui: &mut Ui, text: &str, pal: &crate::theme::Palette) {
     ui.add_space(4.0);
     ui.label(egui::RichText::new(text).strong().color(pal.text));
 }
@@ -104,6 +109,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         layers(app, ui);
         solve(app, ui);
         errors(app, ui);
+        crate::track_curves::show(app, ui);
     });
 }
 
@@ -151,11 +157,122 @@ fn solve(app: &mut WeaveApp, ui: &mut Ui) {
     {
         app.selected = Some(id);
     }
+    let Some(id) = s.node else { return };
+    if s.ready() {
+        let tip = tl!("Drops the points and frames above the error limits and fits the kept solve again, without solving from the start");
+        if ui.button(tl!("Refine Solve")).on_hover_text(tip).clicked() {
+            let n = app.session.document().graph.node(id).and_then(|n| n.params.get("refine").copied()).unwrap_or(0.0);
+            let next = if n.is_finite() && n < 1_000_000.0 { n.floor() + 1.0 } else { 0.0 };
+            app.apply(Command::SetParam { id, key: "refine".into(), value: Some(next) });
+            app.status = tl!("Refining the solve…").to_string();
+        }
+    }
+    survey(app, ui, id, &pal);
+}
+
+/// The survey editor: known positions of tracks and measured distances, kept on the Camera
+/// Solve node as its Survey text. A change solves the kept shot again.
+fn survey(app: &mut WeaveApp, ui: &mut Ui, id: weavecraft_graph::NodeId, pal: &crate::theme::Palette) {
+    use weavecraft_nodes::solve_report::{Measure, Survey, parse_survey, survey_text};
+    heading(ui, tl!("Survey"), pal);
+    let text = app.session.document().graph.node(id).and_then(|n| n.texts.get("survey").cloned()).unwrap_or_default();
+    let parsed = parse_survey(&text);
+    let (mut points, mut distances) = (parsed.points.clone(), parsed.distances.clone());
+    let mut changed = false;
+    if points.is_empty() && distances.is_empty() {
+        ui.label(
+            egui::RichText::new(tl!("Pick a track in the footage, then give its known position or a measured distance to another track.")).color(pal.weak),
+        );
+    }
+    let mut drop_point = None;
+    for (k, p) in points.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let line = tlf!("Track {id} at {x}, {y}, {z}", id = p.track, x = p.xyz[0], y = p.xyz[1], z = p.xyz[2]);
+            ui.label(line.as_str());
+            if ui.small_button(tl!("Remove")).on_hover_text(tlf!("Removes the survey of track {id}", id = p.track)).clicked() {
+                drop_point = Some(k);
+            }
+        });
+    }
+    let mut drop_distance = None;
+    for (k, d) in distances.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(tlf!("Tracks {a} and {b} are {length} apart", a = d.a, b = d.b, length = d.length).as_str());
+            if ui.small_button(tl!("Remove")).on_hover_text(tlf!("Removes the distance between tracks {a} and {b}", a = d.a, b = d.b)).clicked() {
+                drop_distance = Some(k);
+            }
+        });
+    }
+    if let Some(k) = drop_point {
+        points.remove(k);
+        changed = true;
+    }
+    if let Some(k) = drop_distance {
+        distances.remove(k);
+        changed = true;
+    }
+    let pick = app.ui.track.pick;
+    let t = &mut app.ui.track;
+    ui.horizontal(|ui| {
+        for (k, axis) in [tl!("X"), tl!("Y"), tl!("Z")].into_iter().enumerate() {
+            let l = ui.label(axis).id;
+            ui.add(egui::DragValue::new(&mut t.survey_xyz[k]).speed(0.01).range(-1e6..=1e6)).labelled_by(l);
+        }
+        let label = match pick {
+            Some(p) => tlf!("Survey Track {id}", id = p),
+            None => tl!("Survey Track").to_string(),
+        };
+        let tip = tl!("Gives the picked track this known position in the world");
+        if ui.add_enabled(pick.is_some(), egui::Button::new(label)).on_hover_text(tip).clicked()
+            && let Some(track) = pick
+        {
+            points.retain(|p| p.track != track);
+            points.push(Survey { track, xyz: t.survey_xyz, sigma: 0.01 });
+            changed = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Other track")).id;
+        ui.add(egui::DragValue::new(&mut t.survey_other).range(0..=u32::MAX)).labelled_by(l);
+        let l = ui.label(tl!("Distance")).id;
+        ui.add(egui::DragValue::new(&mut t.survey_length).speed(0.01).range(0.001..=1e6)).labelled_by(l);
+        let ok = pick.is_some_and(|p| p != t.survey_other);
+        let tip = tl!("Sets the measured distance between the picked track and the other track; it gives the solve its scale");
+        if ui.add_enabled(ok, egui::Button::new(tl!("Add Distance"))).on_hover_text(tip).clicked()
+            && let Some(a) = pick
+        {
+            distances.push(Measure { a, b: t.survey_other, length: t.survey_length });
+            changed = true;
+        }
+    });
+    if !parsed.bad_lines.is_empty() {
+        ui.label(egui::RichText::new(tl!("Some survey lines were not understood; edit the Survey text in the inspector.")).color(pal.warn));
+    }
+    if changed {
+        let text = survey_text(&points, &distances);
+        app.apply(Command::SetText { id, key: "survey".into(), value: Some(text) });
+        app.status = tl!("Survey changed; solving the shot again").to_string();
+    }
 }
 
 fn errors(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     heading(ui, tl!("Errors"), &pal);
+    let solved = crate::footage::Solve::of(app).node.and_then(|id| app.runner.output(id, 13)).and_then(|v| v.text()).and_then(parse);
+    if solved.is_some() {
+        ui.horizontal(|ui| {
+            let tip = tl!("Lists how far each track jumps from frame to frame");
+            ui.selectable_value(&mut app.ui.track.solve_errors, false, tl!("Tracker jumps")).on_hover_text(tip);
+            let tip = tl!("Lists how far each solved point lands from its track, in pixels");
+            ui.selectable_value(&mut app.ui.track.solve_errors, true, tl!("Solve error")).on_hover_text(tip);
+        });
+    }
+    if app.ui.track.solve_errors
+        && let Some(report) = solved.filter(|r| !r.rows.is_empty())
+    {
+        rows_of(app, ui, report);
+        return;
+    }
     let node = app
         .selected
         .filter(|id| app.session.document().graph.node(*id).is_some_and(|n| n.kind == KIND))
@@ -172,8 +289,20 @@ fn errors(app: &mut WeaveApp, ui: &mut Ui) {
         ui.label(egui::RichText::new(tl!("No tracks yet. Press Play to run the graph.")).color(pal.weak));
         return;
     };
+    rows_of(app, ui, report);
+}
+
+/// The summary, the ordered list and the chosen track's graph of a report.
+fn rows_of(app: &mut WeaveApp, ui: &mut Ui, report: Report) {
+    let pal = app.theme.palette(app.light);
     let bad = report.rows.iter().filter(|r| r.bad).count();
-    let summary = tlf!("{n} tracks, {bad} above the limit of {limit} ‰", n = report.rows.len(), bad = bad, limit = format!("{:.1}", report.limit));
+    let summary = tlf!(
+        "{n} tracks, {bad} above the limit of {limit} {unit}",
+        n = report.rows.len(),
+        bad = bad,
+        limit = format!("{:.1}", report.limit),
+        unit = report.unit.clone()
+    );
     ui.label(egui::RichText::new(summary).color(pal.text));
     ui.horizontal(|ui| {
         egui::ComboBox::from_label(tl!("Order")).selected_text(tl!(app.ui.track.sort.label())).show_ui(ui, |ui| {
@@ -197,8 +326,9 @@ fn errors(app: &mut WeaveApp, ui: &mut Ui) {
             // a bad track is marked in words and by a bar past the limit, not by colour alone
             let mark = if r.bad { tl!("above the limit") } else { tl!("within the limit") };
             let text = tlf!(
-                "Track {id}: worst {max} ‰, mean {mean} ‰, {mark}",
+                "Track {id}: worst {max} {unit}, mean {mean} {unit}, {mark}",
                 id = r.id,
+                unit = report.unit.clone(),
                 max = format!("{:.1}", r.max),
                 mean = format!("{:.1}", r.mean),
                 mark = mark
@@ -224,7 +354,7 @@ fn errors(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     if let Some(c) = chosen {
         let chain = app.session.document().extras.footage.segments();
-        graph(ui, &c, report.limit, &pal, &chain, report.frames);
+        graph(ui, &c, (report.limit, &report.unit), &pal, &chain, report.frames);
     }
 }
 
@@ -238,7 +368,7 @@ pub fn chain_place(chain: &[Segment], frames: u64, n: usize, k: usize) -> Option
 
 /// The error of one track over time, with the limit drawn across it and, when the footage is a
 /// chain, a mark where each new shot starts; hovering reads the frame, its clip and its error.
-fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette, chain: &[Segment], frames: u64) {
+fn graph(ui: &mut Ui, row: &Row, (limit, unit): (f32, &str), pal: &crate::theme::Palette, chain: &[Segment], frames: u64) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());
     let label = tlf!("Error graph of track {id}", id = row.id);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
@@ -283,7 +413,7 @@ fn graph(ui: &mut Ui, row: &Row, limit: f32, pal: &crate::theme::Palette, chain:
         let x = x_of(k);
         ui.painter().line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, pal.line));
         let mut text = match row.series.get(k).copied().flatten() {
-            Some(v) => tlf!("Frame {frame}: {error} ‰", frame = k + 1, error = format!("{v:.1}")),
+            Some(v) => tlf!("Frame {frame}: {error} {unit}", frame = k + 1, error = format!("{v:.1}"), unit = unit.to_string()),
             None => tlf!("Frame {frame}: not tracked", frame = k + 1),
         };
         if let Some((_, clip, f)) = chain_place(chain, frames, n, k) {
@@ -335,7 +465,8 @@ mod tests {
     #[test]
     fn the_list_can_be_reordered_and_narrowed_to_the_bad_tracks() {
         let row = |id, mean, max, bad| Row { id, mean, max, bad, series: Vec::new() };
-        let report = Report { frames: 3, limit: 5.0, rows: vec![row(4, 1.0, 9.0, true), row(2, 3.0, 4.0, false), row(9, 2.0, 6.0, true)] };
+        let report =
+            Report { frames: 3, unit: "‰".to_string(), limit: 5.0, rows: vec![row(4, 1.0, 9.0, true), row(2, 3.0, 4.0, false), row(9, 2.0, 6.0, true)] };
         let ids = |sort, only_bad| listed(&report, sort, only_bad).iter().map(|r| r.id).collect::<Vec<_>>();
         assert_eq!(ids(Sort::Worst, false), [4, 9, 2]);
         assert_eq!(ids(Sort::Mean, false), [2, 9, 4]);
