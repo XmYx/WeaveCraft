@@ -96,6 +96,7 @@ suite and are checked there.
 | Ambience Match | Module: match a reference's room tone | Generic words |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
+| Open File, Channel, Add Marker, Write File | Wide files in the Spectrogram | Generic words |
 | Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
 | Correct Pitch to Scale, Level Notes, Quantise to Beats | Note macros | Generic words |
 | Tracks and guide, Match Pitch to Guide, Quantise to Guide, Align to Guide, Make Double | Several takes against a guide | Generic words |

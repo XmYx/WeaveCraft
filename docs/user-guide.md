@@ -603,6 +603,17 @@ readout under the pointer.
   picture follows what you hear, and the text beside the buttons says how far in it is. Click the
   button again to stop. **Play Selection** loops while **Loop** (in Modules) is on. Space or Enter
   on a focused Play button works as a click.
+- **Audio file** and **Open File** open a file of any channel count (up to 64) and sample rate
+  (up to 384 kHz), WAV or a compressed format, into the Spectrogram in place of the recording.
+  **Channel** picks which channel to edit (L, R, C, LFE, Ls, Rs and the height channels for
+  stereo, 5.1, 7.1 and 7.1.2; numbers otherwise); each keeps its edits when you switch. The
+  file's markers are drawn on the picture with their names; **Add Marker** adds one (named by
+  **Marker name**) at the selection's start or the playhead, **Markers** jumps to one, **Remove
+  Last Marker** drops the last. **Title** and **Description** are the file's own. **Write to** and
+  **Write File** write every channel with its edits at the file's rate, with the markers and the
+  title, description, keywords and creator, as 32-bit float WAV. Edits that change a channel's
+  length (shortening) are refused at writing, since every channel must stay as long as the others.
+  The Spectrogram holds two minutes of a channel; a longer channel keeps the rest unedited.
 - **Export to**: type the path of a WAV file, then **Export Recording** or **Export Selection**
   writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
   `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.

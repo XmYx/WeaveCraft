@@ -505,3 +505,53 @@ fn a_take_is_matched_quantised_and_aligned_to_a_guide_track() {
     assert_eq!(h.state().tracks.items.len(), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_surround_file_at_96_khz_is_edited_channel_by_channel_and_written_back_whole() {
+    use weavecraft_media::wide_wav;
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-wide-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sr = 96_000u32;
+    let frames = sr as usize;
+    let inter: Vec<f32> = (0..frames)
+        .flat_map(|k| (0..6).map(move |c| (0.2 * (std::f64::consts::TAU * (200.0 + 100.0 * c as f64) * k as f64 / 96_000.0).sin()) as f32))
+        .collect();
+    let mut meta = weavecraft_media::sfx::Metadata::now("Room bed", weavecraft_media::sfx::Category::new("Ambience", "Room"));
+    meta.description = "A test bed".into();
+    let marks = [wide_wav::Marker { frame: 48_000, name: "Half".into() }];
+    let bytes = wide_wav::write(&inter, 6, sr, craft_audio::pcm_export::SampleFormat::Float32, &marks, Some(&meta)).unwrap();
+    std::fs::write(dir.join("bed.wav"), bytes).unwrap();
+    let mut h = harness();
+    h.state_mut().wide.path = dir.join("bed.wav").display().to_string();
+    h.run();
+    h.get_by_label("Open File").click();
+    h.run();
+    assert_eq!(h.state().spectral.sample_rate, sr, "{}", h.state().status);
+    assert_eq!(h.state().wide.src.as_ref().map(|s| (s.channels.len(), s.markers.len(), s.title.clone())), Some((6, 1, "Room bed".to_string())));
+    // pick the centre channel from the menu and turn it down
+    h.get_by_label("Channel").click();
+    h.run();
+    h.get_by_label("C").click();
+    h.run();
+    assert_eq!(h.state().wide.channel, 2);
+    h.state_mut().spectral.select(weavecraft_nodes::analysis::select::Selection::new(0.0, 1.0, 0.0, 48_000.0));
+    h.state_mut().spectral.mods.choose("gain");
+    h.state_mut().spectral.mods.values.insert("gain".into(), -20.0);
+    h.state_mut().spectral.apply().unwrap();
+    h.state_mut().wide.marker_name = "Edit".into();
+    h.get_by_label("Add Marker").click();
+    h.run();
+    h.state_mut().wide.out_path = dir.join("out.wav").display().to_string();
+    h.get_by_label("Write File").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    let back = wide_wav::read(&std::fs::read(dir.join("out.wav")).expect("written"), Some("wav")).unwrap();
+    assert_eq!((back.channels, back.sample_rate, back.frames()), (6, sr, frames));
+    assert_eq!(back.markers.len(), 2);
+    assert_eq!(back.info.get("INAM").map(String::as_str), Some("Room bed"));
+    let rms = |c: usize| (back.samples.iter().skip(c).step_by(6).map(|v| f64::from(v * v)).sum::<f64>() / frames as f64).sqrt();
+    assert!(rms(2) < 0.2 * rms(0), "only the centre was turned down: {} against {}", rms(2), rms(0));
+    assert!((rms(0) - 0.2 / 2f64.sqrt()).abs() < 0.01, "the left channel is as it was");
+    let _ = std::fs::remove_dir_all(dir);
+}

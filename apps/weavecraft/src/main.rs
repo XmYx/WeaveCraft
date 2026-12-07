@@ -68,6 +68,7 @@ mod ui_pass_tests;
 #[cfg(test)]
 mod ui_tests;
 mod view_options;
+mod wide_ui;
 mod words_ui;
 
 use std::path::PathBuf;

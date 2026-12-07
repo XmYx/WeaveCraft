@@ -55,6 +55,8 @@ pub struct WeaveApp {
     pub poly: crate::poly_view::PolyEditor,
     /// The Notes pane's other tracks and guide.
     pub tracks: crate::tracks_view::Tracks,
+    /// The Spectrogram's wide file.
+    pub wide: crate::wide_ui::Wide,
     /// The node library's search text.
     pub lib_filter: String,
     /// The Capture panel: photos to splats.
@@ -154,6 +156,7 @@ impl WeaveApp {
             notes_tools: crate::notes_tools::NotesTools::default(),
             poly: crate::poly_view::PolyEditor::default(),
             tracks: crate::tracks_view::Tracks::default(),
+            wide: crate::wide_ui::Wide::default(),
             lib_filter: String::new(),
             capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,

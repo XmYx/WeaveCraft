@@ -32,6 +32,7 @@ pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
     controls(app, ui);
     ui.add_space(2.0);
     playback_strip(app, ui);
+    crate::wide_ui::strip(app, ui);
     ui.add_space(2.0);
     selection_strip(app, ui);
     tools_strip(app, ui);
@@ -557,6 +558,11 @@ fn overlays(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
     let clip = painter.with_clip_rect(img);
     for s in &app.spectral.similar {
         clip.rect_stroke(map.selection(s), 2.0, Stroke::new(1.5, pal.text), egui::StrokeKind::Inside);
+    }
+    for (t, name) in crate::wide_ui::markers(app) {
+        let x = map.x(t);
+        clip.line_segment([pos2(x, img.top()), pos2(x, img.bottom())], Stroke::new(1.0, pal.weak));
+        clip.text(pos2(x + 3.0, img.top() + 2.0), Align2::LEFT_TOP, name, egui::FontId::proportional(10.0), pal.text);
     }
     if let Some(t) = app.spectral.marker {
         let x = map.x(t);
