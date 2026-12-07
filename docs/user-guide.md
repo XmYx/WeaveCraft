@@ -1753,8 +1753,8 @@ View.
 | Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again. Its `cut` input (from a Footage Chain) starts it over at a new shot, with new point numbers |
 | Plane Tracker | Follows a flat region through perspective motion; regions wired to Front are ignored, so planes can be layered |
 | Mesh Warp Tracker | Follows a bending or stretching surface (cloth, skin, paper) with a mesh of vertices |
-| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it |
-| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them |
+| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it. With **Find faces (AI)** on, AI Face Tracking boxes the face for you and boxes it again when the region followed strays from it; without that model it says so and follows the box drawn by hand |
+| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them; with AI Faces' **surface** wired to its **surface** input, the mesh is the face's own surface (478 points) placed by the solved pose |
 | Corner Pin | Puts an image onto four tracked corners over the frame |
 | Track Overlay | Draws tracks over a frame |
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
@@ -1809,7 +1809,7 @@ View.
 
 ### AI (3 nodes)
 
-**AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
+**AI Depth**, **AI Select**, **AI Image** and **AI Faces**; see [AI](#ai).
 
 ## AI
 
@@ -1830,6 +1830,7 @@ not accepted or a failed job is the node's problem mark, never a quiet fallback.
 | AI Depth | AI Depth | How near each pixel is, as a grey picture | **Detail (px)**, **Show** (Near is bright or Near is dark), **At most every (s)** |
 | AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
 | AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
+| AI Faces | AI Face Tracking | The faces in a picture or a live camera, each followed as a layer: **faces** has one track point per face (its id stays with the face), **landmarks** the followed face's six head landmarks (ids 0-5, ready for the Head Tracker), **surface** its 478 points, and **count**, **x**, **y**, **size** and **roll** as control values | **Faces to find**, **Face to follow**, **At most every (s)** |
 
 Limits: the only image model makes 256 × 256 pictures of cats with no text prompt; the **Text**
 node's text is not read by any AI node yet. AI Select works on single pictures; it does not
@@ -1844,6 +1845,7 @@ follow an object through a shot by itself (wire tracked points to follow one).
 | `select` | AI Select | Segmentation | Apache-2.0 | 375 MB |
 | `image-cats` | AI Image (cats) | Image generation | Apache-2.0 | 455 MB |
 | `sep-song4` | AI Stem Separation | Audio and music | research only · LicenseRef-Unclear-Weights | 85 MB |
+| `faces` | AI Face Tracking | Video | Apache-2.0 | 4 MB |
 
 [models.md](models.md) has each model's source, pinned revision, SHA-256 and paper.
 

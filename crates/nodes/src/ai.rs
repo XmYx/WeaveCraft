@@ -76,7 +76,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 }
 
 /// The `model` choice every AI node starts with.
-fn model_param(kind: &str) -> crate::ParamDef {
+pub(crate) fn model_param(kind: &str) -> crate::ParamDef {
     let choices = models(kind);
     crate::ParamDef { key: "model".into(), label: "Model".into(), default: 0.0, min: 0.0, max: choices.len().saturating_sub(1) as f64, choices, log: false }
 }
@@ -126,16 +126,26 @@ pub(crate) struct Job {
     sent_at: f64,
     shown: u64,
     problem: Option<String>,
+    /// The one model a node without a `model` choice uses.
+    fixed: Option<&'static ModelCard>,
 }
 
 impl Job {
     pub(crate) fn new(kind: &'static str) -> Job {
-        Job { kind, lane: None, sent: None, sent_at: f64::NEG_INFINITY, shown: 0, problem: None }
+        Job { kind, lane: None, sent: None, sent_at: f64::NEG_INFINITY, shown: 0, problem: None, fixed: None }
+    }
+
+    /// A job that always runs `card`, for a node with no `model` choice.
+    pub(crate) fn for_card(kind: &'static str, card: &'static ModelCard) -> Job {
+        Job { fixed: Some(card), ..Job::new(kind) }
     }
 
     /// The lane for the model `choice` names, made (or remade, after the choice changed) on demand.
     fn lane(&mut self, choice: f64) -> Option<&Lane> {
-        let card: &'static ModelCard = card::for_node_choice(self.kind, Some(choice))?;
+        let card: &'static ModelCard = match self.fixed {
+            Some(card) => card,
+            None => card::for_node_choice(self.kind, Some(choice))?,
+        };
         if self.lane.as_ref().is_none_or(|l| l.card().id != card.id) {
             self.lane = Some(runtime().lane(card));
             self.sent = None;
@@ -181,6 +191,14 @@ impl Job {
 
     pub(crate) fn problem(&self) -> Option<String> {
         self.problem.clone()
+    }
+
+    /// Waits for the job's result, for tests of the nodes that use it.
+    #[cfg(test)]
+    pub(crate) fn wait(&self) {
+        if let Some(lane) = &self.lane {
+            lane.wait(Duration::from_secs(20));
+        }
     }
 }
 

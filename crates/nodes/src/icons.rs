@@ -149,6 +149,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("texture.transform", "move"),
     ("texture.warp", "perspective_crop"),
     ("texture.xfade", "swap_horizontal"),
+    ("track.ai_faces", "scan"),
     ("track.auto", "wand_sparkles"),
     ("track.cutout", "scissors"),
     ("track.errors", "warning"),
