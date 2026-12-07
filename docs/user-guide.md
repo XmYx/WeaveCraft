@@ -1083,12 +1083,13 @@ short spikes against the recent curvature of the sound and bridges them, 64 samp
 **Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
 voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
-### Control (19 nodes)
+### Control (20 nodes)
 
 | Node | Does |
 |---|---|
 | Value | A constant you can set, map and automate |
 | LFO | A low-frequency oscillator: offset plus depth times the wave |
+| Noise Channel | A value that wanders smoothly along any [noise](#noise) kind, free in hertz or synced in cycles per beat; offset plus depth times the noise |
 | Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
 | Map Range | Maps a value from one range to another |
 | Math | Combines two values: add, subtract, multiply, divide, min, max, power, modulo, average, distance, or the angle from b to a in turns; each input falls back to its parameter |
@@ -1147,7 +1148,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
-| Noise | Animated fractal value noise |
+| Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
@@ -1172,7 +1173,25 @@ Limit: texture nodes other than Shader draw on the processor; the graphics-card 
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
 
-### Geometry (14 nodes)
+### Noise
+
+The Noise texture, the Noise Channel and the Noise Field and Displace geometry nodes share one
+noise, so a pattern on screen, a wandering value and a cloud of points can come from the same
+field:
+
+- **Kind**: *Value* (soft blobs), *Gradient* (smooth hills and valleys), *Simplex* (like
+  Gradient, with fewer grid-shaped streaks), *Cellular* (the distance to the nearest of scattered
+  cell points: cells and bubbles) and *Cell edges* (bright lines where two cells meet).
+- **Layering** adds octaves, each smaller and fainter by **Lacunarity** and **Roughness**:
+  *Smooth* sums them, *Ridged* turns each into sharp ridges, *Turbulence* folds them into billows.
+- **Seed** picks another noise of the same kind; the same seed always gives the same noise.
+- **Speed** moves through the noise over time; the Noise texture's x and y inputs pan it, and the
+  Noise Field's x, y, z inputs read the field at a point as a control.
+
+The Noise Field keeps at most a 64 × 64 × 64 lattice. To make a value wander in time with the
+music, turn on Tempo sync on the Noise Channel: its rate is then in cycles per beat.
+
+### Geometry (15 nodes)
 
 | Node | Does |
 |---|---|
@@ -1188,7 +1207,8 @@ graphics device is opened again.
 | Instance | Copies a shape to every point of a point set, sized and turned by the points' `scale` and `turn` attributes, coloured by either |
 | Merge | Joins up to four point sets; an attribute missing from one set reads 0 there |
 | Colour by Attribute | Colours points along a two-colour ramp by an attribute between a low and a high end |
-| Displace | Pushes points along their direction from the origin by animated noise |
+| Displace | Pushes points along their direction from the origin by animated noise of any [noise](#noise) kind |
+| Noise Field | A 3D noise field: a lattice of points (or the input points) coloured by the noise, those below a threshold left out, and the field's value at the x, y, z probe as a control |
 | Render Points | Draws points through a perspective camera |
 
 Points carry up to 16 named attributes, one number per point, which travel through every geometry

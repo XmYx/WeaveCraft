@@ -43,6 +43,7 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod noise;
 mod ops_audio;
 mod ops_geometry;
 mod ops_shader;

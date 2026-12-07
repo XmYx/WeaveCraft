@@ -168,6 +168,8 @@ suite and are checked there.
 | Lens by Zoom and Focus | A node giving lens coefficients for the current zoom and focus | Generic words |
 | Import cameras (`splat_cameras_import`) | Camera poses from a photogrammetry model | Generic words |
 | Remote control (`serve`) | The HTTP and OSC server over a session | Generic words |
+| Noise Channel, Noise Field | Noise as a wandering control value and as a 3D field of points (nodes) | Generic words |
+| Value, Gradient, Simplex, Cellular, Cell edges; Smooth (fBm), Ridged, Turbulence | The noise kinds and layerings | Generic technical terms (published noise algorithms) |
 
 ## AI features
 
