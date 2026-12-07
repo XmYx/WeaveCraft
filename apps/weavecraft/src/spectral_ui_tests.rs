@@ -139,10 +139,10 @@ fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() 
     h.state_mut().spectral.mods.choose("gain");
     h.state_mut().spectral.mods.values.insert("gain".into(), -12.0);
     h.state_mut().spectral.result_path = dir.join("result").display().to_string();
-    h.get_by_label("Export Result").click();
+    press(&mut h, "Export Result");
     h.run();
     assert!(dir.join("result.wav").exists(), "{}", h.state().status);
-    h.get_by_label("Play Preview").click();
+    press(&mut h, "Play Preview");
     h.run();
     assert!(h.state().status.starts_with("Could not play"), "{}", h.state().status);
     // the clip panes: the mix and each stem by its own name
