@@ -354,9 +354,34 @@ pub const SONG_STEMS: ModelCard = ModelCard {
     memory_mb: 2500,
 };
 
+/// Hand tracking for Hands mode and the hand nodes: a palm detector and a hand landmark network
+/// in one bundle (TFLite, read as it is).
+pub const HAND_TRACKING: ModelCard = ModelCard {
+    id: "hands",
+    label: "AI Hand Tracking",
+    capability: "video.hands",
+    family: Family::Video,
+    licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
+    terms: Terms::Open,
+    restrictions: "",
+    source: "https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/tree/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b",
+    paper: "F. Zhang et al., MediaPipe Hands: On-device Real-time Hand Tracking, CV4ARVR 2020 (arXiv:2006.10214)",
+    credit: "MediaPipe Hand Landmarker (full), by Google, Apache-2.0",
+    files: &[ModelFile {
+        name: "hand_landmarker.task",
+        url: "https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b/hand_landmarker.task",
+        sha256: "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+        bytes: 7_819_105,
+    }],
+    engine: "burn",
+    nodes: &["control.hands_in", "control.hand_zone"],
+    memory_mb: 120,
+};
+
 /// Every card, offered or not; [`offered`] filters.
 pub fn catalog() -> &'static [ModelCard] {
-    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS];
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS, HAND_TRACKING];
     CARDS
 }
 

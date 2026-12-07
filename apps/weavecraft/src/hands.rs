@@ -13,14 +13,16 @@
 //! the real mouse takes the pointer back for a second.
 //!
 //! Detections come from a [`HandDetector`] on a worker thread, fed with the frames of the live
-//! video source picked in the Devices pane. No learned detector is built in yet ([`detector`]):
-//! until one is, the mode says so and reads no hands.
+//! video source picked in the Devices pane. The detector is AI Hand Tracking on the shared model
+//! runtime ([`detector`]); while its model is not downloaded the mode says so and reads no hands.
 
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, Rect, Ui, Vec2, pos2, vec2};
+use weavecraft_ai::card::HAND_TRACKING;
+use weavecraft_ai::{Input, Lane, LaneState, Output, Picture, Request};
 use weavecraft_engine::Command;
 use weavecraft_graph::{Edge, HandsProfile, HandsSetting, NodeId};
 use weavecraft_nodes::Image;
@@ -39,11 +41,34 @@ const TOAST: f64 = 2.5;
 /// Seconds of continuous use after which the status bar suggests a rest, once.
 const REST_AFTER: f64 = 20.0 * 60.0;
 
-/// The detector that reads hands from a camera frame. None is built in yet: the learned one
-/// (shown as "AI Hand Tracking") plugs in here, on the shared model runtime, once its model is
-/// chosen and listed in docs/models.md.
-pub fn detector() -> Option<Box<dyn HandDetector>> {
-    None
+/// AI Hand Tracking as a [`HandDetector`]: each picture is one job on the model's lane.
+struct LaneDetector {
+    lane: Lane,
+}
+
+impl HandDetector for LaneDetector {
+    fn detect(&mut self, image: &Rgba) -> Result<Vec<Hand>, String> {
+        let side = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+        let picture = Picture::new(side(image.width), side(image.height), image.px.clone()).map_err(|e| e.to_string())?;
+        let request = Request::new().with(Input::Picture(Arc::new(picture))).map_err(|e| e.to_string())?;
+        let before = self.lane.latest().map(|f| f.seq);
+        self.lane.submit(request, 0.0);
+        // the first picture also waits for the model to load
+        let frame = self.lane.wait(Duration::from_secs(20));
+        if let LaneState::Failed(e) = self.lane.state() {
+            return Err(e.to_string());
+        }
+        let frame = frame.filter(|f| Some(f.seq) != before).ok_or_else(|| tl!("the model did not answer in time").to_string())?;
+        let Output::Vector(numbers) = &frame.output else { return Err(tl!("the model gave no hands").to_string()) };
+        let hands = weavecraft_ai_burn::hands::unpack(numbers);
+        Ok(hands.into_iter().map(|h| Hand { side: if h.left { Side::Left } else { Side::Right }, score: h.score, points: h.points }).collect())
+    }
+}
+
+/// The detector that reads hands from a camera frame: AI Hand Tracking, on the shared model
+/// runtime.
+pub fn detector() -> Box<dyn HandDetector> {
+    Box::new(LaneDetector { lane: weavecraft_ai::runtime().lane(&HAND_TRACKING) })
 }
 
 /// One frame's detections with the size of the picture they were found in.
@@ -314,13 +339,15 @@ impl Hands {
         if self.worker.is_some() {
             return;
         }
-        match detector() {
-            None => {
-                self.problem =
-                    Some(tl!("AI Hand Tracking is not in this version yet: no hand model is installed, so hands are not read from the camera.").to_string());
+        match weavecraft_ai::runtime().status(&HAND_TRACKING).error(&HAND_TRACKING) {
+            Some(e) => {
+                self.problem = Some(tlf!(
+                    "AI Hand Tracking has no hand model here yet ({reason}). Pick the hands camera in the Devices pane; File ▸ Check Models… then offers the download.",
+                    reason = e
+                ));
             }
-            Some(_) if setting.source == 0 => self.problem = Some(tl!("Pick the camera source hands are read from in the Devices pane.").to_string()),
-            Some(d) => match Worker::spawn(d) {
+            None if setting.source == 0 => self.problem = Some(tl!("Pick the camera source hands are read from in the Devices pane.").to_string()),
+            None => match Worker::spawn(detector()) {
                 Some(w) => {
                     self.worker = Some(w);
                     self.problem = None;
@@ -640,7 +667,10 @@ pub fn frame(app: &mut WeaveApp, ctx: &Context, screen: Rect) {
     if let Some(d) = newest {
         app.hands.took_ms = d.took_ms;
         match d.hands {
-            Ok(hands) => app.hands.feed(hands, d.size),
+            Ok(hands) => {
+                app.hands.problem = None;
+                app.hands.feed(hands, d.size);
+            }
             Err(e) => app.hands.problem = Some(tlf!("AI Hand Tracking failed: {error}", error = e)),
         }
     }
@@ -850,21 +880,24 @@ pub fn devices_section(app: &mut WeaveApp, ui: &mut Ui) {
     if let Some([channel, number]) = pedal {
         ui.label(egui::RichText::new(tlf!("Clutch pedal: controller {number} on channel {channel}", number = number, channel = channel)).color(pal.weak));
     }
-    match &app.hands.problem {
-        Some(p) if app.hands.on => {
-            ui.label(egui::RichText::new(p).color(pal.warn));
+    if !app.hands.on {
+        return;
+    }
+    if let Some(p) = &app.hands.problem {
+        ui.label(egui::RichText::new(p).color(pal.warn));
+        // the model is what is missing: the way to its download is one press away
+        if weavecraft_ai::runtime().status(&HAND_TRACKING).error(&HAND_TRACKING).is_some() {
+            crate::toolbar::action_button(app, ui, "hands-check-models", Action::CheckModels);
         }
-        _ if app.hands.on => {
-            let seen = app.hands.tracker.hands().iter().filter(|t| t.unseen <= 0.0).count();
-            let line = tlf!(
-                "{rate} detections a second · {ms} ms · {count} hands seen",
-                rate = format!("{:.0}", app.hands.rate),
-                ms = format!("{:.0}", app.hands.took_ms),
-                count = seen
-            );
-            ui.label(egui::RichText::new(line).color(pal.weak));
-        }
-        _ => {}
+    } else {
+        let seen = app.hands.tracker.hands().iter().filter(|t| t.unseen <= 0.0).count();
+        let line = tlf!(
+            "{rate} detections a second · {ms} ms · {count} hands seen",
+            rate = format!("{:.0}", app.hands.rate),
+            ms = format!("{:.0}", app.hands.took_ms),
+            count = seen
+        );
+        ui.label(egui::RichText::new(line).color(pal.weak));
     }
 }
 
