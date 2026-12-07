@@ -597,11 +597,12 @@ mod tests {
     #[test]
     fn quantise_snaps_to_steps_in_the_asked_direction() {
         let mut q = quantise(&setup());
-        let x = Value::Control(0.6);
+        // 0.65 lies between the steps 0.6 and 0.85 of a 0.25 grid from 0.1
+        let x = Value::Control(0.65);
         let get = |q: &mut Box<dyn Processor>, mode: f64| run(q, 0.0, &[0.25, 0.1, mode], &[&x], 1)[0].control().unwrap();
         let (near, down, up) = (get(&mut q, 0.0), get(&mut q, 1.0), get(&mut q, 2.0));
-        assert!(down <= 0.6 && up >= 0.6 && down < up);
-        assert!((near - 0.6).abs() <= 0.125 + 1e-9);
+        assert!(down <= 0.65 && up >= 0.65 && down < up);
+        assert!((near - 0.65).abs() <= 0.125 + 1e-9);
         for y in [near, down, up] {
             let steps = (y - 0.1) / 0.25;
             assert!((steps - steps.round()).abs() < 1e-9, "{y} is on the grid");
