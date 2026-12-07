@@ -61,6 +61,7 @@ pub mod proto;
 pub mod raw;
 pub mod records;
 pub mod scene3d;
+pub mod scene_import;
 mod script;
 pub mod sensors;
 mod separation;

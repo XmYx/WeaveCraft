@@ -29,6 +29,8 @@ weavecraft-splat4d = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 craft-font-catalog = { workspace = true }
+craft-mesh = { workspace = true }
+craft-usd = { workspace = true }
 skrifa = { workspace = true }
 
 [dev-dependencies]
