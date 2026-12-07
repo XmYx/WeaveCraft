@@ -326,10 +326,15 @@ fn the_app_serves_its_document_to_a_web_remote_and_applies_what_it_sends() {
 fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_seen() {
     let app =
         WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("synth".into()), play: true, panel: Some(Pane::Monitor), ..Cli::default() });
-    let mut h = harness(app);
+    // a playing app repaints every frame, so this test steps frames instead of waiting to settle
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run_steps(4);
     assert!(!h.state().ui.debug.flow);
     h.key_press_modifiers(egui::Modifiers::SHIFT, Key::W);
-    h.run();
+    h.run_steps(4);
     assert!(h.state().ui.debug.flow, "Shift+W shows the flow on the wires");
     for _ in 0..4 {
         h.step();
@@ -338,11 +343,12 @@ fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_see
     h.state_mut().add_node("texture.noise");
     let stray = h.state().selected.unwrap_or(NodeId(0));
     h.state_mut().selected = None;
-    h.run();
+    h.run_steps(4);
     let lazy = h.get_by_label("Compute only what is seen");
     lazy.focus();
-    h.run();
-    press(&mut h, Key::Space);
+    h.run_steps(4);
+    h.key_press(Key::Space);
+    h.run_steps(4);
     assert!(h.state().session.document().extras.lazy, "Space switched it on, saved with the document");
     for _ in 0..4 {
         h.step();
