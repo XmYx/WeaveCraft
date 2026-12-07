@@ -174,11 +174,7 @@ fn the_cue_list_saves_the_state_and_goes_and_backs_by_keys() {
     assert_eq!(h.state().session.document().extras.cues.len(), 1, "Space saved the state as a cue");
     // a second cue from the form: its snapshot picked, its name typed, Enter adds it
     h.state_mut().ui.cues.snapshot = Some("low".into());
-    let name = h.get_all_by_label("New cue").find(|n| n.accesskit_node().role() == Role::TextInput).expect("the cue name field");
-    name.focus();
-    h.run();
-    name.type_text("Low");
-    h.run();
+    type_into(&mut h, "New cue", "Low");
     press(&mut h, Key::Enter);
     assert_eq!(h.state().session.document().extras.cues.len(), 2, "Enter added the cue");
     // with the panel's keys: G goes, B goes back
