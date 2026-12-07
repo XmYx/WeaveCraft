@@ -30,8 +30,10 @@ pub mod expr;
 pub mod fft;
 pub mod fiducial;
 mod foley;
+pub mod footage;
 mod fx;
 mod geometry;
+pub mod icons;
 pub mod lens;
 mod lens_map;
 pub mod live;
@@ -256,6 +258,8 @@ pub struct NodeDef {
     pub texts: Vec<TextDef>,
     /// One line on what the node does.
     pub about: &'static str,
+    /// The name of the suite icon that stands for the type ([`icons`]).
+    pub icon: &'static str,
     pub maker: Maker,
 }
 
@@ -285,6 +289,7 @@ impl NodeDef {
             params: Vec::new(),
             texts: Vec::new(),
             about,
+            icon: icons::icon_of(kind, place.family),
             maker: Maker::Native(make),
         }
     }
@@ -379,6 +384,7 @@ pub fn registry() -> &'static [NodeDef] {
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
+        footage::defs(&mut v);
         clips::defs(&mut v);
         geometry::defs(&mut v);
         splat::defs(&mut v);

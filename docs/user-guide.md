@@ -252,6 +252,7 @@ The undo history is not saved with the document.
 | F1 | The list of shortcuts |
 | Menu key, Shift+F10 | The context menu of the focused item |
 | Tab, Shift+Tab | Move between controls |
+| Tab with the pointer over the node editor and nothing focused | Find Node at Pointer |
 
 The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
 their sections.
@@ -281,6 +282,21 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **Add a node**: click it in the Browser; it lands where the editor is looking and is selected.
   Or double-click the background, press Shift+A or pick **Add Node…** from the background's
   context menu: a search opens, and the node you pick lands where the pointer was.
+- **Find Node at Pointer**: with the pointer over the editor and no control holding the keyboard,
+  press **Tab**. A search box opens at the pointer. Type part of a name, a family, a type id or a
+  word from what the node does; the letters only have to come in order ("lfo", "txblr" for
+  Texture Blur), and closer matches come first. **Up** and **Down** move, **Enter** places the
+  node at the pointer, **Escape** or a click elsewhere closes the box. After **Escape**, Tab moves
+  the keyboard through the window again until the pointer moves, so the key never traps you.
+- **Let go of a wire on empty canvas**: drag from an output or from an input and let go where
+  there is no node. The same search opens, listing only node types with a port that fits the
+  wire, facing the right way (an input for a wire from an output, an output for a wire from an
+  input); its title names the port. The node you pick lands where you let go and is wired to that
+  port in the same step, so one **Undo** takes back both the node and its wire. A wire from an
+  input that already has one replaces it, and undo puts the old one back. Let go of a wire from an
+  input on an output to wire the two directly.
+- **Icons**: every node type wears an icon of the suite's set in its header, in the Browser, in
+  Command Search and in the node search, so families and common nodes read at a glance.
 - **Wire**: drag from an output to an input, or click the output and then the input. While a wire
   is being made, the inputs it fits are ringed. **Escape** drops a half-made wire. Wiring into an
   input that already has a wire replaces it. Right-click an input to remove its wire.
@@ -620,6 +636,52 @@ changes nothing and the status bar says why. A **Movie File** or **Image Sequenc
 picture and to every tracker whose picture input is free; each of those is one undo step. Press
 Play to run it.
 
+### Footage bin and chain
+
+A shot is often more than one piece of footage: a take split into several files, pickups, or
+plates from a second camera. **Footage Bin** in the strip opens a column beside the footage that
+holds them all, and the chain plays them one after the other as one sequence.
+
+**The bin.** Type the path of a folder of numbered pictures, a name with `####` for the frame
+number, or a `.mov` or `.mp4` movie, and press Enter or **Add to Bin**. The footage is read first:
+what cannot be read changes nothing and the status bar says why. Each clip shows its first frame,
+its frame count, rate and picture size, and the **Camera** it was shot with (1 to 16). **Move Up**
+and **Move Down** reorder the bin, **Add to Chain** puts the whole clip at the end of the chain,
+and **Remove from Bin** takes it out of the bin and out of the chain. The same footage added
+twice gets a name of its own (`plate 2`).
+
+**The chain.** Each entry plays one bin clip from its **In** frame to its **Out** frame (counted
+from 1, both included), so a clip can be trimmed and used more than once (**Copy Entry**).
+**Earlier** and **Later** move an entry, **Remove from Chain** takes it out. An entry either
+starts a new shot, and the trackers start over on its first frame, or, with **Continues the
+shot** ticked, carries on from the entry before it, for one take split into several files.
+Point numbers never repeat across a cut, so the solve never joins a point in one clip to a
+different point in the next.
+
+**Cameras.** Clips with the same camera number are one camera and lens to the Camera Solve and
+must have the same picture size. Clips from another camera, or another lens, get their own
+number, and the solve gives each number its own lens. A clip of another size on the same camera
+is listed under the chain as a **Problem**, the Footage Chain node names it, and a solve that
+meets it fails with that reason instead of solving wrongly.
+
+**Use Chain** puts a **Footage Chain** node in the graph (or reuses the one there), sets it to
+the first clip's frame rate and wires it to the **Texture Out**, to every tracker's picture input
+that is free or fed by a single Movie File or Image Sequence node, to each **Auto Track**'s `cut`
+and to the **Camera Solve**'s `camera`; the solve's shot length becomes the chain's. Each of
+those is one undo step, as is every change to the bin or the chain.
+
+**The chain strip** under the footage spans the whole chain, clip by clip (a solid line where a
+new shot starts, a faint one where an entry continues the shot), with the run's place as a line.
+While the graph is stopped, click or drag on it to look at any frame of the chain; with the
+keyboard (Tab to it), the arrow keys step a frame, Page Up and Page Down jump to the previous or
+next clip, and Home and End go to the ends. The status bar says which clip and frame it shows.
+Playing shows the run's own frames again: tracking always runs the chain from its start.
+
+The Tracks pane's error graph marks where each new shot starts and names the clip and frame
+under the pointer.
+
+### Looking at the footage
+
 Scroll to zoom in on the pointer (up to 16 times), drag to move the zoomed picture and
 double-click to fit it again. Hovering a point reads its layer, number, place and score; clicking
 picks the track, which is then ringed in the footage and graphed in the Tracks pane. The
@@ -862,7 +924,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (19 nodes)
+### Texture (20 nodes)
 
 | Node | Does |
 |---|---|
@@ -870,6 +932,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
 | Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
+| Footage Chain | Plays the document's footage chain (the Track footage bin's clips in order, each from its in to its out frame) at a frame rate against the transport or a time input; loop, hold or end; outputs the chain frame, which entry and which frame of its clip, the clip's camera, a `cut` that is 1 on the first frame of each new shot, and the chain's length; a clip that cannot be read, or a picture size that changes within one camera, is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
@@ -937,7 +1000,7 @@ View.
 | Lens by Zoom and Focus | Gives k1, k2, k3, p1 and p2 at the current focal length and focus, blended from a table of measured rows (focal mm, focus m, coefficients), to wire or link into Lens Distortion |
 | Find Features | Finds the strongest corners in a frame |
 | Point Tracker | Follows one point from frame to frame by matching the patch around it |
-| Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again |
+| Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again. Its `cut` input (from a Footage Chain) starts it over at a new shot, with new point numbers |
 | Plane Tracker | Follows a flat region through perspective motion; regions wired to Front are ignored, so planes can be layered |
 | Mesh Warp Tracker | Follows a bending or stretching surface (cloth, skin, paper) with a mesh of vertices |
 | Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it |
@@ -948,7 +1011,7 @@ View.
 | Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
 | Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
 | Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
-| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage |
+| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason |
 | Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
 | Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
@@ -1373,6 +1436,25 @@ that).
 | 2 | the document or the options are wrong |
 | 3 | `--strict` and a node was in trouble |
 | 4 | `--strict` and a block took longer than it plays for |
+
+### Footage bin and chain
+
+```
+weavecraft-cli footage shot.weave add plates/A001_####.exr --name plate --chain
+weavecraft-cli footage shot.weave add pickup.mov --camera 2
+weavecraft-cli footage shot.weave chain plate:1-120 pickup plate:200-240+
+weavecraft-cli footage shot.weave list
+```
+
+`footage` edits a document's footage bin and chain and saves it; each change is one engine
+command. `add` reads the footage first (`--name` names the clip, `--camera` sets its camera from
+1, `--chain` also puts it at the end of the chain); `remove`, `move FROM TO` and `camera NAME K`
+change the bin; `chain` replaces the chain with entries `NAME`, `NAME:IN-OUT` (frames from 1, both
+included) and a trailing `+` for an entry that continues the shot before it; `chain --clear`
+empties it. `list` prints the bin, the chain's segments, its length and its problems as JSON.
+`footage help` lists them. Through MCP, the `footage` tool reads the same, `footage_add` adds
+footage (inside the automation read root), and the `remove_footage`, `move_footage`,
+`set_footage_camera` and `set_footage_chain` commands (0-based frames) go through `apply`.
 
 ### Tracking
 

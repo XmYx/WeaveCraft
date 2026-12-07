@@ -533,6 +533,7 @@ impl WeaveApp {
         crate::dialogs::show(self, &ctx);
         crate::actions::shortcuts_window(self, &ctx);
         crate::palette::show(self, &ctx);
+        crate::node_search::show(self, &ctx);
         crate::output_window::show(self, &ctx);
     }
 
@@ -806,8 +807,9 @@ impl eframe::App for WeaveApp {
         self.close_path(ctx);
     }
 
-    fn raw_input_hook(&mut self, ctx: &egui::Context, _raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         self.before_input(ctx);
+        self.ui.node_search.take_tab(raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

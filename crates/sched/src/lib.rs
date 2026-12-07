@@ -314,6 +314,7 @@ impl Runner {
         // Subgraphs run as the nodes inside them: the flat graph joins the wires through their
         // ports. Built here, on the editing side, never on the audio thread.
         let flat = doc.graph.flattened();
+        let mut chain: Option<String> = None;
         for node in flat.nodes.values().copied() {
             let def = weavecraft_nodes::def(&node.kind);
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
@@ -332,7 +333,11 @@ impl Runner {
                 }
             };
             // Texts reach the processor when it is new or when one of them changed.
-            let texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            let mut texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            // the Footage Chain plays the document's chain, not a text of its own
+            if node.kind == weavecraft_nodes::footage::KIND {
+                texts = vec![chain.get_or_insert_with(|| weavecraft_nodes::footage::chain_text(&doc.extras.footage)).clone()];
+            }
             if last_texts.as_ref() != Some(&texts)
                 && let Some(p) = proc.as_mut()
             {
@@ -1061,6 +1066,26 @@ mod tests {
         let n = joined.len().min(whole.len());
         assert!(n > 20_000);
         assert_eq!(joined[..n], whole[..n], "the oscillator kept its phase through the collapse");
+    }
+
+    #[test]
+    fn the_footage_chain_node_follows_the_documents_chain() {
+        use weavecraft_graph::{ChainEntry, FootageClip};
+        let mut d = Document::new("t");
+        let clip = |name: &str, frames| FootageClip { name: name.into(), path: format!("/missing/{name}"), frames, ..FootageClip::default() };
+        d.extras.footage.clips = vec![clip("A", 10), clip("B", 4)];
+        d.extras.footage.chain = vec![ChainEntry { clip: "A".into(), start: 0, end: 9, continues: false }];
+        let n = add(&mut d, weavecraft_nodes::footage::KIND, &[]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        let length = |r: &Runner| r.output(n, 6).and_then(Value::control);
+        assert_eq!(length(&r), Some(10.0));
+        // an edit to the chain reaches the running node
+        d.extras.footage.chain.push(ChainEntry { clip: "B".into(), start: 1, end: 2, continues: false });
+        r.update(&d);
+        r.run_for(0.1);
+        assert_eq!(length(&r), Some(12.0));
+        assert!(r.problems().get(&n).is_some(), "footage that cannot be read marks the node");
     }
 
     #[test]

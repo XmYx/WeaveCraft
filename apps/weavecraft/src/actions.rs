@@ -25,6 +25,7 @@ pub enum Action {
     PlayStop,
     Palette,
     AddNode,
+    NodeSearch,
     Shortcuts,
     Duplicate,
     Delete,
@@ -58,7 +59,7 @@ pub enum Scope {
 impl Action {
     /// Every action. Shortcuts are tried in this order, so one that adds Shift to another's
     /// comes first (Redo before Undo, Rewind before Play, Frame Selected before Fit View).
-    pub const ALL: [Action; 32] = [
+    pub const ALL: [Action; 33] = [
         Action::New,
         Action::Open,
         Action::SaveAs,
@@ -72,6 +73,7 @@ impl Action {
         Action::PlayStop,
         Action::Palette,
         Action::AddNode,
+        Action::NodeSearch,
         Action::Shortcuts,
         Action::Duplicate,
         Action::Delete,
@@ -110,6 +112,7 @@ impl Action {
             Action::PlayStop => "Play",
             Action::Palette => "Command Search…",
             Action::AddNode => "Add Node…",
+            Action::NodeSearch => "Find Node at Pointer",
             Action::Shortcuts => "Keyboard Shortcuts",
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
@@ -141,6 +144,7 @@ impl Action {
             Action::Rewind => "Starts the engine over from time zero",
             Action::Palette => "Find any command, node type, template or panel by name",
             Action::AddNode => "Search the node library and add a node where the pointer is",
+            Action::NodeSearch => "Over the node editor: a search box at the pointer that places the node type you pick there",
             Action::DisconnectNode => "Takes every wire off the selected node",
             Action::FrameSelected => "Brings the selected node to the middle of the view",
             Action::CycleWires => "Show all wires, only the selected node's, or none",
@@ -171,6 +175,7 @@ impl Action {
             Action::PlayStop => "play",
             Action::Palette => "search",
             Action::AddNode => "square_plus",
+            Action::NodeSearch => "search",
             Action::Shortcuts => "keyboard",
             Action::Duplicate => "copy",
             Action::Delete => "trash",
@@ -197,6 +202,7 @@ impl Action {
     pub fn scope(self) -> Scope {
         match self {
             Action::AddNode
+            | Action::NodeSearch
             | Action::Delete
             | Action::FrameSelected
             | Action::FitView
@@ -225,6 +231,7 @@ impl Action {
             Action::PlayStop => (cmd, Key::Enter),
             Action::Palette => (cmd, Key::K),
             Action::AddNode => (shift, Key::A),
+            Action::NodeSearch => (none, Key::Tab),
             Action::Shortcuts => (none, Key::F1),
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
@@ -258,6 +265,9 @@ impl Action {
             Action::Undo => app.can_undo(),
             Action::Redo => app.can_redo(),
             Action::Duplicate | Action::Delete | Action::FrameSelected => app.selected.is_some(),
+            // Tab moves the keyboard through the window unless the pointer is over the editor
+            // and nothing has the keyboard
+            Action::NodeSearch => app.ui.node_search.ready(),
             Action::StepBlock => !app.playing,
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             _ => true,
@@ -318,6 +328,7 @@ impl WeaveApp {
                 let at = self.graph.menu_at.take();
                 self.ui.palette.open(crate::palette::Mode::Nodes, at);
             }
+            Action::NodeSearch => crate::node_search::open_at_pointer(self, ctx),
             Action::Shortcuts => self.ui.shortcuts_open = !self.ui.shortcuts_open,
             Action::Duplicate => self.duplicate_selected(),
             Action::Delete => {
