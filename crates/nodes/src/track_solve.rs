@@ -749,8 +749,9 @@ mod tests {
         // a measured distance solves the kept shot again at that scale, without collecting it again
         let gap = |o: &[Value]| -> Option<f64> {
             let Value::Data(m) = &o[12] else { return None };
+            let points = m.split("#@ points3D.txt").nth(1)?;
             let at = |id: &str| -> Option<Vector3<f64>> {
-                let l = m.lines().find(|l| l.split_whitespace().next() == Some(id))?;
+                let l = points.lines().find(|l| l.split_whitespace().next() == Some(id))?;
                 let v: Vec<f64> = l.split_whitespace().skip(1).take(3).filter_map(|x| x.parse().ok()).collect();
                 Some(Vector3::new(*v.first()?, *v.get(1)?, *v.get(2)?))
             };
