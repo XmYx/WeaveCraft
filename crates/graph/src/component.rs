@@ -56,7 +56,7 @@ impl Component {
     /// Checks a component read from a file: a named subgraph node, its panel held to bounds and to
     /// parameters that are inside it.
     pub fn checked(mut self) -> Result<Component, GraphError> {
-        self.name = clean_name(&self.name);
+        self.name = clean_name(self.name.trim());
         if self.name.is_empty() {
             return Err(GraphError::Invalid("component name"));
         }

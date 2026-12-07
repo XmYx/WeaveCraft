@@ -381,7 +381,7 @@ fn a_module_shows_its_panel_is_saved_as_a_component_and_comes_back_from_the_pale
     // expose an inner parameter on the module's panel
     h.get_by_label("Expose").click();
     h.run();
-    let item = h.get_all_by_label_contains("LFO").find(|n| n.accesskit_node().role() == Role::Button).expect("an inner parameter to expose");
+    let item = h.get_all_by_label_contains(" · ").find(|n| n.accesskit_node().role() == Role::Button).expect("an inner parameter to expose");
     item.click();
     h.run();
     assert!(h.state().session.document().extras.panels.iter().any(|p| p.node == module && !p.params.is_empty()), "the module has a panel");
