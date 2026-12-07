@@ -8,6 +8,11 @@
 //! scale as floats, orientation as four bytes, colour and opacity as four bytes. Spherical
 //! harmonics are left out (the page shows each splat's base colour).
 //!
+//! For web delivery the levels can also be files beside the page ([`export_streamed`]): the
+//! page fetches them coarse to fine, so the first picture comes after the smallest file. The
+//! same page and files go into one zip with [`export_zip`]. Those forms need a web server (a
+//! browser does not fetch files next to a page opened from disk); the single-file form does not.
+//!
 //! The viewer script in `web/viewer.html` is an export template, original to this project, not
 //! part of the app's interface; it is written to match the app's orbit view and the reference
 //! renderer's splatting maths.
@@ -62,8 +67,66 @@ fn json_for_script(v: &serde_json::Value) -> String {
     v.to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
 }
 
-/// The page for the drawn splats of `scene`.
+/// The page for the drawn splats of `scene`, every level inside it.
 pub fn export_html(scene: &Scene, o: &WebOptions) -> Result<String, SplatError> {
+    let (mut data, levels) = payload(scene, o)?;
+    data["chunks"] = serde_json::json!(levels.iter().map(|b| base64(b)).collect::<Vec<_>>());
+    page(o, &data)
+}
+
+/// The page with its levels as files named `files` (relative to the page).
+fn streamed_page(scene: &Scene, o: &WebOptions, stem: &str) -> Result<(String, Vec<(String, Vec<u8>)>), SplatError> {
+    let (mut data, levels) = payload(scene, o)?;
+    let files: Vec<(String, Vec<u8>)> = levels.into_iter().enumerate().map(|(k, b)| (format!("{stem}.lod{k}.bin"), b)).collect();
+    data["files"] = serde_json::json!(files.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>());
+    Ok((page(o, &data)?, files))
+}
+
+/// A safe file-name stem for the level files.
+fn stem_of(path: &std::path::Path) -> String {
+    let raw = path.file_stem().and_then(|s| s.to_str()).unwrap_or("scene");
+    let clean: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(64).collect();
+    if clean.is_empty() { "scene".into() } else { clean }
+}
+
+/// Writes the page to `path` and its levels of detail beside it (`<name>.lod0.bin`, …, coarse to
+/// fine); returns every file written. Serve the folder from a web server.
+pub fn export_streamed(scene: &Scene, o: &WebOptions, path: &std::path::Path) -> Result<Vec<std::path::PathBuf>, SplatError> {
+    let (html, files) = streamed_page(scene, o, &stem_of(path))?;
+    let mut written = Vec::new();
+    for (name, bytes) in &files {
+        let p = path.with_file_name(name);
+        craft_atomic::atomic_write(&p, bytes).map_err(|e| SplatError::Io(format!("{}: {e}", p.display())))?;
+        written.push(p);
+    }
+    craft_atomic::atomic_write(path, html.as_bytes()).map_err(|e| SplatError::Io(format!("{}: {e}", path.display())))?;
+    written.push(path.to_path_buf());
+    Ok(written)
+}
+
+/// Writes one zip holding `index.html` and its level files; returns its size in bytes.
+pub fn export_zip(scene: &Scene, o: &WebOptions, path: &std::path::Path) -> Result<usize, SplatError> {
+    let (html, files) = streamed_page(scene, o, "scene")?;
+    let mut zip = craft_zip::Writer::new();
+    let io = |e: craft_zip::Error| SplatError::Io(e.to_string());
+    zip.add("index.html", html.as_bytes(), craft_zip::Compression::Deflated).map_err(io)?;
+    for (name, bytes) in &files {
+        zip.add(name, bytes, craft_zip::Compression::Deflated).map_err(io)?;
+    }
+    let bytes = zip.finish().map_err(io)?;
+    craft_atomic::atomic_write(path, &bytes).map_err(|e| SplatError::Io(format!("{}: {e}", path.display())))?;
+    Ok(bytes.len())
+}
+
+fn page(o: &WebOptions, data: &serde_json::Value) -> Result<String, SplatError> {
+    // the text put in is never searched again for the other marker
+    let (head, rest) = TEMPLATE.split_once("__TITLE__").ok_or(SplatError::Invalid("the page template is damaged"))?;
+    let (middle, tail) = rest.split_once("__DATA__").ok_or(SplatError::Invalid("the page template is damaged"))?;
+    Ok(format!("{head}{}{middle}{}{tail}", escape_html(&o.title), json_for_script(data)))
+}
+
+/// The page's data (without the levels) and the levels' bytes, most important splats first.
+fn payload(scene: &Scene, o: &WebOptions) -> Result<(serde_json::Value, Vec<Vec<u8>>), SplatError> {
     let mut order: Vec<(f32, usize, usize)> = Vec::new();
     for (oi, obj) in scene.objects.iter().enumerate().filter(|(_, obj)| obj.visible) {
         for i in obj.shown() {
@@ -97,7 +160,7 @@ pub fn export_html(scene: &Scene, o: &WebOptions) -> Result<String, SplatError> 
             bytes.push((a * 255.0).round().clamp(0.0, 255.0) as u8);
         }
         counts.push(bytes.len() / 32);
-        chunks.push(base64(&bytes));
+        chunks.push(bytes);
         start = end;
     }
     let bounds = scene.bounds();
@@ -105,17 +168,13 @@ pub fn export_html(scene: &Scene, o: &WebOptions) -> Result<String, SplatError> 
     let data = serde_json::json!({
         "count": counts.iter().sum::<usize>(),
         "lods": counts,
-        "chunks": chunks,
         "view": {"orbit": view.orbit, "tilt": view.tilt, "target": view.target, "distance": view.distance, "fov": view.fov_deg},
         "annotations": scene.annotations.iter().map(|a| serde_json::json!({"pos": a.pos, "text": a.text})).collect::<Vec<_>>(),
         "cameras": scene.cameras.iter().map(|c| serde_json::json!({"name": c.name, "pos": math::fin3(c.pos)})).collect::<Vec<_>>(),
         "turntable": o.turntable,
         "bg": 0.08,
     });
-    // the text put in is never searched again for the other marker
-    let (head, rest) = TEMPLATE.split_once("__TITLE__").ok_or(SplatError::Invalid("the page template is damaged"))?;
-    let (middle, tail) = rest.split_once("__DATA__").ok_or(SplatError::Invalid("the page template is damaged"))?;
-    Ok(format!("{head}{}{middle}{}{tail}", escape_html(&o.title), json_for_script(&data)))
+    Ok((data, chunks))
 }
 
 /// Writes the page to `path`; returns its size in bytes.
@@ -181,6 +240,27 @@ mod tests {
         let pos0 = [f32::from_le_bytes(first[0..4].try_into().unwrap()), f32::from_le_bytes(first[4..8].try_into().unwrap())];
         assert!(pos0[0] >= 0.0 && pos0[0] <= 9.0 && pos0[1] >= 0.0);
         assert!(d["view"]["distance"].as_f64().unwrap() > 1.0);
+    }
+
+    #[test]
+    fn streamed_levels_go_beside_the_page_or_into_one_zip() {
+        let scene = Scene::from_cloud("g", grid(10));
+        let dir = std::env::temp_dir().join(format!("weavecraft-web-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = export_streamed(&scene, &WebOptions::default(), &dir.join("my room.html")).unwrap();
+        assert_eq!(files.len(), 4, "three levels and the page");
+        let html = std::fs::read_to_string(dir.join("my room.html")).unwrap();
+        let d = data_of(&html);
+        assert!(d.get("chunks").is_none(), "the levels are not inside the page");
+        assert_eq!(d["files"][0], "my_room.lod0.bin");
+        let sizes: Vec<u64> = (0..3).map(|k| std::fs::metadata(dir.join(format!("my_room.lod{k}.bin"))).unwrap().len()).collect();
+        let lods: Vec<u64> = d["lods"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() * 32).collect();
+        assert_eq!(sizes, lods, "each file holds its level's splats");
+        let zip = dir.join("room.zip");
+        assert!(export_zip(&scene, &WebOptions::default(), &zip).unwrap() > 100);
+        let bytes = std::fs::read(&zip).unwrap();
+        assert!(bytes.windows(10).any(|w| w == b"index.html") && bytes.windows(14).any(|w| w == b"scene.lod2.bin"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

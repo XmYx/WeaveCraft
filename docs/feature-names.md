@@ -102,6 +102,7 @@ suite and are checked there.
 | Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
 | Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
 | Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Web form: One HTML file, Page and level files, Zip of page and level files | Web viewer export forms | Generic words |
 | Draw on the graphics card, Transparency (Sorted, Stochastic, Automatic), Anti-aliased splats, Graphics card budget | Splat View graphics-card drawing | Generic words |
 | Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
 | Move Handles, Turn Handles, Scale Handles | Splat transform handles | Generic words |

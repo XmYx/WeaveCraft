@@ -333,7 +333,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add_space(6.0);
         let have = state.as_ref().is_some_and(|st| st.splats.is_some());
         let l = ui.label(tl!("Save splats to")).id;
-        ui.add(egui::TextEdit::singleline(&mut c.save_path).hint_text(tl!("A .ply, .compressed.ply or .spz file")).desired_width(f32::INFINITY)).labelled_by(l);
+        ui.add(egui::TextEdit::singleline(&mut c.save_path).hint_text(tl!("A .ply, .compressed.ply, .spz or .glb file")).desired_width(f32::INFINITY))
+            .labelled_by(l);
         ui.horizontal(|ui| {
             let ready = have && !c.save_path.trim().is_empty();
             save = ui

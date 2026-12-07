@@ -82,6 +82,30 @@ impl SelectKind {
     }
 }
 
+/// How Export Web Viewer writes the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WebForm {
+    /// One HTML file with everything inside: works from disk.
+    #[default]
+    OneFile,
+    /// The page plus level-of-detail files beside it, fetched coarse to fine: for a web server.
+    Streamed,
+    /// One zip of the page and its level files.
+    Zip,
+}
+
+impl WebForm {
+    pub const ALL: [WebForm; 3] = [WebForm::OneFile, WebForm::Streamed, WebForm::Zip];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WebForm::OneFile => "One HTML file",
+            WebForm::Streamed => "Page and level files (web server)",
+            WebForm::Zip => "Zip of page and level files",
+        }
+    }
+}
+
 /// The transform handles drawn at the selection's centre with the Select tool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Gizmo {
@@ -198,6 +222,8 @@ pub struct SplatUi {
     pub geo: [f64; 3],
     pub collision_path: String,
     pub web_path: String,
+    /// The web viewer's form: one file, a page with level files, or a zip of both.
+    pub web_form: WebForm,
     pub cell: f32,
     pub agent_height: f32,
     /// The active object's new name, typed in the Objects section.
@@ -269,6 +295,7 @@ impl Default for SplatUi {
             geo: [0.0; 3],
             collision_path: "collision.wcvx".to_string(),
             web_path: "viewer.html".to_string(),
+            web_form: WebForm::OneFile,
             cell: 0.1,
             agent_height: 1.7,
             rename: String::new(),
@@ -331,14 +358,14 @@ impl SplatUi {
         self.revision += 1;
     }
 
-    /// Opens a PLY, compressed PLY or SPZ file.
+    /// Opens a PLY, compressed PLY, SPZ or glTF (.glb) file.
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
         let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
         self.set_scene(scene);
         Ok(())
     }
 
-    /// Adds the splats of another PLY, compressed PLY or SPZ file as a new object (one undo step,
+    /// Adds the splats of another PLY, compressed PLY, SPZ or glTF (.glb) file as a new object (one undo step,
     /// "Add Object"), so two scenes can be lined up and merged. Returns the new object.
     pub fn add_file(&mut self, path: &Path) -> Result<usize, String> {
         let scene = weavecraft_splat::open(path).map_err(|e| e.to_string())?;
@@ -680,7 +707,7 @@ fn empty_state(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
         ui.label(egui::RichText::new(tl!("Open a splat scene to look around it.")).strong().color(pal.text));
-        ui.label(egui::RichText::new(tl!("Drop a .ply, .compressed.ply or .spz file on the window, or type its path.")).color(pal.weak));
+        ui.label(egui::RichText::new(tl!("Drop a .ply, .compressed.ply, .spz or .glb file on the window, or type its path.")).color(pal.weak));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let label = ui.label(tl!("File path")).id;
@@ -1187,7 +1214,8 @@ fn object_tools(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Add file")).id;
-        ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply or .spz")).desired_width(180.0)).labelled_by(l);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply, .spz or .glb")).desired_width(180.0))
+            .labelled_by(l);
         let path = app.splat.add_path.trim().to_string();
         if ui.add_enabled(!path.is_empty(), egui::Button::new(tl!("Add as Object"))).clicked() {
             let path = std::path::PathBuf::from(path);
@@ -1757,7 +1785,10 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     let l = ui.label(tl!("Write to")).id;
     ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(f32::INFINITY)).labelled_by(l);
     ui.checkbox(&mut app.splat.selected_only, tl!("Selected splats only"));
-    ui.label(egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply or .spz.")).color(app.theme.palette(app.light).weak));
+    ui.label(
+        egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply, .spz, or .glb (glTF for game engines)."))
+            .color(app.theme.palette(app.light).weak),
+    );
     if ui.add_enabled(!app.splat.export_path.trim().is_empty(), egui::Button::new(tl!("Export Scene"))).clicked() {
         let path = std::path::PathBuf::from(app.splat.export_path.trim());
         let scene = &app.splat.session.scene;
@@ -1791,6 +1822,18 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     ui.separator();
     let l = ui.label(tl!("Web page")).id;
     ui.add(egui::TextEdit::singleline(&mut app.splat.web_path).desired_width(f32::INFINITY)).labelled_by(l);
+    let before = app.splat.web_form;
+    egui::ComboBox::from_label(tl!("Web form")).selected_text(tl!(app.splat.web_form.label())).show_ui(ui, |ui| {
+        for f in WebForm::ALL {
+            ui.selectable_value(&mut app.splat.web_form, f, tl!(f.label()));
+        }
+    });
+    if app.splat.web_form != before {
+        // the file name follows the form
+        let p = std::path::PathBuf::from(app.splat.web_path.trim());
+        let ext = if app.splat.web_form == WebForm::Zip { "zip" } else { "html" };
+        app.splat.web_path = p.with_extension(ext).display().to_string();
+    }
     if ui
         .add_enabled(!app.splat.web_path.trim().is_empty(), egui::Button::new(tl!("Export Web Viewer")))
         .on_hover_text(tl!("One HTML file that shows the scene in a browser"))
@@ -1799,9 +1842,24 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
         let path = std::path::PathBuf::from(app.splat.web_path.trim());
         let o =
             weavecraft_splat::web::WebOptions { title: path.file_stem().and_then(|s| s.to_str()).unwrap_or("Splat scene").to_string(), ..Default::default() };
-        app.status = match weavecraft_splat::web::export(&app.splat.session.scene, &o, &path) {
-            Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
-            Err(e) => tlf!("Not exported: {error}", error = e),
+        let scene = &app.splat.session.scene;
+        app.status = match app.splat.web_form {
+            WebForm::OneFile => match weavecraft_splat::web::export(scene, &o, &path) {
+                Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
+            WebForm::Streamed => match weavecraft_splat::web::export_streamed(scene, &o, &path) {
+                Ok(files) => tlf!(
+                    "Wrote {file} and {count} level files; serve the folder from a web server",
+                    file = path.display(),
+                    count = files.len().saturating_sub(1)
+                ),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
+            WebForm::Zip => match weavecraft_splat::web::export_zip(scene, &o, &path) {
+                Ok(bytes) => tlf!("Wrote {file} ({kb} KB)", file = path.display(), kb = bytes / 1024),
+                Err(e) => tlf!("Not exported: {error}", error = e),
+            },
         };
     }
 }

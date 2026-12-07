@@ -46,7 +46,7 @@ pub enum SplatError {
     Io(String),
 }
 
-/// Opens a PLY, compressed PLY or SPZ file as a scene of one object named after the file, with
+/// Opens a PLY, compressed PLY, SPZ or glTF (.glb) file as a scene of one object named after the file, with
 /// the notes, cameras and location saved beside it (see [`export`]) when there are any.
 pub fn open(path: &Path) -> Result<Scene, SplatError> {
     let cloud = weavecraft_splat_format::read_file(path)?;

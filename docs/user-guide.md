@@ -860,7 +860,7 @@ photos.
 
 ### Splat View
 
-Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, type its path and
+Open a scene: drop a `.ply`, `.compressed.ply`, `.spz` or `.glb` file on the window, type its path and
 **Open Splat File**, or **Use Sample Scene**. `--splat <FILE>` opens one at start.
 
 - **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
@@ -937,10 +937,16 @@ The panel beside the view, in sections:
   Render** runs it away from the interface with a progress bar and **Stop Render** (a stopped
   movie leaves no file). **Play Camera Path** flies the viewer along the cameras in the movie's
   length. Renders use the processor's reference renderer: slow for big scenes and many samples.
-- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply` or `.spz`;
+- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply`, `.spz` or `.glb`:
+  binary glTF with the Khronos Gaussian-splat extension, which game engines and map viewers read,
+  view-dependent colour included;
   **Selected splats only** limits it), **Export Collision Voxels** (a `.wcvx` file of solid cells
   and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web
-  Viewer** (one HTML file that shows the scene in a browser).
+  Viewer** (a page that shows the scene in a browser). **Web form**: **One HTML file** (everything
+  inside; opens from disk), **Page and level files (web server)** (the page plus
+  `<name>.lod0.bin` … `lod2.bin`, coarse to fine, fetched in turn so the scene appears after the
+  smallest file) or **Zip of page and level files** (`index.html` and the levels in one `.zip` to
+  unpack on a web host).
 
 Limits: without a graphics card the viewer draws with the processor reference renderer, at most
 720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.

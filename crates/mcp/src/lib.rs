@@ -796,6 +796,45 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_edits_a_splat_scene_end_to_end_over_the_protocol() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-mcp-splat-e2e-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = started();
+        let mut id = 1;
+        let mut ok = |s: &mut Server<WeaveTools>, name: &str, args: Value| {
+            id += 1;
+            let r = call(s, id, name, args);
+            assert!(!is_error(&r), "{name}: {r}");
+            text(&r)
+        };
+        let start = dir.join("start.spz");
+        weavecraft_splat::export(&weavecraft_splat::demo::scene(), &start).unwrap();
+        ok(&mut s, "splat_open", json!({"path": start.display().to_string()}));
+        let total = ok(&mut s, "splat_info", json!({}))["splats"].as_u64().unwrap();
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "color", "rgb": [0.5, 0.5, 0.5], "tolerance": 1.0}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "adjust_color", "object": 0, "brightness": 1.2}}));
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "opacity", "below": 0.5}, "mode": "replace"}));
+        ok(&mut s, "splat_select", json!({"object": 0, "shape": {"kind": "invert"}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "crop", "object": 0}}));
+        ok(&mut s, "splat_apply", json!({"command": {"cmd": "remove_floaters", "object": 0, "spacing": 0.5}}));
+        let left = ok(&mut s, "splat_info", json!({}))["splats"].as_u64().unwrap();
+        assert!(left > 0 && left <= total);
+        ok(&mut s, "splat_transform", json!({"object": 0, "translate": [0, 1, 0]}));
+        for file in ["scene.glb", "scene.spz"] {
+            let path = dir.join(file).display().to_string();
+            ok(&mut s, "splat_export", json!({"path": path}));
+            assert_eq!(ok(&mut s, "splat_open", json!({"path": path}))["splats"].as_u64(), Some(left), "{file}");
+        }
+        let zip = dir.join("viewer.zip").display().to_string();
+        ok(&mut s, "splat_web", json!({"path": zip, "form": "zip"}));
+        let page = dir.join("viewer.html").display().to_string();
+        let w = ok(&mut s, "splat_web", json!({"path": page, "form": "streamed"}));
+        assert!(w["written"].as_array().unwrap().len() >= 2);
+        ok(&mut s, "splat_render", json!({"png": dir.join("still.png").display().to_string(), "width": 64, "height": 40}));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn an_agent_fills_the_footage_bin_and_chains_it() {
         let dir = std::env::temp_dir().join(format!("weavecraft-mcp-footage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
