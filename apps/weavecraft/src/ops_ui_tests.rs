@@ -4,7 +4,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use weavecraft_engine::{Applied, Command};
 use weavecraft_graph::{Edge, NodeId, Socket};
 use weavecraft_nodes::Value;
@@ -150,4 +150,124 @@ fn audio_operators_from_the_search_drive_squeeze_and_measure_a_tone_on_the_audio
     let runner = &h.state().runner;
     let level = |port| runner.output(pan, port).and_then(Value::audio).map_or(0.0, |a| a.iter().fold(0.0f32, |m, s| m.max(s.abs())));
     assert!(level(0) > 0.5 && level(1) < 1e-3, "panned hard left, the right output is silent");
+}
+
+fn text(h: &mut Harness<'static, WeaveApp>, id: NodeId, key: &str, value: &str) {
+    assert!(h.state_mut().apply(Command::SetText { id, key: key.into(), value: Some(value.into()) }).is_some(), "{}", h.state().status);
+    h.run();
+}
+
+#[test]
+fn point_operators_from_the_search_make_attributes_and_use_them_to_move_delete_and_copy() {
+    let mut h = harness();
+    let sphere = add(&mut h, "geometry.sphere", [20.0, 20.0]);
+    param(&mut h, sphere, "count", 400.0);
+    let create = place_by_search(&mut h, "Attribute Create", "geometry.attr_create", [240.0, 40.0]);
+    param(&mut h, create, "source", 1.0); // point number, 0 to 1
+    text(&mut h, create, "name", "w");
+    let maths = place_by_search(&mut h, "Attribute Math", "geometry.attr_math", [460.0, 40.0]);
+    text(&mut h, maths, "result", "scale");
+    text(&mut h, maths, "a", "w");
+    param(&mut h, maths, "b", 3.0);
+    let push = place_by_search(&mut h, "Move by Attribute", "geometry.attr_push", [680.0, 40.0]);
+    text(&mut h, push, "attr", "w");
+    let delete = place_by_search(&mut h, "Delete by Attribute", "geometry.attr_delete", [900.0, 40.0]);
+    text(&mut h, delete, "attr", "w");
+    let dot = add(&mut h, "geometry.grid", [20.0, 300.0]);
+    param(&mut h, dot, "cols", 2.0);
+    param(&mut h, dot, "rows", 2.0);
+    param(&mut h, dot, "size", 0.1);
+    let copies = place_by_search(&mut h, "Instance", "geometry.instance", [460.0, 300.0]);
+    wire(&mut h, (sphere, 0), (create, 0));
+    wire(&mut h, (create, 0), (maths, 0));
+    wire(&mut h, (maths, 0), (push, 0));
+    wire(&mut h, (push, 0), (delete, 0));
+    wire(&mut h, (dot, 0), (copies, 0));
+    wire(&mut h, (delete, 0), (copies, 1));
+    h.state_mut().runner.run_for(0.2);
+    h.run();
+    let runner = &h.state().runner;
+    let pts = |id| runner.output(id, 0).and_then(Value::geometry).cloned().unwrap_or_else(|| panic!("no points from {id:?}"));
+    let (made, scaled, pushed, kept, copied) = (pts(create), pts(maths), pts(push), pts(delete), pts(copies));
+    assert!(made.attr("w").is_some_and(|w| w.len() == 400), "Attribute Create gave every point a w");
+    assert!(scaled.attr("scale").is_some_and(|s| s.iter().any(|v| *v > 2.0)), "Attribute Math wrote scale = w × 3");
+    let radius = |p: &[f32; 3]| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+    assert!(radius(&pushed.pos[399]) > radius(&made.pos[399]) + 0.1, "Move by Attribute pushed the last point out by its w");
+    assert!(kept.pos.len() < 400 && !kept.pos.is_empty(), "Delete by Attribute removed the points with w over a half");
+    assert_eq!(copied.pos.len(), kept.pos.len() * 4, "Instance put four grid points at every kept point");
+    assert!(copied.attr("copy").is_some(), "each copy knows its point");
+    for id in [create, maths, push, delete, copies] {
+        assert!(h.state().runner.problems().get(&id).is_none(), "{:?}", h.state().runner.problems().get(&id));
+    }
+}
+
+#[test]
+fn v_puts_a_live_viewer_under_every_node_that_follows_the_running_graph() {
+    let mut h = harness();
+    let lfo = add(&mut h, "control.lfo", [20.0, 20.0]);
+    param(&mut h, lfo, "rate", 3.0);
+    add(&mut h, "texture.gradient", [260.0, 20.0]);
+    add(&mut h, "audio.osc", [500.0, 20.0]);
+    add(&mut h, "geometry.sphere", [740.0, 20.0]);
+    assert!(!h.state().graph.viewers);
+    assert!(h.query_all_by_label_contains(" viewer: ").next().is_none(), "no viewers until asked");
+    h.hover_at(h.get_by_label("Node graph").rect().center());
+    h.run();
+    h.key_press(Key::V);
+    h.run();
+    assert!(h.state().graph.viewers, "V turned the viewers on");
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    for node in ["LFO", "Gradient", "Oscillator", "Sphere"] {
+        assert!(h.query_all_by_label_contains(&format!("{node} viewer: ")).next().is_some(), "{node} has a viewer");
+    }
+    let before = h_label(&h, "LFO viewer: ");
+    let mut changed = false;
+    for _ in 0..6 {
+        h.state_mut().runner.run_for(0.05);
+        h.run();
+        changed |= h_label(&h, "LFO viewer: ") != before;
+    }
+    assert!(changed, "the LFO's viewer follows its value: {before}");
+    assert!(h.state().graph.viewer.history(lfo).len() > 3, "and keeps a sparkline");
+    assert!(h_label(&h, "Gradient viewer: ").contains('×'), "a texture shows its picture and size");
+    h.key_press(Key::V);
+    h.run();
+    assert!(h.query_all_by_label_contains(" viewer: ").next().is_none(), "V again hides them");
+}
+
+/// The accessible name of the first widget whose name contains `part`.
+fn h_label(h: &Harness<'static, WeaveApp>, part: &str) -> String {
+    h.query_all_by_label_contains(part).next().and_then(|n| n.accesskit_node().label()).unwrap_or_default()
+}
+
+#[test]
+fn a_shader_node_from_the_search_draws_on_the_graphics_card_and_names_a_mistakes_line() {
+    let mut h = harness();
+    let grad = add(&mut h, "texture.gradient", [20.0, 20.0]);
+    let sh = place_by_search(&mut h, "Shader", "texture.shader", [300.0, 40.0]);
+    param(&mut h, sh, "width", 64.0);
+    param(&mut h, sh, "height", 32.0);
+    param(&mut h, sh, "p2", 0.75);
+    wire(&mut h, (grad, 0), (sh, 0));
+    text(&mut h, sh, "code", "fn shade(uv: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(uv.x, u.p.y, sample_a(uv).b, 1.0);\n}\n");
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    let drew = h.state().runner.output(sh, 0).and_then(Value::texture).cloned();
+    match drew {
+        Some(t) => {
+            assert_eq!((t.width, t.height), (64, 32));
+            assert!(t.get(60, 4)[0] > t.get(2, 4)[0], "red follows uv.x");
+            assert!((t.get(10, 10)[1] - 0.75).abs() < 1e-4, "green is the P2 number");
+        }
+        None => {
+            let p = h.state().runner.problems().get(&sh).map(|p| p.text.clone()).unwrap_or_default();
+            assert!(p.contains("graphics card"), "with no picture the node says why: {p}");
+        }
+    }
+    text(&mut h, sh, "code", "fn shade(uv: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(nope);\n}\n");
+    h.state_mut().runner.run_for(0.05);
+    h.run();
+    let mark = h_label(&h, "Shader has a problem");
+    assert!(mark.contains("line 2"), "the mark names the user's line: {mark}");
 }
