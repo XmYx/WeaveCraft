@@ -550,7 +550,8 @@ mod tests {
         sol.poses[0] = Some(Pose { r: Matrix3::identity(), t: Vector3::new(f64::NAN, 0.0, f64::INFINITY) });
         let b = to_fbx(&sol, &ExportOptions { fps: f64::NAN, sensor_width_mm: -1.0 }).unwrap();
         let mut verts = Vec::new();
-        walk(&top(&b), "Vertices", &mut verts);
+        let nodes = top(&b);
+        walk(&nodes, "Vertices", &mut verts);
         assert!(verts.is_empty(), "no point mesh without points");
     }
 }
