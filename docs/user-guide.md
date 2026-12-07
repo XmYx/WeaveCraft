@@ -576,6 +576,18 @@ readout under the pointer.
   out**, and a **Name**. **Save Selection** keeps it (in the app's settings folder), **Saved
   selections** loads one, **Select Similar** finds the events that look like it, **Deselect** or
   Esc clears.
+- **Select by** picks how dragging selects: **Box** (a time and frequency box), **Lasso** (draw
+  around the sound), **Brush** (paint over it; hold Shift to add strokes), **Harmonics** (drag
+  over a note's lowest harmonic: the strongest pitch in that band is followed frame by frame with
+  its **Overtones**, each **Width** cents either side) or **Transients** (drag over a stretch:
+  its hits and onsets are selected, more or fewer as **Pickiness** says). The outline, the dabs
+  or the tool's name are drawn on the selection. The modules work on the selection's box.
+- **Cut to Layer** lifts what is selected out of the recording into a layer; **Copy to Layer**
+  copies it and leaves the recording as it was. Each layer has a lane under the bar with
+  **Play** (the layer alone), **Mute**, **Solo**, **Merge Back** (into the recording) and
+  **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
+  **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
+  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
 - **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
   same.
 - **Play Recording** and **Play Selection** play through the audio output; the playhead on the
