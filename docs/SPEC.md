@@ -99,6 +99,11 @@ match or one side is `any`. An input takes one wire; an output feeds many.
 ## 3. Document format (built: `weavecraft-format`)
 
 - One file, `.weave`: UTF-8 JSON, `{"format": "weavecraft", "version": 1, "document": {…}}`.
+- Version 2 adds subgraphs: a node of type `graph.subgraph` carries `subgraph: {graph, inputs,
+  outputs}`, its own graph and the ids of the `graph.inputs` and `graph.outputs` nodes inside it.
+  Node ids are unique across the whole document. A document with no subgraph is still written as
+  version 1. Reading refuses subgraphs nested more than `limits::MAX_SUBGRAPH_DEPTH` deep and an
+  id used twice at any depth.
 - `document` holds `title`, `transport` (`sample_rate`, `frame_rate`, `bpm`), `workspace` (the one
   last shown) and `graph` (`nodes` by id, `edges`, `next_id`). A node holds `id`, `kind`
   (`<family>.<name>`), `name`, `clock`, `inputs`, `outputs`, `params` (finite numbers by name),

@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+weavecraft-core = { workspace = true }
 weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-media = { workspace = true }

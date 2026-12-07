@@ -122,7 +122,7 @@ pub fn read_request(r: &mut impl Read) -> Result<Request, Response> {
 /// The OSCQuery-style tree of every parameter and macro.
 pub fn tree(doc: &Document) -> Value {
     let mut nodes = Map::new();
-    for n in doc.graph.nodes() {
+    for n in doc.graph.all_nodes() {
         let def = weavecraft_nodes::def(&n.kind);
         let mut params = Map::new();
         for (key, value) in &n.params {
