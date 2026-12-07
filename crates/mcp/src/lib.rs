@@ -109,30 +109,46 @@ pub fn command_catalogue() -> Value {
         {"cmd": "add_media", "about": "Register a file or a folder of numbered pictures the project uses.", "example": {"cmd": "add_media", "media": {"name": "shot", "path": "shot/", "kind": "sequence"}}},
         {"cmd": "remove_media", "about": "Forget a media reference.", "example": {"cmd": "remove_media", "name": "shot"}},
         {"cmd": "set_link", "about": "Tie a parameter to a source while the graph runs: lfo (rate, wave), beat (cycles per beat, wave), envelope (beats, decay), level, node (node, port: a control output) or expr (expr over t, beat, bpm, level, base). depth scales the source around the parameter's value; replace sets the value to the source.", "example": {"cmd": "set_link", "link": {"node": 0, "key": "freq", "source": "beat", "cycles": 1.0, "wave": "sine", "depth": 100.0}}},
-        {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}}
+        {"cmd": "remove_link", "about": "Untie a parameter from its source.", "example": {"cmd": "remove_link", "node": 0, "key": "freq"}},
+        {"cmd": "rename_node", "about": "Rename a node.", "example": {"cmd": "rename_node", "id": 0, "name": "Bass"}},
+        {"cmd": "collapse_to_subgraph", "about": "Move nodes (all in one graph) into a new subgraph node; wires crossing the selection go through new exposed ports. Returns the subgraph's id.", "example": {"cmd": "collapse_to_subgraph", "nodes": [0, 1], "name": "Voice"}},
+        {"cmd": "expand_subgraph", "about": "Put a subgraph's nodes back in its place and join its wires.", "example": {"cmd": "expand_subgraph", "id": 2}},
+        {"cmd": "add_node_in", "about": "Add a node inside a subgraph.", "example": {"cmd": "add_node_in", "parent": 2, "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "add_subgraph_port", "about": "Add an exposed input (or with output true, an output) to a subgraph.", "example": {"cmd": "add_subgraph_port", "id": 2, "output": false, "name": "pitch", "kind": "control"}},
+        {"cmd": "remove_subgraph_port", "about": "Remove an exposed port of a subgraph and the wires on it.", "example": {"cmd": "remove_subgraph_port", "id": 2, "output": false, "index": 0}},
+        {"cmd": "rename_subgraph_port", "about": "Rename an exposed port of a subgraph.", "example": {"cmd": "rename_subgraph_port", "id": 2, "output": true, "index": 0, "name": "mix"}}
     ])
 }
 
 /// The graph as text an agent can read at a glance: each node with its id, type, parameters and
-/// where each input comes from.
+/// where each input comes from. A subgraph node lists the graph inside it under `subgraph`, with
+/// the ids of its inputs and outputs nodes.
 pub fn describe(doc: &Document) -> Value {
-    let nodes: Vec<Value> = doc
-        .graph
-        .nodes()
+    json!({"title": doc.title, "nodes": describe_graph(&doc.graph, 0), "wires": doc.graph.total_edges(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+}
+
+fn describe_graph(g: &weavecraft_graph::Graph, level: usize) -> Vec<Value> {
+    g.nodes()
         .map(|n| {
             let inputs: Vec<Value> = n
                 .inputs
                 .iter()
                 .enumerate()
                 .map(|(k, p)| {
-                    let from = doc.graph.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
+                    let from = g.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
                     json!({"name": p.name, "kind": p.kind, "from": from})
                 })
                 .collect();
-            json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()})
+            let mut v = json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()});
+            // the depth is held by the document's limits; the check keeps this walk bounded anyway
+            if let (Some(sub), Some(obj)) = (n.subgraph.as_deref(), v.as_object_mut())
+                && level < weavecraft_core::limits::MAX_SUBGRAPH_DEPTH
+            {
+                obj.insert("subgraph".into(), json!({"inputs_node": sub.inputs.0, "outputs_node": sub.outputs.0, "nodes": describe_graph(&sub.graph, level + 1)}));
+            }
+            v
         })
-        .collect();
-    json!({"title": doc.title, "nodes": nodes, "wires": doc.graph.edges().len(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+        .collect()
 }
 
 fn node_label(doc: &Document, id: NodeId) -> String {
@@ -144,15 +160,16 @@ fn node_label(doc: &Document, id: NodeId) -> String {
 pub fn probe(doc: &Document, seconds: f64) -> Value {
     let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
     r.set_capture(false);
-    for n in doc.graph.nodes() {
+    let flat = doc.graph.flattened();
+    for n in flat.nodes.values() {
         for k in 0..n.outputs.len() {
             r.watch(n.id, k);
         }
     }
     r.run_for(seconds);
-    let outputs: Vec<Value> = doc
-        .graph
-        .nodes()
+    let outputs: Vec<Value> = flat
+        .nodes
+        .values()
         .flat_map(|n| {
             let r = &r;
             n.outputs.iter().enumerate().map(move |(k, p)| {

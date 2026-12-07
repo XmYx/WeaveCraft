@@ -166,10 +166,13 @@ impl Workspace {
 /// Bounds every document is held to: a file, a command or an agent may ask for more, and gets an
 /// error instead of an allocation.
 pub mod limits {
-    /// Nodes in one graph.
+    /// Nodes in one document, counting the nodes inside subgraphs.
     pub const MAX_NODES: usize = 100_000;
-    /// Wires in one graph.
+    /// Wires in one document, counting the wires inside subgraphs.
     pub const MAX_EDGES: usize = 400_000;
+    /// Subgraphs nested inside one another: a document whose subgraphs go deeper is refused, so
+    /// a hostile file cannot make the editor or the scheduler recurse without end.
+    pub const MAX_SUBGRAPH_DEPTH: usize = 16;
     /// Ports on one side of one node.
     pub const MAX_PORTS: usize = 256;
     /// Parameters on one node.
