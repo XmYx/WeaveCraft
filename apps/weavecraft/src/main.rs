@@ -29,6 +29,7 @@ mod footage;
 mod footage_bin;
 #[cfg(test)]
 mod footage_bin_tests;
+mod footage_handles;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
@@ -73,6 +74,8 @@ mod spectral;
 mod spectral_ui;
 #[cfg(test)]
 mod spectral_ui_tests;
+#[cfg(test)]
+mod splat_ui_tests;
 mod splat_view;
 mod state;
 mod stems_view;
@@ -80,7 +83,11 @@ mod store;
 mod theme;
 mod timeline;
 mod toolbar;
+mod track_curves;
 mod track_errors;
+mod track_export;
+#[cfg(test)]
+mod track_ui_tests;
 mod tracks_view;
 #[cfg(test)]
 mod ui_pass_tests;

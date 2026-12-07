@@ -230,6 +230,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             });
             ui.checkbox(&mut c.exposure, tl!("Even out exposure between photos"));
             ui.checkbox(&mut c.vignette, tl!("Remove lens vignetting"));
+            ui.label(
+                egui::RichText::new(tl!("Transparent pixels in PNG photos are masks: people, sky or anything painted out is left out of training."))
+                    .color(pal.weak),
+            );
         });
         // these two also change a running training
         let control = lock(&c.shared).job.as_ref().map(|j| j.control().clone());
