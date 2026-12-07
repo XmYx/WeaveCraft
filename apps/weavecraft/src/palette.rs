@@ -79,8 +79,14 @@ pub struct Item {
 pub fn items(app: &WeaveApp, mode: Mode, needle: &str) -> Vec<Item> {
     let mut all: Vec<Item> = Vec::new();
     if mode == Mode::All {
-        for a in Action::ALL {
-            if a == Action::Palette || !a.enabled(app) {
+        for &a in Action::ALL {
+            // another workspace's tools, or those of a panel that is not shown, are not offered
+            let here = match a.scope() {
+                crate::actions::Scope::Workspace(w) => w == app.workspace,
+                crate::actions::Scope::Panel(p) => app.docks.shows(app.workspace, p),
+                _ => true,
+            };
+            if a == Action::Palette || !here || !a.enabled(app) {
                 continue;
             }
             all.push(Item { label: tl!(a.name(app)).to_string(), detail: tl!("Command").to_string(), pick: Pick::Run(a) });

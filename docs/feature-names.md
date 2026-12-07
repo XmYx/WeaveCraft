@@ -99,7 +99,9 @@ suite and are checked there.
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |
-| Keyboard Shortcuts | The list of shortcuts | Generic |
+| Keyboard Shortcuts | The shortcut overlay: the keys of the current context, grouped and searchable (F1) | Generic |
+| Radial Menu | A ring of the current panel's tools around the pointer (Q, middle click) | Generic words |
+| Keys to Next Panel | Moves the panel shortcuts to another panel (F6) | Generic words |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
 | Fit View, Frame Selected, Actual Size, Snap to Grid | Node editor view commands | Generic |
 | Output Backdrop | The live output drawn behind the node graph | Generic words |

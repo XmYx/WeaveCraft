@@ -575,7 +575,7 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
 }
 
 /// Writes the solve's COLMAP model into `<document>-cameras/` next to the saved document.
-fn export_model(app: &WeaveApp, model: &str) -> String {
+pub(crate) fn export_model(app: &WeaveApp, model: &str) -> String {
     let Some(doc) = app.session.path() else {
         return tl!("Save the document first; the cameras are written next to it.").to_string();
     };

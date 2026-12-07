@@ -493,17 +493,13 @@ impl WeaveApp {
         };
     }
 
-    /// The app's keys: every action's shortcut (`actions.rs`), and Ctrl+1…5 for the workspaces.
+    /// The app's keys: a radial menu that is up takes them all; otherwise every action's
+    /// shortcut (`actions.rs`) in the scope it listens in.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        use egui::{Key, KeyboardShortcut, Modifiers};
-        let cmd = Modifiers::COMMAND;
-        self.window_shortcuts(ctx);
-        let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
-        for (ws, key) in Workspace::ALL.into_iter().zip(keys) {
-            if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(cmd, key))) {
-                self.switch_workspace(ws);
-            }
+        if crate::radial::keys(self, ctx) {
+            return;
         }
+        self.window_shortcuts(ctx);
     }
 
     /// The whole window, one pass.
@@ -531,8 +527,9 @@ impl WeaveApp {
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(pal.panel)).show(ui, |ui| crate::dock::show(self, ui));
         }
         crate::dialogs::show(self, &ctx);
-        crate::actions::shortcuts_window(self, &ctx);
+        crate::shortcut_overlay::show(self, &ctx);
         crate::palette::show(self, &ctx);
+        crate::radial::show(self, &ctx);
         crate::output_window::show(self, &ctx);
     }
 

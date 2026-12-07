@@ -220,12 +220,46 @@ The undo history is not saved with the document.
 | Ctrl+Shift+Enter | Rewind |
 | Ctrl+K | Command Search |
 | Ctrl+D | Duplicate the selected node |
-| F1 | The list of shortcuts |
+| F1 | The shortcut overlay: the keys of where you are |
+| Q (hold or tap), middle click | The radial menu |
+| F6, Shift+F6 | Give the panel keys to the next or previous panel |
 | Menu key, Shift+F10 | The context menu of the focused item |
 | Tab, Shift+Tab | Move between controls |
 
 The Graph, Notes, Morph Pad, Splat View and Modules panes have keys of their own, described in
 their sections.
+
+### Keys by context, the shortcut overlay and radial menus
+
+Every command has a shortcut, and each shortcut listens in one place: everywhere, in one
+workspace, in the node editor, or in one panel. The panel that has the keys is the one the
+pointer last moved into or that last took the focus; F6 and Shift+F6 move the keys to the next
+or previous panel, and the status bar says which. When two places could hear the same key, the
+panel wins, then the workspace, then the window. Keys with Ctrl or Alt work while you type in a
+field only when they listen everywhere; plain letters never do.
+
+**F1** opens the shortcut overlay: the keys of the panel and workspace you are in, grouped by
+where they listen. Type to search by name or by key ("alt+t"). **Every workspace and panel**
+lists them all, yours first. F1 or Escape closes it.
+
+**Q** opens a radial menu around the pointer with the tools of the panel that has the keys.
+Hold Q, point at a slice and let go to run it; or tap Q and pick with the pointer, the arrow
+keys and Enter, or the slice's number (1 … 9, 0). A middle click (without dragging) opens it
+too. In the node editor the first slice, **Add Node**, opens a ring of node families; a family
+opens the node search filtered to it. Escape steps back out of an inner ring, then closes the
+menu; a press outside closes it. Each slice is a menu item for screen readers, named by its
+label and number.
+
+| Where | Keys |
+|---|---|
+| Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
+| Node editor | Shift+A Add Node, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
+| Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
+| Foley workspace | Alt+R Render Variations |
+| Splat workspace | Alt+O Orbit, Alt+S Select, Alt+M Measure, Alt+N Note tool |
+| Splat View panel | F Frame All, A Select All, D Select None, I Invert, H Hide, L Lock, Delete |
+| Notes panel | Arrows, S split, J join, R reject, O / Shift+O partial |
 
 Every control, node, port and drawn surface publishes a role and a name through the platform's
 accessibility tree: the workspace segments are radio buttons ("Live workspace"), each node is a
@@ -237,7 +271,7 @@ what does not work for you.
 Limits: there is no keyboard path to move a node, to remove one wire (a new wire into an input
 replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
 draw a spectrogram selection or to box-select splats. There is no
-shortcut editor, and the interface is in English only.
+shortcut editor (the keys are fixed), and the interface is in English only.
 
 ## The Live workspace
 

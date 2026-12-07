@@ -141,8 +141,14 @@ pub struct UiState {
     pub models_cancel: Arc<AtomicBool>,
     /// Command Search and the node search.
     pub palette: crate::palette::Palette,
-    /// The shortcut list is up.
+    /// The shortcut overlay is up.
     pub shortcuts_open: bool,
+    /// The shortcut overlay's search.
+    pub overlay: crate::shortcut_overlay::OverlayUi,
+    /// Which panel has the keys.
+    pub keys: crate::actions::KeyTarget,
+    /// The radial menu, while it is up.
+    pub radial: crate::radial::Radial,
     /// How the output picture is shown.
     pub view: crate::view_options::ViewOptions,
     /// The Timeline pane: what the run has done so far, and how it is shown.
