@@ -20,6 +20,8 @@ mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
+#[cfg(test)]
+mod foley_ui_tests;
 mod footage;
 mod footage_bin;
 #[cfg(test)]
