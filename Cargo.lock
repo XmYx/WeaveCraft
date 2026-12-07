@@ -10991,6 +10991,7 @@ version = "0.2.0"
 dependencies = [
  "craft-audio-dsp",
  "craft-develop",
+ "craft-font-catalog",
  "craft-image-codecs",
  "craft-media",
  "craft-png",
@@ -11000,6 +11001,7 @@ dependencies = [
  "nalgebra",
  "serde",
  "serde_json",
+ "skrifa 0.47.0",
  "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-graph",

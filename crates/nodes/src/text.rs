@@ -252,11 +252,11 @@ impl Processor for Text {
             return;
         };
         let key = Key { text: body, params: p.iter().map(|v| v.to_bits()).collect(), face: which };
-        if let Some((k, img)) = &self.last {
-            if *k == key {
-                set(o, 0, Value::Texture(Arc::clone(img)));
-                return;
-            }
+        if let Some((k, img)) = &self.last
+            && *k == key
+        {
+            set(o, 0, Value::Texture(Arc::clone(img)));
+            return;
         }
         let img = Arc::new(draw(&face, &key.text, p, w, h));
         self.last = Some((key, Arc::clone(&img)));
@@ -346,7 +346,7 @@ mod tests {
     fn a_square_fills_and_a_hole_stays_empty() {
         // an outer square one way round, an inner one the other: non-zero leaves the hole
         let square = |x0: f32, y0: f32, s: f32, cw: bool| {
-            let mut pts = vec![[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s]];
+            let mut pts = [[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s]];
             if !cw {
                 pts.reverse();
             }
