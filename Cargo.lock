@@ -11003,6 +11003,7 @@ dependencies = [
  "craft-video",
  "log",
  "nalgebra",
+ "proptest",
  "serde",
  "serde_json",
  "skrifa 0.47.0",
