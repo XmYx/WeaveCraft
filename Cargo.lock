@@ -10824,6 +10824,7 @@ dependencies = [
  "weavecraft-spectral",
  "weavecraft-splat",
  "weavecraft-splat-gpu",
+ "weavecraft-vision",
  "winresource",
 ]
 
