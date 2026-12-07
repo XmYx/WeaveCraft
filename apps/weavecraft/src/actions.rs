@@ -301,9 +301,6 @@ impl Action {
             Action::FitContent => "Fit to Content",
             Action::Ungroup => "Ungroup",
             Action::GroupSelection => "Group Selection",
-=======
-            Action::Radial => "Radial Menu",
->>>>>>> origin/main
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
             Action::DisconnectNode => "Disconnect All Wires",
@@ -441,9 +438,6 @@ impl Action {
             Action::FitContent => "crop",
             Action::GroupSelection => "rect_dashed",
             Action::Ungroup => "squares_subtract",
-=======
-            Action::Radial => "compass",
->>>>>>> origin/main
             Action::Duplicate => "copy",
             Action::Delete | Action::SplatDelete => "trash",
             Action::DisconnectNode => "unlink",
@@ -574,9 +568,6 @@ impl Action {
             Action::FitContent => (alt, Key::C),
             Action::Ungroup => (cmd | shift, Key::G),
             Action::GroupSelection => (cmd, Key::G),
-=======
-            Action::Radial => (none, Key::Q),
->>>>>>> origin/main
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
             Action::DisconnectNode => (shift, Key::X),
