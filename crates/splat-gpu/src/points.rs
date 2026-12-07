@@ -322,6 +322,8 @@ mod tests {
 
     #[test]
     fn the_gpu_matches_the_cpu_reference() {
+        // one device at a time in this test binary (see `crate::tests::turn`)
+        let _turn = crate::tests::turn();
         let (pos, a, b) = cloud(5000);
         let jobs = [
             Job { op: Op::Math { op: 2, b_const: None }, pos: &pos, a: &a, b: &b },
