@@ -216,6 +216,14 @@ pub struct UiState {
     pub osc_learn: crate::osc_learn::OscLearn,
     /// A panel a panel body asked to bring up; shown before the dock draws next.
     pub pending_pane: Option<crate::dock::Pane>,
+    /// The tempo in force and where it comes from (Clip Grid).
+    pub tempo: crate::tempo_sync::TempoUi,
+    /// The Run Queue panel and its running batch.
+    pub run_queue: crate::run_queue::QueueUi,
+    /// The Sync panel: leading or following other machines.
+    pub sync: crate::machine_sync::SyncUi,
+    /// File ▸ Merge.
+    pub merge: crate::merge_ui::MergeUi,
 }
 
 impl UiState {

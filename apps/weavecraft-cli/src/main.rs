@@ -114,6 +114,7 @@ const USAGE: &str = "usage:
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
   weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
+  weavecraft-cli merge-setup [repo]               set a git working copy up to merge .weave files with `merge`
   weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X] [--name N] [--plain]
                             [--category C --subcategory S] [--creator C] [--source S] [--peak P]
   weavecraft-cli package <file.weave> <out.zip>
@@ -343,6 +344,14 @@ fn run(args: &[String]) -> Result<u8, String> {
             weavecraft_format::save(&m.doc, &out).map_err(|e| e.to_string())?;
             println!("{}", json!({"out": out.display().to_string(), "nodes": m.doc.graph.node_count(), "conflicts": m.conflicts}));
             Ok(if m.conflicts.is_empty() { 0 } else { 1 })
+        }
+        Some("merge-setup") => {
+            // `.gitattributes` and the driver in `.git/config`, so git merges .weave files node by node
+            let repo = args.get(1).map_or_else(|| PathBuf::from("."), PathBuf::from);
+            let exe = std::env::current_exe().map_or_else(|_| "weavecraft-cli".to_string(), |p| p.display().to_string());
+            let written = weavecraft_format::merge::install_driver(&repo, &format!("{exe} merge %O %A %B"))?;
+            println!("{}", json!({"written": written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()}));
+            Ok(0)
         }
         Some("extract") => {
             let bytes = std::fs::read(path(1)?).map_err(|e| e.to_string())?;

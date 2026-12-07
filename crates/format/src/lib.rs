@@ -58,6 +58,8 @@ pub fn to_bytes(doc: &Document) -> Result<Vec<u8>, FormatError> {
         document: &'a Document,
     }
     let version = if doc.graph.depth() > 0 { VERSION } else { VERSION_FLAT };
+    // wires in one order, so the same document always saves the same lines
+    let doc = &Document { graph: doc.graph.canonical(), ..doc.clone() };
     let mut bytes = serde_json::to_vec_pretty(&Out { format: FORMAT, version, document: doc })?;
     bytes.push(b'\n');
     Ok(bytes)
@@ -95,6 +97,36 @@ pub fn load(path: &Path) -> Result<Document, FormatError> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn wires_save_in_one_order_whatever_order_they_were_made_in() {
+        let mut a = Document::new("t");
+        let add = |d: &mut Document| {
+            d.graph
+                .add_node(weavecraft_graph::NodeSpec {
+                    kind: "control.value".into(),
+                    name: "v".into(),
+                    clock: weavecraft_core::Clock::Control,
+                    inputs: vec![
+                        weavecraft_graph::Port::new("in", weavecraft_core::DataKind::Control),
+                        weavecraft_graph::Port::new("in2", weavecraft_core::DataKind::Control),
+                    ],
+                    outputs: vec![weavecraft_graph::Port::new("out", weavecraft_core::DataKind::Control)],
+                    params: Default::default(),
+                    pos: [0.0, 0.0],
+                })
+                .unwrap()
+        };
+        let (x, y, z) = (add(&mut a), add(&mut a), add(&mut a));
+        let mut b = a.clone();
+        let e = |f, t, p| weavecraft_graph::Edge { from: weavecraft_graph::Socket { node: f, port: 0 }, to: weavecraft_graph::Socket { node: t, port: p } };
+        a.graph.connect(e(x, z, 0)).unwrap();
+        a.graph.connect(e(y, z, 1)).unwrap();
+        b.graph.connect(e(y, z, 1)).unwrap();
+        b.graph.connect(e(x, z, 0)).unwrap();
+        assert_ne!(a.graph.edges(), b.graph.edges());
+        assert_eq!(to_bytes(&a).unwrap(), to_bytes(&b).unwrap());
+    }
     use super::*;
     use proptest::prelude::*;
     use weavecraft_core::{Clock, DataKind};

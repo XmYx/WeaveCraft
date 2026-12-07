@@ -61,10 +61,14 @@ pub enum Pane {
     Cues,
     Remote,
     Components,
+    ClipGrid,
+    RunQueue,
+    Sync,
+    Merge,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 32] = [
+    pub const ALL: [Pane; 36] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -97,6 +101,10 @@ impl Pane {
         Pane::Cues,
         Pane::Remote,
         Pane::Components,
+        Pane::ClipGrid,
+        Pane::RunQueue,
+        Pane::Sync,
+        Pane::Merge,
     ];
 
     pub fn label(self) -> String {
@@ -133,6 +141,10 @@ impl Pane {
             Pane::Cues => tl!("Cue List"),
             Pane::Remote => tl!("Remote"),
             Pane::Components => tl!("Components"),
+            Pane::ClipGrid => tl!("Clip Grid"),
+            Pane::RunQueue => tl!("Run Queue"),
+            Pane::Sync => tl!("Sync"),
+            Pane::Merge => tl!("Merge"),
         }
         .to_string()
     }
@@ -172,6 +184,12 @@ impl Pane {
             Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
             Pane::Channels => tl!("Named values the whole document shares, with glides, presets, OSC and MIDI."),
             Pane::Components => tl!("Saved modules and installed packages, to insert into the document."),
+            Pane::ClipGrid => {
+                tl!("Every Clip Deck as a layer of clips to launch on the beat, the blend mode of each layer, and the tempo and where it comes from.")
+            }
+            Pane::RunQueue => tl!("Offline renders lined up and run one after another in the background, again on each save if asked."),
+            Pane::Sync => tl!("One graph across several machines: lead from this one, or follow another, frame-locked."),
+            Pane::Merge => tl!("A three-way merge of document files from version control, and setting git up to use it."),
             Pane::Remote => tl!("The document served for remote control: a web remote, an OSCQuery tree and OSC, optionally announced on the network."),
             Pane::Cues => tl!("The show's cues: each recalls a snapshot and channel preset over a fade; Go steps through them."),
         }
@@ -230,6 +248,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
         tabs(&[
             Pane::Timeline,
             Pane::Perform,
+            Pane::ClipGrid,
             Pane::Curves,
             Pane::Cues,
             Pane::Dashboard,
@@ -377,6 +396,10 @@ impl Bodies<'_> {
                     Pane::Cues => crate::cue_list::show(self.app, ui),
                     Pane::Remote => crate::remote_host::show(self.app, ui),
                     Pane::Components => crate::library::show(self.app, ui),
+                    Pane::ClipGrid => crate::clip_grid::show(self.app, ui),
+                    Pane::RunQueue => crate::run_queue::show(self.app, ui),
+                    Pane::Sync => crate::machine_sync::show(self.app, ui),
+                    Pane::Merge => crate::merge_ui::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });

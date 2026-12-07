@@ -16,6 +16,7 @@ mod bridge;
 mod capture_panel;
 mod channels;
 mod clip;
+mod clip_grid;
 mod context_menu;
 mod cue_list;
 mod curve_editor;
@@ -52,6 +53,8 @@ mod library;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
+mod machine_sync;
+mod merge_ui;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
@@ -76,6 +79,7 @@ mod radial;
 mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
+mod run_queue;
 mod shortcut_overlay;
 mod sound_library;
 mod spectral;
@@ -91,6 +95,7 @@ mod store;
 mod subgraph_ui;
 #[cfg(test)]
 mod subgraph_ui_tests;
+mod tempo_sync;
 mod theme;
 mod timeline;
 mod toolbar;
