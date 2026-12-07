@@ -401,25 +401,39 @@ fn detone(x: &[f32], sr: u32, threshold: f64, reduction: f64) -> Vec<f32> {
     y
 }
 
-/// `x` brought toward `target` dB RMS, measured over `speed` ms, changing by at most `range` dB
-/// and leaving near-silence alone.
+/// `x` brought toward `target` dB RMS, measured over a centred window of `speed` ms, changing
+/// by at most `range` dB and leaving near-silence alone. It runs offline, so the window looks
+/// both ways and the gain is smoothed forwards and backwards: no lag, no pumping ahead of a change.
 fn leveler(x: &[f32], fs: f64, target: f64, range: f64, speed: f64) -> Vec<f32> {
     if x.is_empty() {
         return Vec::new();
     }
-    let a = (-1.0 / (speed.max(1.0) / 1000.0 * fs)).exp();
-    let head = x.len().min(1024);
-    let mut env = f64::from(x.iter().take(head).map(|s| s * s).sum::<f32>() / head as f32);
-    let mut g_db = 0.0f64;
-    x.iter()
-        .map(|s| {
-            env = a * env + (1.0 - a) * f64::from(s * s);
-            let level = 10.0 * env.max(1e-12).log10();
-            let want = if level > target - 30.0 { (target - level).clamp(-range, range) } else { g_db };
-            g_db = a * g_db + (1.0 - a) * want;
-            clean(s * gain(g_db))
+    let n = x.len();
+    let half = ((speed.max(1.0) / 2000.0 * fs) as usize).max(1);
+    let mut sums = Vec::with_capacity(n + 1);
+    sums.push(0.0f64);
+    for s in x {
+        let last = sums.last().copied().unwrap_or(0.0);
+        sums.push(last + f64::from(*s).powi(2));
+    }
+    let mut g: Vec<f64> = (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(half), (i + half + 1).min(n));
+            let power = (sums.get(b).copied().unwrap_or(0.0) - sums.get(a).copied().unwrap_or(0.0)) / (b - a).max(1) as f64;
+            let level = 10.0 * power.max(1e-12).log10();
+            if level > target - 30.0 { (target - level).clamp(-range, range) } else { 0.0 }
         })
-        .collect()
+        .collect();
+    let a = (-1.0 / (speed.max(1.0) / 4000.0 * fs)).exp();
+    for _ in 0..2 {
+        let mut state = g.first().copied().unwrap_or(0.0);
+        for v in g.iter_mut() {
+            state = a * state + (1.0 - a) * *v;
+            *v = state;
+        }
+        g.reverse();
+    }
+    x.iter().zip(&g).map(|(s, d)| clean(s * gain(*d))).collect()
 }
 
 /// Room tone for `clip[range]`: noise shaped to the median spectrum of the quietest tenth of
