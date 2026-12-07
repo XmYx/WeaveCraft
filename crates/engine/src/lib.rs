@@ -41,6 +41,10 @@ pub enum Command {
     AddWired {
         node: NodeSpec,
         wire: NewWire,
+        /// The subgraph the node goes into (the top level when left out); the wire's other end
+        /// must be in it too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<NodeId>,
     },
     RemoveNode {
         id: NodeId,
@@ -282,6 +286,9 @@ pub enum Command {
     /// is not in `nodes` is left out.
     PasteNodes {
         nodes: Vec<Node>,
+        /// The subgraph the copies go into (the top level when left out).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<NodeId>,
         #[serde(default)]
         edges: Vec<Edge>,
         #[serde(default)]
@@ -709,10 +716,10 @@ impl Session {
                 let id = g.add_node(node.clone())?;
                 (Applied::Node(id), Inverse::RemoveAdded(id), Command::AddNode { node })
             }
-            Command::AddWired { node, wire } => {
-                let id = g.add_node(node.clone())?;
+            Command::AddWired { node, wire, parent } => {
+                let id = g.add_node_in(parent, node.clone())?;
                 let undo = self.wire_new(id, wire)?;
-                (Applied::Node(id), undo, Command::AddWired { node, wire })
+                (Applied::Node(id), undo, Command::AddWired { node, wire, parent })
             }
             Command::RemoveNode { id } => {
                 let removed = g.remove_node(id)?;
@@ -821,15 +828,15 @@ impl Session {
                 let before = self.remove_many(ids)?;
                 (Applied::Done, Inverse::Graph(before), cmd)
             }
-            Command::PasteNodes { nodes, edges, offset, ids } => {
+            Command::PasteNodes { nodes, parent, edges, offset, ids } => {
                 let before = Box::new(self.doc.graph.clone());
-                let ids = self.paste(&nodes, &edges, offset, &ids)?;
+                let ids = self.paste(parent, &nodes, &edges, offset, &ids)?;
                 let applied = match ids.first() {
                     Some(&first) => Applied::Nodes { first, count: ids.len() },
                     None => Applied::Done,
                 };
                 // the redo hands out the same ids, so later steps that name them still find them
-                (applied, Inverse::Graph(before), Command::PasteNodes { nodes, edges, offset, ids })
+                (applied, Inverse::Graph(before), Command::PasteNodes { nodes, parent, edges, offset, ids })
             }
             Command::InsertComponent { ref component, pos } => {
                 let c = (**component).clone().checked()?;
@@ -881,15 +888,21 @@ impl Session {
         Ok(before)
     }
 
-    /// Adds copies of `nodes` with the wires between them at the top level; all or nothing.
-    /// With `ids` (a redo) the copies get those ids, so later steps that name them still find
-    /// them. Returns the ids in the order given.
-    fn paste(&mut self, nodes: &[Node], edges: &[Edge], offset: [f32; 2], ids: &[NodeId]) -> Result<Vec<NodeId>, EngineError> {
+    /// Adds copies of `nodes` with the wires between them at the top level (`parent` `None`) or
+    /// inside subgraph `parent`; all or nothing. With `ids` (a redo) the copies get those ids, so
+    /// later steps that name them still find them. A copied subgraph comes with copies of
+    /// everything inside it, under fresh ids handed out after the copies' own, so the copies'
+    /// ids follow each other. Returns the ids in the order given.
+    fn paste(&mut self, parent: Option<NodeId>, nodes: &[Node], edges: &[Edge], offset: [f32; 2], ids: &[NodeId]) -> Result<Vec<NodeId>, EngineError> {
+        use weavecraft_graph::{INPUTS, OUTPUTS, SUBGRAPH};
         if nodes.len() > limits::MAX_NODES {
             return Err(EngineError::TooMany("nodes"));
         }
-        if nodes.iter().any(|n| n.subgraph.is_some() || n.kind == weavecraft_graph::SUBGRAPH) {
-            return Err(GraphError::Invalid("a subgraph cannot be copied yet: expand it first").into());
+        if nodes.iter().any(|n| n.kind == INPUTS || n.kind == OUTPUTS) {
+            return Err(GraphError::Invalid("a subgraph's inputs and outputs nodes come with it and cannot be copied").into());
+        }
+        if nodes.iter().any(|n| (n.kind == SUBGRAPH) != n.subgraph.is_some()) {
+            return Err(GraphError::Invalid("a subgraph node without its graph").into());
         }
         let before = self.doc.graph.clone();
         let mut made: Vec<(NodeId, NodeId)> = Vec::new();
@@ -902,7 +915,13 @@ impl Session {
                 let id = match ids.get(k) {
                     Some(&id) => {
                         let copy = Node { id, pos, subgraph: None, ..n.clone() };
-                        self.doc.graph.insert(copy)?;
+                        self.doc.graph.insert_in(parent, copy)?;
+                        id
+                    }
+                    // a subgraph's graph goes in below, once every copy has its id
+                    None if n.subgraph.is_some() => {
+                        let id = self.doc.graph.alloc();
+                        self.doc.graph.insert_in(parent, Node { id, pos, subgraph: None, ..n.clone() })?;
                         id
                     }
                     None => {
@@ -915,7 +934,7 @@ impl Session {
                             params: n.params.clone(),
                             pos,
                         };
-                        let id = self.doc.graph.add_node(spec)?;
+                        let id = self.doc.graph.add_node_in(parent, spec)?;
                         for (key, v) in &n.texts {
                             self.doc.graph.set_text(id, key, Some(v))?;
                         }
@@ -924,6 +943,13 @@ impl Session {
                     }
                 };
                 made.push((n.id, id));
+            }
+            for (n, (_, id)) in nodes.iter().zip(&made) {
+                let Some(sub) = n.subgraph.as_deref() else { continue };
+                let mut copy = self.doc.graph.remove_node(*id)?.node;
+                copy.subgraph = Some(Box::new(sub.clone()));
+                let copy = self.doc.graph.fresh_inside(copy, parent)?;
+                self.doc.graph.insert_in(parent, copy)?;
             }
             let new = |old: NodeId| made.iter().find(|(o, _)| *o == old).map(|(_, n)| *n);
             for e in edges {
@@ -951,7 +977,7 @@ impl Session {
         let g = &mut self.doc.graph;
         let edge = wire.edge(id);
         let replaced = match wire {
-            NewWire::ToInput { to, .. } => g.edges().iter().find(|e| e.to == to).copied(),
+            NewWire::ToInput { to, .. } => g.parent_of(to.node).and_then(|p| g.scope(p)).and_then(|s| s.edges().iter().find(|e| e.to == to).copied()),
             NewWire::FromOutput { .. } => None,
         };
         if let Some(old) = replaced {
@@ -1598,7 +1624,7 @@ mod tests {
             Command::ArrangeNodes {
                 nodes: vec![NodeFrame { id: a, pos: [0.0, 0.0], size: Some([300.0, 80.0]) }, NodeFrame { id: c, pos: [0.0, 100.0], size: None }],
             },
-            Command::PasteNodes { nodes: copied, edges: vec![edge], offset: [24.0, 24.0], ids: vec![] },
+            Command::PasteNodes { nodes: copied, parent: None, edges: vec![edge], offset: [24.0, 24.0], ids: vec![] },
             Command::SetGroup { group: Group { id: gid, name: "Beat".into(), ..group } },
             Command::MoveGroup { id: gid, pos: [90.0, 90.0], nodes: vec![NodeMove { id: a, pos: [100.0, 100.0] }] },
             Command::RemoveGroup { id: gid },
@@ -1637,12 +1663,12 @@ mod tests {
         let mut twin = s.document().graph.node(a).cloned().unwrap();
         let bad_wire = Edge { from: Socket { node: twin.id, port: 0 }, to: Socket { node: twin.id, port: 0 } };
         assert!(
-            s.apply(Command::PasteNodes { nodes: vec![twin.clone()], edges: vec![bad_wire], offset: [0.0, 0.0], ids: vec![] }).is_err(),
+            s.apply(Command::PasteNodes { nodes: vec![twin.clone()], parent: None, edges: vec![bad_wire], offset: [0.0, 0.0], ids: vec![] }).is_err(),
             "a self loop is refused"
         );
         twin.size = Some([f32::NAN, -1.0]);
         assert!(
-            s.apply(Command::PasteNodes { nodes: vec![twin.clone(), twin], edges: vec![], offset: [0.0, 0.0], ids: vec![] }).is_err(),
+            s.apply(Command::PasteNodes { nodes: vec![twin.clone(), twin], parent: None, edges: vec![], offset: [0.0, 0.0], ids: vec![] }).is_err(),
             "one id twice is refused"
         );
         assert!(s.apply(Command::SetGroup { group: Group { id: GroupId(5), ..Group::default() } }).is_err());
@@ -1675,7 +1701,7 @@ mod tests {
         // a new node feeding b's input takes the place of a's wire
         let node = spec("live.mid", vec![Port::new("in", DataKind::Control)], vec![Port::new("out", DataKind::Control)]);
         let wire = NewWire::ToInput { to: Socket { node: b, port: 0 }, port: 0 };
-        let Applied::Node(c) = s.apply(Command::AddWired { node, wire }).unwrap() else { panic!("no id") };
+        let Applied::Node(c) = s.apply(Command::AddWired { node, wire, parent: None }).unwrap() else { panic!("no id") };
         assert_eq!(s.history().len(), steps + 1, "one undo step");
         assert_eq!(s.document().graph.edges(), &[wire.edge(c)]);
         s.undo().unwrap();
@@ -1686,7 +1712,7 @@ mod tests {
         // a wire that cannot be made leaves no node behind
         let (nodes, edges) = (s.document().graph.node_count(), s.document().graph.edges().to_vec());
         let bad = NewWire::FromOutput { from: Socket { node: a, port: 0 }, port: 3 };
-        assert!(s.apply(Command::AddWired { node: spec("live.x", vec![], vec![]), wire: bad }).is_err());
+        assert!(s.apply(Command::AddWired { node: spec("live.x", vec![], vec![]), wire: bad, parent: None }).is_err());
         assert_eq!((s.document().graph.node_count(), s.document().graph.edges().to_vec()), (nodes, edges));
     }
 
@@ -2110,6 +2136,55 @@ mod tests {
         let Applied::Node(next) = s.apply(Command::AddNodeIn { parent: sg, node: spec("live.lfo", vec![], vec![]) }).unwrap() else { panic!("no id") };
         assert!(next.0 > added.0);
         assert!(s.apply(Command::AddNodeIn { parent: b, node: spec("live.lfo", vec![], vec![]) }).is_err(), "b is not a subgraph");
+    }
+
+    #[test]
+    fn a_pasted_subgraph_gets_fresh_ids_inside_and_pastes_land_in_their_subgraph() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let b = add(&mut s, spec("live.gain", vec![Port::new("in", DataKind::Control)], vec![Port::new("out", DataKind::Control)]));
+        s.apply(Command::Connect { edge: Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } } }).unwrap();
+        let Applied::Node(sg) = s.apply(Command::CollapseToSubgraph { nodes: vec![a, b], name: String::new() }).unwrap() else { panic!("no id") };
+        let Applied::Node(nested) = s.apply(Command::CollapseToSubgraph { nodes: vec![b], name: String::new() }).unwrap() else { panic!("no id") };
+        let original = s.document().graph.node(sg).cloned().unwrap();
+        let work = s.document().graph.flattened().nodes.len();
+        let paste = |parent| Command::PasteNodes { nodes: vec![original.clone()], parent, edges: vec![], offset: [40.0, 0.0], ids: vec![] };
+        let Applied::Nodes { first: copy, count: 1 } = s.apply(paste(None)).unwrap() else { panic!("one copy") };
+        let ids = |s: &Session| s.document().graph.all_nodes().iter().map(|n| n.id).collect::<Vec<_>>();
+        let all = ids(&s);
+        let unique: std::collections::BTreeSet<NodeId> = all.iter().copied().collect();
+        assert_eq!(unique.len(), all.len(), "no id is used twice at any depth");
+        assert_eq!(s.document().graph.flattened().nodes.len(), work * 2, "the copy runs beside the original");
+        assert_eq!(s.document().graph.flattened().edges.len(), 2, "with its own inside wire");
+        assert!(s.document().graph.scope(Some(copy)).is_some_and(|g| g.nodes().any(|n| n.subgraph.is_some())), "the nested subgraph came along");
+        // redo gives the copy and everything inside it the same ids
+        let after = s.document().clone();
+        s.undo().unwrap();
+        s.redo().unwrap();
+        assert_eq!(s.document(), &after);
+        // a paste into a subgraph lands there, a copied subgraph included
+        let Applied::Nodes { first: inner, .. } = s.apply(paste(Some(nested))).unwrap() else { panic!("one copy") };
+        assert_eq!(s.document().graph.parent_of(inner), Some(Some(nested)));
+        // the port nodes are not copied on their own, and a subgraph node must bring its graph
+        let pin = sub_node(&s, sg).inputs;
+        let port = s.document().graph.node(pin).cloned().unwrap();
+        let before = s.document().clone();
+        assert!(s.apply(Command::PasteNodes { nodes: vec![port], parent: None, edges: vec![], offset: [0.0, 0.0], ids: vec![] }).is_err());
+        let hollow = Node { subgraph: None, ..original.clone() };
+        assert!(s.apply(Command::PasteNodes { nodes: vec![hollow], parent: None, edges: vec![], offset: [0.0, 0.0], ids: vec![] }).is_err());
+        assert_eq!(s.document(), &before, "refused pastes change nothing");
+        // a wired node added inside wires to a node there, replacing that input's wire
+        let wire = NewWire::ToInput { to: Socket { node: b, port: 0 }, port: 0 };
+        let node = spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]);
+        let Applied::Node(c) = s.apply(Command::AddWired { node, wire, parent: Some(nested) }).unwrap() else { panic!("no id") };
+        assert_eq!(s.document().graph.parent_of(c), Some(Some(nested)));
+        let feeds_b: Vec<Edge> = s.document().graph.scope(Some(nested)).unwrap().edges().iter().filter(|e| e.to.node == b).copied().collect();
+        assert_eq!(feeds_b.iter().map(|e| e.from.node).collect::<Vec<_>>(), vec![c], "the old wire into b was replaced");
+        s.undo().unwrap();
+        // ids are never handed out twice, so only the id counters may differ after the undo
+        let (now, was) = (s.document().graph.flattened(), before.graph.flattened());
+        assert_eq!(now.nodes, was.nodes, "the added node is gone");
+        assert_eq!(now.edges, was.edges, "and the old wire into b is back");
     }
 
     #[test]
