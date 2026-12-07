@@ -158,6 +158,10 @@ fn solve(app: &mut WeaveApp, ui: &mut Ui) {
         app.selected = Some(id);
     }
     let Some(id) = s.node else { return };
+    let lens = app.runner.output(id, 21).and_then(|v| v.text()).map(str::to_string);
+    if let Some(l) = lens {
+        ui.label(egui::RichText::new(tlf!("Lens model: {name}", name = l)).color(pal.text));
+    }
     if s.ready() {
         let tip = tl!("Drops the points and frames above the error limits and fits the kept solve again, without solving from the start");
         if ui.button(tl!("Refine Solve")).on_hover_text(tip).clicked() {
