@@ -839,10 +839,15 @@ impl Runner {
     }
 
     fn run_clock(&mut self, clock: Clock, time: f64, dt: f64, frames: usize) {
-        let Some(plan) = self.plans.get(&clock).cloned() else { return };
+        // The plan is lent out while its nodes tick and put back after, so a block never copies
+        // it (the audio clock must not allocate).
+        let Some(plan) = self.plans.get_mut(&clock).map(std::mem::take) else { return };
         let cx = Cx { sample_rate: f64::from(self.transport.sample_rate), frame_rate: self.transport.frame_rate, bpm: self.transport.bpm, time, dt, frames };
-        for k in plan {
-            self.tick(k, &cx);
+        for k in &plan {
+            self.tick(*k, &cx);
+        }
+        if let Some(slot) = self.plans.get_mut(&clock) {
+            *slot = plan;
         }
     }
 
