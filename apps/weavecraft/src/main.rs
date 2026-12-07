@@ -20,6 +20,8 @@ mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
+#[cfg(test)]
+mod foley_ui_tests;
 mod footage;
 mod footage_bin;
 #[cfg(test)]
@@ -28,6 +30,8 @@ mod footage_handles;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
+#[cfg(test)]
+mod generator_ui_tests;
 mod graph_edit;
 #[cfg(test)]
 mod graph_edit_tests;
@@ -39,14 +43,22 @@ mod live_panels;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
+mod node_viewer;
 mod notes_view;
+#[cfg(test)]
+mod ops_ui_tests;
+mod osc_learn;
 mod output_window;
+#[cfg(test)]
+mod outputs_ui_tests;
 mod palette;
 mod panels;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
 mod radial;
+#[cfg(test)]
+mod render_ui_tests;
 mod shortcut_overlay;
 mod spectral;
 mod spectral_ui;

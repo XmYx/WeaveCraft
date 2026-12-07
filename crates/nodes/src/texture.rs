@@ -38,14 +38,34 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .size(),
     );
     v.push(
-        NodeDef::new("texture.noise", "Noise", place(), "Animated fractal value noise.", noise)
-            .i("speed", K::Control)
-            .o("out", K::Texture)
-            .plog("scale", "Scale", 4.0, 0.1, 200.0)
-            .p("speed", "Speed", 0.3, 0.0, 20.0)
-            .p("octaves", "Octaves", 3.0, 1.0, 6.0)
-            .p("seed", "Seed", 0.0, 0.0, 1.0e6)
-            .size(),
+        NodeDef::new(
+            "texture.noise",
+            "Noise",
+            place(),
+            "Animated noise: value, gradient, simplex or cellular, layered smooth, ridged or turbulent, in grey or between two colours.",
+            noise,
+        )
+        .i("speed", K::Control)
+        .i("x", K::Control)
+        .i("y", K::Control)
+        .o("out", K::Texture)
+        .plog("scale", "Scale", 4.0, 0.1, 200.0)
+        .p("speed", "Speed", 0.3, 0.0, 20.0)
+        .p("octaves", "Octaves", 3.0, 1.0, 8.0)
+        .p("seed", "Seed", 0.0, 0.0, 1.0e6)
+        .c("kind", "Kind", 0, crate::noise::KINDS)
+        .c("layering", "Layering", 0, crate::noise::LAYERINGS)
+        .p("roughness", "Roughness", 0.5, 0.0, 1.0)
+        .p("lacunarity", "Lacunarity", 2.0, 1.0, 4.0)
+        .p("x", "Move X", 0.0, -1.0e4, 1.0e4)
+        .p("y", "Move Y", 0.0, -1.0e4, 1.0e4)
+        .p("r0", "Low red", 0.0, 0.0, 1.0)
+        .p("g0", "Low green", 0.0, 0.0, 1.0)
+        .p("b0", "Low blue", 0.0, 0.0, 1.0)
+        .p("r1", "High red", 1.0, 0.0, 1.0)
+        .p("g1", "High green", 1.0, 0.0, 1.0)
+        .p("b1", "High blue", 1.0, 0.0, 1.0)
+        .size(),
     );
     v.push(
         NodeDef::new("texture.shape", "Circle", place(), "A soft-edged circle; its radius and position can follow control inputs.", shape)
@@ -68,7 +88,26 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("b", K::Texture)
             .i("amount", K::Control)
             .o("out", K::Texture)
-            .c("mode", "Mode", 0, &["Over", "Add", "Multiply", "Screen", "Difference"])
+            .c(
+                "mode",
+                "Mode",
+                0,
+                &[
+                    "Over",
+                    "Add",
+                    "Multiply",
+                    "Screen",
+                    "Difference",
+                    "Overlay",
+                    "Soft light",
+                    "Hard light",
+                    "Lighten",
+                    "Darken",
+                    "Subtract",
+                    "Colour dodge",
+                    "Colour burn",
+                ],
+            )
             .p("amount", "Amount", 1.0, 0.0, 1.0),
     );
     v.push(
@@ -186,47 +225,6 @@ impl Processor for Gradient {
     }
 }
 
-/// A hash of three lattice coordinates to 0..1.
-fn hash3(x: i64, y: i64, z: i64, seed: u64) -> f32 {
-    let mut h =
-        (x as u64).wrapping_mul(0x9E37_79B1_85EB_CA87) ^ (y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (z as u64).wrapping_mul(0x1656_67B1_9E37_79F9) ^ seed;
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    h ^= h >> 33;
-    (h >> 40) as f32 / (1u64 << 24) as f32
-}
-
-fn smoothstep(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Smooth value noise in 0..1.
-pub(crate) fn value_noise(x: f32, y: f32, z: f32, seed: u64) -> f32 {
-    let clean = |v: f32| if v.is_finite() { v.clamp(-1.0e6, 1.0e6) } else { 0.0 };
-    let (x, y, z) = (clean(x), clean(y), clean(z));
-    let (fx, fy, fz) = (x.floor(), y.floor(), z.floor());
-    let (tx, ty, tz) = (smoothstep(x - fx), smoothstep(y - fy), smoothstep(z - fz));
-    let (ix, iy, iz) = (fx as i64, fy as i64, fz as i64);
-    let c = |dx, dy, dz| hash3(ix + dx, iy + dy, iz + dz, seed);
-    let x00 = lerp(c(0, 0, 0), c(1, 0, 0), tx);
-    let x10 = lerp(c(0, 1, 0), c(1, 1, 0), tx);
-    let x01 = lerp(c(0, 0, 1), c(1, 0, 1), tx);
-    let x11 = lerp(c(0, 1, 1), c(1, 1, 1), tx);
-    lerp(lerp(x00, x10, ty), lerp(x01, x11, ty), tz)
-}
-
-/// Fractal noise in 0..1.
-pub(crate) fn fractal(x: f32, y: f32, z: f32, octaves: usize, seed: u64) -> f32 {
-    let (mut sum, mut amp, mut freq, mut norm) = (0.0, 0.5, 1.0, 0.0);
-    for o in 0..octaves.clamp(1, 8) {
-        sum += value_noise(x * freq, y * freq, z, seed.wrapping_add(o as u64)) * amp;
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.0;
-    }
-    sum / norm
-}
-
 struct Noise;
 
 fn noise(_: &Setup) -> Box<dyn Processor> {
@@ -235,18 +233,29 @@ fn noise(_: &Setup) -> Box<dyn Processor> {
 
 impl Processor for Noise {
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
-        let (w, h) = size(p, 4);
+        let (w, h) = size(p, 16);
         let scale = pv(p, 0) as f32;
         let z = (cx.time * ctl(i, 0, pv(p, 1))) as f32;
         let z = if z.is_finite() { z % 65_536.0 } else { 0.0 };
-        let octaves = count(pv(p, 2), 6).max(1);
+        let octaves = count(pv(p, 2), crate::noise::MAX_OCTAVES).max(1);
         let seed = pv(p, 3) as u64;
+        let spec = crate::noise::Spec::new(pv(p, 4), pv(p, 5), pv(p, 2), pv(p, 6), pv(p, 7), pv(p, 3));
+        // the first noise (value, smooth, default roughness and lacunarity) keeps its old look
+        let legacy = spec.kind == crate::noise::Kind::Value
+            && spec.layering == crate::noise::Layering::Fbm
+            && (spec.roughness - 0.5).abs() < 1e-6
+            && (spec.lacunarity - 2.0).abs() < 1e-6;
+        let held = |v: f64| if v.is_finite() { v.clamp(-1.0e4, 1.0e4) as f32 } else { 0.0 };
+        let (mx, my) = (held(ctl(i, 1, pv(p, 8))), held(ctl(i, 2, pv(p, 9))));
+        let lo = [pv(p, 10) as f32, pv(p, 11) as f32, pv(p, 12) as f32];
+        let hi = [pv(p, 13) as f32, pv(p, 14) as f32, pv(p, 15) as f32];
         let aspect = w as f32 / h as f32;
         let mut img = Image::new(w, h);
         for (k, px) in img.px.iter_mut().enumerate() {
             let (x, y) = uv(k, w, h);
-            let n = fractal(x * scale * aspect, y * scale, z, octaves, seed);
-            *px = [n, n, n, 1.0];
+            let (x, y) = (x * scale * aspect + mx, y * scale + my);
+            let n = if legacy { crate::noise::fractal(x, y, z, octaves, seed) } else { crate::noise::sample(&spec, x, y, z) };
+            *px = [lerp(lo[0], hi[0], n), lerp(lo[1], hi[1], n), lerp(lo[2], hi[2], n), 1.0];
         }
         emit(o, img);
     }
@@ -290,7 +299,7 @@ impl Processor for Blend {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let (a, b) = (input(i, 0).texture(), input(i, 1).texture());
         let amount = ctl(i, 2, pv(p, 1)).clamp(0.0, 1.0) as f32;
-        let mode = count(pv(p, 0), 4);
+        let mode = count(pv(p, 0), 12);
         let Some(base) = a.or(b) else { return };
         let (w, h) = (base.width, base.height);
         let mut img = Image::new(w, h);
@@ -301,13 +310,7 @@ impl Processor for Blend {
             let t = pb[3] * amount;
             let mut out = [0.0; 4];
             for ((o, x), y) in out.iter_mut().zip(pa).zip(pb).take(3) {
-                let mixed = match mode {
-                    0 => y,
-                    1 => x + y,
-                    2 => x * y,
-                    3 => 1.0 - (1.0 - x) * (1.0 - y),
-                    _ => (x - y).abs(),
-                };
+                let mixed = blend_mode(mode, x, y);
                 *o = lerp(x, mixed, t);
             }
             out[3] = (pa[3] + t * (1.0 - pa[3])).clamp(0.0, 1.0);
@@ -315,6 +318,39 @@ impl Processor for Blend {
         }
         emit(o, img);
     }
+}
+
+/// Blend mode `mode` (the Blend node's choice order) of a base channel `x` under `y`.
+pub(crate) fn blend_mode(mode: usize, x: f32, y: f32) -> f32 {
+    let hard = |x: f32, y: f32| if y <= 0.5 { 2.0 * x * y } else { 1.0 - 2.0 * (1.0 - x) * (1.0 - y) };
+    let r = match mode {
+        0 => y,
+        1 => x + y,
+        2 => x * y,
+        3 => 1.0 - (1.0 - x) * (1.0 - y),
+        4 => (x - y).abs(),
+        5 => hard(y, x),
+        6 => (1.0 - 2.0 * y) * x * x + 2.0 * y * x,
+        7 => hard(x, y),
+        8 => x.max(y),
+        9 => x.min(y),
+        10 => (x - y).max(0.0),
+        11 => {
+            if y >= 1.0 {
+                if x > 0.0 { 1.0 } else { 0.0 }
+            } else {
+                (x / (1.0 - y)).min(1.0)
+            }
+        }
+        _ => {
+            if y <= 0.0 {
+                if x < 1.0 { 0.0 } else { 1.0 }
+            } else {
+                1.0 - ((1.0 - x) / y).min(1.0)
+            }
+        }
+    };
+    if r.is_finite() { r } else { 0.0 }
 }
 
 /// A move, a scale and a rotation (radians) about the centre.
@@ -552,6 +588,22 @@ impl Processor for Out {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NONE;
+
+    #[test]
+    fn blend_modes_stay_in_range_and_lighten_and_darken_bracket_the_inputs() {
+        for mode in 0..13 {
+            for (x, y) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0), (0.3, 0.7), (0.9, 0.2)] {
+                let r = blend_mode(mode, x, y);
+                assert!(r.is_finite() && (-1.0..=2.0).contains(&r), "mode {mode}: {x} {y} → {r}");
+            }
+        }
+        assert!(blend_mode(8, 0.3, 0.7) >= 0.7 && blend_mode(9, 0.3, 0.7) <= 0.3);
+        // overlay keeps the base's darks dark and lights light against a mid grey
+        assert!(blend_mode(5, 0.2, 0.5) < 0.5 && blend_mode(5, 0.8, 0.5) > 0.5);
+        assert!(blend_mode(11, 0.4, 0.5) > 0.4, "dodge brightens");
+        assert!(blend_mode(12, 0.4, 0.5) < 0.4, "burn darkens");
+    }
 
     fn run(f: fn(&Setup) -> Box<dyn Processor>, p: &[f64], ins: &[&Value]) -> Value {
         let mut proc = f(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
@@ -570,13 +622,47 @@ mod tests {
         assert_eq!(img.get(0, 0), [0.0, 0.0, 1.0, 1.0]);
     }
 
+    /// The parameters of `kind` with its defaults, `set` overriding some by key.
+    fn params(kind: &str, set: &[(&str, f64)]) -> Vec<f64> {
+        let d = crate::def(kind).unwrap();
+        d.resolve(&set.iter().map(|(k, v)| (k.to_string(), *v)).collect())
+    }
+
     #[test]
     fn noise_moves_with_time_and_stays_in_range() {
-        let n = run(noise, &[4.0, 1.0, 3.0, 0.0, 32.0, 32.0], &[]);
+        let n = run(noise, &params("texture.noise", &[("speed", 1.0), ("width", 32.0), ("height", 32.0)]), &[]);
         let img = n.texture().unwrap();
         assert!(img.px.iter().all(|p| (0.0..=1.0).contains(&p[0])));
         let m = img.mean()[0];
         assert!(m > 0.2 && m < 0.8, "{m}");
+    }
+
+    #[test]
+    fn every_noise_kind_draws_its_own_picture_between_the_colours() {
+        let mut seen: Vec<Vec<[f32; 4]>> = Vec::new();
+        for kind in 0..crate::noise::KINDS.len() {
+            for layering in 0..crate::noise::LAYERINGS.len() {
+                let p = params(
+                    "texture.noise",
+                    &[("kind", kind as f64), ("layering", layering as f64), ("width", 24.0), ("height", 24.0), ("r1", 0.5), ("g0", 0.2)],
+                );
+                let out = run(noise, &p, &[]);
+                let img = out.texture().unwrap();
+                assert!(img.px.iter().all(|q| (0.0..=0.5).contains(&q[0]) && (0.2..=1.0).contains(&q[1])), "{kind} {layering} left its colours");
+                let (lo, hi) = img.px.iter().fold((f32::MAX, f32::MIN), |(l, h), q| (l.min(q[1]), h.max(q[1])));
+                assert!(hi - lo > 0.1, "{kind} {layering} is flat");
+                assert!(!seen.contains(&img.px), "{kind} {layering} looks like another kind");
+                seen.push(img.px.clone());
+            }
+        }
+    }
+
+    #[test]
+    fn moving_the_noise_shifts_the_picture() {
+        let base = params("texture.noise", &[("kind", 2.0), ("speed", 0.0), ("width", 16.0), ("height", 16.0)]);
+        let a = run(noise, &base, &[]);
+        let b = run(noise, &base, &[&NONE, &Value::Control(3.0)]);
+        assert_ne!(a.texture().unwrap().px, b.texture().unwrap().px);
     }
 
     #[test]

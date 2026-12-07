@@ -33,6 +33,26 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .c("sync", "Tempo sync", 0, &["Off", "On"]),
     );
     v.push(
+        NodeDef::new(
+            "control.noise",
+            "Noise Channel",
+            c(),
+            "A value that wanders smoothly: value, gradient, simplex or cellular noise over time, free or in cycles per beat.",
+            noise_channel,
+        )
+        .i("rate", K::Control)
+        .o("value", K::Control)
+        .c("kind", "Kind", 2, crate::noise::KINDS)
+        .c("layering", "Layering", 0, crate::noise::LAYERINGS)
+        .plog("rate", "Rate (Hz)", 0.5, 0.001, 200.0)
+        .c("sync", "Tempo sync", 0, &["Off", "On"])
+        .p("octaves", "Octaves", 2.0, 1.0, 8.0)
+        .p("roughness", "Roughness", 0.5, 0.0, 1.0)
+        .p("depth", "Depth", 1.0, -1.0e4, 1.0e4)
+        .p("offset", "Offset", 0.0, -1.0e5, 1.0e5)
+        .p("seed", "Seed", 0.0, 0.0, 1.0e6),
+    );
+    v.push(
         NodeDef::new("control.adsr", "Envelope", c(), "An attack-decay-sustain-release envelope; each trigger opens the gate for its length.", adsr)
             .i("trigger", K::Events)
             .o("value", K::Control)
@@ -57,7 +77,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("a", K::Control)
             .i("b", K::Control)
             .o("out", K::Control)
-            .c("op", "Operation", 0, &["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power"])
+            .c("op", "Operation", 0, &["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Power", "Modulo", "Average", "Distance", "Angle (turns)"])
             .p("a", "A", 0.0, -1.0e6, 1.0e6)
             .p("b", "B", 1.0, -1.0e6, 1.0e6),
     );
@@ -84,7 +104,8 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .i("trigger", K::Events)
             .i("reset", K::Events)
             .o("count", K::Control)
-            .p("length", "Length", 8.0, 1.0, 1.0e6),
+            .p("length", "Length", 8.0, 1.0, 1.0e6)
+            .c("direction", "Direction", 0, &["Up", "Down"]),
     );
     v.push(
         NodeDef::new("events.random", "Random", e(), "A new random value on every trigger.", random)
@@ -212,6 +233,33 @@ impl Processor for Lfo {
     }
 }
 
+// --- noise channel ---
+
+struct NoiseChannel {
+    /// Position along the noise, in cycles; wrapped well inside `f32` precision.
+    pos: f64,
+}
+
+fn noise_channel(_: &Setup) -> Box<dyn Processor> {
+    Box::new(NoiseChannel { pos: 0.0 })
+}
+
+impl Processor for NoiseChannel {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let mut rate = ctl(i, 0, pv(p, 2)).clamp(0.0, 1000.0);
+        if pv(p, 3) >= 0.5 {
+            // in sync, the rate is in cycles per beat
+            rate *= cx.bpm.clamp(1.0, 999.0) / 60.0;
+        }
+        let step = rate * cx.dt.max(0.0);
+        self.pos = if step.is_finite() { (self.pos + step) % 65_536.0 } else { self.pos };
+        let spec = crate::noise::Spec::new(pv(p, 0), pv(p, 1), pv(p, 4), pv(p, 5), 2.0, pv(p, 8));
+        // a line through the field away from the lattice planes, so the value never sits at zero
+        let n = crate::noise::sample(&spec, self.pos as f32, 0.371, 0.713);
+        set(o, 0, Value::Control(pv(p, 7) + pv(p, 6) * (f64::from(n) * 2.0 - 1.0)));
+    }
+}
+
 // --- envelope ---
 
 struct Adsr {
@@ -301,7 +349,7 @@ impl Processor for Math {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let a = ctl(i, 0, pv(p, 1));
         let b = ctl(i, 1, pv(p, 2));
-        let r = match count(pv(p, 0), 6) {
+        let r = match count(pv(p, 0), 10) {
             0 => a + b,
             1 => a - b,
             2 => a * b,
@@ -314,7 +362,17 @@ impl Processor for Math {
             }
             4 => a.min(b),
             5 => a.max(b),
-            _ => a.abs().powf(b.clamp(-64.0, 64.0)) * a.signum(),
+            6 => a.abs().powf(b.clamp(-64.0, 64.0)) * a.signum(),
+            7 => {
+                if b.abs() > 1e-12 {
+                    a.rem_euclid(b.abs())
+                } else {
+                    0.0
+                }
+            }
+            8 => (a + b) * 0.5,
+            9 => (a - b).abs(),
+            _ => a.atan2(b) / std::f64::consts::TAU,
         };
         set(o, 0, Value::Control(if r.is_finite() { r } else { 0.0 }));
     }
@@ -397,8 +455,8 @@ impl Processor for Counter {
         if triggered(input(i, 1)) {
             self.0 = 0;
         }
-        let n = input(i, 0).events().iter().filter(|e| is_trigger(e)).count() as u64;
-        self.0 = (self.0 + n) % len;
+        let n = input(i, 0).events().iter().filter(|e| is_trigger(e)).count() as u64 % len;
+        self.0 = if pv(p, 1) >= 0.5 { (self.0 % len + len - n) % len } else { (self.0 + n) % len };
         set(o, 0, Value::Control(self.0 as f64));
     }
 }
@@ -519,6 +577,40 @@ mod tests {
 
     fn setup() -> Setup {
         Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 3 }
+    }
+
+    #[test]
+    fn a_noise_channel_wanders_inside_its_depth_and_follows_the_tempo() {
+        let d = crate::def("control.noise").unwrap();
+        let p = d.resolve(&[("depth".to_string(), 2.0), ("offset".to_string(), 5.0)].into_iter().collect());
+        let mut n = noise_channel(&setup());
+        let mut o = vec![Value::None];
+        let mut vals = Vec::new();
+        for k in 0..2000 {
+            n.process(&Cx::at(k as f64 * 0.01, 0.01, 0), &p, &[], &mut o);
+            vals.push(o[0].control().unwrap());
+        }
+        assert!(vals.iter().all(|v| (3.0..=7.0).contains(v)), "left offset ± depth");
+        let steps: f64 = vals.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        assert!(steps < 0.5, "jumps by {steps}");
+        assert!(vals.iter().any(|v| (v - vals[0]).abs() > 0.3), "does not wander");
+        // synced, a faster tempo moves further in the same time
+        let synced = d.resolve(&[("sync".to_string(), 1.0), ("rate".to_string(), 0.25)].into_iter().collect());
+        let travel = |bpm: f64| {
+            let mut n = noise_channel(&setup());
+            let mut o = vec![Value::None];
+            let mut path = 0.0;
+            let mut last = None;
+            for k in 0..3000 {
+                let cx = Cx { bpm, ..Cx::at(k as f64 * 0.01, 0.01, 0) };
+                n.process(&cx, &synced, &[], &mut o);
+                let v = o[0].control().unwrap();
+                path += last.map_or(0.0, |l: f64| (v - l).abs());
+                last = Some(v);
+            }
+            path
+        };
+        assert!(travel(180.0) > travel(60.0));
     }
 
     #[test]

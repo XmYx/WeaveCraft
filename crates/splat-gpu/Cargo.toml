@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 craft-gpu-device = { workspace = true, features = ["native-vulkan", "native-metal", "native-dx12", "native-gles"] }
 wgpu = { workspace = true }
+naga = { workspace = true }
 log = { workspace = true }
 thiserror = { workspace = true }
 

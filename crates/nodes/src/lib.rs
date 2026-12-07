@@ -43,9 +43,16 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod noise;
+mod ops_audio;
+mod ops_geometry;
+mod ops_shader;
+mod ops_texture;
+mod ops_value;
 pub mod panorama;
 mod perform;
 mod physics;
+pub mod pixelmap;
 pub mod proto;
 pub mod raw;
 pub mod records;
@@ -60,6 +67,7 @@ mod spectral;
 pub mod spectral_models;
 mod splat;
 mod splatfx;
+pub mod stream_out;
 mod texture;
 mod track;
 pub mod track_fix;
@@ -77,7 +85,7 @@ mod voice;
 pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
-pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
+pub use value::{Attr, Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
 
 /// What a processor knows about the tick it runs in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +108,29 @@ impl Cx {
     }
 }
 
+/// The device channels an audio output plays on (0-based).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Route {
+    /// Every channel (a mono mix on all of them).
+    #[default]
+    All,
+    /// One channel.
+    One(u16),
+    /// Two neighbouring channels, the first given.
+    Pair(u16),
+}
+
+impl Route {
+    /// Whether it plays on channel `c` of `channels`.
+    pub fn plays_on(self, c: usize, channels: usize) -> bool {
+        match self {
+            Route::All => true,
+            Route::One(k) => usize::from(k) == c,
+            Route::Pair(k) => c == usize::from(k) || (c == usize::from(k) + 1 && c < channels),
+        }
+    }
+}
+
 /// The work one node does on each tick of its clock.
 ///
 /// `params` holds the node's parameters in its definition's order, already held to their
@@ -113,6 +144,11 @@ pub trait Processor: Send {
     /// every other node.
     fn tap(&self) -> Option<&Value> {
         None
+    }
+
+    /// Which output channels an output node's [`Processor::tap`] plays on.
+    fn route(&self) -> Route {
+        Route::All
     }
 
     /// The node's text parameters (prompts, labels), in its definition's order, with defaults
@@ -374,7 +410,9 @@ pub fn registry() -> &'static [NodeDef] {
     REG.get_or_init(|| {
         let mut v = Vec::new();
         audio::defs(&mut v);
+        ops_audio::defs(&mut v);
         control::defs(&mut v);
+        ops_value::defs(&mut v);
         script::defs(&mut v);
         curve::defs(&mut v);
         perform::defs(&mut v);
@@ -383,12 +421,15 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        ops_texture::defs(&mut v);
+        ops_shader::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
         footage::defs(&mut v);
         clips::defs(&mut v);
         geometry::defs(&mut v);
+        ops_geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
         separation::defs(&mut v);
@@ -412,6 +453,8 @@ pub fn registry() -> &'static [NodeDef] {
         live::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
+        stream_out::defs(&mut v);
+        pixelmap::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);

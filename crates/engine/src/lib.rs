@@ -127,6 +127,10 @@ pub enum Command {
     SetDevices {
         devices: DeviceSettings,
     },
+    /// Sets the show's output windows (what each shows, where, and its projection mapping).
+    SetOutputs {
+        outputs: Vec<weavecraft_graph::Output>,
+    },
     /// Ties a parameter to a source (an LFO, the beat, an envelope, the output level, another
     /// node's output or an expression), replacing any link it had.
     SetLink {
@@ -361,6 +365,7 @@ impl Command {
             Command::AddMedia { .. } => "Add Media",
             Command::RemoveMedia { .. } => "Remove Media",
             Command::SetDevices { .. } => "Change Devices",
+            Command::SetOutputs { .. } => "Change Outputs",
             Command::SetLink { .. } => "Link Parameter",
             Command::RemoveLink { .. } => "Unlink Parameter",
             Command::AddPerformControl { .. } => "Add Perform Control",
@@ -1028,6 +1033,12 @@ impl Session {
             Command::SetDevices { devices } => {
                 self.doc.extras.devices = devices.clone();
             }
+            Command::SetOutputs { outputs } => {
+                if outputs.len() > weavecraft_graph::outputs::MAX_OUTPUTS {
+                    return Err(EngineError::TooMany("outputs"));
+                }
+                self.doc.extras.outputs = outputs.clone();
+            }
             Command::SetLink { link } => {
                 let link = link.clone().sanitized();
                 if link.key.is_empty() {
@@ -1489,6 +1500,22 @@ mod tests {
         s.apply(Command::RemoveNode { id: a }).unwrap();
         s.apply(Command::SetMacroValue { name: "Energy".into(), value: 1.0 }).unwrap();
         assert!(s.apply(Command::SetMacroValue { name: "none".into(), value: 1.0 }).is_err());
+    }
+
+    #[test]
+    fn outputs_are_one_undo_step_held_to_their_bounds() {
+        let mut s = Session::new("Show");
+        let mut out = weavecraft_graph::Output::new("Left", 1);
+        out.mapping.edges = [0.0, 9.0, 0.0, 0.0];
+        s.apply(Command::SetOutputs { outputs: vec![out.clone(), out] }).unwrap();
+        let got = &s.document().extras.outputs;
+        assert_eq!(got.len(), 2);
+        assert_ne!(got[0].name, got[1].name, "names stay unique");
+        assert!(got[0].mapping.edges[1] <= 0.5);
+        s.undo().unwrap();
+        assert!(s.document().extras.outputs.is_empty());
+        let many = vec![weavecraft_graph::Output::new("X", 0); 100];
+        assert!(s.apply(Command::SetOutputs { outputs: many }).is_err());
     }
 
     #[test]
