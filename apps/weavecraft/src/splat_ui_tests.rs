@@ -390,3 +390,86 @@ fn the_viewer_draws_on_the_graphics_card_or_says_why_not_and_its_modes_apply() {
     assert!(!h.state().splat.settings.use_gpu);
     assert!(h.state().splat.drawn.is_none());
 }
+
+// ---- 4D clips ----
+
+fn clip_file(name: &str) -> std::path::PathBuf {
+    use weavecraft_splat4d::{Clip, Gaussian, SaveOptions, save_4dgs};
+    let frames: Vec<Vec<Gaussian>> = (0..12)
+        .map(|f| {
+            (0..40)
+                .map(|k| Gaussian {
+                    pos: [(k % 8) as f32 * 0.2 + f as f32 * 0.02, (k / 8) as f32 * 0.2, 0.0],
+                    scale: [0.06; 3],
+                    rot: [1.0, 0.0, 0.0, 0.0],
+                    color: [0.7, 0.4, 0.2],
+                    opacity: 0.9,
+                })
+                .collect()
+        })
+        .collect();
+    let clip = Clip::from_frames(&frames, 12.0).unwrap();
+    let path = temp(name);
+    std::fs::write(&path, save_4dgs(&clip, &SaveOptions::default()).unwrap()).unwrap();
+    path
+}
+
+#[test]
+fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timeline() {
+    let file = clip_file("walk.4dgs");
+    let mut h = splat();
+    open_section(&mut h, "4D Clip");
+    h.state_mut().splat.clip_path = file.display().to_string();
+    h.run();
+    press(&mut h, "Open 4D Clip");
+    assert!(h.state().splat.clip.is_some(), "{}", h.state().status);
+    assert_eq!(h.state().splat.session.scene.splat_count(), 40, "the first frame is in the viewer");
+    // playing moves the clip on
+    press(&mut h, "Play Clip");
+    for _ in 0..5 {
+        h.step();
+    }
+    let t = h.state().splat.clip.as_ref().unwrap().time;
+    assert!(t > 0.0, "{t}");
+    press(&mut h, "Pause Clip");
+    // select every splat of this frame and move them up through the whole clip
+    h.key_press(Key::A);
+    h.run();
+    h.state_mut().splat.clip.as_mut().unwrap().move_by = [0.0, 3.0, 0.0];
+    h.run();
+    press(&mut h, "Move in Range");
+    let up = h.state().splat.session.scene.objects[0].cloud.pos.iter().all(|p| p[1] >= 2.9);
+    assert!(up, "{}", h.state().status);
+    assert!(h.state().splat.session.scene.selected_count() > 0, "the selection follows the splats");
+    // a later frame is moved too: the edit follows the splats through time
+    h.state_mut().splat.clip.as_mut().unwrap().time = 0.8;
+    h.run();
+    assert!(h.state().splat.session.scene.objects[0].cloud.pos.iter().all(|p| p[1] >= 2.9));
+    press(&mut h, "Undo 4D Edit");
+    assert!(h.state().splat.session.scene.objects[0].cloud.pos.iter().all(|p| p[1] < 2.9), "undo puts them back");
+    press(&mut h, "Set In Here");
+    assert_eq!(h.state().splat.clip.as_ref().unwrap().editor.edits.trim_in, Some(0.8));
+    // simplify, compare A and B, look at the difference
+    h.state_mut().splat.clip.as_mut().unwrap().keep = 0.3;
+    h.run();
+    press(&mut h, "Simplify");
+    assert!(h.state().splat.session.scene.splat_count() < 40, "B is shown, with fewer splats");
+    press(&mut h, "Compare Over Time");
+    assert!(h.state().splat.clip.as_ref().unwrap().similarity.as_ref().is_some_and(|l| !l.is_empty()));
+    h.state_mut().splat.clip.as_mut().unwrap().show = weavecraft_splat::clip4d::Show::Difference;
+    h.run();
+    // saved and added to the graph, it plays with the transport
+    let out = temp("walk-edited.4dgs");
+    h.state_mut().splat.clip.as_mut().unwrap().save_path = out.display().to_string();
+    h.run();
+    press(&mut h, "Save and Add to Graph");
+    assert!(out.exists(), "{}", h.state().status);
+    let kinds: Vec<String> = h.state().session.document().graph.nodes().map(|n| n.kind.clone()).collect();
+    for k in ["splat.clip4d", "splat.render", "audio.clip4d"] {
+        assert!(kinds.iter().any(|x| x == k), "{k} in {kinds:?}");
+    }
+    press(&mut h, "Close 4D Clip");
+    assert!(h.state().splat.clip.is_none());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::remove_file(&out).unwrap();
+}

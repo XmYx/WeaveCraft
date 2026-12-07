@@ -981,8 +981,33 @@ folder instead).
 
 ### 4D splat clips
 
-Splat clips over time (`.4dgs`) are handled on the command line only:
-`weavecraft-cli splat4d info|render|edit|simplify|mix`.
+Splats that move over time, in the Selection panel's **4D Clip** section. Type a `.4dgs` file
+or a folder of per-frame splat files (`.ply`, `.compressed.ply`, `.spz` or `.glb`, in name order)
+in **Clip file or frame folder**, then **Open 4D Clip**, or **Build from Frame Folder** at
+**Frames per second** (each splat is matched from frame to frame, births and deaths fade in and
+out, and the motion is smoothed). The viewer then shows the clip: **Time (s)**, **Play Clip** and
+**Pause Clip**.
+
+Edits work on splats, not on frames: select splats with any Select tool and they stay selected as
+the clip moves. **Delete in Range**, **Hide in Range** and **Move in Range** (by **Move X**, **Y**,
+**Z**) apply between **Range from (s)** and **to (s)** (**Whole Clip** clears the range). **Set
+In Here** and **Set Out Here** trim the clip at the current time, **Speed** with **Set Speed**
+retimes it and **Reverse** plays it backwards; the line below says what is set. **Undo 4D Edit**
+and **Redo 4D Edit** step through them. The viewer shows the edits in the clip's own time; trim,
+speed and reverse apply when saving.
+
+**Simplify** keeps about **Keep (share of splats)** of the splats in sections of **Section length
+(s)**, keeping ids so motion stays smooth; the result is **B**. **Show** switches the viewer
+between **Edited (A)**, **Simplified (B)** and **Difference** (where they differ, brightened),
+and **Compare Over Time** gives their similarity (mean and lowest, with its time).
+
+**Save 4D Clip** writes the clip with everything baked in to **Save clip to** (`.4dgs`). **Save
+and Add to Graph** also adds a **4D Splat Clip** node wired to **Render Splats** and a **4D Clip
+Audio** node wired to two **Audio Out** nodes, so the clip and the sound stored with it play with
+the transport, in step with everything else; several clips stay in sync. **Close 4D Clip** goes
+back to the sample scene.
+
+`weavecraft-cli splat4d info|render|edit|simplify|mix` does the same from the command line.
 
 ## Node families
 
@@ -991,7 +1016,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (11 nodes)
+### Audio (12 nodes)
 
 | Node | Does |
 |---|---|
@@ -1006,6 +1031,7 @@ the same list. Below, each family's nodes as the app names them.
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
+| 4D Clip Audio | Plays the spatial audio stored with a 4D splat clip, in step with 4D Splat Clip, heard from a listener circling the clip at an angle and distance |
 
 ### Effects (46 nodes)
 
@@ -1102,7 +1128,7 @@ there is no shader node.
 | Displace | Pushes points along their direction from the origin by animated noise |
 | Render Points | Draws points through a perspective camera |
 
-### Splat (8 nodes)
+### Splat (9 nodes)
 
 | Node | Does |
 |---|---|
@@ -1114,6 +1140,7 @@ there is no shader node.
 | Splat Crop | Keeps the splats inside (or outside) a box |
 | Remove Floaters | Drops faint, oversized and far-away splats |
 | Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
+| 4D Splat Clip | Plays a 4D splat clip (.4dgs) as splats with the transport or a time input: loop, once or ping-pong, any speed, from an offset |
 
 Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
 View.

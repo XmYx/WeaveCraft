@@ -25,9 +25,11 @@ serde_json = { workspace = true }
 craft-image-codecs = { workspace = true }
 craft-media = { workspace = true }
 craft-video = { workspace = true }
+weavecraft-splat4d = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 
 [dev-dependencies]
+allocation-counter = { workspace = true }
 craft-png = { workspace = true }
 weavecraft-ai = { workspace = true, features = ["fake"] }

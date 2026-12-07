@@ -21,6 +21,7 @@ mod ai;
 pub mod analysis;
 mod audio;
 pub mod chain;
+pub mod clip4d;
 pub mod clips;
 mod control;
 mod cross;
@@ -414,6 +415,7 @@ pub fn registry() -> &'static [NodeDef] {
         shapes::defs(&mut v);
         records::defs(&mut v);
         splatfx::defs(&mut v);
+        clip4d::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v

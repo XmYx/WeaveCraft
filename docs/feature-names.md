@@ -102,6 +102,8 @@ suite and are checked there.
 | Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
 | Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
 | Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| 4D Clip, Open 4D Clip, Build from Frame Folder, Play Clip, Delete in Range, Hide in Range, Move in Range, Set In Here, Set Out Here, Set Speed, Simplify, Compare Over Time, Save 4D Clip, Save and Add to Graph | 4D splat clip editing | Generic words |
+| 4D Splat Clip, 4D Clip Audio | 4D clip playback nodes | Generic words |
 | Web form: One HTML file, Page and level files, Zip of page and level files | Web viewer export forms | Generic words |
 | Draw on the graphics card, Transparency (Sorted, Stochastic, Automatic), Anti-aliased splats, Graphics card budget | Splat View graphics-card drawing | Generic words |
 | Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
