@@ -54,6 +54,62 @@ fn the_output_callback_never_allocates_full_or_dry() {
     assert_eq!(info.count_total, 0, "the device callback allocated");
 }
 
+/// A tone routed by its Audio Out node: `route` 0 all, 1 one channel, 2 a pair; `first` 1-based.
+fn routed(route: f64, first: f64) -> Document {
+    let mut d = Document::new("r");
+    let osc = add(&mut d, "audio.osc", &[("amp", 0.5)]);
+    let out = add(&mut d, "audio.out", &[("volume", 1.0), ("route", route), ("channel", first)]);
+    d.graph.connect(Edge { from: Socket { node: osc, port: 0 }, to: Socket { node: out, port: 0 } }).unwrap();
+    d
+}
+
+/// Energy on each of `ch` interleaved channels over about a second of playing.
+fn energy(side: &mut OutputSide, ch: usize) -> Vec<f32> {
+    let mut e = vec![0.0f32; ch];
+    let mut frames = 0;
+    play_until(side, 1.0, |buf| {
+        for (k, s) in buf.iter().enumerate() {
+            e[k % ch] += s * s;
+        }
+        frames += buf.len() / ch;
+        frames > 24_000
+    });
+    e
+}
+
+#[test]
+fn an_audio_out_plays_on_the_channels_it_is_routed_to() {
+    let config = ClockConfig { channels: 4, ..ClockConfig::default() };
+    let (_c1, mut one, _) = AudioClock::spawn(&routed(1.0, 3.0), config).unwrap();
+    let e = energy(&mut one, 4);
+    assert!(e[2] > 1.0 && e[0] + e[1] + e[3] < 1.0e-6, "only the third channel: {e:?}");
+    let (_c2, mut pair, _) = AudioClock::spawn(&routed(2.0, 1.0), config).unwrap();
+    let e = energy(&mut pair, 4);
+    assert!(e[0] > 1.0 && e[1] > 1.0 && e[2] + e[3] < 1.0e-6, "the first pair: {e:?}");
+    let (_c3, mut all, _) = AudioClock::spawn(&routed(0.0, 1.0), config).unwrap();
+    assert!(energy(&mut all, 4).iter().all(|x| *x > 1.0), "every channel, as before routing");
+    // a channel past the device's last is silent, never out of bounds
+    let (_c4, mut past, _) = AudioClock::spawn(&routed(1.0, 64.0), ClockConfig { channels: 2, ..config }).unwrap();
+    assert!(energy(&mut past, 2).iter().all(|x| *x < 1.0e-6));
+}
+
+#[test]
+fn a_routed_block_on_the_audio_clock_never_allocates_once_warm() {
+    let mut r = weavecraft_sched::Runner::new(&routed(2.0, 2.0), 128);
+    r.set_capture(false);
+    r.set_output_channels(8);
+    for _ in 0..200 {
+        r.step();
+    }
+    let info = allocation_counter::measure(|| {
+        for _ in 0..200 {
+            r.step();
+        }
+    });
+    assert_eq!(info.count_total, 0, "stepping the graph allocated");
+    assert!(r.last_bus().iter().any(|s| *s != 0.0));
+}
+
 #[test]
 fn the_input_callback_never_allocates_and_counts_overruns() {
     let (doc, _) = tone();
