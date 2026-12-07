@@ -28,12 +28,13 @@ fn loudest(h: &Harness<'static, WeaveApp>) -> f32 {
 }
 
 /// Plays for `frames` frames, from Space pressed with nothing focused.
+/// While playing the app repaints every frame, so frames are stepped, not run to rest.
 fn play(h: &mut Harness<'static, WeaveApp>, frames: usize) {
     h.key_press(Key::Space);
-    h.run();
+    h.step();
     assert!(h.state().playing, "Space starts the transport");
     for _ in 0..frames {
-        h.run();
+        h.step();
     }
 }
 
@@ -74,7 +75,7 @@ fn a_foley_model_found_by_keys_is_heard() {
 /// Runs frames until `done` or about a minute has passed (background jobs).
 fn wait(h: &mut Harness<'static, WeaveApp>, done: impl Fn(&WeaveApp) -> bool) {
     for _ in 0..3000 {
-        h.run();
+        h.step();
         if done(h.state()) {
             return;
         }
@@ -90,11 +91,17 @@ fn field<'a>(h: &'a Harness<'static, WeaveApp>, label: &'a str) -> egui_kittest:
 
 /// Focuses the control named `label` and presses `key` on it.
 fn press_on(h: &mut Harness<'static, WeaveApp>, label: &str, key: Key) {
+<<<<<<< HEAD
     // the control, not the text label that names it
     h.query_all_by_label(label).find(|n| n.accesskit_node().role() != egui::accesskit::Role::Label).expect(label).focus();
     h.run();
+=======
+    h.get_by_label(label).focus();
+    h.step();
+>>>>>>> par3-foley-lib
     h.key_press(key);
-    h.run();
+    h.step();
+    h.step();
 }
 
 /// The Foley workspace with the Sound Library in front, its saved patches in `dir`.
@@ -109,7 +116,7 @@ fn library(dir: &std::path::Path) -> Harness<'static, WeaveApp> {
         .with_accessibility_check(true)
         .with_max_steps(8)
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
-    h.run();
+    h.step();
     wait(&mut h, |a| a.ui.library.loaded && a.ui.library.map_job.is_none());
     h
 }
@@ -124,9 +131,9 @@ fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
     assert!(h.query_by_label("Similarity map").is_some());
     // a word typed into the search narrows the list
     field(&h, "Search sounds").focus();
-    h.run();
+    h.step();
     h.event(Event::Text("metal".into()));
-    h.run();
+    h.step();
     let shown = crate::sound_library::visible(&h.state().ui.library);
     assert!(!shown.is_empty() && shown.len() < h.state().ui.library.entries.len());
     press_on(&mut h, "Impact · Metal", Key::Enter);
@@ -139,7 +146,7 @@ fn the_sound_library_searches_filters_maps_and_adds_by_keys() {
     assert!(h.state().can_undo(), "one undo step");
     // a tag filter by keyboard: only voice presets are left
     h.state_mut().ui.library.query.clear();
-    h.run();
+    h.step();
     press_on(&mut h, "Tag voice", Key::Space);
     let shown = crate::sound_library::visible(&h.state().ui.library);
     assert!(!shown.is_empty());
@@ -162,9 +169,9 @@ fn a_recording_finds_its_model_and_fits_it_into_the_graph() {
     std::fs::write(&wav, weavecraft_media::render::wav_bytes(&samples, 48_000, None, None).unwrap()).unwrap();
     let mut h = library(&dir);
     field(&h, "Example recording").focus();
-    h.run();
+    h.step();
     h.event(Event::Text(wav.display().to_string()));
-    h.run();
+    h.step();
     press_on(&mut h, "Find by Recording", Key::Enter);
     wait(&mut h, |a| a.ui.library.find_job.is_none());
     let lib = &h.state().ui.library;
@@ -205,7 +212,7 @@ fn the_variations_panel_auditions_takes_as_a_game_would_and_writes_the_manifest(
         .with_accessibility_check(true)
         .with_max_steps(8)
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
-    h.run();
+    h.step();
     let before = h.state().session.document().clone();
     let mut prev = None;
     for _ in 0..3 {
@@ -217,7 +224,7 @@ fn the_variations_panel_auditions_takes_as_a_game_would_and_writes_the_manifest(
     assert!(h.state().playing, "a take plays");
     assert_eq!(h.state().session.document(), &before, "auditioning leaves the document alone");
     for _ in 0..90 {
-        h.run();
+        h.step();
     }
     assert!(loudest(&h) > 0.01, "the take was heard");
     press_on(&mut h, "Game manifest", Key::Space);
