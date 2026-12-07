@@ -259,10 +259,16 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 }
             }
         });
+        // this frame's search and tags, so the list matches what was just typed
+        let shown = visible(lib);
         map(ui, lib, &shown, &pal);
-        if let Some(job) = &lib.map_job {
-            ui.add(egui::ProgressBar::new(job.fraction()).desired_width(160.0).text(tl!("Placing sounds on the map")));
-        }
+        // parts that come and go sit in scopes of their own, so the controls after them keep
+        // their ids and keyboard focus stays on the control it was on
+        ui.scope(|ui| {
+            if let Some(job) = &lib.map_job {
+                ui.add(egui::ProgressBar::new(job.fraction()).desired_width(160.0).text(tl!("Placing sounds on the map")));
+            }
+        });
         ui.separator();
         egui::ScrollArea::vertical().id_salt("sound-library-list").max_height(220.0).show(ui, |ui| {
             for &i in &shown {
@@ -271,7 +277,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                     Some((_, d)) => format!("{}  ·  {}", e.patch.name, tlf!("distance {d}", d = format!("{d:.2}"))),
                     None => e.patch.name.clone(),
                 };
-                let r = ui.selectable_label(lib.selected == Some(i), text).on_hover_text(e.tags.join(", "));
+                let r = ui.push_id(("sound-library-entry", i), |ui| ui.selectable_label(lib.selected == Some(i), text)).inner.on_hover_text(e.tags.join(", "));
                 if r.clicked() {
                     lib.selected = Some(i);
                 }
@@ -284,16 +290,18 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             }
         });
         ui.separator();
-        if let Some(e) = lib.selected.and_then(|i| lib.entries.get(i)) {
-            ui.label(egui::RichText::new(&e.patch.name).strong());
-            ui.label(egui::RichText::new(e.tags.join(", ")).color(pal.weak));
-            if !e.is_source() {
-                ui.label(egui::RichText::new(tl!("A voice rack: wire a voice or any sound into it.")).color(pal.weak));
+        ui.scope(|ui| {
+            if let Some(e) = lib.selected.and_then(|i| lib.entries.get(i)) {
+                ui.label(egui::RichText::new(&e.patch.name).strong());
+                ui.label(egui::RichText::new(e.tags.join(", ")).color(pal.weak));
+                if !e.is_source() {
+                    ui.label(egui::RichText::new(tl!("A voice rack: wire a voice or any sound into it.")).color(pal.weak));
+                }
+                if ui.button(tl!("Add to Graph")).clicked() {
+                    asked.add = lib.selected;
+                }
             }
-            if ui.button(tl!("Add to Graph")).clicked() {
-                asked.add = lib.selected;
-            }
-        }
+        });
         ui.separator();
         egui::Grid::new("sound-library-save").num_columns(2).spacing([8.0, 4.0]).show(ui, |ui| {
             let l = ui.label(tl!("Tags")).id;

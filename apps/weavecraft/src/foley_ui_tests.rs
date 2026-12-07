@@ -91,6 +91,8 @@ fn field<'a>(h: &'a Harness<'static, WeaveApp>, label: &'a str) -> egui_kittest:
 
 /// Focuses the control named `label` and presses `key` on it.
 fn press_on(h: &mut Harness<'static, WeaveApp>, label: &str, key: Key) {
+    // the tree of a frame that saw the last input
+    h.step();
     // the control, not the text label that names it
     h.query_all_by_label(label).find(|n| n.accesskit_node().role() != egui::accesskit::Role::Label).unwrap_or_else(|| h.get_by_label(label)).focus();
     h.step();
@@ -113,6 +115,8 @@ fn library(dir: &std::path::Path) -> Harness<'static, WeaveApp> {
         .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.step();
     wait(&mut h, |a| a.ui.sound_library.loaded && a.ui.sound_library.map_job.is_none());
+    // one more frame, drawn without the map's progress bar, so the tree the tests query is current
+    h.step();
     h
 }
 
