@@ -98,6 +98,15 @@ fn open<'a>(slot: &'a mut Option<Renderer>, failed: &mut Option<(String, Instant
     slot.as_mut().ok_or_else(|| "no graphics card".to_string())
 }
 
+impl Drop for GpuView {
+    fn drop(&mut self) {
+        // the device goes away in turn with the others (see `device_turn`)
+        let _turn = weavecraft_splat_gpu::device_turn();
+        self.streamer = None;
+        self.renderer = None;
+    }
+}
+
 impl GpuView {
     /// Why the last attempt to open the graphics card failed, if it did.
     pub fn failure(&self) -> Option<&str> {
@@ -106,6 +115,7 @@ impl GpuView {
 
     /// Draws `scene` from `view` into a `w`×`h` picture.
     pub fn draw(&mut self, scene: &Scene, s: &ViewSettings, view: &OrbitView, [w, h]: [u32; 2], at: Moment) -> Result<(Image, Drawn), String> {
+        let _turn = weavecraft_splat_gpu::device_turn();
         let Moment { revision, moving, highlight } = at;
         let s = s.clone().sanitized();
         let mut v = view.sanitized();

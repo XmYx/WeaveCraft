@@ -11077,6 +11077,7 @@ dependencies = [
  "thiserror 2.0.21",
  "weavecraft-nodes",
  "weavecraft-splat-format",
+ "weavecraft-splat-gpu",
  "weavecraft-vision",
 ]
 
