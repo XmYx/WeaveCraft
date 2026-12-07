@@ -97,6 +97,8 @@ suite and are checked there.
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
 | Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
+| Import Transcript, Find words, Export Subtitles | Words on the Spectrogram's timeline | Generic words |
+| AI Transcribe | Speech to words with times by an installed model | Generic word with the AI label |
 | Cut to Layer, Copy to Layer, Merge Back | Lift a selection into a layer and put it back | Generic words |
 | Repair Assistant | Finds problems and proposes a chain of fixes | Generic words; see the note below |
 | Bypass, Listen to removed, Loop | Module preview choices | Generic words |

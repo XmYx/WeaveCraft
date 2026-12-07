@@ -304,3 +304,38 @@ fn a_shaped_selection_is_cut_to_a_layer_that_mixes_back_and_mutes() {
     assert!(h.state().spectral.layers.is_empty());
     assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes the cut back");
 }
+
+#[test]
+fn a_transcript_puts_words_on_the_timeline_and_finding_a_phrase_selects_it() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-words-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let srt = dir.join("take.srt");
+    std::fs::write(&srt, "1\n00:00:00,500 --> 00:00:01,500\nhello there\n\n2\n00:00:02,000 --> 00:00:03,000\ngeneral kenobi\n").unwrap();
+    let mut h = harness();
+    h.state_mut().spectral.load(vec![0.1; 48_000 * 4], 48_000);
+    h.run();
+    // without a speech model, AI Transcribe says why and nothing changes
+    h.get_by_label("AI Transcribe").click();
+    h.run();
+    assert!(h.state().status.starts_with("AI Transcribe did not run"), "{}", h.state().status);
+    h.state_mut().words.path = srt.display().to_string();
+    h.get_by_label("Import Transcript").click();
+    h.run();
+    assert_eq!(h.state().words.transcript.as_ref().map(|t| t.words.len()), Some(4), "{}", h.state().status);
+    // a word on the timeline selects what it covers
+    h.get_by_label("there").click();
+    h.run();
+    let s = h.state().spectral.selection.clone().expect("a selection");
+    assert!(s.start >= 0.9 && s.end <= 1.51, "{s:?}");
+    // type a phrase and press Enter
+    let field = || -> &'static str { "Find words" };
+    h.get_all_by_label(field()).find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput).expect("the find field").click();
+    h.run();
+    h.get_all_by_label(field()).find(|n| n.accesskit_node().role() == egui::accesskit::Role::TextInput).expect("the find field").type_text("general ken");
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let s = h.state().spectral.selection.clone().expect("a selection");
+    assert!((s.start - 2.0).abs() < 0.01 && (s.end - 3.0).abs() < 0.01, "{s:?} {}", h.state().status);
+    let _ = std::fs::remove_dir_all(dir);
+}

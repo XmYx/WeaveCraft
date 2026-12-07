@@ -47,6 +47,8 @@ pub struct WeaveApp {
     pub spectral: crate::spectral::SpectralView,
     /// The Spectral workspace's batch of files.
     pub batch: crate::batch_ui::Batch,
+    /// The Spectrogram's transcript.
+    pub words: crate::words_ui::Words,
     /// The node library's search text.
     pub lib_filter: String,
     /// The Capture panel: photos to splats.
@@ -142,6 +144,7 @@ impl WeaveApp {
             splat,
             spectral,
             batch: crate::batch_ui::Batch::default(),
+            words: crate::words_ui::Words::default(),
             lib_filter: String::new(),
             capture: crate::capture_panel::Capture::default(),
             footage_overlay: true,

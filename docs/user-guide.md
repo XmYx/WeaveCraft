@@ -588,6 +588,15 @@ readout under the pointer.
   **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
   **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
   takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
+- **Words**: type a **Transcript file** (SubRip `.srt` subtitles, or lines of
+  `start<TAB>end<TAB>text` in seconds) and **Import Transcript**; a cue of several words shares
+  its time among them by their length. **AI Transcribe** writes down what is said with word
+  times when an AI speech model is installed, and says why not otherwise (none is in the
+  catalogue yet). The words in view sit on a strip under the bar; clicking one selects the audio
+  it covers. **Find words** and **Find Next** (or Enter) select where a phrase is said, the last
+  word matching as a prefix, and step through every place. **Export Subtitles** writes the words
+  as a `.srt` file beside the transcript file. The transcript keeps its times when the recording
+  is shortened, so import it again after cutting silences.
 - **Clear** forgets the recording and starts a new one. **Rewind** in the transport does the
   same.
 - **Play Recording** and **Play Selection** play through the audio output; the playhead on the

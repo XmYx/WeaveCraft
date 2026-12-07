@@ -36,6 +36,7 @@ pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
     selection_strip(app, ui);
     tools_strip(app, ui);
     layers_strip(app, ui);
+    crate::words_ui::strip(app, ui);
     ui.add_space(4.0);
     picture(app, ui);
 }
