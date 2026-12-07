@@ -102,7 +102,7 @@ pub fn run(doc: &Document, label: &str, opts: &Options) -> Result<Outcome, Strin
     runner.run_for(opts.seconds);
     let (mut seen, mut bad, mut browsers) = (0usize, 0usize, 0usize);
     let mut worst: Vec<Value> = Vec::new();
-    for node in doc.graph.nodes().filter(|n| n.kind == "track.errors") {
+    for node in doc.graph.all_nodes().into_iter().filter(|n| n.kind == "track.errors") {
         browsers += 1;
         let Some(text) = runner.output(node.id, 1).and_then(|v| v.text()) else { continue };
         let Ok(report) = serde_json::from_str::<Value>(text) else { continue };
@@ -115,7 +115,7 @@ pub fn run(doc: &Document, label: &str, opts: &Options) -> Result<Outcome, Strin
         }
     }
     let mut exr = None;
-    if let (Some(path), Some(node)) = (&opts.exr, doc.graph.nodes().find(|n| n.kind == matte::KIND)) {
+    if let (Some(path), Some(node)) = (&opts.exr, doc.graph.all_nodes().into_iter().find(|n| n.kind == matte::KIND)) {
         let images: Vec<(&str, std::sync::Arc<Image>)> = (0..matte::LAYERS)
             .filter_map(|k| runner.output(node.id, k).and_then(|v| v.texture()).map(|t| (matte::NAMES.get(k).copied().unwrap_or("matte"), t.clone())))
             .collect();
@@ -130,7 +130,7 @@ pub fn run(doc: &Document, label: &str, opts: &Options) -> Result<Outcome, Strin
     }
     let mut stmap = None;
     if let Some(path) = &opts.stmap {
-        let map = doc.graph.nodes().find(|n| n.kind == "track.lens").and_then(|n| runner.output(n.id, 1)).and_then(|v| v.texture()).cloned();
+        let map = doc.graph.all_nodes().into_iter().find(|n| n.kind == "track.lens").and_then(|n| runner.output(n.id, 1)).and_then(|v| v.texture()).cloned();
         let Some(map) = map else { return Err("--stmap needs a Lens Distortion node with a frame wired in".into()) };
         write_layers_exr(path, &[("", map.as_ref())])?;
         stmap = Some(path.display().to_string());

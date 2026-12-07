@@ -7,18 +7,20 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
 pub mod extras;
 pub mod footage;
+pub mod subgraph;
 pub use extras::{
     Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, HandsProfile, HandsSetting, Link, LinkSource, Macro, MacroTarget,
     MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,
 };
 pub use footage::{ChainEntry, ClipKind, Footage, FootageClip, Segment};
+pub use subgraph::{Flat, INPUTS, OUTPUTS, SUBGRAPH, Subgraph};
 
 /// A node's id, unique within its graph and never reused while the graph lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -66,6 +68,9 @@ pub struct Node {
     /// Where the node sits in the node editor, in editor units.
     #[serde(default)]
     pub pos: [f32; 2],
+    /// The graph inside a subgraph node ([`SUBGRAPH`]); `None` for every other node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subgraph: Option<Box<Subgraph>>,
 }
 
 /// One end of a wire: a node and the index of one of its ports.
@@ -106,12 +111,20 @@ pub enum GraphError {
 }
 
 /// The node graph: nodes by id and the wires between them.
+///
+/// A subgraph node holds a graph of its own (see [`subgraph`]). Node ids are unique across the
+/// whole document, subgraphs included, so every method that names a node finds it at any depth;
+/// [`Graph::nodes`] and [`Graph::edges`] list one level only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     nodes: BTreeMap<NodeId, Node>,
     edges: Vec<Edge>,
-    /// The next id handed out; above every id the graph has held.
+    /// The next id handed out; above every id the graph has held, at any depth.
     next_id: u64,
+    /// The ids of this level's subgraph nodes, so a lookup by id skips the other nodes. Rebuilt
+    /// by [`Graph::sanitized`]; never saved.
+    #[serde(skip)]
+    subs: BTreeSet<NodeId>,
 }
 
 /// What [`Graph::remove_node`] took out, for undo.
@@ -119,6 +132,8 @@ pub struct Graph {
 pub struct Removed {
     pub node: Node,
     pub edges: Vec<Edge>,
+    /// The subgraph the node was in; `None` at the top level.
+    pub parent: Option<NodeId>,
 }
 
 /// A node to add: everything but the id.
@@ -154,34 +169,27 @@ impl Graph {
         self.nodes.values()
     }
 
+    /// A node at any depth.
     pub fn node(&self, id: NodeId) -> Option<&Node> {
-        self.nodes.get(&id)
+        self.nodes.get(&id).or_else(|| self.subgraphs().find_map(|s| s.graph.node(id)))
     }
 
     pub fn edges(&self) -> &[Edge] {
         &self.edges
     }
 
-    /// Adds a node and returns its new id.
+    /// Adds a node at the top level and returns its new id.
     pub fn add_node(&mut self, spec: NodeSpec) -> Result<NodeId, GraphError> {
-        let id = NodeId(self.next_id);
-        let node = Node {
-            id,
-            kind: spec.kind,
-            name: spec.name,
-            clock: spec.clock,
-            inputs: spec.inputs,
-            outputs: spec.outputs,
-            params: spec.params,
-            texts: BTreeMap::new(),
-            pos: spec.pos,
-        };
-        self.insert(node)?;
-        Ok(id)
+        self.add_node_in(None, spec)
     }
 
-    /// Puts a node back with its own id (undo of a removal, or a file being read).
+    /// Puts a node back with its own id at the top level (undo of a removal, or a merge).
     pub fn insert(&mut self, node: Node) -> Result<(), GraphError> {
+        self.insert_in(None, node)
+    }
+
+    /// Adds a node to this level only; the caller keeps ids unique across the document.
+    fn insert_local(&mut self, node: Node) -> Result<(), GraphError> {
         if self.nodes.len() >= limits::MAX_NODES {
             return Err(GraphError::Full("nodes"));
         }
@@ -190,21 +198,46 @@ impl Graph {
         }
         let node = checked(node)?;
         self.next_id = self.next_id.max(node.id.0.saturating_add(1));
+        if node.subgraph.is_some() {
+            self.subs.insert(node.id);
+        }
         self.nodes.insert(node.id, node);
         Ok(())
     }
 
-    /// Removes a node and every wire touching it.
+    /// Removes a node, at any depth, and every wire touching it. A subgraph's inputs and outputs
+    /// node stays: its ports are removed instead.
     pub fn remove_node(&mut self, id: NodeId) -> Result<Removed, GraphError> {
-        let node = self.nodes.remove(&id).ok_or(GraphError::NoNode(id))?;
-        let (edges, keep): (Vec<Edge>, Vec<Edge>) = self.edges.iter().partition(|e| e.from.node == id || e.to.node == id);
-        self.edges = keep;
-        Ok(Removed { node, edges })
+        let parent = self.parent_of(id).ok_or(GraphError::NoNode(id))?;
+        if let Some(p) = parent
+            && self.node(p).and_then(|n| n.subgraph.as_deref()).is_some_and(|s| s.is_port_node(id))
+        {
+            return Err(GraphError::Invalid("a subgraph's inputs or outputs node: remove its ports instead"));
+        }
+        let mut removed = self.scope_mut(parent)?.remove_local(id)?;
+        removed.parent = parent;
+        Ok(removed)
     }
 
-    /// Connects an output to an input. The kinds must match ([`DataKind::feeds`]); an input takes
-    /// one wire. Wires may cross clocks: the scheduler buffers them (docs/SPEC.md §2).
+    fn remove_local(&mut self, id: NodeId) -> Result<Removed, GraphError> {
+        let node = self.nodes.remove(&id).ok_or(GraphError::NoNode(id))?;
+        self.subs.remove(&id);
+        let (edges, keep): (Vec<Edge>, Vec<Edge>) = self.edges.iter().partition(|e| e.from.node == id || e.to.node == id);
+        self.edges = keep;
+        Ok(Removed { node, edges, parent: None })
+    }
+
+    /// Connects an output to an input of a node in the same graph (at any depth). The kinds must
+    /// match ([`DataKind::feeds`]); an input takes one wire. Wires may cross clocks: the
+    /// scheduler buffers them (docs/SPEC.md §2).
     pub fn connect(&mut self, edge: Edge) -> Result<(), GraphError> {
+        if self.total_edges() >= limits::MAX_EDGES {
+            return Err(GraphError::Full("wires"));
+        }
+        self.holder_mut(edge.from.node).ok_or(GraphError::NoNode(edge.from.node))?.connect_local(edge)
+    }
+
+    fn connect_local(&mut self, edge: Edge) -> Result<(), GraphError> {
         if edge.from.node == edge.to.node {
             return Err(GraphError::SelfLoop);
         }
@@ -223,16 +256,17 @@ impl Graph {
         Ok(())
     }
 
-    /// Removes one wire.
+    /// Removes one wire, at any depth.
     pub fn disconnect(&mut self, edge: Edge) -> Result<(), GraphError> {
-        let at = self.edges.iter().position(|e| *e == edge).ok_or(GraphError::NoEdge)?;
-        self.edges.remove(at);
+        let g = self.holder_mut(edge.from.node).ok_or(GraphError::NoEdge)?;
+        let at = g.edges.iter().position(|e| *e == edge).ok_or(GraphError::NoEdge)?;
+        g.edges.remove(at);
         Ok(())
     }
 
     /// Sets one parameter (`None` clears it) and returns its value before.
     pub fn set_param(&mut self, id: NodeId, key: &str, value: Option<f64>) -> Result<Option<f64>, GraphError> {
-        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let node = self.node_mut(id).ok_or(GraphError::NoNode(id))?;
         let key = clean_name(key);
         if key.is_empty() {
             return Err(GraphError::Invalid("parameter name"));
@@ -253,7 +287,7 @@ impl Graph {
     /// characters other than line breaks and tabs are dropped and the text is cut to
     /// [`limits::MAX_TEXT`] characters.
     pub fn set_text(&mut self, id: NodeId, key: &str, value: Option<&str>) -> Result<Option<String>, GraphError> {
-        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let node = self.node_mut(id).ok_or(GraphError::NoNode(id))?;
         let key = clean_name(key);
         if key.is_empty() {
             return Err(GraphError::Invalid("text name"));
@@ -271,7 +305,7 @@ impl Graph {
 
     /// Moves a node in the editor and returns where it was.
     pub fn move_node(&mut self, id: NodeId, pos: [f32; 2]) -> Result<[f32; 2], GraphError> {
-        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let node = self.node_mut(id).ok_or(GraphError::NoNode(id))?;
         Ok(std::mem::replace(&mut node.pos, finite_pos(pos)))
     }
 
@@ -282,23 +316,31 @@ impl Graph {
     }
 
     /// Rebuilds a graph read from a file: every node and wire goes through the same checks as an
-    /// edit, so a hostile file cannot hold what an edit could not make.
+    /// edit, so a hostile file cannot hold what an edit could not make. Subgraphs nested deeper
+    /// than [`limits::MAX_SUBGRAPH_DEPTH`], an id used twice at any depth, and more nodes or
+    /// wires in all than the limits are refused before anything is built.
     pub fn sanitized(self) -> Result<Graph, GraphError> {
-        if self.nodes.len() > limits::MAX_NODES {
-            return Err(GraphError::Full("nodes"));
+        let mut survey = subgraph::Survey::default();
+        survey.graph(&self, 0)?;
+        let top = survey.ids.last().copied();
+        let mut g = self.sanitized_local()?;
+        if let Some(t) = top {
+            g.next_id = g.next_id.max(t.saturating_add(1));
         }
-        if self.edges.len() > limits::MAX_EDGES {
-            return Err(GraphError::Full("wires"));
-        }
+        Ok(g)
+    }
+
+    /// [`Graph::sanitized`] for one level, after the whole tree was surveyed.
+    fn sanitized_local(self) -> Result<Graph, GraphError> {
         let mut g = Graph { next_id: self.next_id, ..Graph::default() };
         for (id, node) in self.nodes {
             if id != node.id {
                 return Err(GraphError::Invalid("node id"));
             }
-            g.insert(node)?;
+            g.insert_local(node)?;
         }
         for e in self.edges {
-            g.connect(e)?;
+            g.connect_local(e)?;
         }
         Ok(g)
     }
@@ -332,6 +374,9 @@ fn checked(mut node: Node) -> Result<Node, GraphError> {
         p.name = clean_name(&p.name);
     }
     node.pos = finite_pos(node.pos);
+    if let Some(sub) = node.subgraph.take() {
+        node.subgraph = Some(Box::new((*sub).checked(&mut node)?));
+    }
     Ok(node)
 }
 

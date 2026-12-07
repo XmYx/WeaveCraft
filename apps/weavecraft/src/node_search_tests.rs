@@ -170,3 +170,42 @@ fn a_wire_let_go_on_a_node_opens_nothing() {
     assert!(!h.state().ui.node_search.is_open());
     assert!(h.state().session.document().graph.edges().is_empty());
 }
+
+#[test]
+fn a_node_type_dragged_from_the_browser_lands_where_it_is_let_go() {
+    let mut h = harness();
+    let steps = h.state().session.history().len();
+    let row = h.get_by_label("LFO").rect().center();
+    let to = on_canvas(&h, [520.0, 300.0]);
+    drag(&mut h, row, to);
+    let min = h.get_by_label("Node graph").rect().min;
+    let app = h.state();
+    let g = &app.session.document().graph;
+    assert_eq!(g.node_count(), 1, "the dragged type was added");
+    let n = g.nodes().next().cloned().unwrap();
+    assert!(n.kind.ends_with("lfo"), "{}", n.kind);
+    let at = app.graph.editor_point(min, to);
+    assert!((n.pos[0] - at[0]).abs() < 60.0 && (n.pos[1] - at[1]).abs() < 60.0, "placed where it was let go: {:?} vs {at:?}", n.pos);
+    assert_eq!(app.session.history().len(), steps + 1, "one undo step");
+    assert_eq!(app.selected, Some(n.id));
+}
+
+#[test]
+fn a_search_result_dragged_onto_an_output_is_added_and_wired() {
+    let mut h = harness();
+    let osc = add(&mut h, "audio.osc", [40.0, 40.0]);
+    let port = h.query_all_by_label_contains("Oscillator output").next().map(|n| n.rect().center()).unwrap();
+    h.hover_at(on_canvas(&h, [700.0, 380.0]));
+    h.run();
+    press_tab(&mut h);
+    type_keys(&mut h, "audio out");
+    let row = h.query_all_by_label_contains("Audio Out").find(|n| n.rect().width() > 40.0).map(|n| n.rect().center()).unwrap();
+    let steps = h.state().session.history().len();
+    drag(&mut h, row, port);
+    assert!(!h.state().ui.node_search.is_open(), "dropping closes the search");
+    let g = &h.state().session.document().graph;
+    let e = g.edges().first().copied().unwrap();
+    assert_eq!(e.from.node, osc, "wired to the output it was let go on");
+    assert_eq!(g.node(e.to.node).map(|n| n.kind.as_str()), Some("audio.out"));
+    assert_eq!(h.state().session.history().len(), steps + 1, "added and wired in one undo step");
+}

@@ -78,7 +78,7 @@ pub fn library(app: &mut WeaveApp, ui: &mut Ui, only: Option<Family>) {
             }
             crate::node_search::icon(ui, d);
             let text = egui::RichText::new(tl!(d.label.as_str())).color(pal.text);
-            let name = ui.add(egui::Button::new(text).frame(false)).on_hover_text(tl!(d.about));
+            let name = crate::node_search::drag_source(ui.add(egui::Button::new(text).frame(false)), &d.kind).on_hover_text(tl!(d.about));
             if name.clicked() {
                 *add = Some(d.kind.clone());
             }

@@ -10939,6 +10939,7 @@ dependencies = [
 name = "weavecraft-graph"
 version = "0.2.0"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -10955,6 +10956,7 @@ dependencies = [
  "craft-mcp-server",
  "craft-png",
  "serde_json",
+ "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
  "weavecraft-media",
