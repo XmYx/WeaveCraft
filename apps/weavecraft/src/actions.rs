@@ -577,8 +577,9 @@ impl WeaveApp {
             if a.scope() != Scope::Graph || !(all || matches!(a, Action::FitView | Action::Delete)) {
                 continue;
             }
-            // Escape is left for the node search and other closers when there is nothing to clear
-            if a == Action::SelectNone && (!a.enabled(self) || self.ui.palette.mode().is_some()) {
+            // Escape is read by the editor itself (`graph_view::escape`): it must stay for the
+            // node search and the other closers, and the focus ring may hold it this pass
+            if a == Action::SelectNone {
                 continue;
             }
             let Some(s) = a.shortcut() else { continue };

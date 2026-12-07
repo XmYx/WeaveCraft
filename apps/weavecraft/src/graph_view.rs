@@ -969,6 +969,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         let at = app.graph.menu_at.unwrap_or_else(|| app.graph.centre());
         cmds.push(Command::AddBookmark { bookmark: Bookmark { name: next_bookmark_name(app), pan: at } });
     }
+    escape(app, &ctx, over);
     // keys, while no text field has the keyboard
     if !ctx.egui_wants_keyboard_input() {
         // Where the editor is the workspace's main view every key listens; where it shares the
@@ -992,6 +993,20 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
     for c in cmds {
         app.apply(c);
+    }
+}
+
+/// Escape drops a half-made wire, or else clears the selection: read, not taken, so the node
+/// search and other closers still see it, and only while no text field has the keyboard.
+fn escape(app: &mut WeaveApp, ctx: &egui::Context, over: bool) {
+    let listening = crate::dock::main_view(app.workspace) == crate::dock::Pane::Graph || over;
+    if listening
+        && !ctx.text_edit_focused()
+        && app.ui.palette.mode().is_none()
+        && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        && Action::SelectNone.enabled(app)
+    {
+        app.act(ctx, Action::SelectNone);
     }
 }
 
