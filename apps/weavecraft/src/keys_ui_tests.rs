@@ -96,6 +96,13 @@ fn the_radial_menu_picks_by_number_and_reads_as_a_menu() {
 #[test]
 fn the_editor_ring_opens_the_node_search_for_a_family_by_arrows() {
     let mut h = harness(Cli::default());
+    // Escape closes the main ring
+    h.key_press(Key::Q);
+    h.run();
+    assert!(h.state().ui.radial.is_open());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().ui.radial.is_open(), "Escape closes it");
     h.key_press(Key::Q);
     h.run();
     // the first slice is Add Node, a ring of its own
@@ -116,14 +123,6 @@ fn the_editor_ring_opens_the_node_search_for_a_family_by_arrows() {
     assert!(!h.state().ui.radial.is_open());
     assert_eq!(h.state().ui.palette.mode(), Some(crate::palette::Mode::Nodes), "the node search is up");
     assert!(!h.state().ui.palette.query.is_empty(), "filtered to the family");
-    h.key_press(Key::Escape);
-    h.run();
-    // and Escape on the main ring closes it
-    h.key_press(Key::Q);
-    h.run();
-    h.key_press(Key::Escape);
-    h.run();
-    assert!(!h.state().ui.radial.is_open());
 }
 
 #[test]

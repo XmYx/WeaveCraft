@@ -915,10 +915,10 @@ mod tests {
             input
         };
         let before = app.ui.track.trails;
-        let _ = ctx.run_ui(press(Modifiers::ALT), |ui| app.window_shortcuts(ui.ctx()));
+        ctx.run_ui(press(Modifiers::ALT), |ui| app.window_shortcuts(ui.ctx())).textures_delta.clear();
         assert_ne!(app.ui.track.trails, before, "Alt+T switches the trails");
         let after = app.ui.track.trails;
-        let _ = ctx.run_ui(press(Modifiers::NONE), |ui| app.window_shortcuts(ui.ctx()));
+        ctx.run_ui(press(Modifiers::NONE), |ui| app.window_shortcuts(ui.ctx())).textures_delta.clear();
         assert_eq!(app.ui.track.trails, after, "T alone is not Alt+T");
     }
 
