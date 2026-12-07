@@ -43,6 +43,7 @@ pub mod matte;
 pub mod midi_io;
 pub mod movie;
 mod net;
+mod ops_texture;
 mod ops_value;
 pub mod panorama;
 mod perform;
@@ -383,6 +384,7 @@ pub fn registry() -> &'static [NodeDef] {
         scene3d::defs(&mut v);
         cross::defs(&mut v);
         texture::defs(&mut v);
+        ops_texture::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);

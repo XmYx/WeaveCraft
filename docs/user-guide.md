@@ -1037,7 +1037,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (20 nodes)
+### Texture (29 nodes)
 
 | Node | Does |
 |---|---|
@@ -1053,9 +1053,18 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Gradient | A two-colour ramp: horizontal, vertical or radial |
 | Noise | Animated fractal value noise |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
-| Blend | Composites b over a with a blend mode and amount |
+| Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
+| Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
+| Curves | Remaps tones of all colours, one colour or the alpha: input black and white points, a gamma, a smooth curve through shadow, middle and highlight levels, and output black and white |
+| Blur | A smooth blur of a set radius in pixels (up to 256, the radius can follow an input), both ways or along one axis |
+| Crop | Cuts the edges off a texture, giving the smaller picture or keeping the size with the edges cleared |
+| Tile | Repeats a texture across and down with an offset; every other copy can be mirrored |
+| Mirror | Reflects the left, right, top or bottom half onto the other, or the top-left quarter into all four, about a centre line; or flips the picture |
+| Key | Makes part of a picture transparent by its brightness or by closeness to a key colour, with tolerance, soft edge and invert; also gives the matte |
+| Threshold | White above a brightness and black below, or the picture cut out where it is darker; with a soft edge and a level input |
+| Displace | Shifts each pixel by a map: the map's red and green move it across and down, or its brightness pushes along the slope; edges hold or repeat |
 | Feedback | Mixes each frame with the last one, moved and faded: trails and tunnels |
 | Scope | Draws the latest audio block as a waveform |
 | Spectrum View | Draws a spectrum as bars on a log frequency axis |

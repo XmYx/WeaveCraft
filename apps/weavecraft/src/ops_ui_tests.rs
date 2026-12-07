@@ -100,3 +100,31 @@ fn value_operators_from_the_search_turn_an_lfo_into_triggers_a_toggle_and_steps(
     assert!(held.iter().any(|v| *v > 0.4), "the positive half of the wave comes through");
     assert!(h.state().runner.problems().get(&toggle).is_none());
 }
+
+#[test]
+fn texture_operators_from_the_search_cut_and_soften_a_picture_in_the_running_engine() {
+    let mut h = harness();
+    let grad = add(&mut h, "texture.gradient", [20.0, 20.0]);
+    let curves = place_by_search(&mut h, "Curves", "texture.curves", [260.0, 40.0]);
+    param(&mut h, curves, "middle", 0.8);
+    let thresh = place_by_search(&mut h, "Threshold", "texture.threshold", [500.0, 40.0]);
+    // the default ramp runs from dark blue to a purple about a fifth bright; split it mid-way
+    param(&mut h, thresh, "level", 0.15);
+    let blur = place_by_search(&mut h, "Blur", "texture.blur", [740.0, 40.0]);
+    param(&mut h, blur, "radius", 12.0);
+    let mirror = place_by_search(&mut h, "Mirror", "texture.mirror", [260.0, 300.0]);
+    wire(&mut h, (grad, 0), (curves, 0));
+    wire(&mut h, (curves, 0), (thresh, 0));
+    wire(&mut h, (thresh, 0), (blur, 0));
+    wire(&mut h, (grad, 0), (mirror, 0));
+    h.state_mut().runner.run_for(0.2);
+    h.run();
+    let runner = &h.state().runner;
+    let tex = |id, port| runner.output(id, port).and_then(Value::texture).cloned().unwrap_or_else(|| panic!("no texture from {id:?}"));
+    let (g, c, t, b, m) = (tex(grad, 0), tex(curves, 0), tex(thresh, 0), tex(blur, 0), tex(mirror, 0));
+    assert!(c.mean()[0] > g.mean()[0], "a raised middle brightens the ramp");
+    assert!(t.px.iter().all(|p| p[0] == 0.0 || p[0] == 1.0), "Threshold leaves two tones");
+    assert!(b.px.iter().any(|p| p[0] > 0.05 && p[0] < 0.95), "Blur softens the hard edge");
+    let w = i64::from(m.width);
+    assert!((m.get(2, 4)[0] - m.get(w - 3, 4)[0]).abs() < 0.05, "Mirror reflects the left half onto the right");
+}
