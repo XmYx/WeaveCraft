@@ -10805,6 +10805,7 @@ dependencies = [
  "weavecraft-engine",
  "weavecraft-format",
  "weavecraft-graph",
+ "weavecraft-mcp",
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-rt-io",
@@ -10813,6 +10814,7 @@ dependencies = [
  "weavecraft-spectral",
  "weavecraft-splat",
  "weavecraft-splat-gpu",
+ "weavecraft-vision",
  "winresource",
 ]
 
