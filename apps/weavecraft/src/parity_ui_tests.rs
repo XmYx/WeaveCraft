@@ -132,7 +132,7 @@ fn a_watchpoint_on_a_wire_stops_the_engine_and_a_step_runs_one_block() {
     for _ in 0..4 {
         h.step();
     }
-    assert!(h.state().ui.debug.get(lfo, 0).is_some(), "Space set the watchpoint");
+    assert!(crate::debugger::get(h.state(), lfo, 0).is_some(), "Space set the watchpoint");
     assert!(!h.state().playing, "the LFO's value passed the limit and the engine stopped");
     assert!(h.state().status.contains("watchpoint"), "{}", h.state().status);
     let at = h.state().runner.time();

@@ -61,6 +61,8 @@ type Places = BTreeMap<(usize, u32), [f32; 2]>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub node: NodeId,
+    /// The node's output the layer comes from.
+    pub port: usize,
     pub label: String,
     pub style: Style,
     pub points: Vec<Point>,
@@ -78,6 +80,7 @@ pub fn layers(app: &WeaveApp) -> Vec<Layer> {
         .filter_map(|(id, kind, name, i, port)| match app.runner.output(id, i) {
             Some(Value::Track(t)) => Some(Layer {
                 node: id,
+                port: i,
                 label: format!("{name} · {port}"),
                 style: style(&kind, &port),
                 points: t.points.iter().take(MAX_POINTS).map(|p| (p.id, p.x, p.y, p.score)).collect(),
@@ -147,6 +150,19 @@ pub struct TrackUi {
     pub footage_path: String,
     /// The footage bin, the chain and the chain strip.
     pub bin: crate::footage_bin::BinUi,
+    /// The error list shows the camera solve's reprojection error instead of the tracker jumps.
+    pub solve_errors: bool,
+    /// The survey editor's fields: a position, another track and a distance.
+    pub survey_xyz: [f64; 3],
+    pub survey_other: u32,
+    pub survey_length: f64,
+    /// The footage handle being dragged, and the one the keys move.
+    pub grab: Option<crate::footage_handles::Grab>,
+    pub handle: usize,
+    /// The Track Curves section.
+    pub curves: crate::track_curves::CurvesUi,
+    /// The sensor width the exports express focal lengths against.
+    pub sensor_mm: f64,
 }
 
 impl Default for TrackUi {
@@ -163,6 +179,14 @@ impl Default for TrackUi {
             only_bad: false,
             footage_path: String::new(),
             bin: crate::footage_bin::BinUi::default(),
+            solve_errors: false,
+            survey_xyz: [0.0; 3],
+            survey_other: 0,
+            survey_length: 1.0,
+            grab: None,
+            handle: 0,
+            curves: crate::track_curves::CurvesUi::default(),
+            sensor_mm: 36.0,
         }
     }
 }
@@ -289,6 +313,8 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let tip = tl!("Writes the solved cameras and points as a COLMAP text model next to the document, for training splats.");
             export = ui.add_enabled(solve.ready(), egui::Button::new(tl!("Export cameras"))).on_hover_text(tip).clicked();
+            let menu = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::menu::MenuButton::new(tl!("Export Shot")).config(menu).ui(ui, |ui| crate::track_export::menu(app, ui));
         });
     });
     if export && let Some(m) = &solve.model {
@@ -460,15 +486,17 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
             app.ui.track.zoom_at(fitted, p, 1.0 + scroll * 0.004);
         }
     }
-    if resp.dragged() {
-        app.ui.track.pan += resp.drag_delta();
-    }
     if resp.double_clicked() {
         app.ui.track.reset_view();
     }
     app.ui.track.hold(fitted);
     let r = app.ui.track.image_rect(fitted);
     painter.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    // the selected node's handles take a drag that starts on them; any other drag moves the picture
+    let grabbed = crate::footage_handles::show(app, ui, &resp, r);
+    if resp.dragged() && !grabbed {
+        app.ui.track.pan += resp.drag_delta();
+    }
     if app.ui.track.trails {
         app.ui.track.remember(app.runner.frames(), &all);
     } else {
@@ -614,7 +642,7 @@ pub(crate) fn export_model(app: &WeaveApp, model: &str) -> String {
 }
 
 /// The files in the solve node's model text (sections start with `#@ <file name>`).
-fn split(model: &str) -> Vec<(&'static str, String)> {
+pub(crate) fn split(model: &str) -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
     // lines under an unknown heading are dropped, not added to the file before it
     let mut open = false;
@@ -682,7 +710,7 @@ mod tests {
     }
 
     fn layer(points: Vec<Point>) -> Layer {
-        Layer { node: NodeId(1), label: "Auto Track · tracks".into(), style: Style::Points, points }
+        Layer { node: NodeId(1), port: 0, label: "Auto Track · tracks".into(), style: Style::Points, points }
     }
 
     #[test]
