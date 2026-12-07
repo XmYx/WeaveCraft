@@ -532,21 +532,79 @@ node in the graph and **Add a parameter of the selected node**; set each paramet
 ### Morph Pad
 
 Snapshots of every parameter, blended on a square. Name a snapshot and **Save Snapshot**;
-**Recall** puts one back. Pick a snapshot for each corner (**Top left**, **Top right**, **Bottom
+**Recall** puts one back, over the **Fade** time: with a fade, each parameter the snapshot moves
+glides there from where it is, eased at both ends, while the graph runs (`{"cmd":"recall_snapshot",
+"name":"Calm","seconds":4}`); the document holds the new values at once, so the recall is one undo
+step and a save keeps the target. Pick a snapshot for each corner (**Top left**, **Top right**, **Bottom
 left**, **Bottom right**), then drag the point on the pad, or Tab to the pad and use the arrow
 keys. The pad's point and corners are saved with the document.
 
+### Cue List
+
+The show as numbered cues (Live lower tabs). Each cue recalls a parameter snapshot, a channel
+preset or both, over its **Fade** time. **Go** recalls the next cue and **Back** the one before; with
+the panel's keys (point at it, or Tab into it) they are **G** and **B**. Each cue's own **Go** jumps
+to it, **Up** and **Down** reorder it and **Remove** deletes it. A cue with **Follow** ticked goes on
+to the next cue by itself the set seconds after it went, while the graph plays. The cue that went
+last is marked **Now**, and the strip says which cue is next.
+
+**Save State as Cue** snapshots every parameter now and adds a cue that recalls it. To build a
+cue from saved parts, type its name under **New cue**, pick a **Snapshot** and/or **Channel preset**
+and a fade, and **Add Cue** (or Enter).
+
+Parameter timelines are the Curve node and the Curve Editor: a Curve plays timed keys against the
+transport and drives any parameter by wire or link.
+
+Each change is one undo step: `set_cue` (`{"cmd":"set_cue","cue":{"name":"Drop","snapshot":"Wild",
+"channels":"Peak","fade":2,"follow":8}}`, with `index` to replace a cue), `remove_cue`, `move_cue` and
+`go_cue` (`{"cmd":"go_cue","index":0}`), from `weavecraft-cli run`, the MCP `apply` tool and `serve`.
+Limits: follow times run in the app while it plays (from the command line, `go_cue` steps one cue
+at a time); a fade moves numbers, not choices, and a parameter that is linked keeps following its
+link.
+
+### Parameter modes
+
+Every number in the Inspector has a mode button beside its slider that says how its value is
+made, and opens a menu to change it:
+
+- **Constant**: the parameter keeps its own value (the slider).
+- **Expression**: the value is worked out from an expression over `t` (seconds), `beat`, `bpm`,
+  `level` (the output level) and `base` (the slider's value), typed in the field under the
+  slider; leaving the field sets it.
+- **Follow**: the parameter moves with a source while the graph runs: an **LFO**, **The beat**, **An
+  envelope on the beat**, **The output level**, **An audio band** (an octave of the document's sound,
+  from around 63 Hz to around 8 kHz), **A channel** (below) or **A MIDI controller** (turn a knob
+  next). The row under the slider sets the wave, rate, beats, decay or band, and whether the link
+  **Replace**s the value across the parameter's range or moves it from its own value by a **depth**.
+- **Export from**: the parameter takes another node's control output (an export).
+- **Bind to**: two parameters move together, both ways: moving either one moves the other, range
+  onto range. The row under the slider names the partner and has **Unbind**.
+
+Each change is one undo step through the engine commands `set_link` and `remove_link` (a link's
+`source` is `lfo`, `beat`, `envelope`, `level`, `band`, `node`, `expr`, `channel` or
+`midi_controller`), `set_bind` and `remove_bind` (`{"cmd":"set_bind","bind":{"node":3,"key":"amp",
+"to_node":4,"to_key":"cutoff","scale":2000,"offset":20}}`), from `weavecraft-cli run`, the MCP `apply`
+tool and `serve`. Limits: a bind reaches one step (a parameter bound to two others moves both, but
+not what those are bound to); a parameter has one link at a time.
+
 ### Channels
 
-Channels are named values the whole document shares, saved with it. A parameter follows one through
-a link with the source `channel` (`{"cmd":"set_link","link":{"node":3,"key":"freq","source":"channel","channel":"Energy","replace":true}}`).
-`set_channel` (`{"cmd":"set_channel","name":"Energy","value":0.8,"seconds":2}`) sets a channel,
-making it when it is new; the running graph glides there from the old value over the seconds.
-`save_channel_preset` keeps every channel's value under a name and `recall_channel_preset` (with
-`seconds`) glides them all back; `remove_channel` and `remove_channel_preset` delete. Each is one
-undo step, from `weavecraft-cli run`, the MCP `apply` tool and `serve` (OSC `/channel/<name> <value>
-[<seconds>]`). Limits: no panel in the app yet and no MIDI binding; a glide that is interrupted starts
-again from the value last set, not from where it had got to.
+Channels are named values the whole document shares, saved with it. The **Channels** panel (Live
+lower tabs) adds one by name (**Add Channel**, or Enter), sets it with its slider (letting go is one
+undo step; the running graph glides there from the old value over **Glide** seconds) and removes it.
+**Learn MIDI** binds a channel to the next knob or fader moved on the MIDI input (Devices pane);
+from then on the channel follows it, and **Unlink MIDI** frees it. **Save Preset** keeps every
+channel's value under a name; **Recall** glides them all back over the glide time.
+
+A parameter follows a channel through its mode button (**Follow ▸ A channel**), or a link with the
+source `channel` (`{"cmd":"set_link","link":{"node":3,"key":"freq","source":"channel","channel":"Energy","replace":true}}`).
+`set_channel` (`{"cmd":"set_channel","name":"Energy","value":0.8,"seconds":2}`), `set_channel_midi`
+(`{"cmd":"set_channel_midi","name":"Energy","midi":[1,21]}`, MIDI channel 1 to 16 or 0 for any,
+then the controller number; `null` unbinds), `save_channel_preset`, `recall_channel_preset` (with
+`seconds`), `remove_channel` and `remove_channel_preset` are the same steps from `weavecraft-cli run`,
+the MCP `apply` tool and `serve` (OSC `/channel/<name> <value> [<seconds>]`). Limits: a glide that is
+interrupted starts again from the value last set, not from where it had got to; a MIDI-bound channel
+reads the controller's 0 to 1 value.
 
 ### Console and Monitor
 

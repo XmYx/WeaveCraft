@@ -334,10 +334,21 @@ pub fn morph(app: &mut WeaveApp, ui: &mut Ui) {
             app.ui.snapshot_name.clear();
         }
     });
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::DragValue::new(&mut app.ui.snapshot_fade)
+                .range(0.0..=weavecraft_graph::cues::MAX_FADE)
+                .speed(0.05)
+                .prefix(format!("{} ", tl!("Fade")))
+                .suffix(" s"),
+        )
+        .on_hover_text(tl!("How long a recalled snapshot takes to arrive: each parameter glides from where it is"));
+    });
+    let fade = app.ui.snapshot_fade;
     ui.horizontal_wrapped(|ui| {
         for s in &snaps {
             if ui.button(tlf!("Recall {name}", name = s)).clicked() {
-                cmds.push(Command::RecallSnapshot { name: s.clone() });
+                cmds.push(Command::RecallSnapshot { name: s.clone(), seconds: fade });
             }
             let del = ui.small_button("×");
             del.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tlf!("Delete snapshot {name}", name = s)));
