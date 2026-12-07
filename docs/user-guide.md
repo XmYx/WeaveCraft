@@ -921,6 +921,16 @@ The panel beside the view, in sections:
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
+- **Render**: **Write** a **Still picture (PNG)**, a **360° picture (PNG)** (from the view's
+  target, two to one), a **Picture sequence (PNG)** (`name_0001.png`, …) or a movie (**ProRes 422
+  HQ** or **Motion JPEG**, `.mov`), at **Width** and **Height**. Sequences and movies have
+  **Frames** and **Frames per second** and either **Turn about the view** by **Degrees** or **Fly
+  through the cameras** (a smooth path through the scene's cameras in order; two or more needed).
+  The lens adds depth of field (**Aperture**, **Focus distance**, **Focus on Last Point** from the
+  Measure tool) and motion blur (**Shutter (°)** of the turn), averaged over **Samples**. **Start
+  Render** runs it away from the interface with a progress bar and **Stop Render** (a stopped
+  movie leaves no file). **Play Camera Path** flies the viewer along the cameras in the movie's
+  length. Renders use the processor's reference renderer: slow for big scenes and many samples.
 - **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply` or `.spz`;
   **Selected splats only** limits it), **Export Collision Voxels** (a `.wcvx` file of solid cells
   and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web

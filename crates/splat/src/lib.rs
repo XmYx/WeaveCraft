@@ -14,6 +14,7 @@ pub mod edit;
 pub mod import;
 pub mod math;
 pub mod measure;
+pub mod render;
 pub mod scene;
 pub mod still;
 pub mod view;

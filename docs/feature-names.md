@@ -105,6 +105,7 @@ suite and are checked there.
 | Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
 | Move Handles, Turn Handles, Scale Handles | Splat transform handles | Generic words |
 | Crop to Selection, Remove Floaters | Splat clean-up edits | Generic words |
+| Start Render, Stop Render, Fly through the cameras, Play Camera Path, Focus on Last Point | Splat View renders and camera paths | Generic words |
 | Splat Data, Select Range | Splat property histogram and range selection | Generic words |
 | Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |

@@ -295,3 +295,57 @@ fn a_typed_value_range_selects_by_keyboard() {
     press(&mut h, "Select Range");
     assert_eq!(selected(&h), h.state().splat.session.scene.splat_count(), "every opacity is in 0..2");
 }
+
+// ---- renders ----
+
+fn wait_render(h: &mut Harness<'static, WeaveApp>) {
+    for _ in 0..600 {
+        h.step();
+        if h.state().splat.render.job.is_none() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("the render did not finish: {}", h.state().status);
+}
+
+#[test]
+fn a_still_with_depth_of_field_and_a_movie_along_the_cameras_are_rendered() {
+    let dir = temp("render");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = splat();
+    open_section(&mut h, "Render");
+    {
+        let r = &mut h.state_mut().splat.render;
+        (r.width, r.height, r.aperture, r.samples) = (64, 40, 0.05, 2);
+        r.path = dir.join("still.png").display().to_string();
+    }
+    h.run();
+    press(&mut h, "Start Render");
+    wait_render(&mut h);
+    assert!(dir.join("still.png").exists(), "{}", h.state().status);
+    // two cameras: the view now, and turned a quarter
+    open_section(&mut h, "Measure and Notes");
+    press(&mut h, "Add Camera at View");
+    h.state_mut().splat.view.orbit += 1.5;
+    h.run();
+    press(&mut h, "Add Camera at View");
+    {
+        let r = &mut h.state_mut().splat.render;
+        (r.output, r.frames, r.path_motion, r.aperture) = (weavecraft_splat::render::Output::Movie(weavecraft_nodes::movie::Codec::MotionJpeg), 3, true, 0.0);
+        r.path = dir.join("fly.mov").display().to_string();
+    }
+    h.run();
+    press(&mut h, "Start Render");
+    wait_render(&mut h);
+    let movie = weavecraft_nodes::movie::Movie::open(&dir.join("fly.mov")).unwrap();
+    assert_eq!(movie.frames, 3, "{}", h.state().status);
+    // the camera path plays in the viewer
+    let before = h.state().splat.view;
+    press(&mut h, "Play Camera Path");
+    h.step();
+    h.step();
+    assert!(h.state().splat.path_play.is_some());
+    assert_ne!(h.state().splat.view, before, "the view follows the path");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

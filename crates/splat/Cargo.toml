@@ -11,6 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+craft-atomic = { workspace = true }
+craft-png = { workspace = true }
 weavecraft-nodes = { workspace = true }
 weavecraft-splat-format = { workspace = true }
 weavecraft-vision = { workspace = true }

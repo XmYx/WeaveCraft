@@ -112,6 +112,56 @@ pub struct HandleDrag {
     pub scale: f32,
 }
 
+/// Where a render job is, shared with its thread.
+#[derive(Default)]
+pub struct RenderProgress {
+    pub done: usize,
+    pub total: usize,
+    pub stop: bool,
+    pub result: Option<Result<weavecraft_splat::render::Rendered, String>>,
+}
+
+/// The Render section: what to write and how, and the job running now.
+pub struct RenderUi {
+    pub output: weavecraft_splat::render::Output,
+    pub path_motion: bool,
+    pub turn_deg: f32,
+    pub width: u32,
+    pub height: u32,
+    pub frames: usize,
+    pub fps: u32,
+    pub aperture: f32,
+    pub focus: f32,
+    pub shutter_deg: f32,
+    pub samples: u32,
+    pub path: String,
+    pub job: Option<std::sync::Arc<std::sync::Mutex<RenderProgress>>>,
+}
+
+impl Default for RenderUi {
+    fn default() -> Self {
+        RenderUi {
+            output: weavecraft_splat::render::Output::Still,
+            path_motion: false,
+            turn_deg: 360.0,
+            width: 1280,
+            height: 720,
+            frames: 120,
+            fps: 30,
+            aperture: 0.0,
+            focus: 0.0,
+            shutter_deg: 0.0,
+            samples: 16,
+            path: "render.png".to_string(),
+            job: None,
+        }
+    }
+}
+
+fn lock_progress(m: &std::sync::Mutex<RenderProgress>) -> std::sync::MutexGuard<'_, RenderProgress> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// What the picture on the texture was drawn from.
 #[derive(Clone, PartialEq)]
 struct Shown {
@@ -182,6 +232,10 @@ pub struct SplatUi {
     pub data_bins: usize,
     pub data_range: [f32; 2],
     data_drag: Option<f32>,
+    /// The Render section's settings and its running job.
+    pub render: RenderUi,
+    /// Playing the camera path in the viewer: how far along it is (0..1).
+    pub path_play: Option<f32>,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -234,6 +288,8 @@ impl Default for SplatUi {
             data_bins: 48,
             data_range: [0.0, 0.0],
             data_drag: None,
+            render: RenderUi::default(),
+            path_play: None,
             texture: None,
             shown: None,
             marquee: None,
@@ -408,6 +464,21 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     if !app.splat.has_scene() {
         empty_state(app, ui);
         return;
+    }
+    if let Some(t) = app.splat.path_play {
+        let d = app.splat.session.scene.bounds().map_or(1.0, |(lo, hi)| 0.25 * weavecraft_splat::math::len(weavecraft_splat::math::sub(hi, lo)));
+        match weavecraft_splat::render::path_view(&app.splat.session.scene.cameras, t, d) {
+            Some(v) if t <= 1.0 => {
+                app.splat.view = v;
+                app.splat.settings.fov_deg = v.fov_deg;
+                // the whole path in the render's length (frames at its rate)
+                let secs = (app.splat.render.frames as f32 / app.splat.render.fps.max(1) as f32).max(0.5);
+                let dt = ui.input(|i| i.stable_dt).min(0.1);
+                app.splat.path_play = Some(t + dt / secs);
+                ui.ctx().request_repaint();
+            }
+            _ => app.splat.path_play = None,
+        }
     }
     let rect = ui.available_rect_before_wrap();
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
@@ -990,6 +1061,7 @@ pub fn selection_panel(app: &mut WeaveApp, ui: &mut Ui) {
         egui::CollapsingHeader::new(tl!("Adjust Colour")).default_open(false).show(ui, |ui| colour_section(app, ui));
         egui::CollapsingHeader::new(tl!("Measure and Notes")).default_open(false).show(ui, |ui| measure_section(app, ui));
         egui::CollapsingHeader::new(tl!("Place in the World")).default_open(false).show(ui, |ui| world_section(app, ui));
+        egui::CollapsingHeader::new(tl!("Render")).default_open(false).show(ui, |ui| render_section(app, ui));
         egui::CollapsingHeader::new(tl!("Export")).default_open(false).show(ui, |ui| export_section(app, ui));
     });
 }
@@ -1462,6 +1534,175 @@ fn world_section(app: &mut WeaveApp, ui: &mut Ui) {
     if let (Some(anchor), Some(p)) = (app.splat.session.scene.geo, points.last()) {
         let (lat, lon, alt) = weavecraft_splat::measure::geo_from_scene(&anchor, *p);
         ui.label(tlf!("Last point: {lat}, {lon}, {alt} m", lat = format!("{lat:.6}"), lon = format!("{lon:.6}"), alt = format!("{alt:.1}")));
+    }
+}
+
+/// The job the Render section's settings describe, from the current view.
+pub(crate) fn render_job(app: &WeaveApp) -> weavecraft_splat::render::Job {
+    use weavecraft_splat::render::{Job, Motion};
+    let r = &app.splat.render;
+    let mut view = app.splat.view.sanitized();
+    view.fov_deg = app.splat.settings.fov_deg;
+    let mut settings = app.splat.settings.clone();
+    settings.show_selection = false;
+    settings.max_splats = weavecraft_nodes::value::MAX_SPLATS;
+    let lens = weavecraft_splat::still::Lens {
+        aperture: r.aperture.max(0.0),
+        focus: r.focus,
+        shutter_orbit: r.shutter_deg.clamp(-360.0, 360.0).to_radians(),
+        samples: r.samples.clamp(1, weavecraft_splat::still::MAX_SAMPLES),
+    };
+    Job {
+        output: r.output,
+        motion: if r.path_motion { Motion::CameraPath } else { Motion::Turn { degrees: r.turn_deg } },
+        view,
+        settings,
+        width: r.width,
+        height: r.height,
+        frames: r.frames,
+        fps: r.fps,
+        lens,
+        path: std::path::PathBuf::from(r.path.trim()),
+    }
+}
+
+/// Starts the render job on a thread of its own.
+pub(crate) fn start_render(app: &mut WeaveApp) {
+    let job = render_job(app);
+    let scene = app.splat.session.scene.clone();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(RenderProgress::default()));
+    let mine = std::sync::Arc::clone(&shared);
+    let spawned = std::thread::Builder::new().name("splat-render".into()).spawn(move || {
+        let r = weavecraft_splat::render::run(&scene, &job, &mut |done, total| {
+            let mut p = lock_progress(&mine);
+            p.done = done;
+            p.total = total;
+            !p.stop
+        });
+        lock_progress(&mine).result = Some(r);
+    });
+    match spawned {
+        Ok(_) => {
+            app.splat.render.job = Some(shared);
+            app.status = tl!("Rendering…").to_string();
+        }
+        Err(e) => app.status = tlf!("Could not start the render: {error}", error = e),
+    }
+}
+
+fn render_section(app: &mut WeaveApp, ui: &mut Ui) {
+    use weavecraft_splat::render::Output;
+    let pal = app.theme.palette(app.light);
+    let cameras = app.splat.session.scene.cameras.len();
+    let last_point = app.splat.measure.last().copied();
+    let eye = {
+        let mut v = app.splat.view.sanitized();
+        v.fov_deg = app.splat.settings.fov_deg;
+        v.eye()
+    };
+    let running = app.splat.render.job.is_some();
+    let r = &mut app.splat.render;
+    ui.add_enabled_ui(!running, |ui| {
+        egui::ComboBox::from_label(tl!("Write")).selected_text(tl!(r.output.label())).show_ui(ui, |ui| {
+            for o in Output::ALL {
+                ui.selectable_value(&mut r.output, o, tl!(o.label()));
+            }
+        });
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Width")).id;
+            ui.add(egui::DragValue::new(&mut r.width).range(16..=weavecraft_splat::render::MAX_SIDE)).labelled_by(l);
+            if r.output != Output::Panorama {
+                let l = ui.label(tl!("Height")).id;
+                ui.add(egui::DragValue::new(&mut r.height).range(16..=weavecraft_splat::render::MAX_SIDE)).labelled_by(l);
+            }
+        });
+        if r.output.moves() {
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Frames")).id;
+                ui.add(egui::DragValue::new(&mut r.frames).range(1..=weavecraft_splat::render::MAX_FRAMES)).labelled_by(l);
+                let l = ui.label(tl!("Frames per second")).id;
+                ui.add(egui::DragValue::new(&mut r.fps).range(1..=240)).labelled_by(l);
+            });
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut r.path_motion, false, tl!("Turn about the view"));
+                let l = ui.label(tl!("Degrees")).id;
+                ui.add_enabled(!r.path_motion, egui::DragValue::new(&mut r.turn_deg).range(-3600.0..=3600.0)).labelled_by(l);
+            });
+            if ui
+                .add_enabled(cameras >= 2, egui::RadioButton::new(r.path_motion, tl!("Fly through the cameras")))
+                .on_disabled_hover_text(tl!("Needs two cameras or more: Add Camera at View or Import Cameras"))
+                .clicked()
+            {
+                r.path_motion = true;
+            }
+            if cameras < 2 {
+                r.path_motion = false;
+            }
+        }
+        if r.output != Output::Panorama {
+            ui.label(egui::RichText::new(tl!("Lens: an aperture blurs what is off the focus distance; a shutter blurs the turn.")).color(pal.weak));
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Aperture")).id;
+                ui.add(egui::DragValue::new(&mut r.aperture).range(0.0..=100.0).speed(0.005)).labelled_by(l);
+                let l = ui.label(tl!("Focus distance")).id;
+                ui.add(egui::DragValue::new(&mut r.focus).range(0.0..=1.0e5).speed(0.05)).labelled_by(l);
+            });
+            if ui
+                .add_enabled(last_point.is_some(), egui::Button::new(tl!("Focus on Last Point")))
+                .on_disabled_hover_text(tl!("Pick a point with the Measure tool first"))
+                .clicked()
+                && let Some(p) = last_point
+            {
+                r.focus = weavecraft_splat::math::len(weavecraft_splat::math::sub(p, eye));
+            }
+            ui.horizontal(|ui| {
+                let l = ui.label(tl!("Shutter (°)")).id;
+                ui.add(egui::DragValue::new(&mut r.shutter_deg).range(-360.0..=360.0)).labelled_by(l);
+                let l = ui.label(tl!("Samples")).id;
+                ui.add(egui::DragValue::new(&mut r.samples).range(1..=weavecraft_splat::still::MAX_SAMPLES)).labelled_by(l);
+            });
+        }
+        let l = ui.label(tl!("Render to")).id;
+        ui.add(egui::TextEdit::singleline(&mut r.path).desired_width(f32::INFINITY)).labelled_by(l);
+    });
+    let mut finished = None;
+    if let Some(job) = &r.job {
+        let mut p = lock_progress(job);
+        if let Some(res) = p.result.take() {
+            finished = Some(res);
+        } else {
+            let frac = p.done as f32 / p.total.max(1) as f32;
+            ui.add(egui::ProgressBar::new(frac).text(tlf!("{done} of {total} frames", done = p.done, total = p.total.max(1))));
+            if ui.button(tl!("Stop Render")).clicked() {
+                p.stop = true;
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    } else {
+        let ready = !r.path.trim().is_empty();
+        if ui
+            .add_enabled(ready, egui::Button::new(tl!("Start Render")))
+            .on_hover_text(tl!("Renders from the current view on the processor, away from the interface"))
+            .clicked()
+        {
+            start_render(app);
+        }
+        let can_play = cameras >= 2;
+        let label = if app.splat.path_play.is_some() { tl!("Stop Camera Path") } else { tl!("Play Camera Path") };
+        if ui.add_enabled(can_play, egui::Button::new(label)).on_disabled_hover_text(tl!("Needs two cameras or more")).clicked() {
+            app.splat.path_play = if app.splat.path_play.is_some() { None } else { Some(0.0) };
+        }
+    }
+    if let Some(res) = finished {
+        app.splat.render.job = None;
+        app.status = match res {
+            Ok(done) => match done.files.as_slice() {
+                [one] => tlf!("Rendered {frames} frames to {file}", frames = done.frames, file = one.display()),
+                [first, ..] => tlf!("Rendered {frames} pictures, from {file}", frames = done.frames, file = first.display()),
+                [] => tl!("Nothing was rendered").to_string(),
+            },
+            Err(e) => tlf!("Render stopped: {error}", error = e),
+        };
     }
 }
 
