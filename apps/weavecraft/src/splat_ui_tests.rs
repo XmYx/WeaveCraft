@@ -394,21 +394,28 @@ fn the_viewer_draws_on_the_graphics_card_or_says_why_not_and_its_modes_apply() {
 // ---- 4D clips ----
 
 fn clip_file(name: &str) -> std::path::PathBuf {
-    use weavecraft_splat4d::{Clip, Gaussian, SaveOptions, save_4dgs};
-    let frames: Vec<Vec<Gaussian>> = (0..12)
-        .map(|f| {
-            (0..40)
-                .map(|k| Gaussian {
-                    pos: [(k % 8) as f32 * 0.2 + f as f32 * 0.02, (k / 8) as f32 * 0.2, 0.0],
-                    scale: [0.06; 3],
-                    rot: [1.0, 0.0, 0.0, 0.0],
-                    color: [0.7, 0.4, 0.2],
-                    opacity: 0.9,
+    use weavecraft_splat4d::clip::{Key, Track};
+    use weavecraft_splat4d::{Clip, Gaussian, SaveOptions, SplatId, save_4dgs};
+    // forty splats, each one track drifting along x for a second
+    let tracks: Vec<Track> = (0..40u32)
+        .map(|k| Track {
+            id: SplatId(k),
+            keys: (0..12)
+                .map(|f| Key {
+                    t: f64::from(f) / 12.0,
+                    g: Gaussian {
+                        pos: [(k % 8) as f32 * 0.2 + f as f32 * 0.02, (k / 8) as f32 * 0.2, 0.0],
+                        scale: [0.06; 3],
+                        rot: [1.0, 0.0, 0.0, 0.0],
+                        color: [0.7, 0.4, 0.2],
+                        opacity: 0.9,
+                    },
                 })
-                .collect()
+                .collect(),
+            end: 1.0,
         })
         .collect();
-    let clip = Clip::from_frames(&frames, 12.0).unwrap();
+    let clip = Clip::from_tracks(12.0, 1.0, tracks).unwrap();
     let path = temp(name);
     std::fs::write(&path, save_4dgs(&clip, &SaveOptions::default()).unwrap()).unwrap();
     path
