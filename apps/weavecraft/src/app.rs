@@ -157,6 +157,9 @@ impl WeaveApp {
             shot_done: Arc::new(AtomicBool::new(false)),
         };
         app.graph.backdrop = backdrop;
+        if !isolated {
+            app.ui.library.root = crate::store::dir().map(|d| d.join("library"));
+        }
         app.check_models();
         if cli_app && !app.session.document().extras.app_mode {
             app.apply(Command::SetAppMode { on: true });
@@ -367,6 +370,7 @@ impl WeaveApp {
 
     /// Brings the engine up to date with the document.
     fn sync(&mut self) {
+        self.ui.remote.dirty = true;
         self.runner.update(self.session.document());
         self.audio_sync();
         if self.selected.is_some_and(|id| self.session.document().graph.node(id).is_none()) {
@@ -449,6 +453,10 @@ impl WeaveApp {
     fn advance(&mut self, ctx: &egui::Context) {
         self.check_audio();
         self.feed_cameras();
+        crate::remote_host::tick(self);
+        // lazy evaluation keeps what the window shows running
+        let shown: Vec<NodeId> = self.selected.into_iter().chain(self.session.document().extras.watchpoints.iter().map(|w| w.node)).collect();
+        self.runner.set_views(shown);
         if !self.playing {
             return;
         }
@@ -460,6 +468,7 @@ impl WeaveApp {
         self.runner.set_probe(record.then_some(self.spectral.source));
         self.advance_runner(dt);
         crate::debugger::check(self);
+        crate::cue_list::follow(self);
         if record {
             let heard = self.runner.take_probe();
             self.spectral.ingest(&heard, self.runner.sample_rate());
@@ -626,7 +635,7 @@ impl WeaveApp {
             menu_entry(self, ui, Action::Save);
             menu_entry(self, ui, Action::SaveAs);
             ui.separator();
-            for a in [Action::Render, Action::Package, Action::CheckModels] {
+            for a in [Action::Render, Action::Record, Action::Package, Action::CheckModels] {
                 menu_entry(self, ui, a);
             }
             ui.separator();

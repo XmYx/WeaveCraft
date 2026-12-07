@@ -36,6 +36,12 @@ pub const MAX_CHANNELS: usize = 256;
 pub const MAX_CHANNEL_PRESETS: usize = 64;
 /// The longest glide between channel values, in seconds.
 pub const MAX_GLIDE: f64 = 600.0;
+/// Two-way parameter binds.
+pub const MAX_BINDS: usize = 512;
+/// Octave bands an audio-band link can follow.
+pub const BANDS: usize = 8;
+/// The centre of each octave band, in hertz.
+pub const BAND_HZ: [f64; BANDS] = [63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0];
 
 /// A named value the whole document shares: parameters link to it by name, OSC sets it by name,
 /// and a new value glides from the old one over `glide` seconds.
@@ -50,6 +56,10 @@ pub struct Channel {
     /// Seconds the glide takes; 0 jumps.
     #[serde(default)]
     pub glide: f64,
+    /// A MIDI controller that moves the channel while the graph runs: (MIDI channel 1..=16, or
+    /// 0 for any; controller number). The channel then reads the controller's last value (0..1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi: Option<[u8; 2]>,
 }
 
 impl Channel {
@@ -237,6 +247,9 @@ pub enum LinkSource {
         channel: u8,
         number: u8,
     },
+    /// How loud one octave band of the document's sound is (0..1): band 0 is around 63 Hz, band
+    /// 7 around 8 kHz ([`BAND_HZ`]).
+    Band { band: u8 },
 }
 
 /// A parameter that follows a source while the graph runs. The parameter's own value is the
@@ -277,9 +290,50 @@ impl Link {
                 *channel = (*channel).min(16);
                 *number = (*number).min(127);
             }
+            LinkSource::Band { band } => *band = (*band).min(BANDS as u8 - 1),
             LinkSource::Level | LinkSource::Node { .. } => {}
         }
         self
+    }
+}
+
+/// Two parameters that move together: setting either one sets the other, `to = from × scale +
+/// offset` (and back). Binds reach one step: a parameter bound to two others moves both, but
+/// not what those are bound to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bind {
+    pub node: NodeId,
+    pub key: String,
+    pub to_node: NodeId,
+    pub to_key: String,
+    #[serde(default = "one")]
+    pub scale: f64,
+    #[serde(default)]
+    pub offset: f64,
+}
+
+impl Bind {
+    /// The bind with its texts cleaned and its numbers finite; a scale too close to 0 to run
+    /// backwards becomes 1.
+    pub fn sanitized(mut self) -> Bind {
+        self.key = clean_name(&self.key);
+        self.to_key = clean_name(&self.to_key);
+        self.scale = num(self.scale);
+        if self.scale.abs() < 1.0e-9 {
+            self.scale = 1.0;
+        }
+        self.offset = num(self.offset);
+        self
+    }
+
+    /// Whether it ties the same two parameters as `other`, either way round.
+    pub fn same_pair(&self, other: &Bind) -> bool {
+        (self.node == other.node && self.key == other.key && self.to_node == other.to_node && self.to_key == other.to_key)
+            || (self.node == other.to_node && self.key == other.to_key && self.to_node == other.node && self.to_key == other.key)
+    }
+
+    fn ok(&self) -> bool {
+        !self.key.is_empty() && !self.to_key.is_empty() && !(self.node == self.to_node && self.key == self.to_key)
     }
 }
 
@@ -342,6 +396,10 @@ pub struct DeviceSettings {
     /// Device buffer in frames (0: the default).
     #[serde(default)]
     pub buffer: u32,
+    /// Output channels the audio clock plays on (0: the default of two). Audio Out nodes route
+    /// to one channel, a pair or all of them.
+    #[serde(default)]
+    pub output_channels: u16,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cameras: Vec<CameraSetting>,
     /// The MIDI input port's name (empty: none).
@@ -388,6 +446,7 @@ impl DeviceSettings {
         self.midi_input = id(&self.midi_input);
         self.midi_output = id(&self.midi_output);
         self.input_channels = self.input_channels.min(64);
+        self.output_channels = self.output_channels.min(64);
         self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
         self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
         for c in &mut self.cameras {
@@ -446,9 +505,34 @@ pub struct Extras {
     /// Titled, coloured frames in the node editor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::Group>,
+    /// Two-way parameter binds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub binds: Vec<Bind>,
+    /// Parameters gliding to their values after a recall with a fade time (show state, not saved).
+    #[serde(default, skip_serializing)]
+    pub fades: Vec<crate::Fade>,
+    /// The cue list, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cues: Vec<crate::Cue>,
+    /// The cue that went last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cue_at: Option<usize>,
+    /// Watchpoints on outputs, saved with the document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watchpoints: Vec<crate::cues::Watchpoint>,
+    /// Compute only what is seen: nodes that feed no output, viewer or link are left idle, and
+    /// steady nodes whose inputs and parameters did not change keep their last result.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lazy: bool,
+    /// The panels of modules (subgraph nodes): the inner parameters each one shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<crate::ModulePanel>,
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
+    /// The show's output windows and their projection mapping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<crate::Output>,
 }
 
 impl Extras {
@@ -539,6 +623,7 @@ impl Extras {
         self.media.retain(|m| !m.name.is_empty() && !m.path.is_empty());
         self.devices = std::mem::take(&mut self.devices).sanitized();
         self.footage = std::mem::take(&mut self.footage).sanitized();
+        self.outputs = crate::outputs::sanitized(std::mem::take(&mut self.outputs));
         // One link per parameter: the last one wins.
         self.links.truncate(MAX_LINKS * 4);
         let mut kept: Vec<Link> = Vec::new();
@@ -561,7 +646,8 @@ impl Extras {
         let glide = |g: f64| if g.is_finite() { g.clamp(0.0, MAX_GLIDE) } else { 0.0 };
         let mut channels: Vec<Channel> = Vec::new();
         for c in std::mem::take(&mut self.channels).into_iter().take(MAX_CHANNELS * 4) {
-            let c = Channel { name: clean_name(&c.name), value: num(c.value), from: num(c.from), glide: glide(c.glide) };
+            let midi = c.midi.map(|[ch, n]| [ch.min(16), n.min(127)]);
+            let c = Channel { name: clean_name(&c.name), value: num(c.value), from: num(c.from), glide: glide(c.glide), midi };
             if !c.name.is_empty() && !channels.iter().any(|k| k.name == c.name) && channels.len() < MAX_CHANNELS {
                 channels.push(c);
             }
@@ -579,7 +665,34 @@ impl Extras {
         }
         self.channel_presets.retain(|p| !p.name.is_empty());
         self.groups = crate::layout::sanitized_groups(std::mem::take(&mut self.groups));
+        // One bind per pair of parameters: the last one wins.
+        let mut binds: Vec<Bind> = Vec::new();
+        for b in std::mem::take(&mut self.binds).into_iter().rev().take(MAX_BINDS * 4).map(Bind::sanitized) {
+            if b.ok() && !binds.iter().any(|k| k.same_pair(&b)) && binds.len() < MAX_BINDS {
+                binds.push(b);
+            }
+        }
+        binds.reverse();
+        self.binds = binds;
+        self.fades = crate::cues::sanitized_fades(std::mem::take(&mut self.fades));
+        self.cues = crate::cues::sanitized_cues(std::mem::take(&mut self.cues));
+        self.cue_at = self.cue_at.filter(|&i| i < self.cues.len());
+        self.watchpoints = crate::cues::sanitized_watchpoints(std::mem::take(&mut self.watchpoints));
+        self.panels = crate::component::sanitized_panels(std::mem::take(&mut self.panels));
         self
+    }
+
+    /// The parameters bound to `(node, key)` and the values they take when it is set to `v`.
+    pub fn bound(&self, node: NodeId, key: &str, v: f64) -> Vec<(NodeId, String, f64)> {
+        let mut out = Vec::new();
+        for b in &self.binds {
+            if b.node == node && b.key == key {
+                out.push((b.to_node, b.to_key.clone(), num(v * b.scale + b.offset)));
+            } else if b.to_node == node && b.to_key == key {
+                out.push((b.node, b.key.clone(), num((v - b.offset) / b.scale)));
+            }
+        }
+        out
     }
 
     pub fn channel(&self, name: &str) -> Option<&Channel> {
@@ -598,15 +711,15 @@ mod tests {
 
     #[test]
     fn channels_glide_and_hostile_ones_are_held() {
-        let c = Channel { name: "Energy".into(), value: 1.0, from: 0.0, glide: 2.0 };
+        let c = Channel { name: "Energy".into(), value: 1.0, from: 0.0, glide: 2.0, midi: None };
         assert!((c.at(1.0) - 0.5).abs() < 1e-12);
         assert_eq!(c.at(5.0), 1.0);
         assert_eq!(c.at(f64::NAN), 1.0);
         let x = Extras {
             channels: vec![
-                Channel { name: "a\u{1}".into(), value: f64::NAN, from: 1e300, glide: -4.0 },
-                Channel { name: "a".into(), value: 2.0, from: 0.0, glide: 0.0 },
-                Channel { name: "".into(), value: 1.0, from: 0.0, glide: 1e9 },
+                Channel { name: "a\u{1}".into(), value: f64::NAN, from: 1e300, glide: -4.0, midi: Some([200, 200]) },
+                Channel { name: "a".into(), value: 2.0, from: 0.0, glide: 0.0, midi: None },
+                Channel { name: "".into(), value: 1.0, from: 0.0, glide: 1e9, midi: None },
             ],
             ..Extras::default()
         }
@@ -614,6 +727,30 @@ mod tests {
         assert_eq!(x.channels.len(), 1, "one per name, none unnamed");
         let a = x.channel("a").unwrap();
         assert!(a.value == 0.0 && a.from <= 1.0e12 && a.glide == 0.0);
+        assert!(a.midi.is_some_and(|[c, n]| c <= 16 && n <= 127));
+    }
+
+    #[test]
+    fn binds_move_both_ways_once_per_pair_and_never_to_themselves() {
+        let b = |n: u64, k: &str, tn: u64, tk: &str, scale: f64| Bind {
+            node: NodeId(n),
+            key: k.into(),
+            to_node: NodeId(tn),
+            to_key: tk.into(),
+            scale,
+            offset: 1.0,
+        };
+        let x = Extras { binds: vec![b(1, "a", 2, "b", 2.0), b(2, "b", 1, "a", 3.0), b(1, "a", 1, "a", 1.0), b(3, "c", 1, "a", 0.0)], ..Extras::default() }
+            .sanitized();
+        assert_eq!(x.binds.len(), 2, "one bind per pair, none to itself");
+        let there = x.bound(NodeId(2), "b", 7.0);
+        assert!(there.iter().any(|(n, k, _)| *n == NodeId(1) && k == "a"));
+        // the pair's bind kept is the later one, (2, b) to (1, a) with scale 3 and offset 1
+        let (_, _, v) = there.iter().find(|(n, _, _)| *n == NodeId(1)).cloned().unwrap();
+        let back = x.bound(NodeId(1), "a", v);
+        let (_, _, w) = back.iter().find(|(n, _, _)| *n == NodeId(2)).cloned().unwrap();
+        assert!((w - 7.0).abs() < 1e-9 && (v - 7.0).abs() > 1.0, "the two directions undo each other");
+        assert!(back.iter().all(|(_, _, v)| v.is_finite()), "a zero scale is not divided by");
     }
 
     #[test]
@@ -622,6 +759,7 @@ mod tests {
             audio_output: "hw:1\u{0}\n".repeat(400),
             midi_input: "keys\u{7}".repeat(300),
             input_channels: u16::MAX,
+            output_channels: u16::MAX,
             buffer: 3,
             cameras: vec![
                 CameraSetting { source: 0, camera: "a".into(), width: u32::MAX, ..Default::default() },
@@ -633,6 +771,7 @@ mod tests {
         .sanitized();
         assert!(d.audio_output.len() <= 512 && !d.audio_output.chars().any(char::is_control));
         assert!(d.midi_input.len() <= 512 && !d.midi_input.chars().any(char::is_control));
+        assert!(d.output_channels <= 64);
         assert!(d.input_channels <= 64 && d.buffer >= 16);
         assert_eq!(d.cameras.len(), 1, "source 1 twice keeps one; an empty camera is dropped");
         assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("b"));

@@ -57,7 +57,7 @@ fn num(args: &[String], name: &str) -> Result<Option<f64>, String> {
     flag(args, name).map(|v| v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| format!("{name} takes a number"))).transpose()
 }
 
-/// `live <file> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N]
+/// `live <file> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--outputs N] [--buffer N] [--latency-blocks N]
 /// [--midi-in PORT] [--midi-out PORT]`: plays the document on the audio devices, feeding its live
 /// input nodes and, with MIDI ports named, its MIDI In and MIDI Out nodes, and prints one JSON
 /// status line a second. Returns the exit code: 0, or 4 when the device ran dry (xruns).
@@ -67,7 +67,13 @@ pub fn run(file: &Path, args: &[String]) -> Result<u8, String> {
     let seconds = num(args, "--seconds")?.unwrap_or(10.0).min(MAX_LIVE_SECONDS);
     let inputs = num(args, "--inputs")?.map_or(if has_live_input(doc) { 2 } else { 0 }, |v| v as usize);
     let buffer = num(args, "--buffer")?.map(|v| v as u32);
-    let config = ClockConfig { input_channels: inputs, latency_blocks: num(args, "--latency-blocks")?.map_or(2, |v| v as usize), ..ClockConfig::default() };
+    let outputs = num(args, "--outputs")?.map_or(2, |v| (v as usize).clamp(1, 64));
+    let config = ClockConfig {
+        input_channels: inputs,
+        channels: outputs,
+        latency_blocks: num(args, "--latency-blocks")?.map_or(2, |v| v as usize),
+        ..ClockConfig::default()
+    };
     let (clock, out_side, in_side) = AudioClock::spawn(doc, config).map_err(|e| e.to_string())?;
     let rate = clock.sample_rate();
     let channels = clock.config().channels as u16;
