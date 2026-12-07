@@ -269,7 +269,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     ui.label(egui::RichText::new(tl!("Packages")).strong().color(pal.text));
     let packages = app.ui.library.packages.clone();
     for m in &packages {
-        ui.horizontal(|ui| {
+        // wrapped, so the question and its answers stay inside a narrow panel
+        ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(format!("{} {}", m.name, m.version)).color(pal.text));
             if app.ui.library.confirm_remove.as_deref() == Some(m.name.as_str()) {
                 ui.label(egui::RichText::new(tl!("Remove it and its components from the library?")).color(pal.warn));

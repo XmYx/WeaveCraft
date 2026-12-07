@@ -422,6 +422,6 @@ fn a_module_shows_its_panel_is_saved_as_a_component_and_comes_back_from_the_pale
     h.get_by_label("Yes, Remove").click();
     h.run();
     h.run();
-    assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking");
+    assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking: {}", h.state().status);
     let _ = std::fs::remove_dir_all(&root);
 }
