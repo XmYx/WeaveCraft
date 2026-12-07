@@ -33,6 +33,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("control.touch_in", "pointer"),
     ("control.value", "adjustments"),
     ("data.dmx_out", "sun"),
+    ("data.pixel_map_out", "grid_small"),
     ("data.note", "note"),
     ("data.record", "list_numbered"),
     ("data.text", "text"),

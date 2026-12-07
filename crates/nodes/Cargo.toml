@@ -29,5 +29,6 @@ craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 craft-png = { workspace = true }
 weavecraft-ai = { workspace = true, features = ["fake"] }

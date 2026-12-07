@@ -46,6 +46,7 @@ mod net;
 pub mod panorama;
 mod perform;
 mod physics;
+pub mod pixelmap;
 pub mod proto;
 pub mod raw;
 pub mod records;
@@ -409,6 +410,7 @@ pub fn registry() -> &'static [NodeDef] {
         live::defs(&mut v);
         midi_io::defs(&mut v);
         net::defs(&mut v);
+        pixelmap::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);
