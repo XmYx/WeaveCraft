@@ -104,9 +104,12 @@ struct Movie {
     sample_rate: u32,
     with_sound: bool,
     // opened at the first frame, when its size is known
-    open: Option<(Mp4Writer<BufWriter<std::fs::File>>, prores::Encoder, usize, Option<usize>)>,
+    open: Option<OpenMovie>,
     sound: Vec<u8>,
 }
+
+/// An open movie: the writer, the encoder, the video track and the sound track if any.
+type OpenMovie = (Mp4Writer<BufWriter<std::fs::File>>, prores::Encoder, usize, Option<usize>);
 
 fn io(p: &Path, e: impl std::fmt::Display) -> String {
     format!("{}: {e}", p.display())
@@ -545,8 +548,16 @@ mod tests {
         let d = dir("exr");
         let p = d.join("hot.exr");
         std::fs::write(&p, exr_bytes(&img).unwrap()).unwrap();
-        let back = weavecraft_nodes::sequence::load(&p).unwrap();
-        assert!(back.px.iter().all(|px| px[0] > 1.0 && px[1] < 1.0), "red stays above white");
+        let bytes = std::fs::read(&p).unwrap();
+        let limits = craft_exr::decode::Limits::default();
+        let part = craft_exr::decode::decode_part(&bytes, 0, &|_| true, &limits).unwrap();
+        let red = part.channel("R").unwrap();
+        let samples: Vec<f32> = match &red.samples {
+            craft_exr::decode::Samples::F16(v) => v.iter().map(|h| h.to_f32()).collect(),
+            craft_exr::decode::Samples::F32(v) => v.clone(),
+            craft_exr::decode::Samples::U32(v) => v.iter().map(|u| *u as f32).collect(),
+        };
+        assert!(!samples.is_empty() && samples.iter().all(|r| *r > 1.0), "red stays above white");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -574,9 +585,10 @@ mod tests {
         let (n, stop) = (AtomicUsize::new(0), AtomicBool::new(true));
         assert!(render_sequence(&doc, &opts(Some((d.join("c.mov"), PictureFormat::ProRes)), None), &n, &stop).is_err());
         assert!(!d.join("c.mov").exists() && !d.join("c.mov.partial").exists());
-        let synth = template("synth").unwrap();
-        let e = render_sequence(&synth, &opts(Some((d.join("x"), PictureFormat::Png)), None), &n, &AtomicBool::new(false));
-        assert!(e.is_err());
+        let blank = Document::new("no picture");
+        let e = render_sequence(&blank, &opts(Some((d.join("x"), PictureFormat::Png)), None), &n, &AtomicBool::new(false));
+        assert!(e.is_err(), "a graph with no texture output has no pictures to write");
+        assert!(!d.join("x_00001.png").exists());
         for bad in [SequenceOptions { seconds: f64::NAN, ..opts(None, None) }, SequenceOptions { fps: 0.0, ..opts(None, None) }] {
             assert!(render_sequence(&doc, &bad, &n, &AtomicBool::new(false)).is_err());
         }

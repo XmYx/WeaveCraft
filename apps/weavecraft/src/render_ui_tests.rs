@@ -69,16 +69,19 @@ fn f9_records_the_live_picture_and_f9_again_closes_the_files() {
     h.state_mut().ui.render.record_path = d.join("live").display().to_string();
     h.state_mut().ui.render.record_format = PictureFormat::Png;
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
-    h.run();
+    // playing repaints every frame too
+    h.step();
     h.key_press(Key::F9);
-    h.run();
+    // recording repaints every frame, so step rather than wait for the UI to settle
+    h.step();
     assert!(h.state().ui.render.recorder.is_some(), "F9 starts recording: {}", h.state().status);
     for _ in 0..20 {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        h.run();
+        h.step();
     }
     h.key_press(Key::F9);
-    h.run();
+    h.step();
+    h.step();
     assert!(h.state().ui.render.recorder.is_none());
     assert!(count(&d, "png") > 0, "frames were written: {}", h.state().status);
     let _ = std::fs::remove_dir_all(&d);

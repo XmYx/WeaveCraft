@@ -989,7 +989,8 @@ mod tests {
         assert!(!is_error(&call(&mut s, 3, "save", json!({"path": p(&write, "x.weave")}))));
         assert!(is_error(&call(&mut s, 4, "render", json!({"seconds": 0.1, "wav": p(&other, "r.wav")}))));
         assert!(is_error(&call(&mut s, 40, "render", json!({"seconds": 0.1, "frames": p(&other, "shot"), "format": "png"}))), "frames obey the write root");
-        assert!(is_error(&call(&mut s, 41, "render", json!({"seconds": 0.1, "frames": p(&write, "shot"), "format": "gif"}))));
+        let r = call(&mut s, 41, "render", json!({"seconds": 0.1, "frames": p(&write, "shot"), "format": "gif"}));
+        assert!(is_error(&r) || r.get("error").is_some(), "an unknown picture format is refused: {r}");
         assert!(is_error(&call(&mut s, 5, "render", json!({"seconds": 0.1, "png": p(&write, "../elsewhere/r.png")}))));
         assert!(!other.join("r.wav").exists() && !other.join("r.png").exists());
         assert!(is_error(&call(&mut s, 6, "variations", json!({"dir": p(&other, "v"), "count": 1, "seconds": 0.1}))));

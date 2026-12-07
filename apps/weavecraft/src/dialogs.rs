@@ -168,7 +168,8 @@ pub fn poll_record(app: &mut WeaveApp, ctx: &Context) {
 /// The Render to Files window's body: what to render, where, and the progress.
 fn render_body(app: &mut WeaveApp, ui: &mut Ui) {
     let r = &mut app.ui.render;
-    if r.wav.is_empty() {
+    // the first time the window opens, both files get a place in the home folder
+    if r.wav.is_empty() && r.png.is_empty() {
         r.wav = home().join("weavecraft-render.wav").display().to_string();
         r.png = home().join("weavecraft-render.png").display().to_string();
     }
