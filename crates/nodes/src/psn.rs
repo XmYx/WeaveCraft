@@ -20,12 +20,12 @@ use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, pv, set};
 const MAX_READS: usize = 64;
 
 pub(crate) fn defs(v: &mut Vec<NodeDef>) {
-    let place = Place { family: Family::Data, workspace: Workspace::Live, clock: Clock::Render };
+    let place = || Place { family: Family::Data, workspace: Workspace::Live, clock: Clock::Render };
     v.push(
         NodeDef::new(
             "data.stage_tracking_out",
             "Stage Tracking Out",
-            place,
+            place(),
             "Sends points as tracked positions over PosiStageNet, for media and lighting servers to follow.",
             out,
         )
@@ -41,7 +41,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         NodeDef::new(
             "data.stage_tracking_in",
             "Stage Tracking In",
-            place,
+            place(),
             "Receives tracked positions over PosiStageNet from a tracking system, as points (tracker order).",
             inn,
         )

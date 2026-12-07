@@ -29,12 +29,12 @@ pub const MAX_LINE: usize = 4096;
 const QUEUE: usize = 256;
 
 pub(crate) fn defs(v: &mut Vec<NodeDef>) {
-    let place = Place { family: Family::Data, workspace: Workspace::Live, clock: Clock::Control };
+    let place = || Place { family: Family::Data, workspace: Workspace::Live, clock: Clock::Control };
     v.push(
         NodeDef::new(
             "data.serial",
             "Serial Port",
-            place,
+            place(),
             "Reads lines of text from a serial device (a microcontroller, a sensor) and gives the latest line and a number from it; writes its inputs as lines.",
             serial_port,
         )
@@ -51,7 +51,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         NodeDef::new(
             "data.board",
             "Microcontroller Board",
-            place,
+            place(),
             "Talks to a microcontroller board running Firmata over a serial device: four analog inputs as controls, one PWM pin and one digital pin driven from controls.",
             board,
         )

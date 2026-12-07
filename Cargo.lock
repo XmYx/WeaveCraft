@@ -11025,6 +11025,8 @@ dependencies = [
  "craft-png",
  "craft-raw",
  "craft-video",
+ "craft-xml",
+ "craft-zip",
  "log",
  "nalgebra",
  "proptest",
