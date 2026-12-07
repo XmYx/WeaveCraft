@@ -116,7 +116,7 @@ enum Work {
     Solve,
     /// Refine the kept solution: drop observations over the solve's error limit and re-fit frames
     /// over the given frame error.
-    Refine(Solution, f64),
+    Refine(Box<Solution>, f64),
 }
 
 enum Phase {
@@ -492,7 +492,7 @@ impl Processor for Solver {
                 self.resolve(&s);
             } else if refine_now {
                 let job = s.job.clone();
-                self.spawn(job, Work::Refine(s.solution.clone(), pv(p, 7)));
+                self.spawn(job, Work::Refine(Box::new(s.solution.clone()), pv(p, 7)));
             }
             if let Phase::Solving(_) = self.phase {
                 self.note = None;
