@@ -61,6 +61,8 @@ type Places = BTreeMap<(usize, u32), [f32; 2]>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub node: NodeId,
+    /// The node's output the layer comes from.
+    pub port: usize,
     pub label: String,
     pub style: Style,
     pub points: Vec<Point>,
@@ -78,6 +80,7 @@ pub fn layers(app: &WeaveApp) -> Vec<Layer> {
         .filter_map(|(id, kind, name, i, port)| match app.runner.output(id, i) {
             Some(Value::Track(t)) => Some(Layer {
                 node: id,
+                port: i,
                 label: format!("{name} · {port}"),
                 style: style(&kind, &port),
                 points: t.points.iter().take(MAX_POINTS).map(|p| (p.id, p.x, p.y, p.score)).collect(),
@@ -153,6 +156,11 @@ pub struct TrackUi {
     pub survey_xyz: [f64; 3],
     pub survey_other: u32,
     pub survey_length: f64,
+    /// The footage handle being dragged, and the one the keys move.
+    pub grab: Option<crate::footage_handles::Grab>,
+    pub handle: usize,
+    /// The Track Curves section.
+    pub curves: crate::track_curves::CurvesUi,
 }
 
 impl Default for TrackUi {
@@ -173,6 +181,9 @@ impl Default for TrackUi {
             survey_xyz: [0.0; 3],
             survey_other: 0,
             survey_length: 1.0,
+            grab: None,
+            handle: 0,
+            curves: crate::track_curves::CurvesUi::default(),
         }
     }
 }
@@ -470,15 +481,17 @@ pub fn footage(app: &mut WeaveApp, ui: &mut Ui) {
             app.ui.track.zoom_at(fitted, p, 1.0 + scroll * 0.004);
         }
     }
-    if resp.dragged() {
-        app.ui.track.pan += resp.drag_delta();
-    }
     if resp.double_clicked() {
         app.ui.track.reset_view();
     }
     app.ui.track.hold(fitted);
     let r = app.ui.track.image_rect(fitted);
     painter.image(tex, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    // the selected node's handles take a drag that starts on them; any other drag moves the picture
+    let grabbed = crate::footage_handles::show(app, ui, &resp, r);
+    if resp.dragged() && !grabbed {
+        app.ui.track.pan += resp.drag_delta();
+    }
     if app.ui.track.trails {
         app.ui.track.remember(app.runner.frames(), &all);
     } else {
@@ -692,7 +705,7 @@ mod tests {
     }
 
     fn layer(points: Vec<Point>) -> Layer {
-        Layer { node: NodeId(1), label: "Auto Track · tracks".into(), style: Style::Points, points }
+        Layer { node: NodeId(1), port: 0, label: "Auto Track · tracks".into(), style: Style::Points, points }
     }
 
     #[test]

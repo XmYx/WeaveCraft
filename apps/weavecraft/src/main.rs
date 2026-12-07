@@ -24,6 +24,7 @@ mod footage;
 mod footage_bin;
 #[cfg(test)]
 mod footage_bin_tests;
+mod footage_handles;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
@@ -58,6 +59,7 @@ mod store;
 mod theme;
 mod timeline;
 mod toolbar;
+mod track_curves;
 mod track_errors;
 #[cfg(test)]
 mod track_ui_tests;

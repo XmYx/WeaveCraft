@@ -96,6 +96,8 @@ suite and are checked there.
 | Refine Solve | Refine the kept camera solve | Generic words |
 | Survey, Survey Track, Add Distance | Known track positions and measured distances for the solve | Generic words |
 | Tracker jumps, Solve error | The error list's two sources | Generic words |
+| Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
+| Point edits, Keep traced shapes | Moved roto shape points | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Orbit Tool, Select Tool, Measure Tool, Note Tool | Splat View tools | Generic |
