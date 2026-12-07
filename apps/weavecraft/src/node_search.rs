@@ -225,6 +225,8 @@ pub fn track_canvas(app: &mut WeaveApp, ctx: &Context, canvas: Rect, over: bool)
     if s.closed_at.is_some() && pointer != s.closed_at {
         s.closed_at = None;
     }
+    // the editor's own hover test can miss under the dock's layers; the canvas box is the test
+    let over = over || pointer.is_some_and(|p| canvas.contains(p));
     s.ready = over && !s.open && s.closed_at.is_none() && !ctx.egui_wants_keyboard_input() && ctx.memory(|m| m.focused()).is_none();
 }
 

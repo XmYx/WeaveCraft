@@ -48,6 +48,14 @@ fn drag(h: &mut Harness<'static, WeaveApp>, from: Pos2, to: Pos2) {
     h.run();
 }
 
+/// Tab would open the search now; says why not when it would not.
+fn ready(h: &Harness<'static, WeaveApp>) {
+    let focused = h.ctx.memory(|m| m.focused());
+    let wants = h.ctx.egui_wants_keyboard_input();
+    let hover = h.ctx.pointer_hover_pos();
+    assert!(h.state().ui.node_search.ready(), "not ready: {:?}, focused {focused:?}, keyboard taken {wants}, pointer {hover:?}", h.state().ui.node_search);
+}
+
 fn type_keys(h: &mut Harness<'static, WeaveApp>, text: &str) {
     h.event(Event::Text(text.into()));
     h.run();
@@ -59,6 +67,7 @@ fn tab_over_the_editor_opens_the_search_at_the_pointer_and_enter_places_the_type
     let p = on_canvas(&h, [420.0, 260.0]);
     h.hover_at(p);
     h.run();
+    ready(&h);
     h.key_press(Key::Tab);
     h.run();
     assert!(h.state().ui.node_search.is_open(), "Tab over the canvas opens the search");
@@ -81,6 +90,7 @@ fn escape_closes_the_search_and_the_next_tab_moves_the_keyboard_on() {
     let mut h = harness();
     h.hover_at(on_canvas(&h, [400.0, 300.0]));
     h.run();
+    ready(&h);
     h.key_press(Key::Tab);
     h.run();
     assert!(h.state().ui.node_search.is_open());
