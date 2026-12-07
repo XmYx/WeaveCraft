@@ -392,3 +392,68 @@ fn notes_snap_to_a_loaded_tuning_and_the_tempo_lane_edits_by_keys() {
     assert!(midi.windows(6).any(|w| w == b"Chords"), "a chord track");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_note_inside_a_chord_is_edited_assigned_and_rendered_by_keys() {
+    let mut h = harness();
+    h.get_by_label("Notes").click();
+    h.run();
+    // A3 and E4 with a few overtones each
+    let samples: Vec<f32> = (0..48_000)
+        .map(|k| {
+            let t = k as f64 / 48_000.0;
+            let note = |f: f64| (1..=3).map(|n| (std::f64::consts::TAU * f * f64::from(n) * t).sin() / f64::from(n)).sum::<f64>();
+            (0.15 * note(220.0) + 0.15 * note(329.63)) as f32
+        })
+        .collect();
+    h.state_mut().clip.set_clip(crate::clip::Clip { name: "chord".into(), sample_rate: 48_000, samples: std::sync::Arc::new(samples) });
+    h.run();
+    h.get_by_label("Chords").click();
+    h.run();
+    h.get_by_label("Detect chord notes").click();
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().poly.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    let found: Vec<i64> =
+        h.state().poly.poly.as_ref().map(|p| p.notes.iter().filter(|n| n.active).map(|n| n.pitch.round() as i64).collect()).unwrap_or_default();
+    assert!(found.contains(&57) && found.contains(&64), "{found:?}");
+    let e4 = h.state().poly.poly.as_ref().and_then(|p| p.notes.iter().find(|n| n.pitch.round() as i64 == 64).map(|n| n.id)).unwrap();
+    h.query_all_by_label_contains("Chord note E4").next().expect("the E4 note is a button").click();
+    h.run();
+    assert_eq!(h.state().poly.selected, Some(e4));
+    h.key_press(Key::ArrowUp);
+    h.run();
+    let pitch = |h: &Harness<'static, WeaveApp>| h.state().poly.poly.as_ref().and_then(|p| p.notes.iter().find(|n| n.id == e4).map(|n| n.edit.pitch));
+    assert_eq!(pitch(&h), Some(1.0));
+    h.key_press(Key::A);
+    h.run();
+    assert!(
+        h.state().poly.poly.as_ref().and_then(|p| p.notes.iter().find(|n| n.id == e4).map(|n| n.owner.is_some())).unwrap_or(false),
+        "A makes it an overtone of A3"
+    );
+    h.key_press_modifiers(egui::Modifiers::SHIFT, Key::A);
+    h.run();
+    assert!(h.state().poly.poly.as_ref().and_then(|p| p.notes.iter().find(|n| n.id == e4).map(|n| n.owner.is_none())).unwrap_or(false), "Shift+A frees it");
+    h.get_by_label("Render chord edits").click();
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().poly.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(h.state().clip.rendered.is_some(), "{}", h.state().clip.message);
+    h.get_by_label("Undo chord edit").click();
+    h.run();
+    h.get_by_label("Undo chord edit").click();
+    h.run();
+    h.get_by_label("Undo chord edit").click();
+    h.run();
+    assert_eq!(pitch(&h), Some(0.0), "undo takes every edit back");
+}

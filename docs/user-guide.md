@@ -720,6 +720,17 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   the nearest step of a **Grid** of 1/1 to 1/4 beat on those beats, by the amount.
 - The chord lane under the tempo lane names the chords the notes make, a bar at a time.
   **Export MIDI** writes the notes and the chords as two tracks at the detected tempo.
+- **Edit**: **One voice** is the editor above; **Chords** edits the notes inside chords.
+  **Detect chord notes** finds every pitch sounding in each frame (up to six) and joins them into
+  notes, in the background. Click a note, or Tab to the canvas and use Left and Right; Up and Down
+  move its pitch a semitone (Shift: ten cents), R rejects or restores it, A assigns it as an
+  overtone of the note below it that sounds with it (its energy then moves with that note; a
+  line ties them), Shift+A frees it. The panel under the canvas has the same as buttons, **Split**
+  and **Join with next**, **Pitch** and **Level** sliders, and **Overtone levels**: the
+  fundamental's and each overtone's level in dB, for changing the note's timbre on its own.
+  **Render chord edits** renders them (each edited note is lifted out with a harmonic mask, moved
+  and added back, so the other notes stay as recorded); **Play Edit** and **Export Edit** then
+  play and write the result. **Undo chord edit** and **Redo chord edit** step through the edits.
 
 Limits: note edits are not part of the document or its undo history. Playback uses the default
 output device (see [Spectrogram](#spectrogram)).

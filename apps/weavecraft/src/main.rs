@@ -47,6 +47,7 @@ mod panels;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
+mod poly_view;
 mod radial;
 mod shortcut_overlay;
 mod spectral;

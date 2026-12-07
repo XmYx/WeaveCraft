@@ -73,6 +73,19 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         ui.label(egui::RichText::new(tl!("Open a clip or the demo clip, then detect its notes.")).color(pal.weak));
         return;
     }
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tl!("Edit")).color(pal.weak));
+        if ui.selectable_label(!app.poly.chords, tl!("One voice")).on_hover_text(tl!("Notes of one voice: pitch, drift, vibrato, formant, timing")).clicked() {
+            app.poly.chords = false;
+        }
+        if ui.selectable_label(app.poly.chords, tl!("Chords")).on_hover_text(tl!("The notes inside chords, each on its own")).clicked() {
+            app.poly.chords = true;
+        }
+    });
+    if app.poly.chords {
+        crate::poly_view::show(app, ui);
+        return;
+    }
     let idle = app.clip.busy().is_none();
     ui.horizontal(|ui| {
         if ui.add_enabled(idle, egui::Button::new(tl!("Detect notes"))).clicked() {
@@ -152,7 +165,7 @@ pub fn exported(app: &mut WeaveApp, r: Result<std::path::PathBuf, String>) {
 }
 
 /// Hear the clip and the rendered edit (A/B against the original), and write the edit.
-fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
+pub(crate) fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let rendered = app.clip.rendered.is_some();
     let no_render = (!rendered).then(|| tl!("Render the edits first"));

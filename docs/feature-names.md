@@ -98,6 +98,8 @@ suite and are checked there.
 | Batch | Run a repair over many files | Generic word |
 | Box, Lasso, Brush, Harmonics, Transients | Spectrogram selection tools | Generic words |
 | Correct Pitch to Scale, Level Notes, Quantise to Beats | Note macros | Generic words |
+| One voice, Chords | The Notes pane's two editors | Generic words |
+| Assign as Overtone, Free Overtone, Overtone levels | Chord note corrections and timbre | Generic words |
 | Detect Tempo, Tempo lane | The recording's beats, edited | Generic words |
 | Import Transcript, Find words, Export Subtitles | Words on the Spectrogram's timeline | Generic words |
 | AI Transcribe | Speech to words with times by an installed model | Generic word with the AI label |
