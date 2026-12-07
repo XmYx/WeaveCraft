@@ -35,6 +35,14 @@ fn press(h: &mut Harness<'static, WeaveApp>, key: Key) {
     h.run();
 }
 
+/// Focuses the text field labelled `label` and types `text` into it.
+fn type_into(h: &mut Harness<'static, WeaveApp>, label: &str, text: &str) {
+    h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").focus();
+    h.run();
+    h.get_all_by_label(label).find(|n| n.accesskit_node().role() == Role::TextInput).expect("a text field").type_text(text);
+    h.run();
+}
+
 #[test]
 fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps() {
     let mut app = app_with(Pane::Inspector);
@@ -54,11 +62,7 @@ fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps
         other => panic!("not an expression: {other:?}"),
     };
     assert_eq!(expr(&h), "base");
-    let field = h.get_all_by_label("Expression").find(|n| n.accesskit_node().role() == Role::TextInput).expect("the expression field under the slider");
-    field.focus();
-    h.run();
-    field.type_text(" * 2");
-    h.run();
+    type_into(&mut h, "Expression", " * 2");
     press(&mut h, Key::Enter);
     assert_eq!(expr(&h), "base * 2", "leaving the field sets the expression");
     h.state_mut().undo();
@@ -96,11 +100,7 @@ fn a_bound_parameter_moves_its_partner_from_the_keyboard_and_unbinds_by_its_butt
 #[test]
 fn channels_are_added_bound_to_midi_and_recalled_from_presets_by_keyboard() {
     let mut h = harness(app_with(Pane::Channels));
-    let name = h.get_all_by_label("New channel").find(|n| n.accesskit_node().role() == Role::TextInput).expect("the new channel field");
-    name.focus();
-    h.run();
-    name.type_text("Energy");
-    h.run();
+    type_into(&mut h, "New channel", "Energy");
     press(&mut h, Key::Enter);
     assert!(h.state().session.document().extras.channel("Energy").is_some(), "Enter added the channel");
     // learning needs a MIDI input, and says so
@@ -120,11 +120,7 @@ fn channels_are_added_bound_to_midi_and_recalled_from_presets_by_keyboard() {
     assert!(h.query_all_by_label("MIDI controller 21 on channel 1").next().is_some());
     // a preset keeps the value and a recall brings it back
     h.state_mut().apply(Command::SetChannel { name: "Energy".into(), value: 0.75, seconds: 0.0 });
-    let preset = h.get_all_by_label("Preset").find(|n| n.accesskit_node().role() == Role::TextInput).expect("the preset field");
-    preset.focus();
-    h.run();
-    preset.type_text("Peak");
-    h.run();
+    type_into(&mut h, "Preset", "Peak");
     let save = h.get_by_label("Save Preset");
     save.focus();
     h.run();
