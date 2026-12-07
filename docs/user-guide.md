@@ -1386,6 +1386,13 @@ removes the link. The link is saved with the document as a link source of its ow
 controller, channel 1 to 16 or any, number 0 to 127), so it also works from files and agents.
 Without a MIDI input running the menu entry says to start one first.
 
+**Learning an OSC control:** the same menu's **Link to OSC message** waits for the next OSC
+message any **OSC In** node in the graph hears: move a fader in a control app or a lighting desk
+that sends OSC to that node's port. The OSC In node that heard it narrows its address pattern to
+that message's address (when it had none) and the parameter follows its first number across the
+parameter's range: two undo steps, the pattern and the link. With no OSC In node in the graph the
+entry says to add one first.
+
 Incoming MIDI is read by the device's own thread into a lock-free queue and reaches the engine at
 the next block, on the audio clock when audio is on (no window involved), or with the window's
 frames when audio is off. What MIDI Out makes is sent from a thread of its own, one block late at
