@@ -43,6 +43,11 @@ fn settle(h: &mut Harness<'static, WeaveApp>) {
     panic!("the clip job did not finish");
 }
 
+/// Mains hum at 50 Hz with the harmonics real hum carries.
+fn hum(t: f64, amp: f64) -> f64 {
+    (1..=3).map(|h| amp / f64::from(h) * (std::f64::consts::TAU * 50.0 * f64::from(h) * t).sin()).sum()
+}
+
 #[test]
 fn notes_are_detected_selected_and_corrected_by_keys() {
     let mut h = harness();
@@ -181,7 +186,7 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
         .map(|k| {
             let t = k as f64 / 48_000.0;
             let voice = 0.3 * (std::f64::consts::TAU * 440.0 * t).sin() * (0.6 + 0.4 * (std::f64::consts::TAU * 2.0 * t).sin());
-            (voice + 0.15 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32
+            (voice + hum(t, 0.15)) as f32
         })
         .collect();
     h.state_mut().spectral.load(x.clone(), 48_000);
@@ -231,7 +236,7 @@ fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels(
     let frames: Vec<f32> = (0..48_000)
         .flat_map(|k| {
             let t = k as f64 / 48_000.0;
-            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + 0.2 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32;
+            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + hum(t, 0.2)) as f32;
             [s, s * 0.5]
         })
         .collect();
@@ -411,7 +416,11 @@ fn a_note_inside_a_chord_is_edited_assigned_and_rendered_by_keys() {
     let samples: Vec<f32> = (0..48_000)
         .map(|k| {
             let t = k as f64 / 48_000.0;
-            (0.3 * (std::f64::consts::TAU * 220.0 * t).sin() + 0.3 * (std::f64::consts::TAU * 329.63 * t).sin()) as f32
+            // five harmonics each, as an instrument has (the detector sums harmonics)
+            [220.0, 329.63]
+                .iter()
+                .map(|f| (1..=5).map(|h| 0.15 * (std::f64::consts::TAU * f * f64::from(h) * t).sin() / f64::from(h)).sum::<f64>())
+                .sum::<f64>() as f32
         })
         .collect();
     h.state_mut().clip.set_clip(crate::clip::Clip { name: "chord".into(), sample_rate: 48_000, samples: std::sync::Arc::new(samples) });
