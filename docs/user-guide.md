@@ -1338,7 +1338,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (32 nodes)
+### Texture (33 nodes)
 
 | Node | Does |
 |---|---|
@@ -1353,9 +1353,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
-| Gradient | A two-colour ramp: horizontal, vertical or radial |
+| Gradient | A two-colour ramp: horizontal, vertical, radial, angular or diamond, turned by an angle; past its ends it repeats, mirrors or holds |
 | Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
-| Circle | A soft-edged circle; its radius and position can follow control inputs |
+| Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
+| Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
@@ -1378,6 +1379,24 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### Shapes and patterns
+
+The **Shape** node (it was called Circle) draws one soft-edged shape: Circle, Rectangle, Rounded
+rectangle (**Corner radius**), Ring (**Inner radius**), Polygon (**Points** sides) or Star
+(**Points** and **Inner radius**). **Radius** is its size, **Rotate** turns it, **Stretch**
+widens it, **Softness** blurs its edge, and x, y and radius can follow control inputs.
+
+The **Pattern** node fills the picture with a repeating Grid, Checker, Stripes, Rings or Dots,
+between a back and a front colour. **Repeats** is how many cells fit across the shorter side,
+**Line width** the line, stripe or dot size as a share of a cell, **Rotate** turns the pattern
+(also from the rotate input), **Move X** and **Move Y** shift it (or the x and y inputs), and the
+scroll speeds move it by cells a second. **Edge softness** smooths edges over that many pixels so
+fine patterns do not shimmer.
+
+The **Gradient** node ramps between two colours horizontally, vertically, from the centre
+(radial), around the centre (angular) or as a diamond; **Angle** turns it and **Ends** says what
+happens past the To colour: repeat, mirror back or hold.
 
 ### LFOs
 
