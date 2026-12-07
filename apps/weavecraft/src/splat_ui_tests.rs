@@ -271,11 +271,20 @@ fn crop_and_remove_floaters_are_one_undo_step_each() {
     open_section(&mut h, "Splat Data");
     h.get_by_label("Histogram").scroll_to_me();
     h.run();
-    let r = h.get_by_label("Histogram").rect();
     let s = &h.state().splat;
     let counts = weavecraft_splat::data::histogram(&s.session.scene.objects[0], s.data_property, s.data_bins).counts;
     let tallest = (0..counts.len()).max_by_key(|&k| counts[k]).unwrap();
-    click_at(&mut h, egui::pos2(r.left() + (tallest as f32 + 0.5) * r.width() / counts.len() as f32, r.center().y));
+    // walk the keyboard's bar cursor to the tallest bar and pick it
+    h.get_by_label("Histogram").focus();
+    h.run();
+    h.key_press(Key::Home);
+    h.run();
+    for _ in 0..tallest {
+        h.key_press(Key::ArrowRight);
+        h.run();
+    }
+    h.key_press(Key::Space);
+    h.run();
     let picked = selected(&h);
     assert!(picked as u32 >= counts[tallest] && counts[tallest] > 0, "a bar picks the splats it counts: {picked} of {}; {}", counts[tallest], h.state().status);
     press(&mut h, "Crop to Selection");
@@ -453,6 +462,13 @@ fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timelin
     h.step();
     h.run();
     assert!(!h.state().splat.clip.as_ref().unwrap().playing);
+    // leave the button, so A reaches the viewer and a later Space cannot start it again
+    h.ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    h.run();
     // select every splat of this frame and move them up through the whole clip
     h.key_press(Key::A);
     h.run();
