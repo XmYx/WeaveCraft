@@ -203,6 +203,11 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     let found: Vec<Problem> = h.state().spectral.assistant.findings.iter().map(|f| f.problem).collect();
     assert!(found.contains(&Problem::Hum), "{found:?}");
     assert!(h.query_all_by_label("Hum").next().is_some(), "each finding is a switch named by its problem");
+    // only the hum fix: every other finding switched off by keyboard
+    for p in found.iter().filter(|p| **p != Problem::Hum) {
+        press(&mut h, p.label());
+        h.run();
+    }
     press(&mut h, "Apply Fixes");
     h.run();
     let after = h.state().spectral.clip().to_vec();
