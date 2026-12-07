@@ -527,6 +527,9 @@ pub struct Extras {
     /// The panels of modules (subgraph nodes): the inner parameters each one shows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub panels: Vec<crate::ModulePanel>,
+    /// The outputs the control app shows beside its main picture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub app_outputs: Vec<crate::AppOutput>,
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
@@ -679,6 +682,7 @@ impl Extras {
         self.cue_at = self.cue_at.filter(|&i| i < self.cues.len());
         self.watchpoints = crate::cues::sanitized_watchpoints(std::mem::take(&mut self.watchpoints));
         self.panels = crate::component::sanitized_panels(std::mem::take(&mut self.panels));
+        self.app_outputs = crate::cues::sanitized_app_outputs(std::mem::take(&mut self.app_outputs));
         self
     }
 

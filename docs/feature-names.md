@@ -43,6 +43,8 @@ suite and are checked there.
 | Outputs and Mapping | Several output windows, each with a warp, slice, soft edges and masks | Generic words; "mapping" is the field's common term (checked 2026-12-07) |
 | Edit Mapping, Soft edges, Warp, Mask | The output mapping's controls | Generic technical words (checked 2026-12-07) |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
+| In app, Export Launcher | Outputs shown in the control app, and a launcher that opens a document as one | Generic words |
+| Tutorials (Start Tutorial, Stop Tutorial), User guide | Step-by-step tutorials checked in the app, and the guide in the Learn panel | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |
