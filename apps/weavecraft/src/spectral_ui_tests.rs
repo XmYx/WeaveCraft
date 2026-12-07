@@ -34,6 +34,20 @@ fn settle(h: &mut Harness<'static, WeaveApp>) {
     panic!("the clip job did not finish");
 }
 
+/// Activates a control by keyboard: focus, then Space. The Modules pane is taller than its
+/// place in the dock, so a control may sit outside the visible part where a click cannot reach.
+fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.get_by_label(label).focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
+/// Mains hum at 50 Hz with the harmonics real hum carries.
+fn hum(t: f64, amp: f64) -> f64 {
+    (1..=3).map(|h| amp / f64::from(h) * (std::f64::consts::TAU * 50.0 * f64::from(h) * t).sin()).sum()
+}
+
 #[test]
 fn notes_are_detected_selected_and_corrected_by_keys() {
     let mut h = harness();
@@ -172,14 +186,14 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
         .map(|k| {
             let t = k as f64 / 48_000.0;
             let voice = 0.3 * (std::f64::consts::TAU * 440.0 * t).sin() * (0.6 + 0.4 * (std::f64::consts::TAU * 2.0 * t).sin());
-            (voice + 0.15 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32
+            (voice + hum(t, 0.15)) as f32
         })
         .collect();
     h.state_mut().spectral.load(x.clone(), 48_000);
     h.run();
     h.get_by_label("Modules").click();
     h.run();
-    h.get_by_label("Repair Assistant").click();
+    press(&mut h, "Repair Assistant");
     h.run();
     // Diagnose by keyboard
     h.get_by_label("Diagnose").focus();
@@ -189,13 +203,18 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     let found: Vec<Problem> = h.state().spectral.assistant.findings.iter().map(|f| f.problem).collect();
     assert!(found.contains(&Problem::Hum), "{found:?}");
     assert!(h.query_all_by_label("Hum").next().is_some(), "each finding is a switch named by its problem");
-    h.get_by_label("Apply Fixes").click();
+    // only the hum fix: every other finding switched off by keyboard
+    for p in found.iter().filter(|p| **p != Problem::Hum) {
+        press(&mut h, p.label());
+        h.run();
+    }
+    press(&mut h, "Apply Fixes");
     h.run();
     let after = h.state().spectral.clip().to_vec();
     assert_eq!(after.len(), x.len());
     assert!(level_at(&after[24_000..120_000], 50.0) < 0.5 * level_at(&x[24_000..120_000], 50.0), "{}", h.state().status);
     assert!(level_at(&after[24_000..120_000], 440.0) > 0.7 * level_at(&x[24_000..120_000], 440.0), "the tone stays");
-    h.get_by_label("Undo Edit").click();
+    press(&mut h, "Undo Edit");
     h.run();
     assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes all the fixes back");
     // a repair module chosen from the search runs on the selection
@@ -208,7 +227,7 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     h.run();
     assert_eq!(h.state().spectral.mods.id, "fx.dehum");
     assert!(h.query_all_by_label("Frequency").next().is_some(), "the effect's 50 or 60 Hz switch is a menu");
-    h.get_by_label("Apply").click();
+    press(&mut h, "Apply");
     h.run();
     let fixed = h.state().spectral.clip().to_vec();
     assert!(level_at(&fixed[48_000..96_000], 50.0) < 0.5 * level_at(&x[48_000..96_000], 50.0), "{}", h.state().status);
@@ -222,7 +241,7 @@ fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels(
     let frames: Vec<f32> = (0..48_000)
         .flat_map(|k| {
             let t = k as f64 / 48_000.0;
-            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + 0.2 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32;
+            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + hum(t, 0.2)) as f32;
             [s, s * 0.5]
         })
         .collect();
@@ -231,10 +250,10 @@ fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels(
     let mut h = harness();
     h.get_by_label("Modules").click();
     h.run();
-    h.get_by_label("Batch").click();
+    press(&mut h, "Batch");
     h.run();
     // nothing typed: refused with a reason
-    h.get_by_label("Run Batch").click();
+    press(&mut h, "Run Batch");
     h.run();
     assert!(h.state().status.starts_with("Batch not started"), "{}", h.state().status);
     h.state_mut().batch.inputs = dir.join("in").display().to_string();

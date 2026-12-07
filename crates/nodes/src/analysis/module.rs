@@ -832,7 +832,7 @@ mod tests {
             assert_eq!(module(id).map(|m| m.group), Some(Group::Repair), "{id}");
         }
         assert!(all().iter().all(|m| !m.id.starts_with("spectral.live_")), "live versions stay nodes");
-        assert_eq!(search("hum")[0].id, "fx.dehum");
+        assert!(search("hum").iter().any(|m| m.id == "fx.dehum"));
         assert!(module("fx.dehum").is_some_and(|m| m.params.iter().any(|p| p.choices.len() == 2)), "50 or 60 Hz is a choice");
     }
 

@@ -10983,6 +10983,7 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-nodes",
  "weavecraft-sched",
+ "weavecraft-spectral",
 ]
 
 [[package]]
