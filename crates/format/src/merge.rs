@@ -36,7 +36,9 @@ pub fn merge(base: &Document, ours: &Document, theirs: &Document) -> Merged {
     let mut nodes = o.clone();
     // theirs' ids that land on another id in the result
     let mut renumber: BTreeMap<NodeId, NodeId> = BTreeMap::new();
-    let mut next = b.keys().chain(o.keys()).chain(t.keys()).map(|i| i.0).max().map_or(0, |m| m.saturating_add(1));
+    // above every id on every side, inside subgraphs too (a subgraph node merges as one value)
+    let deep = |d: &Document| d.graph.all_nodes().into_iter().map(|n| n.id.0).max();
+    let mut next = [deep(base), deep(ours), deep(theirs)].into_iter().flatten().max().map_or(0, |m| m.saturating_add(1));
     for (id, tn) in &t {
         match (b.get(id), o.get(id)) {
             (Some(bn), Some(on)) => {

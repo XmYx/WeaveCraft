@@ -78,6 +78,9 @@ suite and are checked there.
 | Macro | One control that moves many parameters | Generic |
 | Snapshot | A saved copy of every parameter | Generic |
 | Watch (an output) | Show an output's value as it runs | Generic |
+| Subgraph | A node that holds a graph of its own | Generic technical term |
+| Collapse to Subgraph, Expand Subgraph | Move selected nodes into a subgraph, and back out | Generic words |
+| Inputs, Outputs (subgraph ports) | The nodes inside a subgraph that stand for its exposed ports | Generic |
 | Favourites | Starred node types | Generic |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |

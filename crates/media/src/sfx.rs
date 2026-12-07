@@ -93,7 +93,7 @@ fn category_of(kind: &str, choice: Option<&str>) -> Option<Category> {
 
 /// The category of a document: from its first Foley node (lowest id), else `Design/General`.
 pub fn infer_category(doc: &Document) -> Category {
-    for n in doc.graph.nodes() {
+    for n in doc.graph.all_nodes() {
         let choice = weavecraft_nodes::def(&n.kind).and_then(|d| {
             let p = d.params.iter().find(|p| p.key == "material" || p.key == "surface")?;
             let at = p.clamp(n.params.get(&p.key).copied()) as usize;
@@ -108,7 +108,7 @@ pub fn infer_category(doc: &Document) -> Category {
 
 /// The keywords for a document: the names of its Foley nodes and their choices.
 pub fn infer_keywords(doc: &Document) -> Vec<String> {
-    let mut v: Vec<String> = doc.graph.nodes().filter(|n| n.kind.starts_with("foley.")).map(|n| n.name.clone()).collect();
+    let mut v: Vec<String> = doc.graph.all_nodes().into_iter().filter(|n| n.kind.starts_with("foley.")).map(|n| n.name.clone()).collect();
     v.sort();
     v.dedup();
     v

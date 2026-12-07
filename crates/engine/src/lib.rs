@@ -15,8 +15,8 @@ use weavecraft_graph::extras::{
     MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
 use weavecraft_graph::{
-    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef, Node,
-    NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket, Transport,
+    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, Graph, GraphError, Link, LinkSource, Macro, MacroTarget, MediaRef,
+    Node, NodeId, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket, Transport,
 };
 
 pub use weavecraft_format::FormatError;
@@ -179,6 +179,51 @@ pub enum Command {
     SetAppMode {
         on: bool,
     },
+    /// Adds a node inside subgraph `parent`; its id is unique across the document.
+    AddNodeIn {
+        parent: NodeId,
+        node: NodeSpec,
+    },
+    /// Renames a node (the name shown on it).
+    RenameNode {
+        id: NodeId,
+        name: String,
+    },
+    /// Moves `nodes` (all in one graph) into a new subgraph node in their place; wires that
+    /// crossed the selection's edge go through new exposed ports. Produces the subgraph's id.
+    CollapseToSubgraph {
+        nodes: Vec<NodeId>,
+        #[serde(default)]
+        name: String,
+    },
+    /// Puts a subgraph's nodes back in its place and joins the wires through its ports.
+    ExpandSubgraph {
+        id: NodeId,
+    },
+    /// Adds an exposed input (or, with `output`, an output) to a subgraph, at the end.
+    AddSubgraphPort {
+        id: NodeId,
+        #[serde(default)]
+        output: bool,
+        #[serde(default)]
+        name: String,
+        kind: DataKind,
+    },
+    /// Removes an exposed port of a subgraph and the wires on it, inside and outside.
+    RemoveSubgraphPort {
+        id: NodeId,
+        #[serde(default)]
+        output: bool,
+        index: u16,
+    },
+    /// Renames an exposed port of a subgraph.
+    RenameSubgraphPort {
+        id: NodeId,
+        #[serde(default)]
+        output: bool,
+        index: u16,
+        name: String,
+    },
     /// Adds a clip to the Track footage bin, or replaces the clip of that name (the caller has
     /// read the footage for its frame count, rate and size).
     AddFootage {
@@ -266,6 +311,13 @@ impl Command {
             Command::RemoveChannelPreset { .. } => "Remove Channel Preset",
             Command::SetAppMode { on: true } => "Open as Control App",
             Command::SetAppMode { on: false } => "Open as Editor",
+            Command::AddNodeIn { .. } => "Add Node",
+            Command::RenameNode { .. } => "Rename Node",
+            Command::CollapseToSubgraph { .. } => "Collapse to Subgraph",
+            Command::ExpandSubgraph { .. } => "Expand Subgraph",
+            Command::AddSubgraphPort { .. } => "Add Subgraph Port",
+            Command::RemoveSubgraphPort { .. } => "Remove Subgraph Port",
+            Command::RenameSubgraphPort { .. } => "Rename Subgraph Port",
             Command::AddFootage { .. } => "Add Footage",
             Command::RemoveFootage { .. } => "Remove Footage",
             Command::MoveFootage { .. } => "Move Footage",
@@ -281,7 +333,11 @@ enum Inverse {
     RemoveAdded(NodeId),
     /// Take out the added node (and its wire), and put back the wire it replaced.
     RemoveWired(NodeId, Option<Edge>),
-    Restore(Node, Vec<Edge>),
+    /// A removed node, the subgraph it was in, and its wires.
+    Restore(Option<NodeId>, Node, Vec<Edge>),
+    NodeName(NodeId, String),
+    /// The whole graph as it was (a subgraph collapse, expand or port edit).
+    Graph(Box<Graph>),
     Disconnect(Edge),
     Connect(Edge),
     Param(NodeId, String, Option<f64>),
@@ -301,9 +357,10 @@ struct Step {
     label: &'static str,
     redo: Command,
     undo: Inverse,
-    /// The node an undone `AddNode` took out. Redo puts this node back with its own id, so later
-    /// steps that name the id still find it (running the command again would hand out a new id).
-    readd: Option<Node>,
+    /// The node an undone `AddNode` took out, and the subgraph it was in. Redo puts this node back
+    /// with its own id, so later steps that name the id still find it (running the command again
+    /// would hand out a new id).
+    readd: Option<(Option<NodeId>, Node)>,
 }
 
 /// What an applied command produced.
@@ -438,9 +495,9 @@ impl Session {
     pub fn redo(&mut self) -> Result<&'static str, EngineError> {
         let step = self.redo.pop().ok_or(EngineError::NothingToRedo)?;
         let again = match step.readd.clone() {
-            Some(node) => {
+            Some((parent, node)) => {
                 let id = node.id;
-                match self.doc.graph.insert(node) {
+                match self.doc.graph.insert_in(parent, node) {
                     Err(e) => Err(EngineError::from(e)),
                     Ok(()) => match step.redo {
                         Command::AddWired { wire, .. } => self.wire_new(id, wire),
@@ -478,7 +535,40 @@ impl Session {
             }
             Command::RemoveNode { id } => {
                 let removed = g.remove_node(id)?;
-                (Applied::Done, Inverse::Restore(removed.node, removed.edges), cmd)
+                (Applied::Done, Inverse::Restore(removed.parent, removed.node, removed.edges), cmd)
+            }
+            Command::AddNodeIn { parent, node } => {
+                let id = g.add_node_in(Some(parent), node.clone())?;
+                (Applied::Node(id), Inverse::RemoveAdded(id), Command::AddNodeIn { parent, node })
+            }
+            Command::RenameNode { id, ref name } => {
+                let before = g.rename_node(id, name)?;
+                (Applied::Done, Inverse::NodeName(id, before), cmd)
+            }
+            Command::CollapseToSubgraph { ref nodes, ref name } => {
+                let before = Box::new(g.clone());
+                let id = g.collapse(nodes, name)?;
+                (Applied::Node(id), Inverse::Graph(before), cmd)
+            }
+            Command::ExpandSubgraph { id } => {
+                let before = Box::new(g.clone());
+                g.expand(id)?;
+                (Applied::Done, Inverse::Graph(before), cmd)
+            }
+            Command::AddSubgraphPort { id, output, ref name, kind } => {
+                let before = Box::new(g.clone());
+                g.add_port(id, output, name, kind)?;
+                (Applied::Done, Inverse::Graph(before), cmd)
+            }
+            Command::RemoveSubgraphPort { id, output, index } => {
+                let before = Box::new(g.clone());
+                g.remove_port(id, output, index)?;
+                (Applied::Done, Inverse::Graph(before), cmd)
+            }
+            Command::RenameSubgraphPort { id, output, index, ref name } => {
+                let before = Box::new(g.clone());
+                g.rename_port(id, output, index, name)?;
+                (Applied::Done, Inverse::Graph(before), cmd)
             }
             Command::Connect { edge } => {
                 g.connect(edge)?;
@@ -629,8 +719,13 @@ impl Session {
             }
             Command::SaveSnapshot { name } => {
                 let name = named(name)?;
-                let values: Vec<ParamValue> =
-                    self.doc.graph.nodes().flat_map(|n| n.params.iter().map(move |(k, v)| ParamValue { node: n.id, key: k.clone(), value: *v })).collect();
+                let values: Vec<ParamValue> = self
+                    .doc
+                    .graph
+                    .all_nodes()
+                    .into_iter()
+                    .flat_map(|n| n.params.iter().map(move |(k, v)| ParamValue { node: n.id, key: k.clone(), value: *v }))
+                    .collect();
                 let snap = Snapshot { name: name.clone(), values };
                 let ex = &mut self.doc.extras;
                 if let Some(slot) = ex.snapshots.iter_mut().find(|s| s.name == name) {
@@ -837,21 +932,26 @@ impl Session {
     }
 
     /// Undoes one step; for an added node, returns the node it took out (see [`Step::readd`]).
-    fn revert(&mut self, inv: Inverse) -> Result<Option<Node>, EngineError> {
+    fn revert(&mut self, inv: Inverse) -> Result<Option<(Option<NodeId>, Node)>, EngineError> {
         let g = &mut self.doc.graph;
         match inv {
             Inverse::RemoveAdded(id) => {
-                return Ok(Some(g.remove_node(id)?.node));
+                let r = g.remove_node(id)?;
+                return Ok(Some((r.parent, r.node)));
             }
             Inverse::RemoveWired(id, replaced) => {
-                let node = g.remove_node(id)?.node;
+                let r = g.remove_node(id)?;
                 if let Some(old) = replaced {
                     g.connect(old)?;
                 }
-                return Ok(Some(node));
+                return Ok(Some((r.parent, r.node)));
             }
-            Inverse::Restore(node, edges) => {
-                g.insert(node)?;
+            Inverse::NodeName(id, name) => {
+                g.rename_node(id, &name)?;
+            }
+            Inverse::Graph(before) => *g = *before,
+            Inverse::Restore(parent, node, edges) => {
+                g.insert_in(parent, node)?;
                 for e in edges {
                     g.connect(e)?;
                 }
@@ -1170,5 +1270,90 @@ mod tests {
         assert_eq!(c, Command::Rename { title: "X".into() });
         let c: Command = serde_json::from_str(r#"{"cmd":"set_workspace","workspace":"splat"}"#).unwrap();
         assert_eq!(c, Command::SetWorkspace { workspace: Workspace::Splat });
+        let c: Command = serde_json::from_str(r#"{"cmd":"collapse_to_subgraph","nodes":[1,2]}"#).unwrap();
+        assert_eq!(c, Command::CollapseToSubgraph { nodes: vec![NodeId(1), NodeId(2)], name: String::new() });
+    }
+
+    fn sub_node(s: &Session, id: NodeId) -> &weavecraft_graph::Subgraph {
+        s.document().graph.node(id).and_then(|n| n.subgraph.as_deref()).unwrap()
+    }
+
+    #[test]
+    fn subgraph_commands_are_one_step_each_and_undo_exactly() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let b = add(&mut s, spec("live.gain", vec![Port::new("in", DataKind::Control)], vec![Port::new("out", DataKind::Control)]));
+        let c = add(&mut s, spec("live.gain", vec![Port::new("in", DataKind::Control)], vec![]));
+        s.apply(Command::Connect { edge: Edge { from: Socket { node: a, port: 0 }, to: Socket { node: b, port: 0 } } }).unwrap();
+        s.apply(Command::Connect { edge: Edge { from: Socket { node: b, port: 0 }, to: Socket { node: c, port: 0 } } }).unwrap();
+        s.apply(Command::SetParam { id: b, key: "gain".into(), value: Some(0.5) }).unwrap();
+        let mut states = vec![s.document().clone()];
+        let steps = s.history().len();
+        let Applied::Node(sg) = s.apply(Command::CollapseToSubgraph { nodes: vec![b], name: "Voice".into() }).unwrap() else { panic!("no id") };
+        states.push(s.document().clone());
+        let cmds = vec![
+            Command::RenameNode { id: sg, name: "Lead".into() },
+            Command::AddSubgraphPort { id: sg, output: true, name: "spare".into(), kind: DataKind::Audio },
+            Command::RenameSubgraphPort { id: sg, output: false, index: 0, name: "rate".into() },
+            Command::SetParam { id: b, key: "gain".into(), value: Some(0.25) },
+            Command::RemoveSubgraphPort { id: sg, output: true, index: 1 },
+            Command::ExpandSubgraph { id: sg },
+        ];
+        for cmd in cmds {
+            s.apply(cmd).unwrap();
+            states.push(s.document().clone());
+        }
+        assert_eq!(s.history().len(), steps + 7, "one step each");
+        assert_eq!(s.document().graph.node(b).map(|n| n.params.get("gain").copied()), Some(Some(0.25)), "an edit inside reached the node by its id");
+        for want in states.iter().rev().skip(1) {
+            s.undo().unwrap();
+            assert_eq!(s.document(), want);
+        }
+        for want in states.iter().skip(1) {
+            s.redo().unwrap();
+            assert_eq!(s.document(), want);
+        }
+        // a node added inside: undo takes it out, redo puts it back inside with its own id (ids
+        // are never reused, so the document's next id stays past it either way)
+        s.undo().unwrap();
+        let Applied::Node(added) =
+            s.apply(Command::AddNodeIn { parent: sg, node: spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]) }).unwrap()
+        else {
+            panic!("no id")
+        };
+        assert_eq!(s.document().graph.parent_of(added), Some(Some(sg)));
+        s.undo().unwrap();
+        assert!(s.document().graph.node(added).is_none());
+        s.redo().unwrap();
+        assert_eq!(s.document().graph.parent_of(added), Some(Some(sg)));
+        assert_eq!(sub_node(&s, sg).graph.node(added).map(|n| n.id), Some(added));
+        let Applied::Node(next) = s.apply(Command::AddNodeIn { parent: sg, node: spec("live.lfo", vec![], vec![]) }).unwrap() else { panic!("no id") };
+        assert!(next.0 > added.0);
+        assert!(s.apply(Command::AddNodeIn { parent: b, node: spec("live.lfo", vec![], vec![]) }).is_err(), "b is not a subgraph");
+    }
+
+    #[test]
+    fn deleting_inside_a_subgraph_undoes_into_it_and_links_follow_a_collapse() {
+        let mut s = Session::new("Set");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        let b = add(&mut s, spec("live.gain", vec![], vec![]));
+        s.apply(Command::SetParam { id: b, key: "gain".into(), value: Some(0.5) }).unwrap();
+        s.apply(Command::SetLink { link: Link { node: b, key: "gain".into(), source: LinkSource::Node { node: a, port: 0 }, depth: 1.0, replace: true } })
+            .unwrap();
+        let Applied::Node(sg) = s.apply(Command::CollapseToSubgraph { nodes: vec![a, b], name: String::new() }).unwrap() else { panic!("no id") };
+        // the link names ids that still exist, so a new link to them is still accepted
+        s.apply(Command::SetLink { link: Link { node: b, key: "gain".into(), source: LinkSource::Node { node: a, port: 0 }, depth: 0.5, replace: true } })
+            .unwrap();
+        s.apply(Command::SaveSnapshot { name: "inside".into() }).unwrap();
+        assert!(s.document().extras.snapshot("inside").unwrap().values.iter().any(|v| v.node == b), "snapshots reach inside subgraphs");
+        let before = s.document().clone();
+        s.apply(Command::RemoveNode { id: a }).unwrap();
+        assert_eq!(s.document().graph.parent_of(b), Some(Some(sg)));
+        s.undo().unwrap();
+        assert_eq!(s.document(), &before);
+        let pin = sub_node(&s, sg).inputs;
+        assert!(s.apply(Command::RemoveNode { id: pin }).is_err(), "the port nodes stay");
+        assert!(s.apply(Command::CollapseToSubgraph { nodes: vec![], name: String::new() }).is_err());
+        assert_eq!(s.document(), &before, "refused commands change nothing");
     }
 }
