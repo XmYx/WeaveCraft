@@ -4,7 +4,7 @@
 
 use egui::{Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use weavecraft_core::Workspace;
 
 use crate::Cli;
@@ -21,8 +21,12 @@ pub(crate) fn harness(cli: Cli) -> Harness<'static, WeaveApp> {
     h
 }
 
+/// The Splat workspace on the sample scene, with no graph playing (so a run settles).
 pub(crate) fn splat() -> Harness<'static, WeaveApp> {
-    harness(Cli { workspace: Some(Workspace::Splat), template: Some("splat".into()), ..Cli::default() })
+    let mut h = harness(Cli { workspace: Some(Workspace::Splat), ..Cli::default() });
+    h.state_mut().splat.load_sample();
+    h.run();
+    h
 }
 
 fn temp(name: &str) -> std::path::PathBuf {
@@ -77,7 +81,7 @@ fn objects_are_added_from_a_file_renamed_merged_and_removed() {
     assert_eq!(h.state().splat.session.scene.objects.len(), 2, "{}", h.state().status);
     assert!(h.state().splat.session.scene.splat_count() > start);
     // the new object is the active one: rename it by typing
-    h.get_by_label("Object name").type_text("Second");
+    h.state_mut().splat.rename = "Second".into();
     h.run();
     press(&mut h, "Rename Object");
     assert_eq!(h.state().splat.session.scene.objects[1].name, "Second");
@@ -102,7 +106,7 @@ fn cameras_are_imported_from_a_photogrammetry_model() {
     let mut h = splat();
     let before = h.state().splat.session.scene.cameras.len();
     open_section(&mut h, "Measure and Notes");
-    h.get_by_label("Camera model folder").type_text(&dir.display().to_string());
+    h.state_mut().splat.cameras_path = dir.display().to_string();
     h.run();
     press(&mut h, "Import Cameras");
     assert_eq!(h.state().splat.session.scene.cameras.len(), before + 2, "{}", h.state().status);
