@@ -161,22 +161,23 @@ fn needs(a: Action) -> usize {
 /// Whether a selection action can run now.
 pub fn enabled(app: &WeaveApp, a: Action) -> bool {
     match a {
-        Action::SelectAll => !app.session.document().graph.is_empty(),
+        Action::SelectAll => !app.shown_graph().is_empty(),
         Action::SelectNone => app.selected.is_some() || app.graph.pending.is_some() || app.graph.group.is_some(),
         Action::Paste => app.graph.clipboard.as_ref().is_some_and(|c| !c.nodes.is_empty()),
         Action::Ungroup => app.graph.group.is_some_and(|id| app.session.document().extras.groups.iter().any(|g| g.id == id)),
+        // groups belong to the main graph
+        Action::GroupSelection => app.graph.scope.is_none() && !app.selection().is_empty(),
         a => app.selection().len() >= needs(a),
     }
 }
 
 impl WeaveApp {
-    /// Every selected node that is in the graph.
+    /// Every selected node that is in the graph the editor shows.
     pub fn selection(&self) -> Vec<NodeId> {
-        let g = &self.session.document().graph;
         match self.selected {
             None => Vec::new(),
-            Some(p) if self.graph.selection.contains(&p) => self.graph.selection.iter().copied().filter(|id| g.node(*id).is_some()).collect(),
-            Some(p) if g.node(p).is_some() => vec![p],
+            Some(p) if self.graph.selection.contains(&p) => self.graph.selection.iter().copied().filter(|id| self.in_view(*id)).collect(),
+            Some(p) if self.in_view(p) => vec![p],
             Some(_) => Vec::new(),
         }
     }
@@ -228,11 +229,18 @@ impl WeaveApp {
         self.graph.selection.clear();
     }
 
-    /// Deletes the selected nodes and their wires, as one step.
+    /// Deletes the selected nodes and their wires, as one step. A subgraph's inputs and outputs
+    /// nodes stay: they go with the subgraph.
     pub fn delete_selected(&mut self) {
-        let ids = self.selection();
+        let picked = self.selection();
+        let ids: Vec<NodeId> = picked.iter().copied().filter(|id| !self.is_port_node(*id)).collect();
         let cmd = match ids.as_slice() {
-            [] => return,
+            [] => {
+                if !picked.is_empty() {
+                    self.status = tl!("A subgraph's inputs and outputs nodes stay; remove its ports in the inspector instead").to_string();
+                }
+                return;
+            }
             [id] => Command::RemoveNode { id: *id },
             _ => Command::RemoveNodes { ids: ids.clone() },
         };
@@ -255,11 +263,13 @@ impl WeaveApp {
         }
     }
 
-    /// The nodes `ids` and the wires between them.
+    /// The nodes `ids` (but a subgraph's inputs and outputs nodes, which go with the subgraph)
+    /// and the wires between them. A subgraph comes with everything inside it.
     fn clip_of(&self, ids: &[NodeId]) -> Clip {
+        let ids: Vec<NodeId> = ids.iter().copied().filter(|id| !self.is_port_node(*id)).collect();
         let g = &self.session.document().graph;
         let nodes: Vec<Node> = ids.iter().filter_map(|id| g.node(*id).cloned()).collect();
-        let edges = g.edges().iter().filter(|e| ids.contains(&e.from.node) && ids.contains(&e.to.node)).copied().collect();
+        let edges = self.shown_graph().edges().iter().filter(|e| ids.contains(&e.from.node) && ids.contains(&e.to.node)).copied().collect();
         Clip { nodes, edges }
     }
 
@@ -268,7 +278,7 @@ impl WeaveApp {
         if clip.nodes.is_empty() {
             return false;
         }
-        match self.apply(Command::PasteNodes { nodes: clip.nodes, edges: clip.edges, offset, ids: Vec::new() }) {
+        match self.apply(Command::PasteNodes { nodes: clip.nodes, parent: self.graph.scope, edges: clip.edges, offset, ids: Vec::new() }) {
             Some(Applied::Nodes { first, count }) => {
                 self.graph.group = None;
                 self.set_selection((0..count as u64).map(|k| NodeId(first.0 + k)));
@@ -320,7 +330,7 @@ impl WeaveApp {
     pub fn graph_edit(&mut self, ctx: &egui::Context, a: Action) {
         match a {
             Action::SelectAll => {
-                let all: Vec<NodeId> = self.session.document().graph.nodes().map(|n| n.id).collect();
+                let all: Vec<NodeId> = self.shown_graph().nodes().map(|n| n.id).collect();
                 let count = all.len();
                 self.set_selection(all);
                 self.status = tlf!("Selected {count} nodes", count = count);
@@ -412,6 +422,10 @@ pub fn edit_menu(app: &mut WeaveApp, ui: &mut egui::Ui) {
     });
     crate::toolbar::menu_entry(app, ui, Action::GroupSelection);
     crate::toolbar::menu_entry(app, ui, Action::Ungroup);
+    ui.separator();
+    for a in [Action::CollapseSubgraph, Action::ExpandSubgraph, Action::EnterSubgraph, Action::LeaveSubgraph] {
+        crate::toolbar::menu_entry(app, ui, a);
+    }
 }
 
 /// The Arrange submenu of a context menu: picks are run by the caller.
