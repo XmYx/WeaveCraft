@@ -1122,7 +1122,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (31 nodes)
+### Texture (32 nodes)
 
 | Node | Does |
 |---|---|
