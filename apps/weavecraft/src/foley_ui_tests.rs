@@ -28,12 +28,13 @@ fn loudest(h: &Harness<'static, WeaveApp>) -> f32 {
 }
 
 /// Plays for `frames` frames, from Space pressed with nothing focused.
+/// While playing the app repaints every frame, so frames are stepped, not run to rest.
 fn play(h: &mut Harness<'static, WeaveApp>, frames: usize) {
     h.key_press(Key::Space);
-    h.run();
+    h.step();
     assert!(h.state().playing, "Space starts the transport");
     for _ in 0..frames {
-        h.run();
+        h.step();
     }
 }
 
