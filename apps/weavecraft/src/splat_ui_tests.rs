@@ -187,6 +187,7 @@ fn click_at(h: &mut Harness<'static, WeaveApp>, p: Pos2) {
     h.hover_at(p);
     h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
 }
