@@ -277,7 +277,7 @@ fn crop_and_remove_floaters_are_one_undo_step_each() {
     let tallest = (0..counts.len()).max_by_key(|&k| counts[k]).unwrap();
     click_at(&mut h, egui::pos2(r.left() + (tallest as f32 + 0.5) * r.width() / counts.len() as f32, r.center().y));
     let picked = selected(&h);
-    assert!(picked as u32 >= counts[tallest] && counts[tallest] > 0, "a bar picks the splats it counts");
+    assert!(picked as u32 >= counts[tallest] && counts[tallest] > 0, "a bar picks the splats it counts: {picked} of {}; {}", counts[tallest], h.state().status);
     press(&mut h, "Crop to Selection");
     assert_eq!(h.state().splat.session.scene.splat_count(), picked);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
