@@ -102,14 +102,19 @@ fn num<T: std::str::FromStr>(w: Option<&&str>) -> Option<T> {
     w.and_then(|s| s.parse::<T>().ok())
 }
 
-/// Reads a patch, loading the GDTF files it names from disk. Never fails: unreadable lines are
-/// listed in [`Patch::skipped`].
+/// Reads a patch, loading the GDTF and MVR files it names from disk. Never fails: unreadable
+/// lines are listed in [`Patch::skipped`].
 pub fn parse(text: &str) -> Patch {
-    parse_with(text, &mut |path| crate::gdtf::read_file(std::path::Path::new(path)))
+    parse_with(text, &mut |path| crate::gdtf::read_file(std::path::Path::new(path)), &mut |path| crate::mvr::read_file(std::path::Path::new(path)))
 }
 
-/// Reads a patch, with `load` reading the GDTF files it names (each file once).
-pub fn parse_with(text: &str, load: &mut dyn FnMut(&str) -> Result<crate::gdtf::FixtureType, String>) -> Patch {
+/// Reads a patch, with `load` reading the GDTF files it names (each file once) and `scene` the
+/// MVR files.
+pub fn parse_with(
+    text: &str,
+    load: &mut dyn FnMut(&str) -> Result<crate::gdtf::FixtureType, String>,
+    scene: &mut dyn FnMut(&str) -> Result<Vec<crate::mvr::Placed>, String>,
+) -> Patch {
     let mut loaded: Vec<(String, Result<crate::gdtf::FixtureType, String>)> = Vec::new();
     let mut p = Patch::default();
     let mut fixtures = 0usize;
@@ -121,6 +126,34 @@ pub fn parse_with(text: &str, load: &mut dyn FnMut(&str) -> Result<crate::gdtf::
             continue;
         }
         let words: Vec<&str> = line.split_whitespace().take(32).collect();
+        if words.first().is_some_and(|w| w.eq_ignore_ascii_case("mvr")) {
+            // a whole scene: one group per patched fixture, at its place seen from above
+            match words.get(1).map(|f| scene(f)) {
+                Some(Ok(placed)) => {
+                    for f in placed {
+                        match f.layout {
+                            Ok(l) if fixtures < MAX_FIXTURES => {
+                                fixtures += 1;
+                                p.groups.push(Group {
+                                    universe: f.universe,
+                                    channel: f.channel,
+                                    across: 1,
+                                    rows: 1,
+                                    at: [f.u.clamp(0.0, 1.0), f.v.clamp(0.0, 1.0), 0.0, 0.0],
+                                    order: Order::Custom(l),
+                                    snake: false,
+                                });
+                            }
+                            Ok(_) => p.skipped.push(format!("line {}: {}: more than {MAX_FIXTURES} fixtures", n + 1, f.name)),
+                            Err(e) => p.skipped.push(format!("line {}: {}: {e}", n + 1, f.name)),
+                        }
+                    }
+                }
+                Some(Err(e)) => p.skipped.push(format!("line {}: {e}", n + 1)),
+                None => p.skipped.push(format!("line {}: mvr takes a scene file", n + 1)),
+            }
+            continue;
+        }
         let mut g = Group { universe: next_u, channel: next_c, across: 1, rows: 1, at: [0.0, 0.0, 1.0, 1.0], order: Order::Rgb, snake: false };
         let mut bad: Option<String> = None;
         let (mut gdtf, mut mode): (Option<&str>, &str) = (None, "");
@@ -503,13 +536,8 @@ mod tests {
             loads += 1;
             if path == "wash.gdtf" { crate::gdtf::read_bytes(&crate::gdtf::tests::gdtf_bytes()) } else { Err(format!("{path}: no such file")) }
         };
-        let p = parse_with(
-            "strip 2 gdtf wash.gdtf
-strip 1 gdtf wash.gdtf mode 2
-strip 1 gdtf wash.gdtf mode 7
-strip 1 gdtf gone.gdtf",
-            &mut load,
-        );
+        let text = "strip 2 gdtf wash.gdtf\nstrip 1 gdtf wash.gdtf mode 2\nstrip 1 gdtf wash.gdtf mode 7\nstrip 1 gdtf gone.gdtf";
+        let p = parse_with(text, &mut load, &mut |_| Err("none".into()));
         assert_eq!(loads, 2, "each file is read once");
         assert_eq!(p.groups.len(), 2);
         assert_eq!(p.skipped.len(), 2, "{:?}", p.skipped);
@@ -525,6 +553,22 @@ strip 1 gdtf gone.gdtf",
         // white light goes to the white channel
         render(&p, 1.0, |_, _| [1.0, 1.0, 1.0], &mut frames);
         assert_eq!(frames[0].1[4..8], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn an_mvr_scene_patches_each_fixture_at_its_place() {
+        let p = parse_with("mvr rig.mvr\nmvr gone.mvr", &mut |_| Err("unused".into()), &mut |path| {
+            if path == "rig.mvr" { crate::mvr::read_bytes(&crate::mvr::tests::mvr_bytes()) } else { Err(format!("{path}: no such file")) }
+        });
+        assert_eq!(p.groups.len(), 2, "{:?}", p.skipped);
+        assert_eq!(p.skipped.len(), 2, "the fixture with no type, and the missing scene: {:?}", p.skipped);
+        // the left fixture sees red, the right one blue
+        let mut frames = Vec::new();
+        render(&p, 1.0, |u, _| if u < 0.5 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }, &mut frames);
+        let u1 = frames.iter().find(|f| f.0 == 1).unwrap();
+        assert_eq!(u1.1[..8], [255, 0, 0, 0, 255, 0, 0, 0]);
+        let u2 = frames.iter().find(|f| f.0 == 2).unwrap();
+        assert_eq!(u2.1[10..13], [0, 0, 255]);
     }
 
     #[test]

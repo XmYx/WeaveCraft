@@ -12,6 +12,7 @@ pub mod idn;
 pub mod midi;
 pub mod osc;
 pub mod pjlink;
+pub mod psn;
 pub mod timecode;
 pub mod tuio;
 

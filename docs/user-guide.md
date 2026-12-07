@@ -756,6 +756,11 @@ universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
   colour (white the part the three share) while a dimmer channel is sent at full. `mode` picks the
   DMX mode by its number from 1 or its name (without spaces); the first mode is the default. For
   example `universe 1 strip 12 gdtf /show/wash.gdtf mode 2`. Paths with spaces cannot be written.
+- `mvr FILE` on a line of its own: every patched fixture of an MVR scene file (the open format
+  lighting desks and visualisers exchange rigs in) becomes one fixture at its DMX address, with
+  the channel layout of its GDTF mode (the GDTF files inside the scene), taking its colour from
+  the point of the picture where it hangs seen from above (stage left on the left, upstage at the
+  top). A fixture whose type the scene does not hold is skipped and named.
 
 **Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
 and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
@@ -1828,6 +1833,8 @@ View.
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net, E1.31 (sACN) or a USB DMX widget: a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
 | RDM Discover | Lists the RDM devices behind Art-Net nodes on a universe by their unique ids (see [Pixel mapping](#pixel-mapping)) |
+| Stage Tracking Out | Sends points as tracked positions over PosiStageNet (tracker 1 is the first point), for media and lighting servers to follow (see [MIDI and OSC](#midi-and-osc)) |
+| Stage Tracking In | Receives tracked positions over PosiStageNet as points, in tracker order (see [MIDI and OSC](#midi-and-osc)) |
 | Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
 | Laser Out | Draws its points as one path on a network laser projector over the ILDA Digital Network (IDN, UDP port 7255), at a set scan rate, with the beam off on the way back to the start (see [MIDI and OSC](#midi-and-osc)) |
 | Value to Text | Shows a control value as text |
@@ -2195,6 +2202,14 @@ and **Brightness** scale the whole drawing. The node sends only the samples due 
 so the projector always holds the next stretch of the path, and closes the channel (the projector
 blanks) when its input empties. It was checked against the published IDN-Hello and IDN-Stream
 layouts on the loopback interface, not on a physical projector.
+
+**Stage Tracking Out** and **Stage Tracking In** (Data) speak PosiStageNet, the open protocol stage
+trackers, media servers and lighting desks share performers' positions with. Out sends its points
+as trackers (tracker 1 is the first point, up to 40) at **Packets per second**, with an info
+packet naming the system and each tracker once a second; **Metres per unit** scales them. In gives
+the trackers it hears as points, scaled by **Units per metre**, and how many. PSN's usual address
+is the multicast group `236.10.10.10:56565`: type that into Out, and `0.0.0.0:56565` into In to
+join the group. Limits: speed, orientation and target positions are not sent or read.
 
 From outside, `weavecraft-cli serve` lets other programs play and build the graph: an HTTP server
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
