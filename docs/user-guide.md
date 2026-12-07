@@ -813,6 +813,34 @@ camera, the solve finds the object's motion against it: **object_x/y/z** and **o
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
 
+### Handles on the footage
+
+Select a **Plane Tracker** and its four start corners appear on the footage as numbered
+handles; a **Face Tracker** or **Mesh Warp Tracker** shows its box, a **Prompted Cut-out** its
+subject point, background point and box. Drag a handle to place it. From the keyboard, focus the
+footage, choose a handle with **[** and **]** and move it with the arrows (**Shift** moves
+further). Each move is one undo step.
+
+A **Matte to Shapes** node shows every point of its shapes as a handle. Moving one keeps the
+change as the node's **Point edits**, in the frame the shapes were traced in, so with a plane to
+follow the moved point rides the plane like the rest of the shape. Shapes are traced once when
+they follow a plane or when **Keep traced shapes** is on; edit them then (otherwise they are
+traced again every frame).
+
+### Track Curves
+
+The last part of the Tracks panel. With a **Track Corrections** node in the graph (**Add Track
+Corrections** adds one fed by the picked track's tracker; wire its output on to what used the
+tracker) and a track picked, it draws the track's **X** and **Y** over the frames as they come out
+of the node while the graph plays, with each correction key as a diamond. Drag a curve at a frame
+to put the track there: that sets a key at the frame. Click to move the frame cursor. From the
+keyboard, focus the curves: the left and right arrows move the cursor, up and down nudge x,
+**Shift** with up and down nudge y, **Delete** removes the key at the cursor. Between a track's
+keys the correction changes in a straight line, before the first and after the last it holds;
+set a key of no correction to end one. Each change is one undo step on the node's **Keys** text
+(`<track> <frame> <dx> <dy>` per line). A roto shape's points are tracks too: put Track
+Corrections after Matte to Shapes to key them over time.
+
 ### Working with the Track nodes
 
 A typical chain: a picture source → **Tracking Prep** → a tracker (**Point Tracker**, **Auto
@@ -1103,7 +1131,7 @@ View.
 | Live Dialogue | Keeps the voice in live input and turns the background around it down |
 | Live Split | Splits live input into its sustained (harmonic) and struck (percussive) parts |
 
-### Track (22 nodes)
+### Track (23 nodes)
 
 | Node | Does |
 |---|---|
@@ -1126,7 +1154,8 @@ View.
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
 | Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |
 | Clean Plate | Builds a clean plate from the frames, leaving out what the matte covers, and paints it over the matte |
-| Matte to Shapes | Refines a matte's edges and traces it into editable Bézier shapes; a plane track makes them follow |
+| Matte to Shapes | Refines a matte's edges and traces it into Bézier shapes whose points are moved on the footage (kept as its Point edits); a plane track makes them follow, Keep traced shapes holds them without one |
+| Track Corrections | Moves tracks (or shape points) by hand corrections keyed over frames, made on the Tracks panel's curves |
 | Prompted Cut-out | Cuts out the region around a point by its colour (no model needed): a point on the subject, one on the background and a box |
 | Matte Layers | Gathers up to four mattes into coloured layers, ready to export as one multi-layer EXR |
 

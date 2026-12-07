@@ -98,7 +98,7 @@ pub fn listed(report: &Report, sort: Sort, only_bad: bool) -> Vec<&Row> {
     rows
 }
 
-fn heading(ui: &mut Ui, text: &str, pal: &crate::theme::Palette) {
+pub(crate) fn heading(ui: &mut Ui, text: &str, pal: &crate::theme::Palette) {
     ui.add_space(4.0);
     ui.label(egui::RichText::new(text).strong().color(pal.text));
 }
@@ -109,6 +109,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         layers(app, ui);
         solve(app, ui);
         errors(app, ui);
+        crate::track_curves::show(app, ui);
     });
 }
 

@@ -97,6 +97,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("track.errors", "warning"),
     ("track.face", "scan"),
     ("track.fiducial", "scan_line"),
+    ("track.fix", "spline"),
     ("track.hold", "pin"),
     ("track.lens", "compass"),
     ("track.lens_map", "grid"),
