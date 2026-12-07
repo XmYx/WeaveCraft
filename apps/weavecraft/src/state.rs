@@ -95,18 +95,44 @@ pub enum Pending {
     Open(PathBuf),
 }
 
-/// The render window's fields and job.
+/// The render window's fields and job, and the live recorder.
 pub struct RenderUi {
     pub seconds: f64,
+    /// Pictures per second of a sequence or movie.
+    pub fps: f64,
     pub wav: String,
+    /// The last frame's PNG (when `format` is `None`), or the sequence's or movie's path.
     pub png: String,
+    /// `None`: the last frame only, as one PNG.
+    pub format: Option<weavecraft_media::sequence::PictureFormat>,
     pub embed: bool,
     pub job: Option<Job<serde_json::Value>>,
+    /// Asks a running render to stop between frames.
+    pub cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// Where and how Record writes.
+    pub record_path: String,
+    pub record_format: weavecraft_media::sequence::PictureFormat,
+    pub recorder: Option<weavecraft_media::sequence::Recorder>,
+    /// The window runner's frame count when the last recorded picture was taken.
+    pub record_seen: u64,
 }
 
 impl Default for RenderUi {
     fn default() -> Self {
-        RenderUi { seconds: 4.0, wav: String::new(), png: String::new(), embed: true, job: None }
+        RenderUi {
+            seconds: 4.0,
+            fps: 30.0,
+            wav: String::new(),
+            png: String::new(),
+            format: None,
+            embed: true,
+            job: None,
+            cancel: Arc::default(),
+            record_path: String::new(),
+            record_format: weavecraft_media::sequence::PictureFormat::ProRes,
+            recorder: None,
+            record_seen: 0,
+        }
     }
 }
 

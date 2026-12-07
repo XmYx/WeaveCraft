@@ -210,9 +210,22 @@ file is refused with a message; it never crashes the app.
   file while the document has changes that are not in its file asks first: **Save Changes** (through
   Save As when there is no file yet, then it carries on), **Discard Changes** or **Keep Editing**.
   A new document or a template nobody has changed has nothing to lose and is not asked about.
-- **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
-  600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
-  the files** on, both carry the graph, so opening the render restores the patch.
+- **Render to Files…** (Ctrl+Shift+R) runs the graph offline for a length (up to 600 seconds) and
+  writes the sound to a `.wav`. **Pictures** picks what else: the last frame as one `.png`, every
+  frame as a **PNG sequence**, an **OpenEXR sequence** (half-float, linear light, so values brighter
+  than white are kept for grading) or a **ProRes movie** (`.mov`, ProRes 422 with the sound as
+  PCM), at the **Frames per second** set. Numbered files go next to the name given
+  (`shot` writes `shot_00001.png`, …). Every frame is computed however long it takes, so a light
+  graph renders much faster than real time and a heavy one slower, never dropping a frame; the
+  status bar says how many times real time it ran. The render runs in the background with a
+  progress bar and **Cancel Render**; a cancelled movie leaves no half-written file. With **Keep the
+  graph inside the files** on, the sound and the first picture carry the graph, so opening the
+  render restores the patch.
+- **Record Live Picture** (F9, also in the Render window) writes the live picture, as it plays, to
+  a ProRes movie or a PNG or OpenEXR sequence on a thread of its own; F9 again stops and closes the
+  file. When the disk cannot keep up, pictures are skipped and counted rather than slowing the
+  show; a full disk stops the recording with a message. The recording has no sound: render the
+  sound offline, or record it from the Spectral workspace.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
@@ -286,7 +299,7 @@ label and number.
 | Where | Keys |
 |---|---|
 | Everywhere | Ctrl+N New, Ctrl+O Open, Ctrl+S Save, Ctrl+Shift+S Save As, Ctrl+Shift+R Render, Ctrl+Shift+P Package, Ctrl+Shift+M Check Models, Ctrl+Shift+L Light Mode, Ctrl+Shift+0 Reset Panels, Ctrl+Shift+O Output Window, Ctrl+Shift+F Full Screen Output, F8 Step One Block, F11 Control App View |
-| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap |
+| Node editor | Shift+A Add Node, Tab Find Node at Pointer, Delete, Shift+X Disconnect All Wires, F Fit View, Shift+F Frame Selected, + − 0 zoom, W wires, M minimap, B backdrop, G snap, V node viewers |
 | Spectral workspace | Alt+P Play Recording, Alt+Shift+P Play Selection, Alt+S Select Similar, Alt+D Deselect, Alt+Enter Apply Module, Alt+Z Undo Spectral Edit, Alt+1 … 9 presets |
 | Track workspace | Alt+F Fit Footage, Alt+O Show tracks, Alt+N Track Numbers, Alt+T Track Trails, Alt+L Select Camera Solve, Alt+X Export cameras |
 | Foley workspace | Alt+R Render Variations |
@@ -373,9 +386,13 @@ The node editor. Nodes show their ports, and wires take the colour of the clock 
 - **The strip above the editor**: **Add Node…**, **Fit View**, **Frame Selected**, zoom out, the
   zoom (click for actual size), zoom in; **Wires: all**, **Wires: selected** or **Wires: hidden**
   (click to cycle, or W), **Show Minimap** or **Hide Minimap** (M), **Output Backdrop** (B: the
-  live output drawn behind the graph), **Snap to Grid** (G); and **Bookmarks**: name a place with
+  live output drawn behind the graph), **Snap to Grid** (G), **Node Viewers** (V); and **Bookmarks**: name a place with
   **Add Bookmark**, click it to go back, × to delete it. The single-letter keys listen everywhere
   in the Live workspace, and in the other workspaces while the pointer is over the editor.
+- **Node Viewers** (V, also in View): a live viewer under every node shows its first output
+  while the graph runs: a texture as a thumbnail, audio as its waveform, points seen from above
+  with their count, and any other value as its number with a sparkline of its recent history.
+  Each viewer reads out as "*node* viewer: *value*" to a screen reader.
 - **Problems**: a node the engine has trouble with (a missing model, a bad input) wears a mark;
   hover it to read what is wrong. The Inspector shows the same text.
 
@@ -1045,7 +1062,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (29 nodes)
+### Texture (30 nodes)
 
 | Node | Does |
 |---|---|
@@ -1062,6 +1079,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Noise | Animated fractal value noise |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
+| Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
@@ -1079,8 +1097,9 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Texture Out | The document's video output |
 | Live Camera In | Pictures from one of eight live video sources (a webcam or USB camera), newest frame each tick; the last frame holds; can mirror |
 
-Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
-there is no shader node.
+Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
+not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
+graphics device is opened again.
 
 ### Geometry (14 nodes)
 
@@ -1469,7 +1488,7 @@ standard output.
 | `nodes [family]` | List the node types as JSON |
 | `info <file.weave>` | The document's title, workspace, transport and node and wire counts |
 | `run <file.weave> <commands.jsonl> [--out F]` | Apply engine commands, one JSON object per line, then save |
-| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame |
+| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph] [--frames F --format png\|exr\|prores --fps N]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame, or with `--frames` every frame as a picture sequence or ProRes movie |
 | `extract <render.png\|wav> <out.weave>` | Restore the graph a render carries |
 | `variations <file.weave> --dir D …` | Batch-render named, tagged variations |
 | `package <file.weave> <out.zip>` | A project and its media in one zip |
