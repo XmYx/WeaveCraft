@@ -48,21 +48,35 @@ pub struct Response {
     pub status: u16,
     pub body: String,
     pub json: bool,
+    /// An HTML page rather than text or JSON.
+    pub html: bool,
+    /// Where a 303 sends the browser.
+    pub location: Option<String>,
 }
 
 impl Response {
     fn json(status: u16, v: &Value) -> Response {
-        Response { status, body: v.to_string(), json: true }
+        Response { status, body: v.to_string(), json: true, html: false, location: None }
     }
 
     fn text(status: u16, t: impl Into<String>) -> Response {
-        Response { status, body: t.into(), json: false }
+        Response { status, body: t.into(), json: false, html: false, location: None }
+    }
+
+    fn html(status: u16, page: String) -> Response {
+        Response { status, body: page, json: false, html: true, location: None }
+    }
+
+    /// Sends the browser back to `to` (after a form post).
+    fn see_other(to: &str) -> Response {
+        Response { status: 303, body: String::new(), json: false, html: false, location: Some(to.to_string()) }
     }
 
     fn reason(&self) -> &'static str {
         match self.status {
             200 => "OK",
             202 => "Accepted",
+            303 => "See Other",
             400 => "Bad Request",
             404 => "Not Found",
             405 => "Method Not Allowed",
@@ -74,10 +88,22 @@ impl Response {
 
     /// The answer as bytes on the wire.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let kind = if self.json { "application/json" } else { "text/plain; charset=utf-8" };
-        let mut out =
-            format!("HTTP/1.1 {} {}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", self.status, self.reason(), self.body.len())
-                .into_bytes();
+        let kind = if self.json {
+            "application/json"
+        } else if self.html {
+            "text/html; charset=utf-8"
+        } else {
+            "text/plain; charset=utf-8"
+        };
+        // a location never carries a line break into the head
+        let location = self.location.as_deref().map(|l| format!("Location: {}\r\n", l.replace(['\r', '\n'], ""))).unwrap_or_default();
+        let mut out = format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{location}Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+            self.status,
+            self.reason(),
+            self.body.len()
+        )
+        .into_bytes();
         out.extend(self.body.as_bytes());
         out
     }
@@ -165,27 +191,74 @@ fn branch<'a>(tree: &'a Value, path: &str) -> Option<&'a Value> {
     Some(at)
 }
 
+/// A path segment with its `%XX` escapes read (a `+` stays a plus).
+fn segment(s: &str) -> String {
+    crate::remote_page::decode(&s.replace('+', "%2B"))
+}
+
+/// The command that sets the parameter, macro or channel at `addr` (`/node/<id>/<key>`,
+/// `/macro/<name>`, `/channel/<name>`) to `v`; a channel glides over `seconds`.
+pub fn path_command(addr: &str, v: f64, seconds: f64) -> Result<Command, String> {
+    let parts: Vec<&str> = addr.split('/').skip(1).collect();
+    match parts.as_slice() {
+        ["node", id, key] => {
+            let id = id.parse::<u64>().map_err(|_| format!("{addr}: not a node id"))?;
+            Ok(Command::SetParam { id: NodeId(id), key: segment(key), value: Some(v) })
+        }
+        ["macro", name] => Ok(Command::SetMacroValue { name: segment(name), value: v }),
+        ["channel", name] => Ok(Command::SetChannel { name: segment(name), value: v, seconds }),
+        _ => Err(format!("{addr}: not a parameter, macro or channel address")),
+    }
+}
+
 /// The command an OSC message stands for.
 pub fn osc_command(m: &osc::Message) -> Result<Command, String> {
     let v = m.first_number().ok_or_else(|| format!("{}: no number", m.addr))?;
-    let parts: Vec<&str> = m.addr.split('/').skip(1).collect();
-    match parts.as_slice() {
-        ["node", id, key] => {
-            let id = id.parse::<u64>().map_err(|_| format!("{}: not a node id", m.addr))?;
-            Ok(Command::SetParam { id: NodeId(id), key: (*key).to_string(), value: Some(v) })
+    // `/channel/<name> <value> [<seconds to glide>]`
+    let seconds = match m.args.get(1) {
+        Some(osc::Arg::Float(f)) => f64::from(*f),
+        Some(osc::Arg::Int(i)) => f64::from(*i),
+        _ => 0.0,
+    };
+    path_command(&m.addr, v, seconds)
+}
+
+/// What the remote answers from the document alone (no tools): health, the OSCQuery tree and
+/// host info, the web remote page and its forms, and engine commands. The command that comes
+/// with an answer is the change asked for, still to be applied. `None` for a request it leaves
+/// to the tools.
+pub fn handle_doc(doc: &Document, req: &Request, osc_port: Option<u16>) -> Option<(Response, Option<Command>)> {
+    Some(match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/healthz") => (Response::text(200, "ok"), None),
+        ("GET", "/") if req.query == "HOST_INFO" => (
+            Response::json(
+                200,
+                &json!({"NAME": "WeaveCraft", "OSC_PORT": osc_port, "OSC_TRANSPORT": "UDP", "EXTENSIONS": {"ACCESS": true, "VALUE": true, "RANGE": true, "DESCRIPTION": true}}),
+            ),
+            None,
+        ),
+        ("GET", "/remote") => (Response::html(200, crate::remote_page::page(doc)), None),
+        ("POST", "/remote/set") => match crate::remote_page::set_command(&crate::remote_page::form(&req.body)) {
+            Ok(cmd) => (Response::see_other("/remote"), Some(cmd)),
+            Err(e) => (Response::text(400, e), None),
+        },
+        ("POST", "/remote/cue") => match crate::remote_page::cue_command(doc, &crate::remote_page::form(&req.body)) {
+            Ok(cmd) => (Response::see_other("/remote"), Some(cmd)),
+            Err(e) => (Response::text(400, e), None),
+        },
+        ("POST", "/command") => match serde_json::from_slice::<Command>(&req.body) {
+            Ok(cmd) => (Response::json(202, &json!({"queued": cmd.label()})), Some(cmd)),
+            Err(e) => (Response::text(400, format!("not a command: {e}")), None),
+        },
+        ("GET", p) => {
+            let t = tree(doc);
+            match branch(&t, p) {
+                Some(b) => (Response::json(200, b), None),
+                None => (Response::text(404, format!("nothing at {p}")), None),
+            }
         }
-        ["macro", name] => Ok(Command::SetMacroValue { name: (*name).to_string(), value: v }),
-        // `/channel/<name> <value> [<seconds to glide>]`
-        ["channel", name] => {
-            let seconds = match m.args.get(1) {
-                Some(osc::Arg::Float(f)) => f64::from(*f),
-                Some(osc::Arg::Int(i)) => f64::from(*i),
-                _ => 0.0,
-            };
-            Ok(Command::SetChannel { name: (*name).to_string(), value: v, seconds })
-        }
-        _ => Err(format!("{}: not a parameter, macro or channel address", m.addr)),
-    }
+        _ => return None,
+    })
 }
 
 fn tool_answer(v: &Value) -> Response {
@@ -199,6 +272,17 @@ fn tool_answer(v: &Value) -> Response {
 
 /// Answers one request against the tools.
 pub fn handle(server: &mut Server<WeaveTools>, req: &Request, osc_port: Option<u16>) -> Response {
+    // the web remote's page and forms work on the document directly
+    if matches!((req.method.as_str(), req.path.as_str()), ("GET", "/remote") | ("POST", "/remote/set") | ("POST", "/remote/cue"))
+        && let Some((answer, cmd)) = handle_doc(server.tools().session.document(), req, osc_port)
+    {
+        if let Some(cmd) = cmd
+            && let Err(e) = server.tools().session.apply(cmd)
+        {
+            return Response::text(400, e.to_string());
+        }
+        return answer;
+    }
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/healthz") => Response::text(200, "ok"),
         ("GET", p) if p == "/" && req.query == "HOST_INFO" => Response::json(
@@ -236,13 +320,78 @@ pub fn handle(server: &mut Server<WeaveTools>, req: &Request, osc_port: Option<u
         }
         ("POST", "/mcp") => match std::str::from_utf8(&req.body) {
             Ok(line) => match server.handle_line(line) {
-                Some(reply) => Response { status: 200, body: reply, json: true },
+                Some(reply) => Response { status: 200, body: reply, json: true, html: false, location: None },
                 None => Response::text(202, ""),
             },
             Err(_) => Response::text(400, "the body is not UTF-8"),
         },
         (_, _) => Response::text(405, "use GET to read and POST to change"),
     }
+}
+
+/// Serves the remote for a window that owns its own document: requests are answered from the
+/// latest copy of the document in `doc`, and the changes they ask for are sent on `changes` for
+/// the window to apply. Tools and JSON-RPC are left to `weavecraft-cli serve`.
+pub fn serve_shared(
+    doc: &std::sync::Mutex<Document>,
+    changes: &std::sync::mpsc::Sender<Command>,
+    http: &TcpListener,
+    osc: Option<&UdpSocket>,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
+    http.set_nonblocking(true)?;
+    if let Some(o) = osc {
+        o.set_nonblocking(true)?;
+    }
+    let osc_port = osc.and_then(|o| o.local_addr().ok()).map(|a| a.port());
+    let mut buf = vec![0u8; osc::MAX_PACKET];
+    while !stop.load(Ordering::Relaxed) {
+        let mut idle = true;
+        match http.accept() {
+            Ok((mut s, _)) => {
+                idle = false;
+                let _ = s.set_nonblocking(false);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
+                let answer = match read_request(&mut s) {
+                    Ok(req) => {
+                        let now = match doc.lock() {
+                            Ok(d) => d.clone(),
+                            Err(p) => p.into_inner().clone(),
+                        };
+                        match handle_doc(&now, &req, osc_port) {
+                            Some((answer, cmd)) => {
+                                if let Some(cmd) = cmd {
+                                    let _ = changes.send(cmd);
+                                }
+                                answer
+                            }
+                            None => Response::text(404, "the app serves the document's controls; agent tools are on `weavecraft-cli serve`"),
+                        }
+                    }
+                    Err(r) => r,
+                };
+                let _ = s.write_all(&answer.to_bytes());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(_) => {}
+        }
+        if let Some(o) = osc {
+            for _ in 0..64 {
+                let Ok(n) = o.recv(&mut buf) else { break };
+                idle = false;
+                for m in osc::decode(buf.get(..n).unwrap_or_default()).unwrap_or_default() {
+                    if let Ok(cmd) = osc_command(&m) {
+                        let _ = changes.send(cmd);
+                    }
+                }
+            }
+        }
+        if idle {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    Ok(())
 }
 
 /// Makes the server ready for tool calls, as an MCP client would.
@@ -351,6 +500,28 @@ mod tests {
         assert!(matches!(&cmd, Command::SetChannel { name, seconds, .. } if name == "Energy" && *seconds == 2.0));
         s.tools().session.apply(cmd).unwrap();
         assert_eq!(tree(s.tools().session.document())["CONTENTS"]["channel"]["CONTENTS"]["Energy"]["VALUE"][0], 0.75);
+    }
+
+    #[test]
+    fn the_web_remote_page_and_its_forms_play_the_document() {
+        let mut s = started();
+        s.tools().session.apply(Command::SetChannel { name: "Haze".into(), value: 0.2, seconds: 0.0 }).unwrap();
+        let page = handle(&mut s, &get("/remote"), None);
+        assert!(page.html && page.body.contains("Haze"), "{}", page.body);
+        let set = handle(&mut s, &post("/remote/set", "path=%2Fchannel%2FHaze&value=0.9"), None);
+        assert_eq!((set.status, set.location.as_deref()), (303, Some("/remote")));
+        assert!(String::from_utf8_lossy(&set.to_bytes()).contains("Location: /remote\r\n"));
+        assert_eq!(s.tools().session.document().extras.channel("Haze").map(|c| c.value), Some(0.9));
+        assert_eq!(handle(&mut s, &post("/remote/set", "path=%2Fchannel%2FHaze&value=x"), None).status, 400);
+        assert_eq!(handle(&mut s, &post("/remote/cue", "go=next"), None).status, 400, "no cues yet");
+        // the same routes without tools, for the app: the change comes back to be applied
+        let doc = s.tools().session.document().clone();
+        let (answer, cmd) = handle_doc(&doc, &post("/remote/set", "path=%2Fnode%2F3%2Ffreq&value=440"), None).unwrap();
+        assert_eq!(answer.status, 303);
+        assert!(matches!(cmd, Some(Command::SetParam { value: Some(v), .. }) if v == 440.0));
+        assert!(handle_doc(&doc, &post("/tool/render", "{}"), None).is_none(), "tools are not served without them");
+        let bad = Response { location: Some("/x\r\nSet-Cookie: a".into()), ..Response::see_other("/") };
+        assert!(!String::from_utf8_lossy(&bad.to_bytes()).contains("\r\nSet-Cookie"), "no header injection");
     }
 
     #[test]

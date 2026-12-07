@@ -73,9 +73,17 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .p("release", "Release (s)", 0.15, 0.0, 5.0),
     );
     v.push(
-        NodeDef::new("audio.out", "Audio Out", place(Family::Audio), "The document's audio output; several outputs are summed.", out)
-            .i("in", K::Audio)
-            .p("volume", "Volume", 0.8, 0.0, 1.0),
+        NodeDef::new(
+            "audio.out",
+            "Audio Out",
+            place(Family::Audio),
+            "The document's audio output: on every channel, one channel or a pair; several outputs are summed.",
+            out,
+        )
+        .i("in", K::Audio)
+        .p("volume", "Volume", 0.8, 0.0, 1.0)
+        .c("route", "Channels", 0, &["All", "One", "Pair"])
+        .p("channel", "First channel", 1.0, 1.0, 64.0),
     );
     v.push(
         NodeDef::new("midi.synth", "Poly Synth", place(Family::Midi), "An eight-voice synthesizer played by MIDI notes.", synth)
@@ -281,15 +289,22 @@ impl Processor for Level {
 
 struct Out {
     block: Value,
+    route: crate::Route,
 }
 
 fn out(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Out { block: Value::Audio(Vec::new()) })
+    Box::new(Out { block: Value::Audio(Vec::new()), route: crate::Route::All })
 }
 
 impl Processor for Out {
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], _: &mut [Value]) {
         let vol = pv(p, 0) as f32;
+        let first = (pv(p, 2).round().clamp(1.0, 64.0) as u16).saturating_sub(1);
+        self.route = match crate::count(pv(p, 1), 2) {
+            1 => crate::Route::One(first),
+            2 => crate::Route::Pair(first),
+            _ => crate::Route::All,
+        };
         let src = input(i, 0).audio();
         let Some(buf) = audio_out(std::slice::from_mut(&mut self.block), 0, cx.frames) else { return };
         if let Some(src) = src {
@@ -301,6 +316,10 @@ impl Processor for Out {
 
     fn tap(&self) -> Option<&Value> {
         Some(&self.block)
+    }
+
+    fn route(&self) -> crate::Route {
+        self.route
     }
 }
 
