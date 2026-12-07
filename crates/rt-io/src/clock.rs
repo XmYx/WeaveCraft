@@ -106,6 +106,7 @@ impl AudioClock {
         let stop = Arc::new(AtomicBool::new(false));
         let mut runner = Runner::new(doc, config.block);
         runner.set_capture(false);
+        runner.set_output_channels(config.channels);
         let sample_rate = runner.sample_rate();
         let mut worker = Worker {
             runner,
@@ -298,12 +299,12 @@ impl Worker {
         let load = started.elapsed().as_secs_f32() / budget.max(f32::EPSILON);
         let channels = self.config.channels;
         let need = self.config.block * channels;
-        let mono = self.runner.last_block();
+        let bus = self.runner.last_bus();
         let mut peak = 0.0f32;
         if let Ok(mut chunk) = self.out.write_chunk(need) {
             let (a, b) = chunk.as_mut_slices();
             for (k, d) in a.iter_mut().chain(b.iter_mut()).enumerate() {
-                let s = mono.get(k / channels).copied().unwrap_or(0.0);
+                let s = bus.get(k).copied().unwrap_or(0.0);
                 let s = if s.is_finite() { s } else { 0.0 };
                 peak = peak.max(s.abs());
                 *d = s;

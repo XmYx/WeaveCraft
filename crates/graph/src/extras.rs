@@ -396,6 +396,10 @@ pub struct DeviceSettings {
     /// Device buffer in frames (0: the default).
     #[serde(default)]
     pub buffer: u32,
+    /// Output channels the audio clock plays on (0: the default of two). Audio Out nodes route
+    /// to one channel, a pair or all of them.
+    #[serde(default)]
+    pub output_channels: u16,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cameras: Vec<CameraSetting>,
     /// The MIDI input port's name (empty: none).
@@ -442,6 +446,7 @@ impl DeviceSettings {
         self.midi_input = id(&self.midi_input);
         self.midi_output = id(&self.midi_output);
         self.input_channels = self.input_channels.min(64);
+        self.output_channels = self.output_channels.min(64);
         self.buffer = if self.buffer == 0 { 0 } else { self.buffer.clamp(16, 8192) };
         self.cameras.truncate(MAX_CAMERA_SOURCES * 4);
         for c in &mut self.cameras {
@@ -506,6 +511,9 @@ pub struct Extras {
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
+    /// The show's output windows and their projection mapping.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<crate::Output>,
 }
 
 impl Extras {
@@ -596,6 +604,7 @@ impl Extras {
         self.media.retain(|m| !m.name.is_empty() && !m.path.is_empty());
         self.devices = std::mem::take(&mut self.devices).sanitized();
         self.footage = std::mem::take(&mut self.footage).sanitized();
+        self.outputs = crate::outputs::sanitized(std::mem::take(&mut self.outputs));
         // One link per parameter: the last one wins.
         self.links.truncate(MAX_LINKS * 4);
         let mut kept: Vec<Link> = Vec::new();
@@ -726,6 +735,7 @@ mod tests {
             audio_output: "hw:1\u{0}\n".repeat(400),
             midi_input: "keys\u{7}".repeat(300),
             input_channels: u16::MAX,
+            output_channels: u16::MAX,
             buffer: 3,
             cameras: vec![
                 CameraSetting { source: 0, camera: "a".into(), width: u32::MAX, ..Default::default() },
@@ -737,6 +747,7 @@ mod tests {
         .sanitized();
         assert!(d.audio_output.len() <= 512 && !d.audio_output.chars().any(char::is_control));
         assert!(d.midi_input.len() <= 512 && !d.midi_input.chars().any(char::is_control));
+        assert!(d.output_channels <= 64);
         assert!(d.input_channels <= 64 && d.buffer >= 16);
         assert_eq!(d.cameras.len(), 1, "source 1 twice keeps one; an empty camera is dropped");
         assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("b"));
