@@ -260,11 +260,11 @@ impl Kernel {
         let (src, size) = if mode == 0 { (vout, (n * 4) as u64) } else { (pout, (n * 12) as u64) };
         enc.copy_buffer_to_buffer(src, 0, back, 0, size);
         let bytes = gpu.submit_and_read(enc, back, size)?;
-        let floats: Vec<f32> = bytes.chunks_exact(4).map(|c| fin(f32::from_le_bytes([c[0], c[1], c[2], c[3]]))).collect();
+        let floats: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|c| fin(f32::from_le_bytes(*c))).collect();
         Ok(if mode == 0 {
             Output::Values(floats.into_iter().take(n).collect())
         } else {
-            Output::Positions(floats.chunks_exact(3).take(n).map(|c| [c[0], c[1], c[2]]).collect())
+            Output::Positions(floats.as_chunks::<3>().0.iter().take(n).copied().collect())
         })
     }
 }
