@@ -45,6 +45,8 @@ pub mod movie;
 mod net;
 mod noise;
 mod ops_audio;
+mod ops_geometry;
+mod ops_shader;
 mod ops_texture;
 mod ops_value;
 pub mod panorama;
@@ -80,7 +82,7 @@ mod voice;
 pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
-pub use value::{Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value};
+pub use value::{Attr, Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
 
 /// What a processor knows about the tick it runs in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -390,12 +392,14 @@ pub fn registry() -> &'static [NodeDef] {
         texture::defs(&mut v);
         patterns::defs(&mut v);
         ops_texture::defs(&mut v);
+        ops_shader::defs(&mut v);
         panorama::defs(&mut v);
         sequence::defs(&mut v);
         movie::defs(&mut v);
         footage::defs(&mut v);
         clips::defs(&mut v);
         geometry::defs(&mut v);
+        ops_geometry::defs(&mut v);
         splat::defs(&mut v);
         spectral::defs(&mut v);
         separation::defs(&mut v);
