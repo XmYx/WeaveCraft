@@ -207,7 +207,7 @@ fn run(app: &mut WeaveApp, cmd: Command) -> bool {
     }
 }
 
-fn selected(app: &WeaveApp) -> usize {
+pub(crate) fn selected(app: &WeaveApp) -> usize {
     app.splat.session.scene.selected_count()
 }
 
@@ -221,7 +221,7 @@ fn select_lists(app: &mut WeaveApp, lists: Vec<Vec<usize>>, mode: Mode) {
     }
 }
 
-fn select_all_objects(app: &mut WeaveApp, shape: Shape) {
+pub(crate) fn select_all_objects(app: &mut WeaveApp, shape: Shape) {
     for object in 0..app.splat.session.scene.objects.len() {
         run(app, Command::Select { object, shape: shape.clone(), mode: Mode::Replace });
     }
@@ -468,7 +468,6 @@ fn input(app: &mut WeaveApp, ui: &mut Ui, resp: &egui::Response, rect: Rect, k: 
             app.status = tl!("Nothing there to pick: click on a splat").to_string();
         }
     }
-    keys(app, ui);
 }
 
 /// The measurement so far, as a sentence for the status bar.
@@ -490,41 +489,9 @@ fn save_notes_hint(app: &mut WeaveApp) {
     app.status = tl!("Note added; it is saved beside the file when you export").to_string();
 }
 
-/// The viewer's keys; they do nothing while a text field is being typed in.
-fn keys(app: &mut WeaveApp, ui: &Ui) {
-    if ui.ctx().text_edit_focused() {
-        return;
-    }
-    use egui::Key;
-    let pressed = |key: Key| ui.input(|i| i.key_pressed(key) && !i.modifiers.command);
-    if pressed(Key::F) {
-        app.splat.frame();
-    }
-    if pressed(Key::A) {
-        select_all_objects(app, Shape::All);
-    }
-    if pressed(Key::I) {
-        select_all_objects(app, Shape::Invert);
-    }
-    if pressed(Key::D) {
-        clear(app);
-    }
-    if selected(app) > 0 {
-        if pressed(Key::H) {
-            hide_selected(app);
-        }
-        if pressed(Key::L) {
-            lock_selected(app);
-        }
-        if pressed(Key::Delete) {
-            delete_selected(app);
-        }
-    }
-}
-
-/// D in the viewer: drops the measurement, or when there is none the selection. (The UI runtime
-/// keeps Escape for itself.)
-fn clear(app: &mut WeaveApp) {
+/// Select None (D in the viewer, `actions.rs`): drops the measurement, or when there is none the
+/// selection. (The UI runtime keeps Escape for itself.)
+pub(crate) fn clear(app: &mut WeaveApp) {
     if app.splat.measure.is_empty() {
         select_all_objects(app, Shape::None);
     } else {
@@ -542,15 +509,15 @@ fn each_selected(app: &mut WeaveApp, make: impl Fn(usize) -> Command) {
     }
 }
 
-fn hide_selected(app: &mut WeaveApp) {
+pub(crate) fn hide_selected(app: &mut WeaveApp) {
     each_selected(app, |object| Command::Hide { object, hidden: true });
 }
 
-fn lock_selected(app: &mut WeaveApp) {
+pub(crate) fn lock_selected(app: &mut WeaveApp) {
     each_selected(app, |object| Command::Lock { object, locked: true });
 }
 
-fn delete_selected(app: &mut WeaveApp) {
+pub(crate) fn delete_selected(app: &mut WeaveApp) {
     each_selected(app, |object| Command::Delete { object });
 }
 

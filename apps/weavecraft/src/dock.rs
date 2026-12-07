@@ -301,6 +301,14 @@ struct Bodies<'a> {
 
 impl DockPanels<Pane> for Bodies<'_> {
     fn body(&mut self, pane: &Pane, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        self.draw(pane, ui);
+        // the panel the pointer moves into, or the focus lands in, gets the panel shortcuts
+        crate::actions::note_panel(self.app, *pane, ui);
+    }
+}
+
+impl Bodies<'_> {
+    fn draw(&mut self, pane: &Pane, ui: &mut Ui) {
         match pane {
             Pane::Graph => crate::graph_view::show(self.app, ui),
             Pane::SplatView => crate::splat_view::view(self.app, ui),
