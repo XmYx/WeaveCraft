@@ -55,6 +55,7 @@ pub mod sensors;
 mod separation;
 pub mod sequence;
 pub mod shapes;
+pub mod solve_report;
 mod spectral;
 pub mod spectral_models;
 mod splat;

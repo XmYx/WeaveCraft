@@ -787,7 +787,31 @@ when there is none) and lists the tracks with **{n} tracks, {bad} above the limi
 says whether the track is within the limit and has a bar of its worst error against it. The
 chosen track (the one picked here or in the footage) is graphed over time against the limit;
 hover the graph to read a frame's error. Fix or drop a bad track in the graph; the node's tracks
-output can leave the bad ones out.
+output can leave the bad ones out. Once the camera is solved, **Tracker jumps** and **Solve
+error** switch the list between the Track Error Browser's jumps and the solve's reprojection
+error: how far, in pixels, each solved point lands from its track in every frame, against the
+Camera Solve's **Max error (px)**.
+
+**Refine Solve** (once solved) works on the kept solve: it drops the observations above the error
+limit, solves again the frames whose error is above **Refine: max frame error (px)** from their
+neighbours, and fits everything again, without collecting or solving the shot from the start. Each
+press is one undo step (it counts up the node's **Refinements**). While it runs the last solve
+stays shown; if it fails, the last solve is kept and the node says why.
+
+**Survey** gives the solve known geometry. Pick a track in the footage, type its **X**, **Y** and
+**Z** and press **Survey Track**: three or more surveyed tracks place the solve in your world
+(position, turn and scale) and hold it there in the adjustment. **Add Distance** sets a measured
+distance between the picked track and the **Other track**, which gives the solve its scale. Each
+entry is listed with **Remove**. The survey is the Camera Solve's **Survey** text, one line each
+(`point <track> <x> <y> <z> [accuracy]` or `distance <track> <track> <length>`), editable in the
+inspector too; a change solves the kept shot again at once, and lines that are not understood are
+named on the node.
+
+**Moving objects.** Wire a tracker that follows only the object (a Plane or Mesh Warp Tracker on
+it, or Auto Track under the object's matte) into the Camera Solve's **object** input. After the
+camera, the solve finds the object's motion against it: **object_x/y/z** and **object_pan/tilt/
+roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
+alone; **Object scale** sets it.
 
 ### Working with the Track nodes
 
@@ -1097,7 +1121,7 @@ View.
 | Carry Through Occlusion | Keeps a track alive across lost frames by extrapolating its motion; its score fades as the gap grows |
 | Track Error Browser | Ranks tracks by how badly they jump from frame to frame; its tracks output can drop the bad ones |
 | Marker Finder | Finds printed square markers: each one's centre, scale from its known size, and angle |
-| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason |
+| Camera Solve | Collects a shot's tracks, solves the moving camera and a point cloud, and plays the camera back with the solve drawn over the footage. Its `camera` input (from a Footage Chain) gives each frame's camera: each camera gets its own lens, and a camera whose picture size changes stops the solve with that reason. Its `object` input solves a moving object against the camera; Refinements refines the kept solve; the Survey text gives known positions and distances; `report` lists each track's reprojection error. |
 | Lens Distortion | Removes or adds lens distortion with the solver's lens model, and outputs an ST-map |
 | Camera Sensor | Looks up a camera's sensor size and turns a focal length in millimetres into the lens node's input |
 | Stabilise | Removes camera shake: smooths the move, or locks the shot to its first frame |

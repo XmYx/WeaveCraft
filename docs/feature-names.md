@@ -93,6 +93,9 @@ suite and are checked there.
 | Isolate dialogue | Split a clip into dialogue and background | Generic words; see note below |
 | Export cameras | Write the solve as a COLMAP text model | Generic words; COLMAP named as a file format only |
 | Add Track Error Browser | Add the error-ranking node | Generic words |
+| Refine Solve | Refine the kept camera solve | Generic words |
+| Survey, Survey Track, Add Distance | Known track positions and measured distances for the solve | Generic words |
+| Tracker jumps, Solve error | The error list's two sources | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Orbit Tool, Select Tool, Measure Tool, Note Tool | Splat View tools | Generic |

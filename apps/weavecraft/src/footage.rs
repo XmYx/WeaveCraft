@@ -147,6 +147,12 @@ pub struct TrackUi {
     pub footage_path: String,
     /// The footage bin, the chain and the chain strip.
     pub bin: crate::footage_bin::BinUi,
+    /// The error list shows the camera solve's reprojection error instead of the tracker jumps.
+    pub solve_errors: bool,
+    /// The survey editor's fields: a position, another track and a distance.
+    pub survey_xyz: [f64; 3],
+    pub survey_other: u32,
+    pub survey_length: f64,
 }
 
 impl Default for TrackUi {
@@ -163,6 +169,10 @@ impl Default for TrackUi {
             only_bad: false,
             footage_path: String::new(),
             bin: crate::footage_bin::BinUi::default(),
+            solve_errors: false,
+            survey_xyz: [0.0; 3],
+            survey_other: 0,
+            survey_length: 1.0,
         }
     }
 }
