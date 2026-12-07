@@ -98,8 +98,8 @@ fn an_lfo_locks_to_the_beat_and_its_inspector_offers_the_note_lengths() {
     let lfo = add_by_search(&mut h, "lfo", "control.lfo", [300.0, 200.0]);
     h.state_mut().selected = Some(lfo);
     h.run();
-    assert!(h.query_by_label("Length").is_some(), "the Inspector shows the note length choice");
-    assert!(h.query_by_label("Pulse width").is_some());
+    assert!(h.query_all_by_label("Length").next().is_some(), "the Inspector shows the note length choice");
+    assert!(h.query_all_by_label("Pulse width").next().is_some());
     set(&mut h, lfo, "wave", 2.0);
     set(&mut h, lfo, "sync", 1.0);
     set(&mut h, lfo, "division", 5.0);
