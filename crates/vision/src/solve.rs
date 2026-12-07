@@ -801,7 +801,8 @@ fn nearest_rotation(m: &nalgebra::Matrix3<f64>) -> Option<nalgebra::Matrix3<f64>
 /// partner, and adjusts the keyframes and their tied views with the rig held rigid.
 fn apply_rig(st: &mut State, rig: &Rig, keys: &[usize]) {
     let n = st.poses.len();
-    let mounts = rig.mounts.len().min(64);
+    // a mount no link names is unused; one only links name is solved
+    let mounts = rig.links.iter().map(|l| l.mount.saturating_add(1)).max().unwrap_or(0).max(rig.mounts.len()).min(64);
     let mut links: Vec<(usize, usize, usize)> = Vec::new();
     let mut tied = BTreeSet::new();
     for l in rig.links.iter().take(MAX_VIEWS) {

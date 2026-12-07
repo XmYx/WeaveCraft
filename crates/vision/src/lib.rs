@@ -41,6 +41,7 @@ pub mod mesh;
 pub mod planar;
 pub mod roto;
 pub mod solve;
+pub mod sphere;
 pub mod stabilise;
 pub mod usd;
 
