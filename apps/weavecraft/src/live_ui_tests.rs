@@ -55,7 +55,8 @@ fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps
     mode.focus();
     h.run();
     press(&mut h, Key::Space);
-    h.get_all_by_label("Expression").find(|n| n.accesskit_node().role() == Role::Button).expect("the menu's Expression item").click();
+    // the open menu is the topmost layer, so its item is the last one listed
+    h.get_all_by_label("Expression").filter(|n| n.accesskit_node().role() == Role::Button).last().expect("the menu's Expression item").click();
     h.run();
     let expr = |h: &Harness<'static, WeaveApp>| match h.state().session.document().extras.link(id, "freq").map(|l| l.source.clone()) {
         Some(LinkSource::Expr { expr }) => expr,
@@ -327,10 +328,8 @@ fn show_flow_animates_the_wires_by_key_and_lazy_evaluation_idles_what_is_not_see
     let app =
         WeaveApp::with_context(&egui::Context::default(), Cli { template: Some("synth".into()), play: true, panel: Some(Pane::Monitor), ..Cli::default() });
     // a playing app repaints every frame, so this test steps frames instead of waiting to settle
-    let mut h = crate::framework::kittest()
-        .with_size(vec2(1600.0, 1000.0))
-        .with_accessibility_check(true)
-        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    let mut h =
+        crate::framework::kittest().with_size(vec2(1600.0, 1000.0)).with_accessibility_check(true).build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
     h.run_steps(4);
     assert!(!h.state().ui.debug.flow);
     h.key_press_modifiers(egui::Modifiers::SHIFT, Key::W);
@@ -423,7 +422,7 @@ fn a_module_shows_its_panel_is_saved_as_a_component_and_comes_back_from_the_pale
     h.get_by_label("Yes, Remove").click();
     h.run();
     h.run();
-    assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking");
+    assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking: {}", h.state().status);
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -183,8 +183,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     ui.horizontal_wrapped(|ui| {
         let l = ui.label(tl!("New cue")).id;
         let r = ui.add(egui::TextEdit::singleline(&mut app.ui.cues.name).hint_text(tl!("Name")).desired_width(120.0)).labelled_by(l);
-        choice(ui, "cue-snap", &tl!("Snapshot"), &mut app.ui.cues.snapshot, &snaps);
-        choice(ui, "cue-preset", &tl!("Channel preset"), &mut app.ui.cues.channels, &presets);
+        choice(ui, "cue-snap", tl!("Snapshot"), &mut app.ui.cues.snapshot, &snaps);
+        choice(ui, "cue-preset", tl!("Channel preset"), &mut app.ui.cues.channels, &presets);
         seconds(ui, &mut app.ui.cues.fade, format!("{} ", tl!("Fade")));
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let can = !app.ui.cues.name.trim().is_empty() && (app.ui.cues.snapshot.is_some() || app.ui.cues.channels.is_some());
