@@ -65,10 +65,11 @@ pub enum Pane {
     RunQueue,
     Sync,
     Merge,
+    Export,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 36] = [
+    pub const ALL: [Pane; 37] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -105,6 +106,7 @@ impl Pane {
         Pane::RunQueue,
         Pane::Sync,
         Pane::Merge,
+        Pane::Export,
     ];
 
     pub fn label(self) -> String {
@@ -145,6 +147,7 @@ impl Pane {
             Pane::RunQueue => tl!("Run Queue"),
             Pane::Sync => tl!("Sync"),
             Pane::Merge => tl!("Merge"),
+            Pane::Export => tl!("Export"),
         }
         .to_string()
     }
@@ -190,6 +193,7 @@ impl Pane {
             Pane::RunQueue => tl!("Offline renders lined up and run one after another in the background, again on each save if asked."),
             Pane::Sync => tl!("One graph across several machines: lead from this one, or follow another, frame-locked."),
             Pane::Merge => tl!("A three-way merge of document files from version control, and setting git up to use it."),
+            Pane::Export => tl!("The document taken to other hosts: an embed kit, a bundle for a small device, a web page."),
             Pane::Remote => tl!("The document served for remote control: a web remote, an OSCQuery tree and OSC, optionally announced on the network."),
             Pane::Cues => tl!("The show's cues: each recalls a snapshot and channel preset over a fade; Go steps through them."),
         }
@@ -400,6 +404,7 @@ impl Bodies<'_> {
                     Pane::RunQueue => crate::run_queue::show(self.app, ui),
                     Pane::Sync => crate::machine_sync::show(self.app, ui),
                     Pane::Merge => crate::merge_ui::show(self.app, ui),
+                    Pane::Export => crate::export_ui::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });

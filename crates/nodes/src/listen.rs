@@ -392,7 +392,7 @@ mod tests {
     fn onsets_fire_once_per_click() {
         let (_, n) = run(&mut *make_onset(&setup()), &[0.5, 0.08], &clicks(120.0, 4.0), 3);
         assert!((7..=9).contains(&n), "eight clicks in four seconds at 120 BPM, got {n}");
-        let (_, quiet) = run(&mut *make_onset(&setup()), &[0.5, 0.08], &[vec![0.0; 512]; 200], 3);
+        let (_, quiet) = run(&mut *make_onset(&setup()), &[0.5, 0.08], &vec![vec![0.0f32; 512]; 200], 3);
         assert_eq!(quiet, 0, "silence has no onsets");
     }
 

@@ -342,7 +342,7 @@ mod tests {
         leader.set_time(12.0, true);
         assert!(f.ping());
         let Some(Heard::Time { t, playing, rtt }) = wait(&f, &|h| matches!(h, Heard::Time { .. })) else { panic!("no time") };
-        assert!(playing && t >= 12.0 && t < 13.0 && rtt < 1.0, "{t} {rtt}");
+        assert!(playing && (12.0..13.0).contains(&t) && rtt < 1.0, "{t} {rtt}");
     }
 
     #[test]

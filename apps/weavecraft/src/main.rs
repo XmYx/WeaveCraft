@@ -23,6 +23,7 @@ mod curve_editor;
 mod debugger;
 mod dialogs;
 mod dock;
+mod export_ui;
 mod foley_panels;
 #[cfg(test)]
 mod foley_ui_tests;

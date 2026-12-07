@@ -222,8 +222,10 @@ pub struct UiState {
     pub run_queue: crate::run_queue::QueueUi,
     /// The Sync panel: leading or following other machines.
     pub sync: crate::machine_sync::SyncUi,
-    /// File ▸ Merge.
+    /// The Merge panel.
     pub merge: crate::merge_ui::MergeUi,
+    /// The Export panel.
+    pub export: crate::export_ui::ExportUi,
 }
 
 impl UiState {
