@@ -212,16 +212,20 @@ pub struct Modules {
     pub preset_name: String,
     /// The name a selection is saved under.
     pub selection_name: String,
+    /// The saved selection a matching module matches.
+    pub reference: String,
+    /// Change only the selected frequencies.
+    pub band: bool,
     preview: Option<(String, Option<Edit>)>,
 }
 
 impl Default for Modules {
     fn default() -> Self {
-        let m = &module::MODULES[0];
+        let first = module::all().first();
         Modules {
             query: String::new(),
-            id: m.id,
-            values: module::defaults(m),
+            id: first.map_or("gain", |m| m.id.as_str()),
+            values: first.map(module::defaults).unwrap_or_default(),
             bypass: false,
             delta: false,
             looping: false,
@@ -229,6 +233,8 @@ impl Default for Modules {
             presets: Presets::with_factory(),
             preset_name: String::new(),
             selection_name: String::new(),
+            reference: String::new(),
+            band: false,
             preview: None,
         }
     }
@@ -238,7 +244,7 @@ impl Modules {
     /// Picks a module and puts its defaults in.
     pub fn choose(&mut self, id: &str) {
         if let Some(m) = module::module(id) {
-            self.id = m.id;
+            self.id = m.id.as_str();
             self.values = module::defaults(m);
         }
     }
@@ -253,6 +259,17 @@ impl Modules {
             None => false,
         }
     }
+}
+
+/// The repair assistant's last look at the recording: what it found and which fixes are on.
+#[derive(Default)]
+pub struct Assistant {
+    pub findings: Vec<weavecraft_spectral::assist::Finding>,
+    pub on: Vec<bool>,
+    /// The stretch it looked at, seconds (the selection's, or the whole recording).
+    pub span: (f64, f64),
+    /// The recording's revision it looked at; an edit makes the findings stale.
+    revision: u64,
 }
 
 pub struct SpectralView {
@@ -300,6 +317,7 @@ pub struct SpectralView {
     pub export_path: String,
     /// The file the Modules pane's result is written to.
     pub result_path: String,
+    pub assistant: Assistant,
 }
 
 impl Default for SpectralView {
@@ -342,6 +360,7 @@ impl SpectralView {
             playback: Playback::default(),
             export_path: String::new(),
             result_path: String::new(),
+            assistant: Assistant::default(),
         }
     }
 
@@ -351,11 +370,13 @@ impl SpectralView {
         match what {
             Sound::Selection => format!("{sel:?}|{}|{}|{}", self.revision, self.clip.len(), self.mods.looping),
             Sound::Preview => format!(
-                "{sel:?}|{}|{}|{}|{:?}|{}|{}|{}",
+                "{sel:?}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}",
                 self.revision,
                 self.clip.len(),
                 self.mods.id,
                 self.mods.values,
+                self.mods.reference,
+                self.mods.band,
                 self.mods.bypass,
                 self.mods.delta,
                 self.mods.looping
@@ -482,9 +503,10 @@ impl SpectralView {
     /// The current module run on the selection, kept until something it depends on changes.
     pub fn preview_edit(&mut self) -> Option<&Edit> {
         let sel = self.selection.as_ref()?;
-        let key = format!("{}|{:?}|{:?}|{}|{}", self.mods.id, self.mods.values, sel, self.revision, self.clip.len());
+        let key = format!("{}|{:?}|{:?}|{}|{}|{}|{}", self.mods.id, self.mods.values, sel, self.revision, self.clip.len(), self.mods.reference, self.mods.band);
         if self.mods.preview.as_ref().is_none_or(|(k, _)| *k != key) {
-            let e = module::edit(self.mods.id, &self.mods.values, &self.clip, f64::from(self.sample_rate), sel).ok();
+            let sel = sel.clone();
+            let e = self.run_module(&sel).ok();
             self.mods.preview = Some((key, e));
         }
         self.mods.preview.as_ref().and_then(|(_, e)| e.as_ref())
@@ -508,7 +530,7 @@ impl SpectralView {
     pub fn apply(&mut self) -> Result<(usize, f64), String> {
         let sel = self.selection.clone().ok_or_else(|| "Select some audio first".to_string())?;
         let sr = f64::from(self.sample_rate);
-        let e = module::edit(self.mods.id, &self.mods.values, &self.clip, sr, &sel)?;
+        let e = self.run_module(&sel)?;
         self.history.push(self.clip.clone());
         if self.history.len() > MAX_HISTORY {
             self.history.remove(0);
@@ -521,6 +543,76 @@ impl SpectralView {
         self.selection = Some(s);
         self.similar.clear();
         Ok((e.regions, if e.regions > 0 { e.removed.len() as f64 / sr } else { 0.0 }))
+    }
+
+    /// The audio of the saved selection the matching modules use as their reference.
+    pub fn reference_audio(&self) -> Option<&[f32]> {
+        let s = self.book.get(&self.mods.reference)?;
+        let r = s.samples(f64::from(self.sample_rate), self.clip.len());
+        self.clip.get(r).filter(|a| !a.is_empty())
+    }
+
+    /// The current module on `sel`, with its reference and band.
+    fn run_module(&self, sel: &Selection) -> Result<Edit, String> {
+        module::edit_with(self.mods.id, &self.mods.values, &self.clip, f64::from(self.sample_rate), sel, self.reference_audio(), self.mods.band)
+    }
+
+    /// The samples the assistant works on: the selection's time range, or the whole recording.
+    fn scope(&self) -> std::ops::Range<usize> {
+        match &self.selection {
+            Some(sel) => sel.samples(f64::from(self.sample_rate), self.clip.len()),
+            None => 0..self.clip.len(),
+        }
+    }
+
+    /// Looks for problems in the selection (or the whole recording) and proposes a fix for each,
+    /// every one switched on. Returns how many it found.
+    pub fn diagnose(&mut self) -> usize {
+        let r = self.scope();
+        let sr = f64::from(self.sample_rate);
+        let audio = self.clip.get(r.clone()).unwrap_or_default();
+        let mut found = weavecraft_spectral::assist::diagnose(audio, self.sample_rate);
+        let at = r.start as f64 / sr;
+        for f in &mut found {
+            f.regions.iter_mut().for_each(|g| *g = (g.0 + at, g.1 + at));
+        }
+        self.assistant = Assistant { on: vec![true; found.len()], findings: found, span: (at, r.end as f64 / sr), revision: self.revision };
+        self.assistant.findings.len()
+    }
+
+    /// True when the findings describe the recording as it is now.
+    pub fn findings_current(&self) -> bool {
+        self.assistant.revision == self.revision
+    }
+
+    /// Runs the switched-on fixes, in order, over the stretch the assistant looked at: one edit
+    /// that Undo Edit takes back. Returns how many steps ran.
+    pub fn apply_assistant(&mut self) -> Result<usize, String> {
+        if !self.findings_current() {
+            return Err(tl!("The recording changed: diagnose it again").to_string());
+        }
+        let steps: Vec<_> = self.assistant.findings.iter().zip(&self.assistant.on).filter(|(_, on)| **on).map(|(f, _)| f.fix.clone()).collect();
+        if steps.is_empty() {
+            return Err(tl!("No fixes are switched on").to_string());
+        }
+        let sr = f64::from(self.sample_rate);
+        let (a, b) = self.assistant.span;
+        let end = ((b * sr).round().max(0.0) as usize).min(self.clip.len());
+        let range = ((a * sr).round().max(0.0) as usize).min(end)..end;
+        let mut work = self.clip.clone();
+        for s in &steps {
+            let fixed = weavecraft_nodes::chain::run_in(&work, range.clone(), self.sample_rate, s)?;
+            let _replaced: Vec<f32> = work.splice(range.clone(), fixed).collect();
+        }
+        self.history.push(std::mem::replace(&mut self.clip, work));
+        if self.history.len() > MAX_HISTORY {
+            self.history.remove(0);
+        }
+        self.rebuild();
+        self.similar.clear();
+        self.assistant.findings.clear();
+        self.assistant.on.clear();
+        Ok(steps.len())
     }
 
     pub fn can_undo_edit(&self) -> bool {

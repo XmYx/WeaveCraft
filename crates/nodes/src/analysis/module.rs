@@ -4,77 +4,223 @@
 //!
 //! Every module returns what it took away along with what is left, so the delta is exact for
 //! gain changes (the difference) and for shortening (the cut audio itself).
+//!
+//! The modules are the clip tools written here (gain, loudness, shortening, de-clip, spectral
+//! repair, dialogue isolation, EQ and ambience match) and every sound-in, sound-out node of the
+//! Spectral workspace (the shared restoration effects, the voice tools, the spectral gate), run
+//! offline over the selection with their delay taken out ([`crate::chain::run_in`]).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::OnceLock;
+
+use weavecraft_core::{Clock, DataKind, Workspace};
+use weavecraft_spectral::assist::Step;
+use weavecraft_spectral::stft::Stft;
 
 use super::loudness::{Target, gain_to, measure};
 use super::select::{Selection, blend};
 use super::{db, gain};
 
 /// One parameter of a module.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Param {
-    pub key: &'static str,
+    pub key: String,
     /// The English name (the app translates it).
-    pub label: &'static str,
+    pub label: String,
     pub min: f64,
     pub max: f64,
     pub default: f64,
     /// Shown after the value: `dB`, `ms`, or empty. A two-valued switch has `max == 1`.
     pub unit: &'static str,
+    /// Named steps (index 0 at `min`); empty for a number.
+    pub choices: Vec<&'static str>,
+}
+
+/// Where a module is listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub enum Group {
+    /// Level and timing.
+    Edit,
+    /// Restoration: noise, hum, clicks, clipping, reverb, breaths, holes.
+    Repair,
+    /// Make the selection sound like a reference.
+    Match,
+    /// Pitch and voice character.
+    Voice,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::Edit, Group::Repair, Group::Match, Group::Voice];
+
+    /// The English name (the app translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::Edit => "Edit",
+            Group::Repair => "Repair",
+            Group::Match => "Match",
+            Group::Voice => "Voice and pitch",
+        }
+    }
 }
 
 /// A kind of edit.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct ModuleDef {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub about: &'static str,
-    pub params: &'static [Param],
+    /// A clip tool's own id (`gain`, `declip`…) or a node type (`fx.dehum`).
+    pub id: String,
+    pub label: String,
+    pub about: String,
+    pub group: Group,
+    pub params: Vec<Param>,
+    /// Needs a reference: a stretch of audio whose sound it matches.
+    pub reference: bool,
+    /// Works on the selection's band only, always.
+    pub band: bool,
 }
 
-const fn p(key: &'static str, label: &'static str, min: f64, max: f64, default: f64, unit: &'static str) -> Param {
-    Param { key, label, min, max, default, unit }
+fn p(key: &str, label: &str, min: f64, max: f64, default: f64, unit: &'static str) -> Param {
+    Param { key: key.into(), label: label.into(), min, max, default, unit, choices: Vec::new() }
 }
 
-/// Every module.
-pub const MODULES: &[ModuleDef] = &[
-    ModuleDef { id: "gain", label: "Gain", about: "Turns the selection up or down.", params: &[p("gain", "Gain", -48.0, 48.0, 0.0, "dB")] },
-    ModuleDef {
-        id: "normalise",
-        label: "Loudness Normalise",
-        about: "Sets the selection's integrated loudness, held back so the true peak stays under the ceiling.",
-        params: &[p("target", "Target", -40.0, -5.0, -23.0, "LUFS"), p("ceiling", "True-peak ceiling", -9.0, 0.0, -1.0, "dBTP")],
-    },
-    ModuleDef {
-        id: "shorten",
-        label: "Shorten Silence and Breaths",
-        about: "Cuts long silences, and optionally breaths, down to a short pause with a crossfade.",
-        params: &[
-            p("threshold", "Silence below", -90.0, -10.0, -50.0, "dB"),
-            p("min", "Only if longer than", 50.0, 3000.0, 400.0, "ms"),
-            p("keep", "Keep", 0.0, 1500.0, 120.0, "ms"),
-            p("crossfade", "Crossfade", 1.0, 100.0, 15.0, "ms"),
-            p("breaths", "Also shorten breaths", 0.0, 1.0, 0.0, ""),
-            p("breath", "Breaths below", -60.0, -10.0, -35.0, "dB"),
-        ],
-    },
+fn tool(id: &str, label: &str, about: &str, group: Group, params: Vec<Param>) -> ModuleDef {
+    ModuleDef { id: id.into(), label: label.into(), about: about.into(), group, params, reference: false, band: false }
+}
+
+/// The clip tools written here.
+fn tools() -> Vec<ModuleDef> {
+    let mut mode = p("mode", "Repair by", 0.0, 1.0, 0.0, "");
+    mode.choices = vec!["Fill from around", "Turn down"];
+    vec![
+        tool("gain", "Gain", "Turns the selection up or down.", Group::Edit, vec![p("gain", "Gain", -48.0, 48.0, 0.0, "dB")]),
+        tool(
+            "normalise",
+            "Loudness Normalise",
+            "Sets the selection's integrated loudness, held back so the true peak stays under the ceiling.",
+            Group::Edit,
+            vec![p("target", "Target", -40.0, -5.0, -23.0, "LUFS"), p("ceiling", "True-peak ceiling", -9.0, 0.0, -1.0, "dBTP")],
+        ),
+        tool(
+            "optimise",
+            "Loudness Optimise",
+            "Brings the selection to the target loudness and limits the peaks that would pass the ceiling.",
+            Group::Edit,
+            vec![p("target", "Target", -40.0, -5.0, -16.0, "LUFS"), p("ceiling", "True-peak ceiling", -9.0, 0.0, -1.0, "dBTP")],
+        ),
+        tool(
+            "shorten",
+            "Shorten Silence and Breaths",
+            "Cuts long silences, and optionally breaths, down to a short pause with a crossfade.",
+            Group::Edit,
+            vec![
+                p("threshold", "Silence below", -90.0, -10.0, -50.0, "dB"),
+                p("min", "Only if longer than", 50.0, 3000.0, 400.0, "ms"),
+                p("keep", "Keep", 0.0, 1500.0, 120.0, "ms"),
+                p("crossfade", "Crossfade", 1.0, 100.0, 15.0, "ms"),
+                p("breaths", "Also shorten breaths", 0.0, 1.0, 0.0, ""),
+                p("breath", "Breaths below", -60.0, -10.0, -35.0, "dB"),
+            ],
+        ),
+        tool("declip", "De-clip", "Rebuilds the tops of clipped waves from the audio on either side.", Group::Repair, Vec::new()),
+        ModuleDef {
+            band: true,
+            ..tool(
+                "spectral_repair",
+                "Spectral Repair",
+                "Repairs the selected time and frequency box: fills it from the sound around it, or turns it down.",
+                Group::Repair,
+                vec![mode, p("reduction", "Turn down by", 0.0, 80.0, 30.0, "dB")],
+            )
+        },
+        tool(
+            "dialogue",
+            "Dialogue Isolate",
+            "Keeps the voice and turns the background around it down (AI Dialogue Isolation when installed).",
+            Group::Repair,
+            vec![p("strength", "Strength", 0.0, 100.0, 80.0, "%")],
+        ),
+        ModuleDef {
+            reference: true,
+            ..tool(
+                "eq_match",
+                "EQ Match",
+                "Gives the selection the reference's tonal balance.",
+                Group::Match,
+                vec![p("amount", "Amount", 0.0, 100.0, 100.0, "%")],
+            )
+        },
+        ModuleDef {
+            reference: true,
+            ..tool("ambience_match", "Ambience Match", "Adds the reference's room tone where the selection's background is quieter.", Group::Match, Vec::new())
+        },
+    ]
+}
+
+/// Names and lines for the shared effects listed as modules (their own names are terse).
+const NODE_TEXT: &[(&str, &str, &str)] = &[
+    ("fx.click_remover", "De-click", "Finds clicks and crackle and rebuilds the audio under them."),
+    ("fx.dehum", "De-hum", "Removes mains hum at 50 or 60 Hz and its harmonics."),
+    ("fx.denoise", "Denoise", "Turns steady background noise down under the sound."),
+    ("fx.noise_suppression", "Noise Suppression", "Suppresses noise between and under speech."),
+    ("fx.deesser", "De-ess", "Softens harsh s and sh sounds."),
+    ("fx.dereverb", "De-reverb", "Reduces the room's reverberation."),
+    ("fx.pitch_shifter", "Pitch Shift", "Moves the pitch up or down."),
+    ("fx.voice_pitch", "Voice Pitch", "Moves a voice's pitch and keeps its character."),
+    ("fx.voice_formant", "Voice Formant", "Moves a voice's formants: a bigger or smaller voice at the same pitch."),
 ];
+
+const VOICE: &[&str] = &["fx.pitch_shifter", "fx.voice_pitch", "fx.voice_formant", "voice.creature"];
+
+/// The node types that work as modules: one sound in, sound out, on the audio clock, listed in
+/// the Spectral workspace, and not one of the live versions of tools that are modules already.
+fn from_nodes() -> Vec<ModuleDef> {
+    crate::registry()
+        .iter()
+        .filter(|d| {
+            d.workspace == Workspace::Spectral
+                && d.clock == Clock::Audio
+                && d.inputs.len() == 1
+                && d.inputs.first().is_some_and(|i| i.1 == DataKind::Audio)
+                && d.outputs.first().is_some_and(|o| o.1 == DataKind::Audio)
+                && d.texts.is_empty()
+                && !d.kind.starts_with("spectral.live_")
+        })
+        .map(|d| {
+            let (label, about) = NODE_TEXT.iter().find(|t| t.0 == d.kind).map_or((d.label.as_str(), d.about), |t| (t.1, t.2));
+            let params = d
+                .params
+                .iter()
+                .map(|q| Param { key: q.key.clone(), label: q.label.clone(), min: q.min, max: q.max, default: q.default, unit: "", choices: q.choices.clone() })
+                .collect();
+            let group = if VOICE.contains(&d.kind.as_str()) { Group::Voice } else { Group::Repair };
+            ModuleDef { id: d.kind.clone(), label: label.into(), about: about.into(), group, params, reference: false, band: false }
+        })
+        .collect()
+}
+
+/// Every module, the clip tools first.
+pub fn all() -> &'static [ModuleDef] {
+    static ALL: OnceLock<Vec<ModuleDef>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v = tools();
+        v.extend(from_nodes());
+        v
+    })
+}
 
 /// The module with `id`.
 pub fn module(id: &str) -> Option<&'static ModuleDef> {
-    MODULES.iter().find(|m| m.id == id)
+    all().iter().find(|m| m.id == id)
 }
 
 /// The modules whose name, text or id contain every word of `query` (all of them for an empty
-/// query), in the order of [`MODULES`].
+/// query), in the order of [`all`].
 pub fn search(query: &str) -> Vec<&'static ModuleDef> {
     let words: Vec<String> = query.split_whitespace().take(8).map(str::to_lowercase).collect();
-    MODULES
+    all()
         .iter()
         .filter(|m| {
-            let hay = format!("{} {} {}", m.label, m.about, m.id).to_lowercase();
+            let hay = format!("{} {} {} {}", m.label, m.about, m.id, m.group.label()).to_lowercase();
             words.iter().all(|w| hay.contains(w.as_str()))
         })
         .collect()
@@ -85,7 +231,7 @@ pub type Values = BTreeMap<String, f64>;
 
 /// `m`'s defaults.
 pub fn defaults(m: &ModuleDef) -> Values {
-    m.params.iter().map(|p| (p.key.to_string(), p.default)).collect()
+    m.params.iter().map(|p| (p.key.clone(), p.default)).collect()
 }
 
 /// `values` held to `m`'s ranges, defaults for what is missing or not a number, and nothing else.
@@ -93,8 +239,8 @@ pub fn clamped(m: &ModuleDef, values: &Values) -> Values {
     m.params
         .iter()
         .map(|p| {
-            let v = values.get(p.key).copied().filter(|v| v.is_finite()).map_or(p.default, |v| v.clamp(p.min, p.max));
-            (p.key.to_string(), v)
+            let v = values.get(&p.key).copied().filter(|v| v.is_finite()).map_or(p.default, |v| v.clamp(p.min, p.max));
+            (p.key.clone(), v)
         })
         .collect()
 }
@@ -117,14 +263,37 @@ pub struct Processed {
     pub gain_db: f64,
 }
 
+/// What a module may use beyond the selection itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Context<'a> {
+    /// The audio a matching module matches.
+    pub reference: Option<&'a [f32]>,
+    /// Change only the selection's band (`low`..`high` Hz) and leave the rest as it was.
+    pub band: Option<(f64, f64)>,
+}
+
 /// Runs module `id` on `samples` with `values` (clamped), or says why it cannot.
 pub fn process(id: &str, values: &Values, samples: &[f32], sample_rate: f64) -> Result<Processed, String> {
+    process_in(id, values, samples, 0..samples.len(), sample_rate, &Context::default())
+}
+
+/// Runs module `id` on `clip[range]`, with the audio around it as context where a module needs
+/// it (spectral repair, the shared effects' pre-roll).
+pub fn process_in(id: &str, values: &Values, clip: &[f32], range: Range<usize>, sample_rate: f64, cx: &Context<'_>) -> Result<Processed, String> {
     let m = module(id).ok_or_else(|| format!("No module {id}"))?;
     if !(sample_rate.is_finite() && (8_000.0..=768_000.0).contains(&sample_rate)) {
         return Err("The sample rate is not usable".into());
     }
     let v = clamped(m, values);
-    let clean: Vec<f32> = samples.iter().map(|s| super::clean(*s)).collect();
+    let end = range.end.min(clip.len());
+    let start = range.start.min(end);
+    let clean: Vec<f32> = clip.get(start..end).unwrap_or_default().iter().map(|s| super::clean(*s)).collect();
+    let sr = sample_rate.round() as u32;
+    let kept = |samples: Vec<f32>| {
+        let removed = clean.iter().zip(&samples).map(|(a, b)| a - b).collect();
+        Processed { samples, removed, regions: 0, gain_db: 0.0 }
+    };
+    let reference = || cx.reference.filter(|r| !r.is_empty()).ok_or_else(|| "Choose a reference: a saved selection to match".to_string());
     Ok(match id {
         "gain" => by_gain(&clean, val(&v, "gain")),
         "normalise" => {
@@ -132,9 +301,103 @@ pub fn process(id: &str, values: &Values, samples: &[f32], sample_rate: f64) -> 
             let t = Target { id: "custom", label: "", lufs: val(&v, "target"), tolerance: 0.0, max_true_peak: val(&v, "ceiling") };
             by_gain(&clean, gain_to(&r, &t))
         }
+        "optimise" => {
+            let mut ch = vec![clean.clone()];
+            let r = weavecraft_spectral::matching::optimise(&mut ch, sr, weavecraft_spectral::matching::Layout::Mono, val(&v, "target"), val(&v, "ceiling"))?;
+            let mut out = kept(ch.into_iter().next().unwrap_or_default());
+            out.gain_db = r.gain;
+            out
+        }
         "shorten" => shorten(&clean, sample_rate, &Shorten::from(&v)),
-        _ => return Err(format!("No module {id}")),
+        "declip" => {
+            let all: Vec<f32> = clip.iter().map(|s| super::clean(*s)).collect();
+            kept(crate::chain::run_in(&all, start..end, sr, &Step { node: "tool.declip".into(), params: Vec::new() })?)
+        }
+        "spectral_repair" => kept(spectral_repair(clip, start..end, sr, &v, cx.band)?),
+        "dialogue" => {
+            let models = crate::spectral_models::Models::installed();
+            let iso = models.isolate(&clean, sr, (val(&v, "strength") / 100.0) as f32, &|| false)?;
+            let mut d = iso.dialogue;
+            d.resize(clean.len(), 0.0);
+            kept(d)
+        }
+        "eq_match" => {
+            let mut y = weavecraft_spectral::matching::eq_match(reference()?, &clean, sr, val(&v, "amount") / 100.0);
+            y.resize(clean.len(), 0.0);
+            kept(y)
+        }
+        "ambience_match" => {
+            let (mut y, _) = weavecraft_spectral::matching::ambience_match(reference()?, &clean, sr, 7);
+            y.resize(clean.len(), 0.0);
+            kept(y)
+        }
+        node => {
+            let step = Step { node: node.into(), params: v.iter().map(|(k, x)| (k.clone(), *x)).collect() };
+            let all: Vec<f32> = clip.iter().map(|s| super::clean(*s)).collect();
+            kept(crate::chain::run_in(&all, start..end, sr, &step)?)
+        }
     })
+}
+
+/// How far around a repaired box the fill looks for matching sound, in seconds.
+const REPAIR_CONTEXT: f64 = 20.0;
+
+/// `clip[range]` repaired inside the band `band` (the whole spectrum when `None`): filled from
+/// the sound around it (inpainting), or turned down by the reduction.
+fn spectral_repair(clip: &[f32], range: Range<usize>, sr: u32, v: &Values, band: Option<(f64, f64)>) -> Result<Vec<f32>, String> {
+    let dry: Vec<f32> = clip.get(range.clone()).unwrap_or_default().iter().map(|s| super::clean(*s)).collect();
+    let (lo, hi) = band.unwrap_or((0.0, f64::from(sr) / 2.0));
+    if val(v, "mode") >= 0.5 {
+        let g = gain(-val(v, "reduction"));
+        return Ok(band_apply(&dry, sr, lo, hi, |_| g));
+    }
+    let ctx = (REPAIR_CONTEXT * f64::from(sr)) as usize;
+    let a = range.start.saturating_sub(ctx);
+    let b = (range.end + ctx).min(clip.len());
+    let around = clip.get(a..b).unwrap_or_default();
+    let models = crate::spectral_models::Models::installed();
+    let filled = models.inpaint(around, sr, (range.start - a, range.end - a), &|| false)?;
+    let wet: Vec<f32> = filled.get(range.start - a..range.end - a).unwrap_or_default().to_vec();
+    Ok(in_band(&dry, &wet, sr, lo, hi))
+}
+
+/// `wet` inside the band `lo`..`hi` Hz and `dry` outside it: the difference is band-limited on
+/// the short-time spectrum and added to `dry`. Masks that sum to one keep the rest exact.
+pub fn in_band(dry: &[f32], wet: &[f32], sr: u32, lo: f64, hi: f64) -> Vec<f32> {
+    let diff: Vec<f32> = dry.iter().zip(wet).map(|(d, w)| w - d).collect();
+    let moved = band_apply(&diff, sr, lo, hi, |_| 1.0);
+    let outside = band_apply(&diff, sr, lo, hi, |_| 0.0);
+    // band_apply keeps the out-of-band part of its input as it is, so `moved - outside` is the
+    // in-band part of the difference alone
+    dry.iter().zip(moved.iter().zip(&outside)).map(|(d, (m, o))| d + (m - o)).collect()
+}
+
+/// `x` with every bin inside `lo`..`hi` Hz scaled by `g(bin)` and the rest left alone. The band
+/// edges are eased over one bin so the change does not ring.
+fn band_apply(x: &[f32], sr: u32, lo: f64, hi: f64, g: impl Fn(usize) -> f32) -> Vec<f32> {
+    if x.is_empty() {
+        return Vec::new();
+    }
+    let stft = Stft::for_rate(sr);
+    let spec = stft.analyse(x);
+    let inside: Vec<f32> = (0..spec.bins)
+        .map(|k| {
+            let f = spec.freq(k, sr);
+            let step = f64::from(sr) / spec.n.max(1) as f64;
+            let edge = |d: f64| (0.5 + d / step).clamp(0.0, 1.0) as f32;
+            edge(f - lo).min(edge(hi - f))
+        })
+        .collect();
+    let mask: Vec<f32> = (0..spec.frames * spec.bins)
+        .map(|i| {
+            let k = i % spec.bins.max(1);
+            let w = inside.get(k).copied().unwrap_or(0.0);
+            1.0 - w + w * g(k)
+        })
+        .collect();
+    let mut y = stft.synthesise(&spec.masked(&mask));
+    y.resize(x.len(), 0.0);
+    y
 }
 
 fn by_gain(x: &[f32], db: f64) -> Processed {
@@ -268,13 +531,26 @@ pub struct Edit {
 /// audio around it when the length is kept; a module that shortens cuts at the selection's
 /// edges instead.
 pub fn edit(id: &str, values: &Values, clip: &[f32], sample_rate: f64, sel: &Selection) -> Result<Edit, String> {
+    edit_with(id, values, clip, sample_rate, sel, None, false)
+}
+
+/// [`edit`] with a reference for the matching modules, and limited to the selection's band when
+/// `band` is set (always for a module that works on the band).
+pub fn edit_with(id: &str, values: &Values, clip: &[f32], sample_rate: f64, sel: &Selection, reference: Option<&[f32]>, band: bool) -> Result<Edit, String> {
     let range = sel.samples(sample_rate, clip.len());
     if range.is_empty() {
         return Err("Select some audio first".into());
     }
+    let m = module(id).ok_or_else(|| format!("No module {id}"))?;
+    let nyquist = sample_rate / 2.0;
+    let limited = (band || m.band) && (sel.low > 1.0 || sel.high < nyquist * 0.999) && sel.high > sel.low;
+    let cx = Context { reference, band: limited.then_some((sel.low, sel.high)) };
     let dry = clip.get(range.clone()).unwrap_or(&[]);
-    let p = process(id, values, dry, sample_rate)?;
+    let mut p = process_in(id, values, clip, range.clone(), sample_rate, &cx)?;
     if p.samples.len() == dry.len() {
+        if limited && !m.band {
+            p.samples = in_band(dry, &p.samples, sample_rate.round() as u32, sel.low, sel.high);
+        }
         let env = sel.envelope(dry.len(), sample_rate);
         let replacement = blend(dry, &p.samples, &env);
         let removed = dry.iter().zip(&replacement).map(|(a, b)| a - b).collect();
@@ -322,6 +598,9 @@ pub fn factory() -> Vec<Preset> {
         preset("Streaming (-14 LUFS)", "normalise", &[("target", -14.0), ("ceiling", -1.0)]),
         preset("Podcast (-16 LUFS)", "normalise", &[("target", -16.0), ("ceiling", -1.0)]),
         preset("Tighten pauses", "shorten", &[("threshold", -50.0), ("min", 400.0), ("keep", 150.0), ("crossfade", 15.0), ("breaths", 0.0)]),
+        preset("Mains hum, 50 Hz", "fx.dehum", &[("frequency", 0.0), ("harmonics", 6.0)]),
+        preset("Mains hum, 60 Hz", "fx.dehum", &[("frequency", 1.0), ("harmonics", 6.0)]),
+        preset("Podcast (-16 LUFS, limited)", "optimise", &[("target", -16.0), ("ceiling", -1.0)]),
         preset(
             "Tighten pauses and breaths",
             "shorten",
@@ -424,7 +703,7 @@ mod tests {
 
     #[test]
     fn search_finds_modules_by_any_words() {
-        assert_eq!(search("").len(), MODULES.len());
+        assert_eq!(search("").len(), all().len());
         assert_eq!(search("loud")[0].id, "normalise");
         assert_eq!(search("BREATH short")[0].id, "shorten");
         assert!(search("nothing like this").is_empty());
@@ -514,10 +793,13 @@ mod tests {
     #[test]
     fn hostile_input_and_settings_never_panic() {
         let x = vec![f32::NAN, f32::INFINITY, 0.0, -1e30, 0.5];
-        for id in ["gain", "normalise", "shorten"] {
-            let p = process(id, &Values::new(), &x, SR).unwrap();
-            assert!(p.samples.iter().all(|s| s.is_finite()), "{id}");
+        for m in all() {
+            // every module either works or says why (a matching module without a reference)
+            if let Ok(p) = process(&m.id, &Values::new(), &x, SR) {
+                assert!(p.samples.iter().all(|s| s.is_finite()), "{}", m.id);
+            }
         }
+        assert!(process("eq_match", &Values::new(), &x, SR).is_err(), "no reference");
         let silence = vec![0.0f32; 7];
         for keep in [0.0, 1.0, 2.0] {
             let _ = process("shorten", &values("shorten", &[("keep", keep), ("min", 50.0), ("crossfade", 100.0)]), &silence, 8_000.0).unwrap();
@@ -527,6 +809,87 @@ mod tests {
             let p = process("shorten", &values("shorten", &[("keep", keep), ("min", 50.0)]), &long_silence, SR).unwrap();
             assert!(p.samples.len() <= long_silence.len(), "keep {keep}");
         }
+    }
+
+    fn sine(secs: f64, hz: f32, amp: f32) -> Vec<f32> {
+        (0..(secs * SR) as usize).map(|k| amp * (std::f32::consts::TAU * hz * k as f32 / SR as f32).sin()).collect()
+    }
+
+    /// The level of `hz` in `x`, by correlation with a sine and a cosine.
+    fn level_at(x: &[f32], hz: f32) -> f64 {
+        let (mut c, mut s) = (0.0f64, 0.0f64);
+        for (k, v) in x.iter().enumerate() {
+            let ph = f64::from(std::f32::consts::TAU * hz) * k as f64 / SR;
+            c += f64::from(*v) * ph.cos();
+            s += f64::from(*v) * ph.sin();
+        }
+        2.0 * (c * c + s * s).sqrt() / x.len().max(1) as f64
+    }
+
+    #[test]
+    fn the_six_repair_tools_are_modules() {
+        for id in ["fx.click_remover", "fx.dehum", "declip", "fx.denoise", "fx.dereverb", "spectral_repair"] {
+            assert_eq!(module(id).map(|m| m.group), Some(Group::Repair), "{id}");
+        }
+        assert!(all().iter().all(|m| !m.id.starts_with("spectral.live_")), "live versions stay nodes");
+        assert!(search("hum").iter().any(|m| m.id == "fx.dehum"));
+        assert!(module("fx.dehum").is_some_and(|m| m.params.iter().any(|p| p.choices.len() == 2)), "50 or 60 Hz is a choice");
+    }
+
+    #[test]
+    fn de_hum_on_a_selection_takes_the_hum_out_and_the_delta_is_the_hum() {
+        let voice = sine(2.0, 700.0, 0.3);
+        let hum = sine(2.0, 50.0, 0.2);
+        let x: Vec<f32> = voice.iter().zip(&hum).map(|(a, b)| a + b).collect();
+        let sel = Selection::new(0.5, 1.5, 0.0, 24_000.0);
+        let e = edit("fx.dehum", &values("fx.dehum", &[("frequency", 0.0)]), &x, SR, &sel).unwrap();
+        assert_eq!(e.replacement.len(), 48_000);
+        let r = &e.replacement[2_400..45_600];
+        assert!(level_at(r, 50.0) < 0.2 * 0.2, "hum turned down: {}", level_at(r, 50.0));
+        assert!((level_at(r, 700.0) - 0.3).abs() < 0.06, "the voice stays where it was: {}", level_at(r, 700.0));
+        assert!(level_at(&e.removed[2_400..45_600], 50.0) > 0.12, "the delta is the hum");
+    }
+
+    #[test]
+    fn spectral_repair_turns_down_only_the_selected_box() {
+        let x: Vec<f32> = sine(1.0, 440.0, 0.3).iter().zip(sine(1.0, 3_000.0, 0.3)).map(|(a, b)| a + b).collect();
+        let sel = Selection::new(0.2, 0.8, 2_000.0, 4_000.0);
+        let e = edit("spectral_repair", &values("spectral_repair", &[("mode", 1.0), ("reduction", 40.0)]), &x, SR, &sel).unwrap();
+        let r = &e.replacement[4_800..24_000];
+        assert!(level_at(r, 3_000.0) < 0.03, "the box is turned down: {}", level_at(r, 3_000.0));
+        assert!((level_at(r, 440.0) - 0.3).abs() < 0.03, "below the box nothing changed: {}", level_at(r, 440.0));
+    }
+
+    #[test]
+    fn spectral_repair_fills_a_dropout_from_the_sound_around_it() {
+        let mut x = sine(3.0, 330.0, 0.4);
+        x[72_000..76_800].fill(0.0); // a 100 ms dropout in the middle
+        let sel = Selection::new(1.5, 1.6, 0.0, 24_000.0);
+        let e = edit("spectral_repair", &values("spectral_repair", &[("mode", 0.0)]), &x, SR, &sel).unwrap();
+        assert!(rms(&e.replacement) > 0.2, "the hole is filled: {}", rms(&e.replacement));
+    }
+
+    #[test]
+    fn only_the_band_changes_when_asked() {
+        let x: Vec<f32> = sine(1.0, 440.0, 0.3).iter().zip(sine(1.0, 3_000.0, 0.3)).map(|(a, b)| a + b).collect();
+        let sel = Selection::new(0.2, 0.8, 2_000.0, 4_000.0);
+        let v = values("gain", &[("gain", -40.0)]);
+        let whole = edit("gain", &v, &x, SR, &sel).unwrap();
+        assert!(level_at(&whole.replacement[4_800..24_000], 440.0) < 0.01, "without the band the whole selection is quieter");
+        let banded = edit_with("gain", &v, &x, SR, &sel, None, true).unwrap();
+        let r = &banded.replacement[4_800..24_000];
+        assert!((level_at(r, 440.0) - 0.3).abs() < 0.03 && level_at(r, 3_000.0) < 0.03);
+    }
+
+    #[test]
+    fn eq_match_moves_the_selection_toward_the_reference() {
+        let bright: Vec<f32> = sine(1.0, 200.0, 0.1).iter().zip(sine(1.0, 5_000.0, 0.3)).map(|(a, b)| a + b).collect();
+        let dull: Vec<f32> = sine(1.0, 200.0, 0.3).iter().zip(sine(1.0, 5_000.0, 0.1)).map(|(a, b)| a + b).collect();
+        let sel = Selection::new(0.0, 1.0, 0.0, 24_000.0);
+        assert!(edit("eq_match", &Values::new(), &dull, SR, &sel).is_err(), "a reference is needed");
+        let e = edit_with("eq_match", &values("eq_match", &[]), &dull, SR, &sel, Some(&bright), false).unwrap();
+        let r = &e.replacement[4_800..43_200];
+        assert!(level_at(r, 5_000.0) / level_at(r, 200.0) > level_at(&dull, 5_000.0) / level_at(&dull, 200.0) * 2.0, "brighter");
     }
 
     #[test]
