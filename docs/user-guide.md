@@ -989,7 +989,7 @@ short spikes against the recent curvature of the sound and bridges them, 64 samp
 **Breath Control** lowers quiet, noisy stretches between phrases; and **Creature Voice** is a
 voice rack for monsters and small creatures (pitch shift, growl, rasp and a body resonance).
 
-### Control (10 nodes)
+### Control (19 nodes)
 
 | Node | Does |
 |---|---|
@@ -997,19 +997,31 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 | LFO | A low-frequency oscillator: offset plus depth times the wave |
 | Envelope | An attack-decay-sustain-release envelope; each trigger opens the gate for its length |
 | Map Range | Maps a value from one range to another |
-| Math | Combines two values; each input falls back to its parameter |
+| Math | Combines two values: add, subtract, multiply, divide, min, max, power, modulo, average, distance, or the angle from b to a in turns; each input falls back to its parameter |
+| Function | Applies one function to a value: absolute, negate, reciprocal, square root, square, exponential, natural log, sine and cosine (in turns), floor, ceiling, round, fraction, sign, one minus, decibels to gain and gain to decibels |
+| Clamp | Keeps a value inside a range: held at the ends, wrapped around, or folded back; the ends can follow inputs |
+| Quantise | Snaps a value to steps of a set size from an offset, to the nearest step, down or up |
+| Compare | Gives 1 when a test of a against b holds (equal within a tolerance, not equal, less, at most, more, at least), else 0 |
+| Logic | And, or, exclusive or, not-and, not-or and not, on values read as true above a threshold; gives 1 or 0 |
+| Select | Picks one of four values by an index, or fades between neighbouring values at fractional indices |
+| Slew | Follows its input no faster than a rise rate and a fall rate, in units a second |
+| Lag | Glides towards its input with separate rise and fall times, like a level meter |
+| Sample and Hold | Holds its input at each trigger, or follows it while a gate is open and holds when it closes |
 | Smooth | Glides towards its input |
 | Note to Hz | Converts a MIDI note number to a frequency |
 | OSC In | Listens for OSC messages on a port and gives the first number of the latest one matching an address pattern (`*`, `?`, `[a-z]`, `{a,b}`), as a value, events and the message text |
 | OSC Out | Sends its input as an OSC message to a port or address, when it changes or every time, at most a set number of times a second |
 | Touch In | Reads fingers and tagged objects from a TUIO touch surface or tracker, as points (the surface spans -1..1) and the first touch's position |
 
-### Events (4 nodes)
+### Events (7 nodes)
 
 | Node | Does |
 |---|---|
 | Metronome | Triggers on every beat division, in time with the transport |
-| Counter | Counts triggers and wraps at its length |
+| Counter | Counts triggers up or down and wraps at its length |
+| Trigger | Fires a trigger when a value crosses a threshold (rising, falling or both), ignoring jitter inside its hysteresis, and gives whether it is above |
+| Change | Fires a trigger whenever a value moves by more than a tolerance, and gives how far it moved |
+| Toggle | Each trigger flips its value between 0 and 1; reset sets it back to where it starts |
 | Random | A new random value on every trigger |
 | Step Sequencer | Steps through up to eight notes, one per trigger |
 

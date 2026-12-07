@@ -1,0 +1,102 @@
+//! UI tests for the operator library: each family's operators are placed from the node search
+//! by keys (Tab over the editor, the name typed, Enter), wired, and run by the app's engine; the
+//! accessibility check is on.
+
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use weavecraft_engine::{Applied, Command};
+use weavecraft_graph::{Edge, NodeId, Socket};
+use weavecraft_nodes::Value;
+
+use crate::Cli;
+use crate::app::WeaveApp;
+
+fn harness() -> Harness<'static, WeaveApp> {
+    let app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let mut h = crate::framework::kittest()
+        .with_size(vec2(1600.0, 1000.0))
+        .with_accessibility_check(true)
+        .with_max_steps(8)
+        .build_ui_state(|ui, app: &mut WeaveApp| app.draw(ui), app);
+    h.run();
+    h
+}
+
+/// Places a node of the type the app calls `name` from the node search, by keys, at a point
+/// `by` from the editor's top left, and gives its id; fails unless it is of type `kind`.
+fn place_by_search(h: &mut Harness<'static, WeaveApp>, name: &str, kind: &str, by: [f32; 2]) -> NodeId {
+    let at = h.get_by_label("Node graph").rect().min + vec2(by[0], by[1]);
+    h.hover_at(at);
+    h.run();
+    let key = |pressed| Event::Key { key: Key::Tab, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let mut raw = egui::RawInput { events: vec![key(true), key(false)], ..Default::default() };
+    h.state_mut().ui.node_search.take_tab(&mut raw);
+    h.input_mut().events.extend(raw.events);
+    h.run();
+    assert!(h.state().ui.node_search.is_open(), "Tab opened the search for {name}");
+    h.event(Event::Text(name.into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let g = &h.state().session.document().graph;
+    let newest = g.nodes().max_by_key(|n| n.id).map(|n| (n.id, n.kind.clone()));
+    let Some((id, got)) = newest else { panic!("the search added nothing for {name}") };
+    assert_eq!(got, kind, "typing {name} and Enter placed the wrong type");
+    id
+}
+
+fn add(h: &mut Harness<'static, WeaveApp>, kind: &str, pos: [f32; 2]) -> NodeId {
+    let spec = weavecraft_nodes::spec(kind, pos).unwrap();
+    let Some(Applied::Node(id)) = h.state_mut().apply(Command::AddNode { node: spec }) else { panic!("no node") };
+    h.run();
+    id
+}
+
+fn wire(h: &mut Harness<'static, WeaveApp>, from: (NodeId, u16), to: (NodeId, u16)) {
+    let edge = Edge { from: Socket { node: from.0, port: from.1 }, to: Socket { node: to.0, port: to.1 } };
+    assert!(h.state_mut().apply(Command::Connect { edge }).is_some(), "{}", h.state().status);
+    h.run();
+}
+
+fn param(h: &mut Harness<'static, WeaveApp>, id: NodeId, key: &str, value: f64) {
+    assert!(h.state_mut().apply(Command::SetParam { id, key: key.into(), value: Some(value) }).is_some(), "{}", h.state().status);
+    h.run();
+}
+
+/// Runs the app's engine for `seconds` and gives the control value on `port` of `id` after
+/// each of `steps` equal slices.
+fn sample(h: &mut Harness<'static, WeaveApp>, id: NodeId, port: usize, seconds: f64, steps: usize) -> Vec<f64> {
+    let mut seen = Vec::new();
+    for _ in 0..steps {
+        h.state_mut().runner.run_for(seconds / steps as f64);
+        seen.push(h.state().runner.output(id, port).and_then(Value::control).unwrap_or(f64::NAN));
+    }
+    h.run();
+    seen
+}
+
+#[test]
+fn value_operators_from_the_search_turn_an_lfo_into_triggers_a_toggle_and_steps() {
+    let mut h = harness();
+    let lfo = add(&mut h, "control.lfo", [20.0, 20.0]);
+    param(&mut h, lfo, "rate", 4.0);
+    let trig = place_by_search(&mut h, "Trigger", "events.trigger", [300.0, 80.0]);
+    param(&mut h, trig, "threshold", 0.0);
+    let toggle = place_by_search(&mut h, "Toggle", "events.toggle", [600.0, 80.0]);
+    let quant = place_by_search(&mut h, "Quantise", "control.quantise", [300.0, 300.0]);
+    param(&mut h, quant, "step", 0.5);
+    let clamp = place_by_search(&mut h, "Clamp", "control.clamp", [600.0, 300.0]);
+    wire(&mut h, (lfo, 0), (trig, 0));
+    wire(&mut h, (trig, 0), (toggle, 0));
+    wire(&mut h, (lfo, 0), (quant, 0));
+    wire(&mut h, (quant, 0), (clamp, 0));
+    let toggled = sample(&mut h, toggle, 0, 2.0, 40);
+    let flips = toggled.windows(2).filter(|w| w[0] != w[1]).count();
+    assert!(flips >= 4, "a 4 Hz wave rises through 0 about 8 times in two seconds, flipping the toggle: {toggled:?}");
+    let held = sample(&mut h, clamp, 0, 1.0, 40);
+    assert!(held.iter().all(|v| (0.0..=1.0).contains(v)), "Clamp keeps 0..1: {held:?}");
+    assert!(held.iter().all(|v| (v * 2.0 - (v * 2.0).round()).abs() < 1e-9), "Quantise left only halves: {held:?}");
+    assert!(held.iter().any(|v| *v > 0.4), "the positive half of the wave comes through");
+    assert!(h.state().runner.problems().get(&toggle).is_none());
+}
