@@ -19,7 +19,7 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
                                                  split into stems that sum back to the source (by the
                                                  AI model when installed, else signal processing); --mix
                                                  also writes their mix without the muted stems
-  weavecraft-cli spectral module <in> --module gain|normalise|shorten [--set key=value]... [--from S --to S]
+  weavecraft-cli spectral module <in> --module <id> [--set key=value]... [--from S --to S] [--low HZ --high HZ] [--reference REF.wav]
                                  [--fade-in S] [--fade-out S] --out <out.wav> [--result r.wav] [--removed d.wav]
                                                  the Modules pane headless: run a module on a time selection
                                                  (the whole file by default), write the file with the edit
@@ -38,74 +38,37 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
   weavecraft-cli spectral eq-match <reference> <in> --out <out.wav> [--amount 0..1]
   weavecraft-cli spectral loudness <in> --target LUFS [--ceiling dBTP] --out <out.wav>
   weavecraft-cli spectral batch <in or folder>... --out <dir> (--chain chain.json | --auto)
+                                 [--loudness LUFS [--ceiling dBTP]]
                                                  run one repair chain (or each file's own proposed chain)
-                                                 over many files; a JSON line per file; exit 1 if any failed
+                                                 over many files, every channel alike, then optionally to a
+                                                 loudness target (mono to 7.1.2); a JSON line per file;
+                                                 exit 1 if any failed
   weavecraft-cli spectral tempo <in> [--ops edits.jsonl] [--json map.json]
                                                  the tempo and beats of a free-time recording, with corrections
 ";
 
-/// The most files one batch takes.
-const MAX_BATCH: usize = 10_000;
-/// The extensions a batch picks from a folder.
-const AUDIO_EXT: [&str; 7] = ["wav", "flac", "mp3", "ogg", "aif", "aiff", "m4a"];
-
 /// The files a batch names: files as given, folders by their audio files (not recursive).
 fn batch_inputs(args: &[String]) -> Result<Vec<PathBuf>, String> {
-    let mut files = Vec::new();
+    let mut paths = Vec::new();
     let mut k = 1;
     while let Some(a) = args.get(k) {
         if a.starts_with("--") {
-            k += 2; // every batch option takes a value except --auto
-            if a == "--auto" {
-                k -= 1;
-            }
+            k += if a == "--auto" { 1 } else { 2 }; // every batch option takes a value except --auto
             continue;
         }
-        let p = PathBuf::from(a);
-        if p.is_dir() {
-            let mut found: Vec<PathBuf> = std::fs::read_dir(&p)
-                .map_err(|e| format!("{}: {e}", p.display()))?
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|f| f.is_file() && f.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXT.contains(&e.to_lowercase().as_str())))
-                .take(MAX_BATCH)
-                .collect();
-            found.sort();
-            files.extend(found);
-        } else {
-            files.push(p);
-        }
-        if files.len() > MAX_BATCH {
-            return Err(format!("a batch takes at most {MAX_BATCH} files"));
-        }
+        paths.push(PathBuf::from(a));
         k += 1;
     }
-    if files.is_empty() {
-        return Err("name the files or folders to process".into());
-    }
-    Ok(files)
+    weavecraft_media::batch::inputs(&paths)
 }
 
-/// One file of a batch through `fixed`, or through its own proposed chain.
-fn batch_one(f: &Path, fixed: Option<&[Step]>, dir: &Path) -> Result<(PathBuf, Vec<Step>), String> {
-    let (x, sr, _) = read(f)?;
-    let steps = match fixed {
-        Some(s) => s.to_vec(),
-        None => assist::chain(&assist::diagnose(&x, sr)),
-    };
-    let y = chain::run(&x, sr, &steps)?;
-    let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
-    let dest = dir.join(format!("{stem}.wav"));
-    write(&dest, &y, sr)?;
-    Ok((dest, steps))
-}
-
-/// `spectral batch`: every file through the chain; `Err` names how many failed.
+/// `spectral batch`: every file through the chain (keeping its channels, rate and markers), then
+/// to the loudness target when one is given; `Err` names how many failed.
 fn batch(args: &[String]) -> Result<(), String> {
     let files = batch_inputs(args)?;
     let dir = out(args)?;
     let auto = args.iter().any(|a| a == "--auto");
-    let fixed: Option<Vec<Step>> = match flag(args, "--chain") {
+    let steps: Option<Vec<Step>> = match flag(args, "--chain") {
         Some(p) => {
             let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
             let steps: Vec<Step> = serde_json::from_str(&text).map_err(|e| format!("{p}: not a chain (a JSON list of {{node, params}}): {e}"))?;
@@ -113,13 +76,19 @@ fn batch(args: &[String]) -> Result<(), String> {
             Some(steps)
         }
         None if auto => None,
-        None => return Err("give --chain chain.json or --auto".into()),
+        None if flag(args, "--loudness").is_some() => Some(Vec::new()),
+        None => return Err("give --chain chain.json, --auto or --loudness LUFS".into()),
     };
+    let loudness = match flag(args, "--loudness") {
+        Some(_) => Some((num(args, "--loudness", -23.0)?, num(args, "--ceiling", -1.0)?)),
+        None => None,
+    };
+    let plan = weavecraft_media::batch::Plan { steps, loudness };
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut failed = 0;
     for f in &files {
-        match batch_one(f, fixed.as_deref(), &dir) {
-            Ok((dest, steps)) => println!("{}", json!({"file": f, "out": dest, "steps": steps.iter().map(|s| &s.node).collect::<Vec<_>>()})),
+        match weavecraft_media::batch::one(f, &plan, &dir, &|| false) {
+            Ok(o) => println!("{}", json!({"file": f, "out": o.out, "steps": o.steps, "channels": o.channels, "lufs": o.lufs})),
             Err(e) => {
                 failed += 1;
                 println!("{}", json!({"file": f, "error": e}));
@@ -136,25 +105,30 @@ const MAX_SETS: usize = 64;
 fn module_edit(args: &[String], input: &Path) -> Result<(), String> {
     let (x, sr, _) = read(input)?;
     let id = flag(args, "--module").unwrap_or_else(|| "gain".into());
-    let def = module::module(&id).ok_or_else(|| format!("no module {id}; one of {}", module::MODULES.iter().map(|m| m.id).collect::<Vec<_>>().join(", ")))?;
+    let def =
+        module::module(&id).ok_or_else(|| format!("no module {id}; one of {}", module::all().iter().map(|m| m.id.as_str()).collect::<Vec<_>>().join(", ")))?;
     let mut values = module::defaults(def);
     for pair in args.windows(2).filter(|w| w[0] == "--set").map(|w| &w[1]).take(MAX_SETS) {
         let (key, value) = pair.split_once('=').ok_or_else(|| format!("--set takes key=value, not {pair}"))?;
-        let p = def
-            .params
-            .iter()
-            .find(|p| p.key == key.trim())
-            .ok_or_else(|| format!("{} has no setting {key}; it has {}", def.id, def.params.iter().map(|p| p.key).collect::<Vec<_>>().join(", ")))?;
+        let p =
+            def.params.iter().find(|p| p.key == key.trim()).ok_or_else(|| {
+                format!("{} has no setting {key}; it has {}", def.id, def.params.iter().map(|p| p.key.as_str()).collect::<Vec<_>>().join(", "))
+            })?;
         let v = value.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{key} takes a number"))?;
         values.insert(p.key.to_string(), v.clamp(p.min, p.max));
     }
     let rate = f64::from(sr);
     let duration = x.len() as f64 / rate;
-    let mut sel = Selection::new(num(args, "--from", 0.0)?, num(args, "--to", duration)?, 0.0, rate / 2.0);
+    let band = flag(args, "--low").is_some() || flag(args, "--high").is_some();
+    let mut sel = Selection::new(num(args, "--from", 0.0)?, num(args, "--to", duration)?, num(args, "--low", 0.0)?, num(args, "--high", rate / 2.0)?);
     sel.fade_in = num(args, "--fade-in", 0.0)?;
     sel.fade_out = num(args, "--fade-out", 0.0)?;
     let sel = sel.sanitised(duration, rate / 2.0);
-    let e = module::edit(def.id, &values, &x, rate, &sel)?;
+    let reference = match flag(args, "--reference") {
+        Some(p) => Some(read(Path::new(&p))?.0),
+        None => None,
+    };
+    let e = module::edit_with(&def.id, &values, &x, rate, &sel, reference.as_deref(), band)?;
     if let Some(p) = flag(args, "--result") {
         write(Path::new(&p), &e.replacement, sr)?;
     }
