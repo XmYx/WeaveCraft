@@ -459,6 +459,7 @@ mod tests {
 
     #[test]
     fn a_patch_sends_one_packet_per_universe() {
+        let _l = crate::net_test_lock();
         let r = UdpSocket::bind("127.0.0.1:0").unwrap();
         r.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
         let at = r.local_addr().unwrap().to_string();
