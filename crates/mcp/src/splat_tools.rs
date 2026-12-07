@@ -189,56 +189,6 @@ pub fn list() -> Vec<Value> {
     ]
 }
 
-/// The most cameras one import adds.
-const MAX_IMPORT: usize = 10_000;
-
-/// A rotation matrix (rows) as a unit quaternion (w, x, y, z).
-fn quaternion(m: [[f64; 3]; 3]) -> [f32; 4] {
-    let tr = m[0][0] + m[1][1] + m[2][2];
-    let q = if tr > 0.0 {
-        let s = (tr + 1.0).sqrt() * 2.0;
-        [0.25 * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s]
-    } else if m[0][0] > m[1][1] && m[0][0] > m[2][2] {
-        let s = (1.0 + m[0][0] - m[1][1] - m[2][2]).sqrt() * 2.0;
-        [(m[2][1] - m[1][2]) / s, 0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s]
-    } else if m[1][1] > m[2][2] {
-        let s = (1.0 + m[1][1] - m[0][0] - m[2][2]).sqrt() * 2.0;
-        [(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s]
-    } else {
-        let s = (1.0 + m[2][2] - m[0][0] - m[1][1]).sqrt() * 2.0;
-        [(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s]
-    };
-    q.map(|v| if v.is_finite() { v as f32 } else { 0.0 })
-}
-
-/// The cameras of a COLMAP text model as Add Camera commands: each image's camera centre
-/// (-Rᵀt), its world-from-camera turn (Rᵀ; the camera looks along +Z) and its vertical field of
-/// view from the intrinsics. Also how many lines the reader skipped.
-fn colmap_cameras(folder: &Path) -> Result<(Vec<Command>, usize), String> {
-    let read = |name: &str| -> Result<String, String> {
-        let p = folder.join(name);
-        let len = std::fs::metadata(&p).map_err(|e| format!("{}: {e}", p.display()))?.len();
-        if len > 256 << 20 {
-            return Err(format!("{} is larger than 256 MB", p.display()));
-        }
-        std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))
-    };
-    let (parsed, warnings) = weavecraft_vision::colmap::parse(&read("cameras.txt")?, &read("images.txt")?);
-    if parsed.images.is_empty() {
-        return Err("the model has no image poses".into());
-    }
-    let mut cmds = Vec::new();
-    for (_, cam, name, pose) in parsed.images.iter().take(MAX_IMPORT) {
-        let rt = pose.r.transpose();
-        let c = -(rt * pose.t);
-        let m = [[rt[(0, 0)], rt[(0, 1)], rt[(0, 2)]], [rt[(1, 0)], rt[(1, 1)], rt[(1, 2)]], [rt[(2, 0)], rt[(2, 1)], rt[(2, 2)]]];
-        let fov = parsed.cameras.get(cam).map_or(50.0, |k| 2.0 * (k.height / 2.0 / (k.focal * k.aspect).max(1.0e-6)).atan().to_degrees());
-        let pos = [c.x as f32, c.y as f32, c.z as f32];
-        cmds.push(Command::AddCamera { name: name.clone(), pos, rot: quaternion(m), fov_deg: fov as f32 });
-    }
-    Ok((cmds, warnings))
-}
-
 fn index(args: &Value) -> Result<usize, String> {
     args.get("object").and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| "`object` must be a whole number".to_string())
 }
@@ -272,17 +222,11 @@ pub fn call(s: &mut SplatState, name: &str, args: &Value) -> Option<Value> {
         "splat_info" => ok(summary(s)),
         "splat_cameras_import" => {
             let folder = Path::new(args.get("folder").and_then(Value::as_str).unwrap_or_default());
-            match colmap_cameras(folder) {
-                Ok((cmds, warnings)) => {
-                    let mut added = 0;
-                    for cmd in cmds {
-                        if let Err(e) = s.session.apply(&cmd) {
-                            return Some(err(format!("{added} cameras added, then: {e}")));
-                        }
-                        added += 1;
-                    }
-                    ok(json!({"cameras": added, "skipped_lines": warnings}))
-                }
+            match weavecraft_splat::import::colmap_cameras(folder) {
+                Ok((cmd, warnings)) => match s.session.apply(&cmd) {
+                    Ok(a) => ok(json!({"cameras": a.changed, "skipped_lines": warnings})),
+                    Err(e) => err(e),
+                },
                 Err(e) => err(e),
             }
         }

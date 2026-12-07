@@ -56,10 +56,14 @@ pub enum Pane {
     Capture,
     Learn,
     Curves,
+    Channels,
+    Cues,
+    Remote,
+    Components,
 }
 
 impl Pane {
-    pub const ALL: [Pane; 27] = [
+    pub const ALL: [Pane; 31] = [
         Pane::Graph,
         Pane::Inspector,
         Pane::Browser,
@@ -87,6 +91,10 @@ impl Pane {
         Pane::Capture,
         Pane::Learn,
         Pane::Curves,
+        Pane::Channels,
+        Pane::Cues,
+        Pane::Remote,
+        Pane::Components,
     ];
 
     pub fn label(self) -> String {
@@ -118,6 +126,10 @@ impl Pane {
             Pane::Devices => tl!("Devices"),
             Pane::Learn => tl!("Learn"),
             Pane::Curves => tl!("Curve Editor"),
+            Pane::Channels => tl!("Channels"),
+            Pane::Cues => tl!("Cue List"),
+            Pane::Remote => tl!("Remote"),
+            Pane::Components => tl!("Components"),
         }
         .to_string()
     }
@@ -152,6 +164,10 @@ impl Pane {
             Pane::Devices => tl!("Audio devices and cameras: output, live input, latency, dropouts and camera sources."),
             Pane::Curves => tl!("A Curve node's keys against time: draw a gesture or edit the keys."),
             Pane::Learn => tl!("Tips, example documents and a help page for every node type."),
+            Pane::Channels => tl!("Named values the whole document shares, with glides, presets, OSC and MIDI."),
+            Pane::Components => tl!("Saved modules and installed packages, to insert into the document."),
+            Pane::Remote => tl!("The document served for remote control: a web remote, an OSCQuery tree and OSC, optionally announced on the network."),
+            Pane::Cues => tl!("The show's cues: each recalls a snapshot and channel preset over a fade; Go steps through them."),
         }
         .to_string()
     }
@@ -205,7 +221,19 @@ fn tabs(panels: &[Pane]) -> Node<Pane> {
 pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let main = main_view(ws);
     let bottom = if ws == Workspace::Live {
-        tabs(&[Pane::Timeline, Pane::Perform, Pane::Curves, Pane::Dashboard, Pane::Morph, Pane::Console, Pane::Monitor, Pane::Devices])
+        tabs(&[
+            Pane::Timeline,
+            Pane::Perform,
+            Pane::Curves,
+            Pane::Cues,
+            Pane::Dashboard,
+            Pane::Morph,
+            Pane::Channels,
+            Pane::Console,
+            Pane::Monitor,
+            Pane::Devices,
+            Pane::Remote,
+        ])
     } else {
         tabs(&[Pane::Graph, Pane::Timeline, Pane::Morph])
     };
@@ -221,7 +249,7 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
     let lower: &[Pane] = if ws == Workspace::Spectral { &[Pane::Loudness, Pane::Inspector, Pane::History] } else { &[Pane::Inspector, Pane::History] };
     let right = Node::split(Axis::Y, SplitSize::Ratio(0.5), tabs(&side), tabs(lower));
     let middle = Node::split(Axis::X, SplitSize::FixedSecond(300.0), centre, right);
-    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser, Pane::Learn]), middle)), Vec::new())
+    Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(220.0), tabs(&[Pane::Browser, Pane::Learn, Pane::Components]), middle)), Vec::new())
 }
 
 /// Every workspace's arrangement.
@@ -338,6 +366,10 @@ impl Bodies<'_> {
                     Pane::Perform => crate::perform::show(self.app, ui),
                     Pane::Learn => crate::learn::show(self.app, ui),
                     Pane::Curves => crate::curve_editor::show(self.app, ui),
+                    Pane::Channels => crate::channels::show(self.app, ui),
+                    Pane::Cues => crate::cue_list::show(self.app, ui),
+                    Pane::Remote => crate::remote_host::show(self.app, ui),
+                    Pane::Components => crate::library::show(self.app, ui),
                     Pane::Layers => crate::stems_view::show(self.app, ui),
                     _ => empty_state(self.app, ui, *other),
                 });
