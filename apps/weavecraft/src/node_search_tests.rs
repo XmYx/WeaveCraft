@@ -209,3 +209,21 @@ fn a_search_result_dragged_onto_an_output_is_added_and_wired() {
     assert_eq!(g.node(e.to.node).map(|n| n.kind.as_str()), Some("audio.out"));
     assert_eq!(h.state().session.history().len(), steps + 1, "added and wired in one undo step");
 }
+
+#[test]
+fn video_stream_out_is_found_by_keys_and_is_off_until_given_an_address() {
+    let mut h = harness();
+    let p = on_canvas(&h, [420.0, 260.0]);
+    h.hover_at(p);
+    h.run();
+    ready(&h);
+    press_tab(&mut h);
+    type_keys(&mut h, "video stream");
+    h.key_press(Key::Enter);
+    h.run();
+    let id = h.state().session.document().graph.nodes().find(|n| n.kind == "texture.stream_out").map(|n| n.id).expect("Enter adds Video Stream Out");
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    assert_eq!(h.state().runner.output(id, 0).and_then(weavecraft_nodes::Value::control), Some(0.0), "nobody watches a stream that is not on");
+    assert!(h.state().runner.problems().get(&id).is_none(), "an empty address is off, not an error");
+}
