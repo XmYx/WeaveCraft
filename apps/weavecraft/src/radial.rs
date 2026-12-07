@@ -107,6 +107,14 @@ fn graph_ring(app: &WeaveApp) -> Vec<Slice> {
     for a in [Action::AddNode, Action::Duplicate, Action::Delete, Action::DisconnectNode, Action::FrameSelected, Action::FitView, Action::CycleWires] {
         s.push(run(a, app));
     }
+    // with two or more nodes selected, the arrange tools and grouping; with one, grouping
+    if app.selection().len() > 1 {
+        for a in [Action::AlignLeft, Action::AlignTop, Action::DistributeH, Action::GroupSelection] {
+            s.push(run(a, app));
+        }
+    } else {
+        s.push(run(Action::GroupSelection, app));
+    }
     s
 }
 

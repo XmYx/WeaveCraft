@@ -443,6 +443,9 @@ pub struct Extras {
     pub channels: Vec<Channel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channel_presets: Vec<ChannelPreset>,
+    /// Titled, coloured frames in the node editor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::Group>,
     /// The Track workspace's footage bin and chain.
     #[serde(default, skip_serializing_if = "crate::Footage::is_empty")]
     pub footage: crate::Footage,
@@ -575,6 +578,7 @@ impl Extras {
             p.values.retain(|v| !v.name.is_empty());
         }
         self.channel_presets.retain(|p| !p.name.is_empty());
+        self.groups = crate::layout::sanitized_groups(std::mem::take(&mut self.groups));
         self
     }
 

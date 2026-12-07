@@ -22,7 +22,7 @@
 
 use egui::{Key, KeyboardShortcut, Modifiers};
 use weavecraft_core::Workspace;
-use weavecraft_engine::{Applied, Command};
+use weavecraft_engine::Command;
 
 use crate::app::WeaveApp;
 use crate::dock::Pane;
@@ -45,6 +45,30 @@ pub enum Action {
     NodeSearch,
     Shortcuts,
     Radial,
+    SelectAll,
+    SelectNone,
+    Copy,
+    Cut,
+    Paste,
+    Wider,
+    Narrower,
+    Taller,
+    Shorter,
+    AlignLeft,
+    AlignRight,
+    AlignTop,
+    AlignBottom,
+    DistributeH,
+    DistributeV,
+    AlignCentresH,
+    AlignCentresV,
+    MatchWidthSmallest,
+    MatchWidthLargest,
+    MatchHeightSmallest,
+    MatchHeightLargest,
+    FitContent,
+    Ungroup,
+    GroupSelection,
     Duplicate,
     Delete,
     DisconnectNode,
@@ -158,6 +182,30 @@ impl Action {
         Action::NodeSearch,
         Action::Shortcuts,
         Action::Radial,
+        Action::SelectAll,
+        Action::SelectNone,
+        Action::Copy,
+        Action::Cut,
+        Action::Paste,
+        Action::Wider,
+        Action::Narrower,
+        Action::Taller,
+        Action::Shorter,
+        Action::AlignLeft,
+        Action::AlignRight,
+        Action::AlignTop,
+        Action::AlignBottom,
+        Action::DistributeH,
+        Action::DistributeV,
+        Action::AlignCentresH,
+        Action::AlignCentresV,
+        Action::MatchWidthSmallest,
+        Action::MatchWidthLargest,
+        Action::MatchHeightSmallest,
+        Action::MatchHeightLargest,
+        Action::FitContent,
+        Action::Ungroup,
+        Action::GroupSelection,
         Action::Duplicate,
         Action::Delete,
         Action::DisconnectNode,
@@ -229,6 +277,30 @@ impl Action {
             Action::NodeSearch => "Find Node at Pointer",
             Action::Shortcuts => "Keyboard Shortcuts",
             Action::Radial => "Radial Menu",
+            Action::SelectAll => "Select All Nodes",
+            Action::SelectNone => "Select None",
+            Action::Copy => "Copy Nodes",
+            Action::Cut => "Cut Nodes",
+            Action::Paste => "Paste Nodes",
+            Action::Wider => "Make Wider",
+            Action::Narrower => "Make Narrower",
+            Action::Taller => "Make Taller",
+            Action::Shorter => "Make Shorter",
+            Action::AlignLeft => "Align Left Edges",
+            Action::AlignRight => "Align Right Edges",
+            Action::AlignTop => "Align Top Edges",
+            Action::AlignBottom => "Align Bottom Edges",
+            Action::DistributeH => "Distribute Horizontally",
+            Action::DistributeV => "Distribute Vertically",
+            Action::AlignCentresH => "Align Horizontal Centres",
+            Action::AlignCentresV => "Align Vertical Centres",
+            Action::MatchWidthSmallest => "Match Smallest Width",
+            Action::MatchWidthLargest => "Match Largest Width",
+            Action::MatchHeightSmallest => "Match Smallest Height",
+            Action::MatchHeightLargest => "Match Largest Height",
+            Action::FitContent => "Fit to Content",
+            Action::Ungroup => "Ungroup",
+            Action::GroupSelection => "Group Selection",
             Action::Duplicate => "Duplicate Node",
             Action::Delete => "Delete Node",
             Action::DisconnectNode => "Disconnect All Wires",
@@ -294,6 +366,21 @@ impl Action {
             Action::Shortcuts => "Lists the keys of the panel and workspace you are in; type to search",
             Action::Radial => "A ring of the tools of the panel that has the keys: hold and point, or tap and pick with the arrows or a number",
             Action::DisconnectNode => "Takes every wire off the selected node",
+            Action::SelectNone => "Clears the node selection, or drops a half-made wire",
+            Action::Copy => "Copies the selected nodes and the wires between them",
+            Action::Cut => "Copies the selected nodes, then deletes them",
+            Action::Paste => "Adds the copied nodes where the pointer is",
+            Action::Wider | Action::Narrower | Action::Taller | Action::Shorter => "Resizes the selected nodes by one grid step",
+            Action::AlignLeft | Action::AlignRight | Action::AlignTop | Action::AlignBottom => "Lines the selected nodes up on the outermost one's edge",
+            Action::AlignCentresH => "Puts the selected nodes' centres on one vertical line",
+            Action::AlignCentresV => "Puts the selected nodes' centres on one horizontal line",
+            Action::DistributeH | Action::DistributeV => "Spaces the selected nodes evenly between the outermost two",
+            Action::MatchWidthSmallest | Action::MatchWidthLargest | Action::MatchHeightSmallest | Action::MatchHeightLargest => {
+                "Gives every selected node the same size, never smaller than its ports need"
+            }
+            Action::FitContent => "Sizes each selected node to its name and ports",
+            Action::GroupSelection => "Puts a titled, coloured frame around the selected nodes; moving it moves them",
+            Action::Ungroup => "Takes the selected group's frame away; its nodes stay",
             Action::FrameSelected => "Brings the selected node to the middle of the view",
             Action::CycleWires => "Show all wires, only the selected node's, or none",
             Action::ToggleBackdrop => "Shows the live output behind the graph",
@@ -332,6 +419,25 @@ impl Action {
             Action::NodeSearch => "search",
             Action::Shortcuts => "keyboard",
             Action::Radial => "compass",
+            Action::SelectAll => "marquee_rect",
+            Action::SelectNone => "close",
+            Action::Copy => "copy",
+            Action::Cut => "scissors",
+            Action::Paste => return None,
+            Action::Wider | Action::Narrower | Action::Taller | Action::Shorter => "scaling",
+            Action::AlignLeft => "align_edge_left",
+            Action::AlignRight => "align_edge_right",
+            Action::AlignTop => "align_edge_top",
+            Action::AlignBottom => "align_edge_bottom",
+            Action::AlignCentresH => "align_edge_hcenter",
+            Action::AlignCentresV => "align_edge_vcenter",
+            Action::DistributeH => "distribute_horizontal",
+            Action::DistributeV => "distribute_vertical",
+            Action::MatchWidthSmallest | Action::MatchWidthLargest => "scale_horizontal",
+            Action::MatchHeightSmallest | Action::MatchHeightLargest => "scale_vertical",
+            Action::FitContent => "crop",
+            Action::GroupSelection => "rect_dashed",
+            Action::Ungroup => "squares_subtract",
             Action::Duplicate => "copy",
             Action::Delete | Action::SplatDelete => "trash",
             Action::DisconnectNode => "unlink",
@@ -411,6 +517,7 @@ impl Action {
             | Action::SplatHide
             | Action::SplatLock
             | Action::SplatDelete => Scope::Panel(Pane::SplatView),
+            a if a.edits_selection() => Scope::Graph,
             _ => Scope::Window,
         }
     }
@@ -437,6 +544,30 @@ impl Action {
             Action::NodeSearch => (none, Key::Tab),
             Action::Shortcuts => (none, Key::F1),
             Action::Radial => (none, Key::Q),
+            Action::SelectAll => (cmd, Key::A),
+            Action::SelectNone => (none, Key::Escape),
+            Action::Copy => (cmd, Key::C),
+            Action::Cut => (cmd, Key::X),
+            Action::Paste => (cmd, Key::V),
+            Action::Wider => (alt | shift, Key::ArrowRight),
+            Action::Narrower => (alt | shift, Key::ArrowLeft),
+            Action::Taller => (alt | shift, Key::ArrowDown),
+            Action::Shorter => (alt | shift, Key::ArrowUp),
+            Action::AlignLeft => (alt, Key::ArrowLeft),
+            Action::AlignRight => (alt, Key::ArrowRight),
+            Action::AlignTop => (alt, Key::ArrowUp),
+            Action::AlignBottom => (alt, Key::ArrowDown),
+            Action::DistributeH => (alt | shift, Key::H),
+            Action::DistributeV => (alt | shift, Key::V),
+            Action::AlignCentresH => (alt, Key::H),
+            Action::AlignCentresV => (alt, Key::V),
+            Action::MatchWidthSmallest => (alt | shift, Key::W),
+            Action::MatchWidthLargest => (alt, Key::W),
+            Action::MatchHeightSmallest => (alt | shift, Key::E),
+            Action::MatchHeightLargest => (alt, Key::E),
+            Action::FitContent => (alt, Key::C),
+            Action::Ungroup => (cmd | shift, Key::G),
+            Action::GroupSelection => (cmd, Key::G),
             Action::Duplicate => (cmd, Key::D),
             Action::Delete => (none, Key::Delete),
             Action::DisconnectNode => (shift, Key::X),
@@ -490,6 +621,38 @@ impl Action {
         Some(KeyboardShortcut::new(mods, key))
     }
 
+    /// One of the node editor's selection, clipboard, arrange and group actions
+    /// ([`crate::graph_edit`]).
+    pub fn edits_selection(self) -> bool {
+        matches!(
+            self,
+            Action::SelectAll
+                | Action::SelectNone
+                | Action::Copy
+                | Action::Cut
+                | Action::Paste
+                | Action::Wider
+                | Action::Narrower
+                | Action::Taller
+                | Action::Shorter
+                | Action::AlignLeft
+                | Action::AlignRight
+                | Action::AlignTop
+                | Action::AlignBottom
+                | Action::DistributeH
+                | Action::DistributeV
+                | Action::AlignCentresH
+                | Action::AlignCentresV
+                | Action::MatchWidthSmallest
+                | Action::MatchWidthLargest
+                | Action::MatchHeightSmallest
+                | Action::MatchHeightLargest
+                | Action::FitContent
+                | Action::Ungroup
+                | Action::GroupSelection
+        )
+    }
+
     /// The shortcut as text ("Ctrl+S"), or nothing.
     pub fn shortcut_text(self, ctx: &egui::Context) -> String {
         self.shortcut().map(|s| ctx.format_shortcut(&s)).unwrap_or_default()
@@ -505,6 +668,7 @@ impl Action {
             // and nothing has the keyboard
             Action::NodeSearch => app.ui.node_search.ready(),
             Action::StepBlock => !app.playing,
+            a if a.edits_selection() => crate::graph_edit::enabled(app, a),
             Action::DisconnectNode => app.selected.is_some_and(|s| app.session.document().graph.edges().iter().any(|e| e.from.node == s || e.to.node == s)),
             Action::SpectralPlayRecording => !spectral.clip().is_empty(),
             Action::SpectralPlaySelection => !spectral.clip().is_empty() && spectral.selection.is_some(),
@@ -585,7 +749,9 @@ pub fn extras() -> Vec<Extra> {
             binds: Vec::new(),
         },
         Extra { scope: Scope::Window, name: "Radial menu at the pointer", keys: "Shift+right click", binds: Vec::new() },
-        Extra { scope: Scope::Graph, name: "Pan the graph", keys: "Drag, or middle drag", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Pan the graph", keys: "Alt+drag, or middle drag", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Select nodes in a box", keys: "Drag the background; Shift adds, Ctrl toggles", binds: Vec::new() },
+        Extra { scope: Scope::Graph, name: "Resize a node or a group", keys: "Drag its edge or corner", binds: Vec::new() },
         Extra { scope: Scope::Graph, name: "Zoom the graph", keys: "Scroll", binds: Vec::new() },
         Extra { scope: Scope::Graph, name: "Wire two ports", keys: "Drag, or click an output then an input", binds: Vec::new() },
         Extra {
@@ -716,11 +882,31 @@ impl WeaveApp {
             Action::Shortcuts => crate::shortcut_overlay::toggle(self),
             Action::Radial => crate::radial::open_at_pointer(self, ctx),
             Action::Duplicate => self.duplicate_selected(),
-            Action::Delete => {
-                if let Some(id) = self.selected.take() {
-                    self.apply(Command::RemoveNode { id });
-                }
-            }
+            Action::Delete => self.delete_selected(),
+            Action::SelectAll
+            | Action::SelectNone
+            | Action::Copy
+            | Action::Cut
+            | Action::Paste
+            | Action::Wider
+            | Action::Narrower
+            | Action::Taller
+            | Action::Shorter
+            | Action::AlignLeft
+            | Action::AlignRight
+            | Action::AlignTop
+            | Action::AlignBottom
+            | Action::DistributeH
+            | Action::DistributeV
+            | Action::AlignCentresH
+            | Action::AlignCentresV
+            | Action::MatchWidthSmallest
+            | Action::MatchWidthLargest
+            | Action::MatchHeightSmallest
+            | Action::MatchHeightLargest
+            | Action::FitContent
+            | Action::Ungroup
+            | Action::GroupSelection => self.graph_edit(ctx, a),
             Action::DisconnectNode => self.disconnect_selected(),
             Action::FrameSelected => self.graph.frame_selected = true,
             Action::FitView => self.graph.fit = true,
@@ -795,27 +981,6 @@ impl WeaveApp {
         }
     }
 
-    /// A copy of the selected node beside it, with its parameters and texts, selected. The
-    /// wires are not copied.
-    fn duplicate_selected(&mut self) {
-        let Some(node) = self.selected.and_then(|id| self.session.document().graph.node(id).cloned()) else { return };
-        let spec = weavecraft_graph::NodeSpec {
-            kind: node.kind.clone(),
-            name: node.name.clone(),
-            clock: node.clock,
-            inputs: node.inputs.clone(),
-            outputs: node.outputs.clone(),
-            params: node.params.clone(),
-            pos: [node.pos[0] + 24.0, node.pos[1] + 24.0],
-        };
-        let Some(Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) else { return };
-        for (key, value) in &node.texts {
-            self.apply(Command::SetText { id, key: key.clone(), value: Some(value.clone()) });
-        }
-        self.selected = Some(id);
-        self.status = tlf!("Duplicated {name}", name = node.name);
-    }
-
     /// Takes every wire off the selected node (one undo step per wire).
     fn disconnect_selected(&mut self) {
         let Some(id) = self.selected else { return };
@@ -861,6 +1026,11 @@ impl WeaveApp {
             if a.scope() != Scope::Graph || !(all || matches!(a, Action::FitView | Action::Delete)) {
                 continue;
             }
+            // Escape is read by the editor itself (`graph_view::escape`): it must stay for the
+            // node search and the other closers, and the focus ring may hold it this pass
+            if a == Action::SelectNone {
+                continue;
+            }
             let Some(s) = a.shortcut() else { continue };
             let hit = ctx.input_mut(|i| consume_exact(i, &s)) || (a == Action::ZoomIn && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Equals)));
             if hit && a.enabled(self) {
@@ -873,6 +1043,7 @@ impl WeaveApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weavecraft_engine::Applied;
 
     /// Every binding live with `ws` up and the keys on `pane`: the actions' and the extras'.
     fn live(ws: Workspace, pane: Pane) -> Vec<(String, KeyboardShortcut)> {
