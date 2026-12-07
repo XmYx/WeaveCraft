@@ -76,6 +76,7 @@ suite and are checked there.
 |---|---|---|
 | New from Template | Start from a ready-made document | Generic |
 | Render to Files | Offline render to WAV and PNG | Generic words |
+| Record Live Picture, PNG sequence, OpenEXR sequence (HDR), ProRes movie | Live recording and the render's picture formats | Generic words; ProRes and OpenEXR are format names, kept as compatibility names (standards/naming.md rule 3), checked 2026-12-07 |
 | Package Project | The document and its media in one zip | Generic words |
 | Check Models | Open Models Needed | Generic words |
 | Send Back to Host | Return an edited file to the program that opened it | Generic words |
@@ -147,6 +148,7 @@ suite and are checked there.
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
 | Output channels; Channels (All, One, Pair), First channel | Output channel count and Audio Out routing | Generic words (checked 2026-12-07) |
+| Link to OSC message | A parameter's menu entry that learns the next OSC address | Open protocol name; generic words (checked 2026-12-07) |
 | Link to MIDI controller, Unlink | A parameter's menu entries that learn a hardware knob or fader, or remove the link | Open protocol name; generic words |
 | Send time code | The MIDI Out setting that sends MIDI time code quarter frames | Generic technical words |
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |

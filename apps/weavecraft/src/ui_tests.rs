@@ -811,6 +811,22 @@ fn the_midi_section_says_when_there_are_no_ports_and_reports_a_port_that_cannot_
 }
 
 #[test]
+fn link_to_osc_message_is_in_a_parameters_menu_from_the_keyboard() {
+    let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    app.add_node("control.osc_in");
+    app.add_node("audio.osc");
+    let id = app.selected.unwrap();
+    let mut h = panel(app, crate::panels::inspector);
+    h.query_all_by_label_contains("Frequency").next().expect("the frequency slider").focus();
+    h.run();
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    h.run();
+    h.get_by_label("Link to OSC message").click();
+    h.run();
+    assert_eq!(h.state().ui.osc_learn.waiting.as_ref().map(|(n, k)| (*n, k.as_str())), Some((id, "freq")), "{}", h.state().status);
+}
+
+#[test]
 fn a_parameter_learns_the_next_midi_controller_as_one_undo_step() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     app.add_node("audio.osc");

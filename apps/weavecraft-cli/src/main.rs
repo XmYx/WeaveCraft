@@ -6,6 +6,7 @@
 //! weavecraft-cli templates                        list the templates as JSON
 //! weavecraft-cli nodes [family]                   list the node types as JSON
 //! weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
+//!                        [--frames <stem or out.mov> --format png|exr|prores --fps N]
 //!                                                 run the graph offline; write its sound and last frame
 //!                                                 (both carry the graph; --no-graph leaves it out)
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
@@ -107,6 +108,7 @@ const USAGE: &str = "usage:
   weavecraft-cli templates
   weavecraft-cli nodes [family]
   weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png] [--no-graph]
+                        [--frames <stem or out.mov> --format png|exr|prores --fps N]
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
   weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
@@ -290,7 +292,25 @@ fn run(args: &[String]) -> Result<u8, String> {
             // An offline render waits for each AI result, so the output is complete.
             weavecraft_ai::runtime().set_offline(true);
             let embed = !args.iter().any(|a| a == "--no-graph");
-            let report = weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?;
+            let report = match flag(args, "--frames") {
+                Some(frames) => {
+                    use weavecraft_media::sequence::{PictureFormat, SequenceOptions, render_sequence};
+                    let format = match flag(args, "--format") {
+                        Some(f) => PictureFormat::from_id(&f).ok_or("--format takes png, exr or prores")?,
+                        None => PictureFormat::Png,
+                    };
+                    let fps = match flag(args, "--fps") {
+                        Some(v) => {
+                            v.parse::<f64>().ok().filter(|v| v.is_finite() && (1.0..=240.0).contains(v)).ok_or("--fps takes 1 to 240 frames a second")?
+                        }
+                        None => s.document().transport.frame_rate.clamp(1.0, 240.0),
+                    };
+                    let opts = SequenceOptions { seconds, fps, pictures: Some((PathBuf::from(frames), format)), wav, embed };
+                    let (done, cancel) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
+                    render_sequence(s.document(), &opts, &done, &cancel)?
+                }
+                None => weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?,
+            };
             println!("{report}");
             Ok(0)
         }
