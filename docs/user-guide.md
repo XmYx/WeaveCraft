@@ -599,6 +599,9 @@ document into a small control app: the window shows only its Perform controls be
 output, with Play, Rewind and the switch to go back. The choice is saved with the document, so
 it opens that way next time; `weavecraft --app` opens any document like this.
 
+A Crossfader's **Position** added to Perform is drawn as an A/B crossfader: its ends are marked
+**A** and **B** and its middle is marked; Home puts it on A and End on B.
+
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
 custom layouts yet), and the control app is the same window, not a separate exported program.
 
@@ -1075,10 +1078,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
-| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
+| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
 | Footage Chain | Plays the document's footage chain (the Track footage bin's clips in order, each from its in to its out frame) at a frame rate against the transport or a time input; loop, hold or end; outputs the chain frame, which entry and which frame of its clip, the clip's camera, a `cut` that is 1 on the first frame of each new shot, and the chain's length; a clip that cannot be read, or a picture size that changes within one camera, is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
-| Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and fades in over a number of beats; decks stacked through Blend are layers with blend modes |
+| Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
 | Gradient | A two-colour ramp: horizontal, vertical or radial |

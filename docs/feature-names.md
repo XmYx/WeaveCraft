@@ -67,6 +67,8 @@ suite and are checked there.
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
 | Image Sequence | Numbered picture files played as a texture (node) | Generic technical term |
 | Clip Deck | Four clips launched on the beat (node) | Generic words |
+| Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
+| Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
 
 ## Commands and tools

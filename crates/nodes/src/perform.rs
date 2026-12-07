@@ -125,39 +125,50 @@ fn mask(kind: usize, t: f32, soft: f32, x: f32, y: f32, k: usize) -> f32 {
     }
 }
 
+/// Transition `kind` (an index into the Crossfader's transitions) from `a` to `b` at `t` (0..1)
+/// with edge softness `soft`, as a new texture the size of `a` (or `b`).
+pub(crate) fn transition(kind: usize, a: Option<&Arc<Image>>, b: Option<&Arc<Image>>, t: f32, soft: f32) -> Value {
+    let kind = kind.min(TRANSITIONS.len() - 1);
+    let (w, h) = match (a, b) {
+        (Some(a), _) => (a.width, a.height),
+        (None, Some(b)) => (b.width, b.height),
+        (None, None) => (16, 16),
+    };
+    let clear = [0.0; 4];
+    let mut img = Image::new(w, h);
+    let (wf, hf) = (img.width as f32, img.height as f32);
+    let width = img.width as usize;
+    for (k, px) in img.px.iter_mut().enumerate() {
+        let (x, y) = (((k % width) as f32 + 0.5) / wf, ((k / width) as f32 + 0.5) / hf);
+        let pa = a.map_or(clear, |a| a.sample(x, y));
+        let pb = b.map_or(clear, |b| b.sample(x, y));
+        *px = if kind == 4 {
+            // through black: A fades out over the first half, B in over the second
+            let (c, s) = if t < 0.5 { (pa, 1.0 - t * 2.0) } else { (pb, t * 2.0 - 1.0) };
+            [c[0] * s, c[1] * s, c[2] * s, c[3].max(if a.is_some() || b.is_some() { 1.0 } else { 0.0 })]
+        } else {
+            let m = mask(kind, t, soft, x, y, k);
+            let mut out = [0.0; 4];
+            for ((o, x), y) in out.iter_mut().zip(pa).zip(pb) {
+                *o = x + (y - x) * m;
+            }
+            out
+        };
+    }
+    Value::Texture(Arc::new(img))
+}
+
+/// The transitions' names, for nodes that offer them.
+pub(crate) fn transitions() -> &'static [&'static str] {
+    TRANSITIONS
+}
+
 impl Processor for Xfade {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let t = ctl(i, 2, pv(p, 0)).clamp(0.0, 1.0) as f32;
         let kind = count(pv(p, 1), TRANSITIONS.len() - 1);
         let soft = pv(p, 2).clamp(0.0, 1.0) as f32;
-        let (a, b) = (input(i, 0).texture(), input(i, 1).texture());
-        let (w, h) = match (a, b) {
-            (Some(a), _) => (a.width, a.height),
-            (None, Some(b)) => (b.width, b.height),
-            (None, None) => (16, 16),
-        };
-        let clear = [0.0; 4];
-        let mut img = Image::new(w, h);
-        let (wf, hf) = (img.width as f32, img.height as f32);
-        let width = img.width as usize;
-        for (k, px) in img.px.iter_mut().enumerate() {
-            let (x, y) = (((k % width) as f32 + 0.5) / wf, ((k / width) as f32 + 0.5) / hf);
-            let pa = a.map_or(clear, |a| a.sample(x, y));
-            let pb = b.map_or(clear, |b| b.sample(x, y));
-            *px = if kind == 4 {
-                // through black: A fades out over the first half, B in over the second
-                let (c, s) = if t < 0.5 { (pa, 1.0 - t * 2.0) } else { (pb, t * 2.0 - 1.0) };
-                [c[0] * s, c[1] * s, c[2] * s, c[3].max(if a.is_some() || b.is_some() { 1.0 } else { 0.0 })]
-            } else {
-                let m = mask(kind, t, soft, x, y, k);
-                let mut out = [0.0; 4];
-                for ((o, x), y) in out.iter_mut().zip(pa).zip(pb) {
-                    *o = x + (y - x) * m;
-                }
-                out
-            };
-        }
-        set(o, 0, Value::Texture(Arc::new(img)));
+        set(o, 0, transition(kind, input(i, 0).texture(), input(i, 1).texture(), t, soft));
     }
 }
 

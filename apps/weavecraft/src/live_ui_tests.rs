@@ -236,3 +236,43 @@ fn a_recall_with_a_fade_glides_and_a_cue_follows_on_by_itself() {
     crate::cue_list::follow(app);
     assert_eq!(app.session.document().extras.cue_at, Some(1), "the follow time passed and the next cue went");
 }
+
+fn wire(app: &mut WeaveApp, a: NodeId, ap: u16, b: NodeId, bp: u16) {
+    use weavecraft_graph::{Edge, Socket};
+    app.apply(Command::Connect { edge: Edge { from: Socket { node: a, port: ap }, to: Socket { node: b, port: bp } } });
+}
+
+#[test]
+fn a_clip_deck_hands_over_by_its_follow_action_and_an_ab_crossfader_moves_by_keys() {
+    let mut app = app_with(Pane::Perform);
+    let add = |app: &mut WeaveApp, kind: &str| {
+        app.add_node(kind);
+        app.selected.unwrap_or(NodeId(0))
+    };
+    let red = add(&mut app, "texture.solid");
+    let blue = add(&mut app, "texture.solid");
+    let deck = add(&mut app, "texture.clip_deck");
+    wire(&mut app, red, 0, deck, 0);
+    wire(&mut app, blue, 0, deck, 1);
+    for (key, v) in [("clip", 1.0), ("quantise", 0.0), ("follow", 3.0), ("follow_bars", 1.0), ("transition", 1.0)] {
+        app.apply(Command::SetParam { id: deck, key: key.into(), value: Some(v) });
+    }
+    let playing = |app: &WeaveApp| app.runner.output(deck, 1).and_then(|v| v.control());
+    app.runner.run_for(0.5);
+    assert_eq!(playing(&app), Some(1.0));
+    // one bar of four beats at the document's tempo, then "next clip" hands over by itself
+    let bar = 4.0 * 60.0 / app.session.document().transport.bpm;
+    app.runner.run_for(bar);
+    assert_eq!(playing(&app), Some(2.0), "the follow action launched clip 2");
+    // a Crossfader on the Perform panel is an A/B fader the keys move
+    let xf = add(&mut app, "texture.xfade");
+    app.apply(Command::AddPerformControl { control: crate::perform::param_control(xf, "position") });
+    let mut h = harness(app);
+    let fader = h.get_all_by_label_contains("perform control").find(|n| n.accesskit_node().role() == Role::Slider).expect("the crossfader");
+    fader.focus();
+    h.run();
+    press(&mut h, Key::End);
+    assert_eq!(param(&h, xf, "position"), 1.0, "End puts it on B");
+    press(&mut h, Key::Home);
+    assert_eq!(param(&h, xf, "position"), 0.0, "Home puts it on A");
+}
