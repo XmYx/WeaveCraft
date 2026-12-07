@@ -824,9 +824,25 @@ Procedural and physically modelled sound.
 
 ### Sound Models
 
-The main view: one button per Foley model (**Impact**, **Footsteps**, **Wind**, **Rain**) that
-adds it to the graph, a scope of the sound that played last, and the live picture. Drive the models with triggers (a
-**Metronome**, the **Bouncing Ball**'s contacts) and shape them in the Inspector.
+The main view: one button per Foley model (**Impact**, **Footsteps**, **Wind**, **Rain**,
+**Whoosh**, **Engine**, **Debris**, **Fire**, **Water**) that adds it to the graph, a scope of the
+sound that played last, and the live picture. Drive the models with triggers (a **Metronome**, the
+**Bouncing Ball**'s contacts) or controls (an LFO, a Curve, a MIDI fader) and shape them in the
+Inspector. Physics contacts are heard live: while audio is on, the audio clock runs the physics
+clock inside each block, so a landing strikes its sound on the sample it happens.
+
+- **Whoosh**: each trigger is one pass of **Pass length**, closest at **Closest at** (a share of
+  the length), as strong as the trigger; **Sweep** sets how far the pitch rises and falls with the
+  pass, **Whistle** adds a narrow tone. Wire a control into **speed** to sweep it by hand.
+- **Engine**: firing pulses at **Revs per minute** with 1 to 8 **Cylinders** (four-stroke) through
+  the body's resonance at **Body (Hz)**; **Load** makes it louder and harsher, **Roughness** makes
+  it lope. The revs follow their input like a flywheel.
+- **Debris**: a trigger breaks loose **Pieces per trigger** small pieces of stone, wood, glass or
+  metal that fall over **Spread**; each hit on the **pieces** input (particle contacts, say) is one
+  more piece.
+- **Fire**: a roar with crackles and the odd pop; **Intensity** drives both.
+- **Water**: a stream of bubbles that rise in pitch as they close, over a wash; **Flow** sets how
+  many.
 
 ### Variations
 
@@ -848,8 +864,7 @@ From the command line, `weavecraft-cli foley match <recording>` ranks the Foley 
 patches by how close they sound to a recording, and `foley fit <recording> --out fitted.weave`
 fits the closest one's parameters and level and saves the patch. These are not in the app yet.
 
-Limits: four models (impact, footsteps, wind, rain) and two physics sources; the material and
-object editors are not built.
+Limits: nine models and two physics sources; the material and object editors are not built.
 
 ## The Splat workspace
 
@@ -1137,7 +1152,7 @@ View.
 | Bouncing Ball | A ball dropped under gravity; each landing is a contact event whose value is the impact speed |
 | Particles | Emits particles that fly, fall and fade |
 
-### Foley (4 nodes)
+### Foley (9 nodes)
 
 | Node | Does |
 |---|---|
@@ -1145,6 +1160,11 @@ View.
 | Footsteps | Heel-and-toe steps on a surface, one per trigger |
 | Wind | Wind with gusts |
 | Rain | Raindrops over a soft hiss |
+| Whoosh | Air rushing past: each trigger is one pass; the speed input sweeps it by hand |
+| Engine | Firing pulses at its revs through the body's resonance; load makes it bark |
+| Debris | A shower of small pieces per trigger, or one piece per hit on its pieces input |
+| Fire | A low roar with crackles and the odd pop |
+| Water | Running water: bubbles over a wash; flow sets how many |
 
 ### Data (6 nodes)
 
