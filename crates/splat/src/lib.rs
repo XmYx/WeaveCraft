@@ -8,12 +8,15 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod clip4d;
 pub mod data;
 pub mod demo;
 pub mod edit;
+pub mod gpu;
 pub mod import;
 pub mod math;
 pub mod measure;
+pub mod render;
 pub mod scene;
 pub mod still;
 pub mod view;
@@ -25,8 +28,8 @@ use std::path::Path;
 pub use edit::{Applied, Command, MAX_UNDO, Mode, Session, Shape, floaters, selection_centre, selection_cloud};
 pub use scene::{Annotation, CameraPose, GeoAnchor, HIDDEN, LOCKED, Object, SELECTED, Scene};
 pub use view::{
-    GridPlane, Hit, Look, Segment, ToneMap, ViewSettings, bounds_segments, build_splats, camera_segments, camera_size, frame, grid_segments, pick, render,
-    ring_loops,
+    GridPlane, Hit, Look, Segment, ToneMap, Transparency, ViewSettings, bounds_segments, build_splats, camera_segments, camera_size, frame, grid_segments,
+    pick, render, ring_loops,
 };
 pub use weavecraft_nodes::OrbitView;
 pub use weavecraft_splat_format::{Cloud, Format};
@@ -44,7 +47,7 @@ pub enum SplatError {
     Io(String),
 }
 
-/// Opens a PLY, compressed PLY or SPZ file as a scene of one object named after the file, with
+/// Opens a PLY, compressed PLY, SPZ or glTF (.glb) file as a scene of one object named after the file, with
 /// the notes, cameras and location saved beside it (see [`export`]) when there are any.
 pub fn open(path: &Path) -> Result<Scene, SplatError> {
     let cloud = weavecraft_splat_format::read_file(path)?;

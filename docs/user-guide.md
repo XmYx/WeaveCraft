@@ -1201,7 +1201,7 @@ photos.
 
 ### Splat View
 
-Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, type its path and
+Open a scene: drop a `.ply`, `.compressed.ply`, `.spz` or `.glb` file on the window, type its path and
 **Open Splat File**, or **Use Sample Scene**. `--splat <FILE>` opens one at start.
 
 - **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
@@ -1223,7 +1223,13 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
   **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
   **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
   **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
-  thinned evenly).
+  thinned evenly). **Draw on the graphics card** (on by default) draws every splat sorted on the
+  graphics card; **Transparency** **Sorted** (exact), **Stochastic** (sort-free, averaged over
+  samples: faster on huge scenes, a little grainy) or **Automatic** (stochastic for very large
+  scenes and while the view moves); **Anti-aliased splats** keeps thin and far splats from
+  sparkling. Scenes larger than **Graphics card budget (splats)** stream: cells near the view are
+  drawn in full, far ones at coarser levels of detail, and only cells that change are sent to the
+  card. The line under the picture says how it was drawn, or why the processor drew it.
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -1263,14 +1269,30 @@ The panel beside the view, in sections:
 - **Place in the World**: **Set Scale from First Two Points** (with a **Known length (m)**),
   **Level Ground from First Three Points**, **Set Origin to Last Point**, and **Latitude**,
   **Longitude** and **Height** with **Set Location**.
-- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply` or `.spz`;
+- **Render**: **Write** a **Still picture (PNG)**, a **360° picture (PNG)** (from the view's
+  target, two to one), a **Picture sequence (PNG)** (`name_0001.png`, …) or a movie (**ProRes 422
+  HQ** or **Motion JPEG**, `.mov`), at **Width** and **Height**. Sequences and movies have
+  **Frames** and **Frames per second** and either **Turn about the view** by **Degrees** or **Fly
+  through the cameras** (a smooth path through the scene's cameras in order; two or more needed).
+  The lens adds depth of field (**Aperture**, **Focus distance**, **Focus on Last Point** from the
+  Measure tool) and motion blur (**Shutter (°)** of the turn), averaged over **Samples**. **Start
+  Render** runs it away from the interface with a progress bar and **Stop Render** (a stopped
+  movie leaves no file). **Play Camera Path** flies the viewer along the cameras in the movie's
+  length. Renders use the processor's reference renderer: slow for big scenes and many samples.
+- **Export**: **Export Scene** (the file name picks `.ply`, `.compressed.ply`, `.spz` or `.glb`:
+  binary glTF with the Khronos Gaussian-splat extension, which game engines and map viewers read,
+  view-dependent colour included;
   **Selected splats only** limits it), **Export Collision Voxels** (a `.wcvx` file of solid cells
   and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web
-  Viewer** (one HTML file that shows the scene in a browser).
+  Viewer** (a page that shows the scene in a browser). **Web form**: **One HTML file** (everything
+  inside; opens from disk), **Page and level files (web server)** (the page plus
+  `<name>.lod0.bin` … `lod2.bin`, coarse to fine, fetched in turn so the scene appears after the
+  smallest file) or **Zip of page and level files** (`index.html` and the levels in one `.zip` to
+  unpack on a web host).
 
-Limits: the viewer draws with the processor reference renderer, at most 720 pixels on the long
-side, so it is not smooth on large scenes; the graphics-card renderer is used by the **Render
-Splats** node, not by this view. The scene and its edits are not saved with the document; export
+Limits: without a graphics card the viewer draws with the processor reference renderer, at most
+720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.
+While the view turns, view-dependent colour is kept from where it last rested. The scene and its edits are not saved with the document; export
 the scene to keep them.
 
 ### Capture
@@ -1301,8 +1323,33 @@ folder instead).
 
 ### 4D splat clips
 
-Splat clips over time (`.4dgs`) are handled on the command line only:
-`weavecraft-cli splat4d info|render|edit|simplify|mix`.
+Splats that move over time, in the Selection panel's **4D Clip** section. Type a `.4dgs` file
+or a folder of per-frame splat files (`.ply`, `.compressed.ply`, `.spz` or `.glb`, in name order)
+in **Clip file or frame folder**, then **Open 4D Clip**, or **Build from Frame Folder** at
+**Frames per second** (each splat is matched from frame to frame, births and deaths fade in and
+out, and the motion is smoothed). The viewer then shows the clip: **Time (s)**, **Play Clip** and
+**Pause Clip**.
+
+Edits work on splats, not on frames: select splats with any Select tool and they stay selected as
+the clip moves. **Delete in Range**, **Hide in Range** and **Move in Range** (by **Move X**, **Y**,
+**Z**) apply between **Range from (s)** and **to (s)** (**Whole Clip** clears the range). **Set
+In Here** and **Set Out Here** trim the clip at the current time, **Speed** with **Set Speed**
+retimes it and **Reverse** plays it backwards; the line below says what is set. **Undo 4D Edit**
+and **Redo 4D Edit** step through them. The viewer shows the edits in the clip's own time; trim,
+speed and reverse apply when saving.
+
+**Simplify** keeps about **Keep (share of splats)** of the splats in sections of **Section length
+(s)**, keeping ids so motion stays smooth; the result is **B**. **Show** switches the viewer
+between **Edited (A)**, **Simplified (B)** and **Difference** (where they differ, brightened),
+and **Compare Over Time** gives their similarity (mean and lowest, with its time).
+
+**Save 4D Clip** writes the clip with everything baked in to **Save clip to** (`.4dgs`). **Save
+and Add to Graph** also adds a **4D Splat Clip** node wired to **Render Splats** and a **4D Clip
+Audio** node wired to two **Audio Out** nodes, so the clip and the sound stored with it play with
+the transport, in step with everything else; several clips stay in sync. **Close 4D Clip** goes
+back to the sample scene.
+
+`weavecraft-cli splat4d info|render|edit|simplify|mix` does the same from the command line.
 
 ## Node families
 
@@ -1336,6 +1383,7 @@ the same list. Below, each family's nodes as the app names them.
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
+| 4D Clip Audio | Plays the spatial audio stored with a 4D splat clip, in step with 4D Splat Clip, heard from a listener circling the clip at an angle and distance |
 
 ### Effects (46 nodes)
 
@@ -1527,11 +1575,11 @@ so in its mark). Instance sizes each copy by its point's `scale`
 attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
 point's attributes and a `copy` attribute naming the point.
 
-### Splat (8 nodes)
+### Splat (9 nodes)
 
 | Node | Does |
 |---|---|
-| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane, as its amount rises; each splat leaves at its own moment |
+| Splat Dissolve | Breaks splats into particles drifting under wind, turbulence and gravity, stopped by a ground plane and a **Collider** (none, a sphere or a box, at **Collider X**, **Y**, **Z** with **Collider radius or half size**) that they flow around, as its amount rises; each splat leaves at its own moment |
 | Splat Cross-dissolve | Turns scene A into scene B splat by splat, each fading and growing at its own moment |
 | Splat Cloud | A cloud of coloured Gaussians in a sphere, for testing and looks |
 | Points to Splats | One round Gaussian per point, in the point's colour |
@@ -1539,6 +1587,7 @@ point's attributes and a `copy` attribute naming the point.
 | Splat Crop | Keeps the splats inside (or outside) a box |
 | Remove Floaters | Drops faint, oversized and far-away splats |
 | Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
+| 4D Splat Clip | Plays a 4D splat clip (.4dgs) as splats with the transport or a time input: loop, once or ping-pong, any speed, from an offset |
 
 Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
 View.

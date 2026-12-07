@@ -8,6 +8,7 @@ use crate::Family;
 const BY_KIND: &[(&str, &str)] = &[
     ("ai.depth", "layers"),
     ("ai.segment", "lasso_select"),
+    ("audio.clip4d", "solo"),
     ("audio.compressor", "gauge"),
     ("audio.dc_block", "funnel"),
     ("audio.delay", "clock"),
@@ -101,6 +102,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("spectral.live_split", "split"),
     ("spectral.pitch", "sort_ascending"),
     ("splat.blob", "circle_filled"),
+    ("splat.clip4d", "play"),
     ("splat.clean", "brush_cleaning"),
     ("splat.crop", "crop"),
     ("splat.cross", "blend"),

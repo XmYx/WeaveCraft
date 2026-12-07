@@ -140,8 +140,16 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texCol);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, rowsCol, 0, gl.RGBA, gl.UNSIGNED_BYTE, colArr);
   }
+  // levels come inside the page (chunks) or as files beside it, fetched in order (files)
+  var levels = D.files ? D.files.length : D.chunks.length;
   function loadLevel(k) {
-    var bytes = b64(D.chunks[k]), n = D.lods[k], dv = new DataView(bytes.buffer);
+    if (!D.files) { decodeLevel(k, b64(D.chunks[k])); return; }
+    fetch(D.files[k]).then(function (r) { if (!r.ok) { throw new Error(r.status + " " + r.statusText); } return r.arrayBuffer(); })
+      .then(function (b) { decodeLevel(k, new Uint8Array(b)); })
+      .catch(function (e) { if (loaded === 0) { fail("Could not load " + D.files[k] + " (" + e.message + "). Serve this folder from a web server."); } });
+  }
+  function decodeLevel(k, bytes) {
+    var n = Math.min(D.lods[k], Math.floor(bytes.length / 32)), dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (var i = 0; i < n; i++) {
       var o = i * 32, j = loaded + i, d = j * 12;
       var px = dv.getFloat32(o, true), py = dv.getFloat32(o + 4, true), pz = dv.getFloat32(o + 8, true);
@@ -155,7 +163,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
     }
     loaded += n; upload(); sorted = false; dirty = true;
     document.getElementById("count").textContent = loaded.toLocaleString() + " / " + total.toLocaleString() + " splats";
-    if (k + 1 < D.chunks.length) { setTimeout(function () { loadLevel(k + 1); }, 40); }
+    if (k + 1 < levels) { setTimeout(function () { loadLevel(k + 1); }, 40); }
   }
 
   // --- drawing: far to near, sorted on the CPU by a 16-bit counting sort ---
@@ -265,7 +273,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
   }
   window.addEventListener("resize", function () { dirty = true; });
   resetCam(); pressed();
-  if (total === 0 || !D.chunks.length) { fail("This scene is empty."); return; }
+  if (total === 0 || !levels) { fail("This scene is empty."); return; }
   loadLevel(0);
   requestAnimationFrame(frame);
 })();

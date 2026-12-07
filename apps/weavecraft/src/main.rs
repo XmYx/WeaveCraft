@@ -110,7 +110,7 @@ const USAGE: &str = "usage: weavecraft [options] [file.weave]
   --backdrop           start with the live output shown behind the node graph
   --app                open the document as a control app (its Perform controls and output)
   --panel ID           bring a panel to the front (perform, console, ...)
-  --splat <FILE>       open a .ply, .compressed.ply or .spz scene in the Splat workspace
+  --splat <FILE>       open a .ply, .compressed.ply, .spz or .glb scene in the Splat workspace
   --clip <FILE>        open an audio file as the Spectral workspace's clip
   --edit <FILE>        open an audio file in the Spectral workspace (for a host)
   --at <SECONDS>       where to open it (with --edit)
