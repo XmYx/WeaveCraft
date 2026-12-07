@@ -259,6 +259,7 @@ suite and are checked there.
 | AI Image | A picture from a local diffusion model | "AI …" label; generic word |
 | AI Image (cats) | The one image model in the catalogue | "AI …" label; generic words |
 | AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
+| AI Motion, AI motion (Auto Track switch) | Optical flow between frames with a local model, seeding the feature tracker | "AI …" label; generic word |
 
 ## Notes
 
