@@ -580,6 +580,32 @@ it opens that way next time; `weavecraft --app` opens any document like this.
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
 custom layouts yet), and the control app is the same window, not a separate exported program.
 
+### Pixel mapping
+
+The **Pixel Map Out** node sends its picture to lighting: LED walls, strips and colour lamps on
+DMX over Art-Net or E1.31 (sACN), one packet per universe, up to 64 universes. Its **Fixture
+patch** (in the Inspector, one group of fixtures per line) says where each group sits in the
+picture and on which channels:
+
+```text
+universe 1 channel 1 grid 16x8 at 0 0 0.5 1 order grb snake
+strip 60 at 0.5 0.9 0.5 0.1 order rgbw
+universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
+```
+
+- `universe` and `channel`: where the group's first fixture starts. Left out, a group starts
+  where the line before ended.
+- `grid W×H` or `strip N`: how many fixtures; a group that does not fit in its universe carries
+  on at channel 1 of the next one (170 RGB fixtures to a universe), never splitting a fixture.
+- `at x y w h`: the part of the picture the group covers, as fractions of it.
+- `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
+  for strips wired back and forth.
+
+**Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
+and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
+error mark. The node reports how many fixtures and universes it fills and how many packets it has
+sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
+
 ### Devices
 
 Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
@@ -1227,7 +1253,7 @@ View.
 | Fire | A low roar with crackles and the odd pop |
 | Water | Running water: bubbles over a wash; flow sets how many |
 
-### Data (6 nodes)
+### Data (7 nodes)
 
 | Node | Does |
 |---|---|
@@ -1235,6 +1261,7 @@ View.
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
