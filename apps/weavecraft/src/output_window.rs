@@ -177,7 +177,7 @@ fn body(app: &mut WeaveApp, ui: &mut Ui, i: usize) {
         let area = ui.max_rect();
         let resp = ui.allocate_rect(area, Sense::hover());
         let name = tlf!("Output picture, {name}", name = out.name);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name.clone()));
         match tex {
             Some((id, size)) => {
                 let frame = if out.mapping.is_plain() { fit(area, size) } else { area };
@@ -318,12 +318,12 @@ fn handles(app: &mut WeaveApp, ui: &mut Ui, i: usize, out: &Output, area: Rect, 
     let total = m.points.len();
     let mut commit: Option<Mapping> = None;
     for (n, p) in m.points.iter().enumerate() {
-        let id = ui.id().with(("warp-point", i, n));
+        let id = ui.scope_id().with(("warp-point", i, n));
         let rect = Rect::from_center_size(at(*p), vec2(HANDLE, HANDLE));
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         let (row, col) = (n / cols.max(1) + 1, n % cols.max(1) + 1);
         let label = tlf!("Warp point {number} of {total}, row {row}, column {column}", number = n + 1, total = total, row = row, column = col);
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         if resp.clicked() || resp.drag_started() {
             app.ui.output_window.point = n;
             resp.request_focus();
@@ -455,7 +455,7 @@ fn panel(app: &mut WeaveApp, ctx: &egui::Context) {
     let mut e = Edit::default();
     let mut remove: Option<usize> = None;
     let mut edit_mapping: Option<Option<usize>> = None;
-    egui::Window::new(tl!("Outputs")).id(egui::Id::new("weavecraft-outputs")).open(&mut open).default_width(380.0).vscroll(true).show(ctx, |ui| {
+    egui::Window::new(tl!("Outputs")).id(egui::Id::unique("weavecraft-outputs")).open(&mut open).default_width(380.0).vscroll(true).show(ctx, |ui| {
         ui.label(tl!("Each output is a window you can put full screen on a display, with its own mapping for projectors."));
         for (i, o) in outs.iter_mut().enumerate() {
             ui.push_id(("output", i), |ui| {
