@@ -807,13 +807,49 @@ feeding logic (buffer, loop, position, resampling) and of opening a device, not 
 
 ### Modules
 
-Edit modules for the spectrogram selection:
+Edit modules for the spectrogram selection, listed in four groups:
 
-| Module | Does |
-|---|---|
-| Gain | Turns the selection up or down (−48 to +48 dB) |
-| Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
-| Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Group | Module | Does |
+|---|---|---|
+| Edit | Gain | Turns the selection up or down (−48 to +48 dB) |
+| Edit | Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
+| Edit | Loudness Optimise | Brings the selection to the Target loudness and limits only the peaks that would pass the True-peak ceiling |
+| Edit | Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Repair | De-clip | Rebuilds the tops of clipped waves from the audio on either side |
+| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Turn down** lowers it by the set amount |
+| Repair | Dialogue Isolate | Keeps the voice and turns the background down; **Listen to removed** plays the background |
+| Repair | De-click, De-hum, Denoise, Noise Suppression, De-ess, De-reverb | The suite's shared restoration effects, run over the selection |
+| Repair | De-plosive, Mouth De-click, Breath Control, Spectral Gate | The voice and spectral repair nodes, run over the selection |
+| Match | EQ Match | Gives the selection the reference's tonal balance (Amount) |
+| Match | Ambience Match | Adds the reference's room tone where the selection's background is quieter |
+| Voice and pitch | Pitch Shift, Voice Pitch, Voice Formant | The shared pitch effects, run over the selection |
+
+The effects and nodes run offline over the selection with half a second of the audio before it
+as a run-up, and their processing delay is measured and taken out, so the result lines up with
+the audio around it. **Only the selected frequencies** keeps a module's change inside the
+selection's frequency band and leaves the rest exactly as it was; Spectral Repair always works on
+the box. The Match modules need a **Reference**: save a selection of the sound to match (see
+[Spectrogram](#spectrogram)) and choose it.
+
+**Repair Assistant** (under the module settings) looks at the selection, or the whole recording
+when nothing is selected: **Diagnose** lists the problems it finds (DC offset, clipping, clicks,
+hum, background noise, harsh sibilance, low level), each with a measurement and a proposed fix,
+and each is a switch. **Select** selects where a problem happens first; **Open in Modules** loads
+the fix as a module with its settings, to preview and tune it. **Apply Fixes** runs the
+switched-on fixes in order over the stretch it looked at, as one edit that **Undo Edit** takes
+back. After any edit the findings are stale and it asks to diagnose again.
+
+**Batch** (under the Repair Assistant) runs a repair over many files in the background: type
+files and folders, one per line (a folder gives its audio files, not those in folders inside it),
+and a **Results folder**. **Repair** is **Each file's proposed fixes** (the Repair Assistant's
+chain for that file), **The chosen module** (a repair effect or De-clip with its settings) or
+**No repair**; **Loudness target** then brings each file to the Target under the True-peak
+ceiling, measured and limited across all its channels (mono, stereo, 5.1, 7.1 or 7.1.2; other
+channel counts are refused by name). Every channel goes through the same steps, and each result
+is a float WAV with the file's channels, sample rate and markers, named after it in the results
+folder (never over the source). Each file's line says how many steps ran, its channels and its
+loudness, or why it failed; **Cancel Batch** stops after the current step. `weavecraft-cli
+spectral batch` does the same, with `--loudness` and `--ceiling`.
 
 **Search** filters the modules. **Bypass**, **Listen to removed** and **Loop** choose what the
 preview plays and shows: the selection as it was, exactly what the module takes away, or the
@@ -1352,7 +1388,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (32 nodes)
+### Texture (33 nodes)
 
 | Node | Does |
 |---|---|
@@ -1367,9 +1403,10 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
 | Draw Path | Strokes and fills a 2D path into a texture: line width, even-odd fill, open or closed, colour |
 | Solid Colour | A texture of one colour |
-| Gradient | A two-colour ramp: horizontal, vertical or radial |
+| Gradient | A two-colour ramp: horizontal, vertical, radial, angular or diamond, turned by an angle; past its ends it repeats, mirrors or holds |
 | Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
-| Circle | A soft-edged circle; its radius and position can follow control inputs |
+| Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
+| Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
 | Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
@@ -1392,6 +1429,24 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
 not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
 graphics device is opened again.
+
+### Shapes and patterns
+
+The **Shape** node (it was called Circle) draws one soft-edged shape: Circle, Rectangle, Rounded
+rectangle (**Corner radius**), Ring (**Inner radius**), Polygon (**Points** sides) or Star
+(**Points** and **Inner radius**). **Radius** is its size, **Rotate** turns it, **Stretch**
+widens it, **Softness** blurs its edge, and x, y and radius can follow control inputs.
+
+The **Pattern** node fills the picture with a repeating Grid, Checker, Stripes, Rings or Dots,
+between a back and a front colour. **Repeats** is how many cells fit across the shorter side,
+**Line width** the line, stripe or dot size as a share of a cell, **Rotate** turns the pattern
+(also from the rotate input), **Move X** and **Move Y** shift it (or the x and y inputs), and the
+scroll speeds move it by cells a second. **Edge softness** smooths edges over that many pixels so
+fine patterns do not shimmer.
+
+The **Gradient** node ramps between two colours horizontally, vertically, from the centre
+(radial), around the centre (angular) or as a diamond; **Angle** turns it and **Ends** says what
+happens past the To colour: repeat, mirror back or hold.
 
 ### LFOs
 

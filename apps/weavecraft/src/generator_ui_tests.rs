@@ -117,3 +117,27 @@ fn an_lfo_locks_to_the_beat_and_its_inspector_offers_the_note_lengths() {
     assert!((a - b).abs() < 0.1, "a quarter note later the saw is back where it was: {a} {b}");
     assert!((a - c).abs() > 0.5, "an eighth note on it is elsewhere: {a} {c}");
 }
+
+#[test]
+fn shapes_and_patterns_are_found_by_name_and_draw_in_the_app() {
+    let mut h = harness();
+    let pattern = add_by_search(&mut h, "pattern", "texture.pattern", [300.0, 200.0]);
+    let shape = add_by_search(&mut h, "shape", "texture.shape", [300.0, 420.0]);
+    h.state_mut().selected = Some(shape);
+    h.run();
+    assert!(h.query_all_by_label("Points").next().is_some(), "the Inspector shows the star's points");
+    run(&mut h, 0.1);
+    let picture = |h: &Harness<'static, WeaveApp>, id: NodeId| match h.state().runner.output(id, 0) {
+        Some(Value::Texture(t)) => t.px.clone(),
+        other => panic!("no picture: {other:?}"),
+    };
+    let checker = picture(&h, pattern);
+    let circle = picture(&h, shape);
+    set(&mut h, pattern, "kind", 3.0);
+    set(&mut h, shape, "kind", 5.0);
+    run(&mut h, 0.1);
+    assert_ne!(checker, picture(&h, pattern), "rings draw otherwise than a checkerboard");
+    let star = picture(&h, shape);
+    let cover = |px: &[[f32; 4]]| px.iter().map(|q| q[3]).sum::<f32>();
+    assert!(cover(&star) < cover(&circle), "a star covers less than its circle");
+}

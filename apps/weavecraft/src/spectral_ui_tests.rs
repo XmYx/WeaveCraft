@@ -34,6 +34,20 @@ fn settle(h: &mut Harness<'static, WeaveApp>) {
     panic!("the clip job did not finish");
 }
 
+/// Activates a control by keyboard: focus, then Space. The Modules pane is taller than its
+/// place in the dock, so a control may sit outside the visible part where a click cannot reach.
+fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.get_by_label(label).focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
+/// Mains hum at 50 Hz with the harmonics real hum carries.
+fn hum(t: f64, amp: f64) -> f64 {
+    (1..=3).map(|h| amp / f64::from(h) * (std::f64::consts::TAU * 50.0 * f64::from(h) * t).sin()).sum()
+}
+
 #[test]
 fn notes_are_detected_selected_and_corrected_by_keys() {
     let mut h = harness();
@@ -125,10 +139,10 @@ fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() 
     h.state_mut().spectral.mods.choose("gain");
     h.state_mut().spectral.mods.values.insert("gain".into(), -12.0);
     h.state_mut().spectral.result_path = dir.join("result").display().to_string();
-    h.get_by_label("Export Result").click();
+    press(&mut h, "Export Result");
     h.run();
     assert!(dir.join("result.wav").exists(), "{}", h.state().status);
-    h.get_by_label("Play Preview").click();
+    press(&mut h, "Play Preview");
     h.run();
     assert!(h.state().status.starts_with("Could not play"), "{}", h.state().status);
     // the clip panes: the mix and each stem by its own name
@@ -149,5 +163,122 @@ fn with_no_audio_device_play_says_why_by_keyboard_and_the_exports_write_files() 
     h.key_press(Key::Space);
     h.run();
     assert!(dir.join("stems/vocals.wav").exists(), "{}", h.state().clip.message);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The level of `hz` in `x` at 48 kHz, by correlation with a sine and a cosine.
+fn level_at(x: &[f32], hz: f64) -> f64 {
+    let (mut c, mut s) = (0.0f64, 0.0f64);
+    for (k, v) in x.iter().enumerate() {
+        let ph = std::f64::consts::TAU * hz * k as f64 / 48_000.0;
+        c += f64::from(*v) * ph.cos();
+        s += f64::from(*v) * ph.sin();
+    }
+    2.0 * (c * c + s * s).sqrt() / x.len().max(1) as f64
+}
+
+#[test]
+fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_runs_by_keyboard() {
+    use weavecraft_spectral::assist::Problem;
+    let mut h = harness();
+    h.state_mut().spectral.playback.device = Some(NO_DEVICE.into());
+    let x: Vec<f32> = (0..144_000)
+        .map(|k| {
+            let t = k as f64 / 48_000.0;
+            let voice = 0.3 * (std::f64::consts::TAU * 440.0 * t).sin() * (0.6 + 0.4 * (std::f64::consts::TAU * 2.0 * t).sin());
+            (voice + hum(t, 0.15)) as f32
+        })
+        .collect();
+    h.state_mut().spectral.load(x.clone(), 48_000);
+    h.run();
+    h.get_by_label("Modules").click();
+    h.run();
+    press(&mut h, "Repair Assistant");
+    h.run();
+    // Diagnose by keyboard
+    h.get_by_label("Diagnose").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    let found: Vec<Problem> = h.state().spectral.assistant.findings.iter().map(|f| f.problem).collect();
+    assert!(found.contains(&Problem::Hum), "{found:?}");
+    assert!(h.query_all_by_label("Hum").next().is_some(), "each finding is a switch named by its problem");
+    // only the hum fix: every other finding switched off by keyboard
+    for p in found.iter().filter(|p| **p != Problem::Hum) {
+        press(&mut h, p.label());
+        h.run();
+    }
+    press(&mut h, "Apply Fixes");
+    h.run();
+    let after = h.state().spectral.clip().to_vec();
+    assert_eq!(after.len(), x.len());
+    assert!(level_at(&after[24_000..120_000], 50.0) < 0.5 * level_at(&x[24_000..120_000], 50.0), "{}", h.state().status);
+    assert!(level_at(&after[24_000..120_000], 440.0) > 0.7 * level_at(&x[24_000..120_000], 440.0), "the tone stays");
+    press(&mut h, "Undo Edit");
+    h.run();
+    assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes all the fixes back");
+    // a repair module chosen from the search runs on the selection
+    h.state_mut().spectral.select(weavecraft_nodes::analysis::select::Selection::new(0.5, 2.5, 0.0, 24_000.0));
+    h.state_mut().spectral.mods.query = "hum".into();
+    h.run();
+    h.get_by_label("De-hum").focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().spectral.mods.id, "fx.dehum");
+    assert!(h.query_all_by_label("Frequency").next().is_some(), "the effect's 50 or 60 Hz switch is a menu");
+    press(&mut h, "Apply");
+    h.run();
+    let fixed = h.state().spectral.clip().to_vec();
+    assert!(level_at(&fixed[48_000..96_000], 50.0) < 0.5 * level_at(&x[48_000..96_000], 50.0), "{}", h.state().status);
+}
+
+#[test]
+fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    let frames: Vec<f32> = (0..48_000)
+        .flat_map(|k| {
+            let t = k as f64 / 48_000.0;
+            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + hum(t, 0.2)) as f32;
+            [s, s * 0.5]
+        })
+        .collect();
+    let bytes = weavecraft_media::wide_wav::write(&frames, 2, 48_000, craft_audio::pcm_export::SampleFormat::Float32, &[], None).unwrap();
+    std::fs::write(dir.join("in/take.wav"), bytes).unwrap();
+    let mut h = harness();
+    h.get_by_label("Modules").click();
+    h.run();
+    press(&mut h, "Batch");
+    h.run();
+    // nothing typed: refused with a reason
+    press(&mut h, "Run Batch");
+    h.run();
+    assert!(h.state().status.starts_with("Batch not started"), "{}", h.state().status);
+    h.state_mut().batch.inputs = dir.join("in").display().to_string();
+    h.state_mut().batch.out_dir = dir.join("out").display().to_string();
+    h.state_mut().batch.loudness = true;
+    h.get_by_label("Run Batch").focus();
+    h.run();
+    h.key_press(Key::Space);
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().batch.running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(h.state().status.starts_with("Batch finished"), "{}", h.state().status);
+    let out = weavecraft_media::wide_wav::read(&std::fs::read(dir.join("out/take.wav")).unwrap(), Some("wav")).unwrap();
+    assert_eq!((out.channels, out.frames()), (2, 48_000));
+    let left: Vec<f32> = out.samples.iter().step_by(2).copied().collect();
+    let src: Vec<f32> = frames.iter().step_by(2).copied().collect();
+    assert!(
+        level_at(&left[12_000..36_000], 50.0) / level_at(&left[12_000..36_000], 440.0)
+            < 0.5 * level_at(&src[12_000..36_000], 50.0) / level_at(&src[12_000..36_000], 440.0),
+        "the hum went"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
