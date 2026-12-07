@@ -13,8 +13,9 @@ use weavecraft_nodes::analysis::stft::FFT_SIZES;
 
 use crate::app::WeaveApp;
 use crate::spectral::Assistant;
-use crate::spectral::Sound;
+use crate::spectral::{Sound, Tool};
 use crate::theme::Palette;
+use weavecraft_nodes::analysis::region::{Dab, Shape};
 
 /// Room left of the picture for the frequency labels, and under it for the time labels.
 const AXIS_W: f32 = 52.0;
@@ -33,8 +34,89 @@ pub fn main_view(app: &mut WeaveApp, ui: &mut Ui) {
     playback_strip(app, ui);
     ui.add_space(2.0);
     selection_strip(app, ui);
+    tools_strip(app, ui);
+    layers_strip(app, ui);
     ui.add_space(4.0);
     picture(app, ui);
+}
+
+/// The selection tools, and lifting what is selected into a layer.
+fn tools_strip(app: &mut WeaveApp, ui: &mut Ui) {
+    let pal = app.theme.palette(app.light);
+    let (mut cut, mut copy) = (false, false);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(tl!("Select by")).color(pal.weak));
+        for t in Tool::ALL {
+            if ui.selectable_label(app.spectral.tool == t, tl!(t.label())).on_hover_text(tl!(t.about())).clicked() {
+                app.spectral.tool = t;
+            }
+        }
+        if app.spectral.selection.is_some() {
+            crate::toolbar::rule(ui);
+            ui.label(egui::RichText::new(tlf!("Selected: {shape}", shape = tl!(app.spectral.shape.label()))).color(pal.text));
+            if let Shape::Harmonic { count, cents } = &mut app.spectral.shape {
+                ui.add(egui::DragValue::new(count).range(1..=64).prefix(tl!("Overtones ")));
+                ui.add(egui::DragValue::new(cents).range(5.0..=300.0).suffix(" ct").prefix(tl!("Width ")));
+            }
+            if let Shape::Transient { sensitivity } = &mut app.spectral.shape {
+                ui.add(egui::Slider::new(sensitivity, 0.5..=10.0).text(tl!("Pickiness")));
+            }
+            cut = ui.button(tl!("Cut to Layer")).on_hover_text(tl!("Lift the selected sound out of the recording into a layer of its own")).clicked();
+            copy = ui.button(tl!("Copy to Layer")).on_hover_text(tl!("Copy the selected sound into a layer; the recording keeps it")).clicked();
+        }
+    });
+    if cut || copy {
+        app.status = match app.spectral.to_layer(copy) {
+            Ok(i) => tlf!("Made layer {name}", name = app.spectral.layers.get(i).map(|l| l.name.clone()).unwrap_or_default()),
+            Err(e) => e,
+        };
+    }
+}
+
+/// The layers lifted out of the recording: hear each alone, mute or solo it in the mix, put it
+/// back, or throw it away.
+fn layers_strip(app: &mut WeaveApp, ui: &mut Ui) {
+    if app.spectral.layers.is_empty() {
+        return;
+    }
+    let pal = app.theme.palette(app.light);
+    let (mut play, mut merge, mut delete) = (None, None, None);
+    let len = app.spectral.clip().len().max(1);
+    for i in 0..app.spectral.layers.len() {
+        let playing = app.spectral.playback.is(Sound::Layer(i));
+        let Some(l) = app.spectral.layers.get_mut(i) else { continue };
+        ui.horizontal(|ui| {
+            ui.add_sized(vec2(96.0, 18.0), egui::Label::new(egui::RichText::new(&l.name).color(pal.text)));
+            if play_button(ui, tl!("Play"), &tlf!("Play {layer}", layer = l.name), playing, None) {
+                play = Some(i);
+            }
+            ui.checkbox(&mut l.mute, tl!("Mute")).on_hover_text(tlf!("Mute {layer}", layer = l.name));
+            ui.checkbox(&mut l.solo, tl!("Solo")).on_hover_text(tlf!("Solo {layer}", layer = l.name));
+            if ui.button(tl!("Merge Back")).on_hover_text(tlf!("Put {layer} back into the recording", layer = l.name)).clicked() {
+                merge = Some(i);
+            }
+            if ui.button(tl!("Delete")).on_hover_text(tlf!("Throw {layer} away", layer = l.name)).clicked() {
+                delete = Some(i);
+            }
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(40.0), 18.0), Sense::hover());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tlf!("{layer} lane", layer = l.name)));
+            let fg = if l.mute { pal.weak } else { pal.accent };
+            crate::stems_view::lane(ui, rect, &l.samples, len, fg, pal.sunken);
+        });
+    }
+    if let Some(i) = play {
+        toggle(app, Sound::Layer(i));
+    }
+    if let Some(i) = merge
+        && app.spectral.merge_layer(i)
+    {
+        app.status = tl!("Layer merged back").to_string();
+    }
+    if let Some(i) = delete
+        && app.spectral.delete_layer(i)
+    {
+        app.status = tl!("Layer deleted").to_string();
+    }
 }
 
 /// Where the picture sits and what it shows, so a selection or an overlay can be placed on it:
@@ -204,8 +286,8 @@ fn selection_strip(app: &mut WeaveApp, ui: &mut Ui) {
         if (fi - s.fade_in).abs() > 1e-9 || (fo - s.fade_out).abs() > 1e-9 {
             s.fade_in = fi;
             s.fade_out = fo;
-            let keep = app.spectral.similar.clone();
-            app.spectral.select(s.clone());
+            let (keep, shape) = (app.spectral.similar.clone(), app.spectral.shape.clone());
+            app.spectral.select_shaped(s.clone(), shape);
             app.spectral.similar = keep;
         }
         if save {
@@ -380,13 +462,14 @@ fn mapping(app: &WeaveApp, img: Rect) -> Mapping {
     Mapping { rect: img, start, end, scale: app.spectral.display.scale, fmax: f64::from(app.spectral.sample_rate) / 2.0 }
 }
 
-/// Dragging with the primary button draws a selection; a click or Esc takes it away.
+/// Dragging with the primary button selects with the chosen tool; a click or Esc takes the
+/// selection away.
 fn select_by_dragging(app: &mut WeaveApp, resp: &egui::Response, img: Rect, ui: &Ui) {
     let map = mapping(app, img);
     let at = |p: egui::Pos2| (map.time(p.x), map.hz(p.y.clamp(img.top(), img.bottom())));
-    if resp.drag_started_by(PointerButton::Primary)
-        && let Some(p) = resp.interact_pointer_pos()
-    {
+    let nyq = f64::from(app.spectral.sample_rate) / 2.0;
+    let started = resp.drag_started_by(PointerButton::Primary);
+    if started && let Some(p) = resp.interact_pointer_pos() {
         app.spectral.drag_from = Some(at(p));
     }
     if resp.dragged_by(PointerButton::Primary)
@@ -394,20 +477,77 @@ fn select_by_dragging(app: &mut WeaveApp, resp: &egui::Response, img: Rect, ui: 
     {
         let (t1, f1) = at(p);
         let keep = app.spectral.selection.as_ref().map(|s| (s.fade_in, s.fade_out));
-        let mut s = Selection::new(t0, t1, f0, f1);
-        if let Some((fi, fo)) = keep {
-            s.fade_in = fi;
-            s.fade_out = fo;
+        let faded = |mut s: Selection| {
+            if let Some((fi, fo)) = keep {
+                s.fade_in = fi;
+                s.fade_out = fo;
+            }
+            s
+        };
+        match app.spectral.tool {
+            Tool::Box => app.spectral.select(faded(Selection::new(t0, t1, f0, f1))),
+            Tool::Harmonic => {
+                let (count, cents) = match &app.spectral.shape {
+                    Shape::Harmonic { count, cents } => (*count, *cents),
+                    _ => (16, 50.0),
+                };
+                app.spectral.select_shaped(faded(Selection::new(t0, t1, f0, f1)), Shape::Harmonic { count, cents });
+            }
+            Tool::Transient => {
+                let sensitivity = match &app.spectral.shape {
+                    Shape::Transient { sensitivity } => *sensitivity,
+                    _ => 2.0,
+                };
+                app.spectral.select_shaped(faded(Selection::new(t0, t1, f0, f1)), Shape::Transient { sensitivity });
+            }
+            Tool::Lasso => {
+                let mut points = match (&app.spectral.shape, started) {
+                    (Shape::Lasso { points, .. }, false) => points.clone(),
+                    _ => vec![(t0, f0)],
+                };
+                if points.len() < weavecraft_nodes::analysis::region::MAX_POINTS {
+                    points.push((t1, f1));
+                }
+                let bound = bounds(points.iter().map(|(t, f)| (*t, *t, *f, *f)));
+                app.spectral.select_shaped(faded(bound), Shape::Lasso { points, scale: map.scale });
+            }
+            Tool::Brush => {
+                // a dab is a few pixels each way, in time and frequency
+                let r = 6.0f32;
+                let dab = Dab { t: t1, rt: (map.time(p.x + r) - t1).abs(), low: map.hz(p.y + r).max(0.0), high: map.hz(p.y - r).min(nyq) };
+                let add = ui.input(|i| i.modifiers.shift);
+                let mut dabs = match &app.spectral.shape {
+                    Shape::Brush { dabs } if add || !started => dabs.clone(),
+                    _ => Vec::new(),
+                };
+                if dabs.len() < weavecraft_nodes::analysis::region::MAX_POINTS {
+                    dabs.push(dab);
+                }
+                let bound = bounds(dabs.iter().map(|d| (d.t - d.rt, d.t + d.rt, d.low, d.high)));
+                app.spectral.select_shaped(faded(bound), Shape::Brush { dabs });
+            }
         }
-        app.spectral.select(s);
     }
     if resp.drag_stopped() {
         app.spectral.drag_from = None;
     }
     if resp.clicked_by(PointerButton::Primary) || (resp.hovered() && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
         app.spectral.selection = None;
+        app.spectral.shape = Shape::Box;
         app.spectral.similar.clear();
     }
+}
+
+/// The box around (start, end, low, high) extents.
+fn bounds(it: impl Iterator<Item = (f64, f64, f64, f64)>) -> Selection {
+    let (mut a, mut b, mut lo, mut hi) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for (s, e, l, h) in it {
+        a = a.min(s);
+        b = b.max(e);
+        lo = lo.min(l);
+        hi = hi.max(h);
+    }
+    if a > b { Selection::new(0.0, 0.0, 0.0, 0.0) } else { Selection::new(a, b, lo, hi) }
 }
 
 /// The selection, the similar events and the looping preview's playhead over the picture.
@@ -423,6 +563,25 @@ fn overlays(app: &WeaveApp, painter: &egui::Painter, pal: &Palette, img: Rect) {
     }
     let Some(s) = &app.spectral.selection else { return };
     let r = map.selection(s);
+    match &app.spectral.shape {
+        Shape::Lasso { points, .. } => {
+            let line: Vec<egui::Pos2> = points.iter().chain(points.first()).map(|(t, f)| pos2(map.x(*t), map.y(*f))).collect();
+            clip.add(egui::Shape::line(line, Stroke::new(1.5, pal.accent)));
+        }
+        Shape::Brush { dabs } => {
+            for d in dabs {
+                clip.rect_filled(
+                    Rect::from_min_max(pos2(map.x(d.t - d.rt), map.y(d.high)), pos2(map.x(d.t + d.rt), map.y(d.low))),
+                    0.0,
+                    pal.accent.gamma_multiply(0.3),
+                );
+            }
+        }
+        Shape::Harmonic { .. } | Shape::Transient { .. } => {
+            clip.text(r.left_top() + vec2(4.0, 2.0), Align2::LEFT_TOP, tl!(app.spectral.shape.label()), egui::FontId::proportional(11.0), pal.text);
+        }
+        Shape::Box => {}
+    }
     clip.rect_filled(r, 2.0, pal.accent.gamma_multiply(0.22));
     clip.rect_stroke(r, 2.0, Stroke::new(1.5, pal.accent), egui::StrokeKind::Inside);
     for (len, from_left) in [(s.fade_in, true), (s.fade_out, false)] {

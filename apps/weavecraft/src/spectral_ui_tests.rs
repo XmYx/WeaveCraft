@@ -263,3 +263,42 @@ fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels(
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_shaped_selection_is_cut_to_a_layer_that_mixes_back_and_mutes() {
+    use weavecraft_nodes::analysis::region::Shape;
+    use weavecraft_nodes::analysis::select::Selection;
+    let mut h = harness();
+    h.state_mut().spectral.playback.device = Some(NO_DEVICE.into());
+    let x: Vec<f32> = (0..96_000)
+        .map(|k| {
+            let t = k as f64 / 48_000.0;
+            (0.3 * (std::f64::consts::TAU * 300.0 * t).sin() + 0.3 * (std::f64::consts::TAU * 3_000.0 * t).sin()) as f32
+        })
+        .collect();
+    h.state_mut().spectral.load(x.clone(), 48_000);
+    h.run();
+    // pick the tool by keyboard
+    h.get_by_label("Harmonics").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+    assert_eq!(h.state().spectral.tool, crate::spectral::Tool::Harmonic);
+    h.state_mut().spectral.select_shaped(Selection::new(0.2, 1.8, 2_500.0, 3_500.0), Shape::Harmonic { count: 4, cents: 50.0 });
+    h.run();
+    h.get_by_label("Cut to Layer").click();
+    h.run();
+    assert_eq!(h.state().spectral.layers.len(), 1, "{}", h.state().status);
+    let rest = h.state().spectral.clip().to_vec();
+    assert!(level_at(&rest[24_000..72_000], 3_000.0) < 0.05, "the 3 kHz tone left the recording");
+    assert!(level_at(&rest[24_000..72_000], 300.0) > 0.25, "the 300 Hz tone stayed");
+    let mix = h.state().spectral.mix();
+    assert!(x.iter().zip(&mix).all(|(a, b)| (a - b).abs() < 1e-3), "recording and layer sum back to what was recorded");
+    h.get_by_label("Mute").click();
+    h.run();
+    assert!(level_at(&h.state().spectral.mix()[24_000..72_000], 3_000.0) < 0.05, "a muted layer leaves the mix");
+    h.get_by_label("Undo Edit").click();
+    h.run();
+    assert!(h.state().spectral.layers.is_empty());
+    assert_eq!(h.state().spectral.clip(), &x[..], "one undo takes the cut back");
+}

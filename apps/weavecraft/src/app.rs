@@ -194,7 +194,7 @@ impl WeaveApp {
             return;
         };
         let path = req.result_path();
-        if let Err(e) = crate::bridge::save(&path, self.spectral.clip(), self.spectral.sample_rate) {
+        if let Err(e) = crate::bridge::save(&path, &self.spectral.mix(), self.spectral.sample_rate) {
             self.status = tlf!("Not sent back: {error}", error = e);
             return;
         }
