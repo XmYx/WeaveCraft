@@ -3,15 +3,25 @@
 
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
-use crate::expr::Program;
+use crate::expr::{ExprError, Program};
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, audio_out, ctl, finite, input, pv, set};
 
 /// What a control expression can read: its four inputs, the transport time in seconds and in
 /// beats, the tempo and the tick's length.
 pub const CONTROL_VARS: [&str; 8] = ["a", "b", "c", "d", "t", "beat", "bpm", "dt"];
 /// What an audio expression can read per sample: the input sample `x`, its own last output `y`,
-/// the time `t`, the sample rate `sr`, two control inputs and the transport position in beats.
-pub const AUDIO_VARS: [&str; 7] = ["x", "y", "t", "sr", "a", "b", "beat"];
+/// the time `t`, the sample rate `sr`, two control inputs, the transport position in beats, eight
+/// state registers `s0`..`s7` that keep their values from sample to sample, and the last four
+/// input samples `x1`..`x4`.
+pub const AUDIO_VARS: [&str; 19] = ["x", "y", "t", "sr", "a", "b", "beat", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "x1", "x2", "x3", "x4"];
+/// Where the state registers start in [`AUDIO_VARS`].
+const STATE_AT: usize = 7;
+/// How many state registers there are.
+const STATES: usize = 8;
+/// Where the input history starts in [`AUDIO_VARS`].
+const HISTORY_AT: usize = 15;
+/// The most lines one audio expression may have.
+const MAX_LINES: usize = 32;
 
 pub(crate) fn defs(v: &mut Vec<NodeDef>) {
     v.push(
@@ -47,7 +57,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("out", K::Audio)
         .p("a", "A", 0.0, -1.0e6, 1.0e6)
         .p("b", "B", 0.0, -1.0e6, 1.0e6)
-        .t("expr", "Expression", AUDIO_DEFAULT, false),
+        .t("expr", "Expression", AUDIO_DEFAULT, true),
     );
 }
 
@@ -101,13 +111,96 @@ impl Processor for ControlExpr {
     }
 }
 
+/// One line of an audio expression: it sets a state register, or gives the output.
+struct Line {
+    /// The register it sets (`s0`..`s7`), or `None` for the output.
+    target: Option<usize>,
+    program: Program,
+}
+
+/// An audio expression of one or more lines (split by new lines or `;`): `s3 = …` sets a state
+/// register, `out = …` or a bare expression gives the output; the lines run in order each sample.
+struct Patch {
+    lines: Vec<Line>,
+    problem: Option<String>,
+}
+
+/// The register a line assigns to and the expression after `=`, if it is an assignment.
+fn assignment(line: &str) -> Option<(Option<usize>, &str)> {
+    let (left, right) = line.split_once('=')?;
+    // `a == b` and `a <= b` are comparisons, not assignments
+    if right.starts_with('=') || left.ends_with(['<', '>', '!']) {
+        return None;
+    }
+    match left.trim() {
+        "out" => Some((None, right)),
+        name => {
+            let n: usize = name.strip_prefix('s')?.parse().ok()?;
+            (n < STATES).then_some((Some(n), right))
+        }
+    }
+}
+
+impl Patch {
+    fn compile(src: &str) -> Result<Patch, ExprError> {
+        let mut lines = Vec::new();
+        for (k, raw) in src.split(['\n', ';']).enumerate() {
+            let text = raw.trim();
+            if text.is_empty() || text.starts_with("//") {
+                continue;
+            }
+            if lines.len() >= MAX_LINES {
+                return Err(ExprError(format!("more than {MAX_LINES} lines")));
+            }
+            let (target, expr) = assignment(text).unwrap_or((None, text));
+            let program = Program::compile(expr, &AUDIO_VARS).map_err(|e| ExprError(format!("line {}: {e}", k + 1)))?;
+            lines.push(Line { target, program });
+        }
+        if !lines.iter().any(|l| l.target.is_none()) {
+            return Err(ExprError("nothing gives the output: end with an expression or out = …".into()));
+        }
+        Ok(Patch { lines, problem: None })
+    }
+
+    fn new(src: &str) -> Patch {
+        match Patch::compile(src) {
+            Ok(p) => p,
+            Err(e) => {
+                let mut fallback = Patch::compile(AUDIO_DEFAULT).unwrap_or(Patch { lines: Vec::new(), problem: None });
+                fallback.problem = Some(format!("the expression does not work: {e}"));
+                fallback
+            }
+        }
+    }
+
+    /// Runs every line once over `vars`, updating the registers in place, and gives the output.
+    fn run(&self, vars: &mut [f64; AUDIO_VARS.len()]) -> f64 {
+        let mut out = 0.0;
+        for line in &self.lines {
+            let v = line.program.eval(vars.as_slice());
+            match line.target {
+                Some(n) => {
+                    if let Some(r) = vars.get_mut(STATE_AT + n) {
+                        // registers stay bounded, so a runaway recursion cannot blow up
+                        *r = if v.is_finite() { v.clamp(-1.0e6, 1.0e6) } else { 0.0 };
+                    }
+                }
+                None => out = v,
+            }
+        }
+        out
+    }
+}
+
 struct AudioExpr {
-    code: Compiled,
+    code: Patch,
     last: f64,
+    state: [f64; STATES],
+    history: [f64; 4],
 }
 
 fn audio(_: &Setup) -> Box<dyn Processor> {
-    Box::new(AudioExpr { code: Compiled::new(AUDIO_DEFAULT, &AUDIO_VARS, AUDIO_DEFAULT), last: 0.0 })
+    Box::new(AudioExpr { code: Patch::new(AUDIO_DEFAULT), last: 0.0, state: [0.0; STATES], history: [0.0; 4] })
 }
 
 impl Processor for AudioExpr {
@@ -118,18 +211,25 @@ impl Processor for AudioExpr {
         let beat0 = beats(cx);
         let beat_step = cx.bpm.clamp(1.0, 999.0) / 60.0 / sr;
         let Some(buf) = audio_out(o, 0, cx.frames) else { return };
+        let mut vars = [0.0f64; AUDIO_VARS.len()];
         for (k, d) in buf.iter_mut().enumerate() {
             let x = src.and_then(|s| s.get(k)).map_or(0.0, |s| f64::from(*s));
+            let x = if x.is_finite() { x } else { 0.0 };
             let t = cx.time + k as f64 / sr;
-            let y = self.code.program.eval(&[x, self.last, t, sr, a, b, beat0 + k as f64 * beat_step]);
+            vars[..STATE_AT].copy_from_slice(&[x, self.last, t, sr, a, b, beat0 + k as f64 * beat_step]);
+            vars[STATE_AT..HISTORY_AT].copy_from_slice(&self.state);
+            vars[HISTORY_AT..].copy_from_slice(&self.history);
+            let y = self.code.run(&mut vars);
+            self.state.copy_from_slice(&vars[STATE_AT..HISTORY_AT]);
+            self.history = [x, self.history[0], self.history[1], self.history[2]];
             // Feedback through `y` stays bounded, so a runaway expression cannot blow up.
-            self.last = y.clamp(-64.0, 64.0);
+            self.last = if y.is_finite() { y.clamp(-64.0, 64.0) } else { 0.0 };
             *d = finite(self.last as f32);
         }
     }
 
     fn set_texts(&mut self, texts: &[String]) {
-        self.code.set(texts, &AUDIO_VARS, AUDIO_DEFAULT);
+        self.code = Patch::new(texts.first().map_or(AUDIO_DEFAULT, String::as_str));
     }
 
     fn problem(&self) -> Option<String> {
@@ -186,5 +286,47 @@ mod tests {
         n.process(&Cx::at(0.0, 48.0 / 48_000.0, 48), &[0.0, 0.0], &[], &mut o);
         let a = o[0].audio().unwrap();
         assert!(a.iter().any(|s| *s > 0.9) && a.iter().any(|s| *s < -0.9), "one full cycle in 48 samples");
+    }
+
+    #[test]
+    fn several_lines_keep_state_between_samples_and_read_past_inputs() {
+        let mut n = audio(&setup());
+        // a two-pole low-pass from two one-pole stages in registers, and a difference of inputs
+        n.set_texts(&texts("audio.expr", "s0 = s0 + 0.1 * (x - s0)\ns1 = s1 + 0.1 * (s0 - s1); out = s1"));
+        assert!(n.problem().is_none(), "{:?}", n.problem());
+        let step = Value::Audio(vec![1.0; 256]);
+        let mut o = vec![Value::None];
+        n.process(&Cx::at(0.0, 256.0 / 48_000.0, 256), &[0.0, 0.0], &[&step], &mut o);
+        let a = o[0].audio().unwrap().to_vec();
+        assert!(a[0] < 0.02 && a[5] > a[0] && a[255] > 0.9, "the second stage rises later and settles");
+        // the next block carries the registers on
+        n.process(&Cx::at(256.0 / 48_000.0, 256.0 / 48_000.0, 256), &[0.0, 0.0], &[&step], &mut o);
+        assert!(o[0].audio().unwrap()[0] > 0.9, "state survives across blocks");
+        n.set_texts(&texts("audio.expr", "x - x1"));
+        let ramp = Value::Audio((0..64).map(|k| k as f32 * 0.01).collect());
+        n.process(&Cx::at(0.0, 64.0 / 48_000.0, 64), &[0.0, 0.0], &[&ramp], &mut o);
+        assert!((o[0].audio().unwrap()[10] - 0.01).abs() < 1e-5, "x1 is the previous input");
+        // a comparison is not an assignment, a register out of range and a patch without output are refused
+        n.set_texts(&texts("audio.expr", "s0 == x"));
+        assert!(n.problem().is_none(), "== is a comparison giving the output, not an assignment: {:?}", n.problem());
+        n.set_texts(&texts("audio.expr", "s9 = 1; out = s9"));
+        assert!(n.problem().is_some());
+        n.set_texts(&texts("audio.expr", "s0 = x"));
+        assert!(n.problem().is_some_and(|p| p.contains("output")));
+    }
+
+    #[test]
+    fn a_multi_line_audio_expression_never_allocates() {
+        let mut n = audio(&setup());
+        n.set_texts(&texts("audio.expr", "s0 = s0 + 0.01 * (x - s0)\ns1 = max(abs(x), s1 * 0.999)\nout = s0 * (1 - s1) + x2"));
+        let block = Value::Audio(vec![0.5; 128]);
+        let mut o = vec![Value::None];
+        n.process(&Cx::at(0.0, 128.0 / 48_000.0, 128), &[0.0, 0.0], &[&block], &mut o);
+        let info = allocation_counter::measure(|| {
+            for k in 1..20 {
+                n.process(&Cx::at(f64::from(k) * 128.0 / 48_000.0, 128.0 / 48_000.0, 128), &[0.0, 0.0], &[&block], &mut o);
+            }
+        });
+        assert_eq!(info.count_total, 0);
     }
 }
