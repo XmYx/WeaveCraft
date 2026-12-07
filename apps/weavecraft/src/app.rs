@@ -679,7 +679,7 @@ impl WeaveApp {
                     menu_entry(self, ui, a);
                 }
                 ui.separator();
-                for a in [Action::CycleWires, Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap] {
+                for a in [Action::CycleWires, Action::ToggleMinimap, Action::ToggleBackdrop, Action::ToggleSnap, Action::ToggleViewers] {
                     menu_entry(self, ui, a);
                 }
             });

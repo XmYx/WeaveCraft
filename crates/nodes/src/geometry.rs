@@ -27,17 +27,25 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             .p("radius", "Radius", 1.0, 0.01, 100.0),
     );
     v.push(
-        NodeDef::new("geometry.transform", "Transform 3D", place(), "Rotates, scales and moves points; the spin input turns them about Y.", transform)
-            .i("points", K::Geometry)
-            .i("spin", K::Control)
-            .o("points", K::Geometry)
-            .p("rx", "Rotate X (°)", 0.0, -3600.0, 3600.0)
-            .p("ry", "Rotate Y (°)", 0.0, -3600.0, 3600.0)
-            .p("rz", "Rotate Z (°)", 0.0, -3600.0, 3600.0)
-            .plog("scale", "Scale", 1.0, 0.001, 1000.0)
-            .p("tx", "Move X", 0.0, -1000.0, 1000.0)
-            .p("ty", "Move Y", 0.0, -1000.0, 1000.0)
-            .p("tz", "Move Z", 0.0, -1000.0, 1000.0),
+        NodeDef::new(
+            "geometry.transform",
+            "Transform 3D",
+            place(),
+            "Rotates, scales and moves points, each sized by an attribute if named; the spin input turns them about Y.",
+            transform,
+        )
+        .i("points", K::Geometry)
+        .i("spin", K::Control)
+        .o("points", K::Geometry)
+        .p("rx", "Rotate X (°)", 0.0, -3600.0, 3600.0)
+        .p("ry", "Rotate Y (°)", 0.0, -3600.0, 3600.0)
+        .p("rz", "Rotate Z (°)", 0.0, -3600.0, 3600.0)
+        .plog("scale", "Scale", 1.0, 0.001, 1000.0)
+        .p("tx", "Move X", 0.0, -1000.0, 1000.0)
+        .p("ty", "Move Y", 0.0, -1000.0, 1000.0)
+        .p("tz", "Move Z", 0.0, -1000.0, 1000.0)
+        .c("device", "Run on", 0, crate::ops_geometry::DEVICES)
+        .t("scale_attr", "Scale by attribute", "", false),
     );
     v.push(
         NodeDef::new("geometry.noise", "Displace", place(), "Pushes points along their direction from the origin by animated noise.", displace)
@@ -166,7 +174,7 @@ fn sphere(_: &Setup) -> Box<dyn Processor> {
 /// direction.
 pub(crate) fn fibonacci(n: usize, r: f32) -> Points {
     let golden = std::f32::consts::PI * (3.0 - 5f32.sqrt());
-    let mut pts = Points { pos: Vec::with_capacity(n), color: Vec::with_capacity(n) };
+    let mut pts = Points::new(Vec::with_capacity(n), Vec::with_capacity(n));
     for k in 0..n {
         let y = 1.0 - 2.0 * (k as f32 + 0.5) / n as f32;
         let rad = (1.0 - y * y).max(0.0).sqrt();
@@ -183,10 +191,13 @@ impl Processor for Sphere {
     }
 }
 
-struct Transform;
+struct Transform {
+    scale_attr: String,
+    problem: Option<String>,
+}
 
 fn transform(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Transform)
+    Box::new(Transform { scale_attr: String::new(), problem: None })
 }
 
 /// The transform parameters at `at..at + 7`: rotation X, Y, Z in degrees, scale, move X, Y, Z;
@@ -200,7 +211,31 @@ impl Processor for Transform {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let Some(src) = input(i, 0).geometry() else { return };
         let x = xform_params(p, 0, ctl(i, 1, 0.0) as f32);
-        emit(o, Points { pos: src.pos.iter().map(|q| x.apply(*q)).collect(), color: src.color.clone() });
+        let sizes = if self.scale_attr.is_empty() { None } else { src.read(&self.scale_attr) };
+        let a = sizes.as_deref().unwrap_or(&[]);
+        let job = weavecraft_splat_gpu::points::Job {
+            op: weavecraft_splat_gpu::points::Op::Affine { m: x.m, t: x.t, scale_by_a: sizes.is_some() },
+            pos: &src.pos,
+            a,
+            b: &[],
+        };
+        let mut problem = None;
+        let pos = match crate::ops_geometry::run(&job, count(pv(p, 7), 2), &mut problem) {
+            weavecraft_splat_gpu::points::Output::Positions(v) => v,
+            weavecraft_splat_gpu::points::Output::Values(_) => src.pos.clone(),
+        };
+        self.problem = problem.or_else(|| {
+            (!self.scale_attr.is_empty() && sizes.is_none()).then(|| format!("the points have no attribute called {}; they keep their size", self.scale_attr))
+        });
+        emit(o, src.moved(pos));
+    }
+
+    fn set_texts(&mut self, texts: &[String]) {
+        self.scale_attr = texts.first().map(|s| s.trim().to_string()).unwrap_or_default();
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.problem.clone()
     }
 }
 
@@ -227,7 +262,7 @@ impl Processor for Displace {
                 [q[0] + dir[0] * d, q[1] + dir[1] * d, q[2] + dir[2] * d]
             })
             .collect();
-        emit(o, Points { pos, color: src.color.clone() });
+        emit(o, src.moved(pos));
     }
 }
 
