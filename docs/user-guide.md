@@ -954,7 +954,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (11 nodes)
+### Audio (19 nodes)
 
 | Node | Does |
 |---|---|
@@ -965,6 +965,14 @@ the same list. Below, each family's nodes as the app names them.
 | Filter | A resonant filter whose cutoff can be modulated |
 | Echo | A feedback delay of up to two seconds |
 | Level | Follows a signal's loudness (RMS and peak) as control values |
+| Pan | Places a mono signal between a left and a right output, equal power or linear; the position can follow an input |
+| Audio Math | Combines two signals sample by sample: add, subtract, multiply (ring modulation), min, max, or the absolute value of a; b falls back to a constant |
+| Crossfade | Fades from signal a to signal b by a position, equal power or linear, gliding across each block so a jump does not click |
+| Sidechain Compressor | Turns a signal down above a threshold (ratio, soft knee, attack, release, makeup), listening to itself or to a sidechain input, and gives the reduction in decibels |
+| Meter | Held peak and RMS in decibels and a clip light that stays on for the hold time |
+| DC Block | Removes a constant offset and drift below a set cutoff |
+| Saturate | Drives a signal into a soft curve, a hard clip or a wavefold, with output level and a mix with the clean sound |
+| Control to Audio | Turns a control value into an audio signal, glided so it never clicks |
 | Audio Out | The document's audio output; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
