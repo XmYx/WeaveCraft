@@ -1800,6 +1800,9 @@ View.
 | Node | Does |
 |---|---|
 | WebSocket | Talks to a `ws://` server: sends its text and number inputs, gives the latest message, a number read from it and whether it is connected (see [MIDI and OSC](#midi-and-osc)) |
+| Key-Value Store | Talks to a key-value server that speaks RESP: reads a key every so often, writes a key, publishes to a channel or follows one, and gives the latest text and a number from it (see [MIDI and OSC](#midi-and-osc)) |
+| Serial Port | Reads lines of text from a serial device and gives the latest line and a number from it; writes its text or number input as a line when it changes (see [MIDI and OSC](#midi-and-osc)) |
+| Microcontroller Board | Talks to a board running Firmata over a serial device: analog inputs 0 to 3 as controls (0 to 1), one PWM pin and one digital pin driven from controls (see [MIDI and OSC](#midi-and-osc)) |
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
 | DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
@@ -2200,7 +2203,30 @@ sends its text input and its number input as messages when they change, and give
 message it received, a number read from it (the first number in the text, or a JSON field such as
 `sensor.level`) and whether it is connected. A bare port connects to this computer. All its
 network work runs on its own thread, so a slow server never stalls the graph; messages over 1 MB
-close the connection. There is no Redis, serial port or microcontroller node. `weavecraft-cli projector <address> power
+close the connection.
+
+The **Key-Value Store** node (Data) talks to a key-value server that speaks RESP (the protocol of
+Redis-compatible servers): by its **Mode** it reads a key every **Read every (s)** seconds, writes
+its input to a key when the input changes, publishes its input to a channel, or follows a channel
+and gives each message as it comes. It gives the latest text, a number read from it (the first
+number, or a JSON field) and whether it is connected; a bare port connects to this computer
+(RESP's usual port is 6379). Its network work runs on its own thread, and replies over 1 MB are
+refused. There is no password or TLS (use a server on this computer or a trusted network).
+
+The **Serial Port** node (Data) reads a serial device: a microcontroller or sensor that prints lines
+of text over USB. Type the device (`/dev/ttyUSB0` or `/dev/ttyACM0` on Linux,
+`/dev/cu.usbmodem…` on macOS, `COM3` on Windows) and pick the **Speed**; it gives the latest
+line, a number from it and whether the device is open, and writes its text or number input as a
+line when it changes. On Linux and macOS the port is set to raw mode with the system's `stty`
+tool, on Windows with `mode`. The **Microcontroller Board** node talks to a board running
+Firmata, the open protocol many boards ship as an example sketch (57 600 bits per second by
+default): it asks for analog inputs 0 to 3 and gives them as controls from 0 to 1, sets **PWM pin**
+to PWM and drives it from its **pwm** input, and sets **Digital pin** to an output that is high
+while its **digital** input is 0.5 or more. Both read and write on their own threads, so a device
+that stalls or is unplugged shows its reason on the node and never holds up the graph. They were
+checked against a file standing in for the device, not against a physical board.
+
+`weavecraft-cli projector <address> power
 on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
 
 MIDI keyboards and controllers come in through **MIDI In** and go out through **MIDI Out**, and a

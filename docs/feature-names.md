@@ -79,6 +79,9 @@ suite and are checked there.
 | Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
 | Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
+| Key-Value Store | A node that talks to a key-value server over RESP | Generic words (checked 2026-12-08) |
+| Serial Port | A node that reads and writes a serial device | Generic technical words (checked 2026-12-08) |
+| Microcontroller Board | A node that talks to a board running Firmata | Generic words; Firmata is an open protocol's name (checked 2026-12-08) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
