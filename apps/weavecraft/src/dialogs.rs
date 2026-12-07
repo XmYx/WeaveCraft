@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use egui::{Context, Ui};
-use weavecraft_media::{carry, models, package, render};
+use weavecraft_media::{carry, models, package, render, sequence};
 
 use crate::app::WeaveApp;
 use crate::state::{Dialog, Job};
@@ -100,7 +100,14 @@ pub fn poll_render(app: &mut WeaveApp, ctx: &Context) {
     let Some(job) = app.ui.render.job.as_mut() else { return };
     match job.poll() {
         Some(Ok(report)) => {
-            app.status = tlf!("Rendered {samples} samples", samples = report["samples"]);
+            app.status = match report.get("fps") {
+                Some(_) => tlf!(
+                    "Rendered {frames} frames at {speed} times real time",
+                    frames = report["frames"],
+                    speed = format!("{:.1}", report["speed"].as_f64().unwrap_or(0.0))
+                ),
+                None => tlf!("Rendered {samples} samples", samples = report["samples"]),
+            };
             app.ui.render.job = None;
         }
         Some(Err(e)) => {
@@ -108,6 +115,132 @@ pub fn poll_render(app: &mut WeaveApp, ctx: &Context) {
             app.ui.render.job = None;
         }
         None => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+    }
+}
+
+/// Starts recording the live picture, or stops and closes the files.
+pub fn toggle_record(app: &mut WeaveApp) {
+    if let Some(rec) = app.ui.render.recorder.take() {
+        let (written, dropped) = (rec.written(), rec.dropped());
+        app.status = match rec.stop() {
+            Ok(Some(p)) if dropped > 0 => {
+                tlf!("Recorded {frames} frames to {file}; {dropped} were skipped to keep up", frames = written, file = p.display(), dropped = dropped)
+            }
+            Ok(Some(p)) => tlf!("Recorded {frames} frames to {file}", frames = written, file = p.display()),
+            Ok(None) => tl!("Recording stopped; no frames were recorded").to_string(),
+            Err(e) => tlf!("Recording failed: {error}", error = e),
+        };
+        return;
+    }
+    if app.ui.render.record_path.trim().is_empty() {
+        app.ui.render.record_path = home().join("weavecraft-recording").display().to_string();
+    }
+    let fps = app.session.document().transport.frame_rate;
+    let path = PathBuf::from(app.ui.render.record_path.trim());
+    match sequence::Recorder::start(&path, app.ui.render.record_format, fps) {
+        Ok(r) => {
+            app.ui.render.recorder = Some(r);
+            app.ui.render.record_seen = app.runner.frames();
+            app.status = tlf!("Recording to {file}", file = path.display());
+        }
+        Err(e) => app.status = tlf!("Recording not started: {error}", error = e),
+    }
+}
+
+/// Hands each new live picture to the recorder; a failed write stops it. Call every frame.
+pub fn poll_record(app: &mut WeaveApp, ctx: &Context) {
+    let Some(rec) = app.ui.render.recorder.as_mut() else { return };
+    if let Some(e) = rec.problem() {
+        app.ui.render.recorder = None;
+        app.status = tlf!("Recording stopped: {error}", error = e);
+        return;
+    }
+    let now = app.runner.frames();
+    if now != app.ui.render.record_seen {
+        app.ui.render.record_seen = now;
+        if let Some(img) = app.runner.frame() {
+            rec.push(img.clone());
+        }
+    }
+    ctx.request_repaint();
+}
+
+/// The Render to Files window's body: what to render, where, and the progress.
+fn render_body(app: &mut WeaveApp, ui: &mut Ui) {
+    let r = &mut app.ui.render;
+    if r.wav.is_empty() {
+        r.wav = home().join("weavecraft-render.wav").display().to_string();
+        r.png = home().join("weavecraft-render.png").display().to_string();
+    }
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!("Length (s)")).id;
+        ui.add(egui::DragValue::new(&mut r.seconds).range(0.1..=sequence::MAX_SECONDS).speed(0.1)).labelled_by(l);
+    });
+    path_field(ui, tl!("Sound file"), &mut r.wav, tl!("Where to write the .wav"));
+    let name = |f: Option<sequence::PictureFormat>| match f {
+        None => tl!("Last frame (PNG)"),
+        Some(f) => tl!(f.label()),
+    };
+    egui::ComboBox::from_label(tl!("Pictures")).selected_text(name(r.format)).show_ui(ui, |ui| {
+        for f in std::iter::once(None).chain(sequence::PictureFormat::ALL.into_iter().map(Some)) {
+            ui.selectable_value(&mut r.format, f, name(f));
+        }
+    });
+    if r.format.is_some() {
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Frames per second")).id;
+            ui.add(egui::DragValue::new(&mut r.fps).range(1.0..=240.0).speed(0.1)).labelled_by(l);
+        });
+        ui.label(tl!("Every frame is computed, however long it takes, so nothing is dropped; numbered files go next to the name given."));
+    }
+    let hint = if r.format == Some(sequence::PictureFormat::ProRes) { tl!("Where to write the .mov") } else { tl!("Where to write the pictures") };
+    path_field(ui, tl!("Picture file"), &mut r.png, hint);
+    ui.checkbox(&mut r.embed, tl!("Keep the graph inside the files"));
+    let busy = r.job.is_some();
+    ui.horizontal(|ui| {
+        if ui.add_enabled(!busy, egui::Button::new(tl!("Render"))).clicked() {
+            let doc = app.session.document().clone();
+            let (secs, embed, fps, format) = (r.seconds, r.embed, r.fps, r.format);
+            let wav = non_empty(&r.wav);
+            let png = non_empty(&r.png);
+            r.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+            let cancel = r.cancel.clone();
+            r.job = Some(match format {
+                None => Job::spawn(1, move |_| render::render_files(&doc, secs, wav.as_deref(), png.as_deref(), embed)),
+                Some(f) => {
+                    let total = (secs * fps).round().max(1.0) as usize;
+                    let opts = sequence::SequenceOptions { seconds: secs, fps, pictures: png.map(|p| (p, f)), wav, embed };
+                    Job::spawn(total, move |done| sequence::render_sequence(&doc, &opts, &done, &cancel))
+                }
+            });
+            app.status = tl!("Rendering").to_string();
+        }
+        if let Some(job) = r.job.as_ref() {
+            ui.add(egui::ProgressBar::new(job.fraction()).desired_width(160.0).show_percentage());
+            if ui.button(tl!("Cancel Render")).clicked() {
+                r.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    });
+    ui.separator();
+    ui.label(tl!("Record the live picture while the show runs:"));
+    let r = &mut app.ui.render;
+    egui::ComboBox::from_label(tl!("Record as")).selected_text(tl!(r.record_format.label())).show_ui(ui, |ui| {
+        for f in sequence::PictureFormat::ALL {
+            ui.selectable_value(&mut r.record_format, f, tl!(f.label()));
+        }
+    });
+    let recording = r.recorder.is_some();
+    if r.record_path.is_empty() {
+        r.record_path = home().join("weavecraft-recording").display().to_string();
+    }
+    path_field(ui, tl!("Recording file"), &mut r.record_path, tl!("Where to write the recording"));
+    let label = if recording { tl!("Stop Recording") } else { tl!("Start Recording") };
+    if ui.button(label).clicked() {
+        toggle_record(app);
+    }
+    if let Some(rec) = app.ui.render.recorder.as_ref() {
+        ui.label(tlf!("Recording: {frames} frames written, {dropped} skipped", frames = rec.written(), dropped = rec.dropped()));
     }
 }
 
@@ -142,6 +275,7 @@ pub(crate) fn home() -> PathBuf {
 pub fn show(app: &mut WeaveApp, ctx: &Context) {
     app.handle_drops(ctx);
     poll_render(app, ctx);
+    poll_record(app, ctx);
     poll_models(app, ctx);
     crate::foley_panels::poll_batch(app, ctx);
     let mut dialog = app.ui.dialog;
@@ -176,33 +310,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     dialog = app.ui.dialog;
                 }
             }
-            Dialog::Render => {
-                if app.ui.render.wav.is_empty() {
-                    app.ui.render.wav = home().join("weavecraft-render.wav").display().to_string();
-                    app.ui.render.png = home().join("weavecraft-render.png").display().to_string();
-                }
-                ui.horizontal(|ui| {
-                    ui.label(tl!("Length (s)"));
-                    ui.add(egui::DragValue::new(&mut app.ui.render.seconds).range(0.1..=weavecraft_mcp_limit()).speed(0.1));
-                });
-                path_field(ui, tl!("Sound file"), &mut app.ui.render.wav, tl!("Where to write the .wav"));
-                path_field(ui, tl!("Picture file"), &mut app.ui.render.png, tl!("Where to write the .png"));
-                ui.checkbox(&mut app.ui.render.embed, tl!("Keep the graph inside the files"));
-                let busy = app.ui.render.job.is_some();
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(tl!("Render"))).clicked() {
-                        let doc = app.session.document().clone();
-                        let (secs, embed) = (app.ui.render.seconds, app.ui.render.embed);
-                        let wav = non_empty(&app.ui.render.wav);
-                        let png = non_empty(&app.ui.render.png);
-                        app.ui.render.job = Some(Job::spawn(1, move |_| render::render_files(&doc, secs, wav.as_deref(), png.as_deref(), embed)));
-                        app.status = tl!("Rendering").to_string();
-                    }
-                    if busy {
-                        ui.spinner();
-                    }
-                });
-            }
+            Dialog::Render => render_body(app, ui),
             Dialog::Package => {
                 if app.ui.package_path.is_empty() {
                     app.ui.package_path = home().join("weavecraft-project.zip").display().to_string();
@@ -345,10 +453,6 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
 fn non_empty(s: &str) -> Option<PathBuf> {
     let t = s.trim();
     (!t.is_empty()).then(|| PathBuf::from(t))
-}
-
-fn weavecraft_mcp_limit() -> f64 {
-    60.0
 }
 
 #[cfg(test)]

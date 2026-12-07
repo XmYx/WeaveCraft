@@ -210,9 +210,22 @@ file is refused with a message; it never crashes the app.
   file while the document has changes that are not in its file asks first: **Save Changes** (through
   Save As when there is no file yet, then it carries on), **Discard Changes** or **Keep Editing**.
   A new document or a template nobody has changed has nothing to lose and is not asked about.
-- **Render to Files…** runs the graph offline for a length (up to 60 seconds here; the CLI allows
-  600) and writes the sound to a `.wav` and the last frame to a `.png`. With **Keep the graph inside
-  the files** on, both carry the graph, so opening the render restores the patch.
+- **Render to Files…** (Ctrl+Shift+R) runs the graph offline for a length (up to 600 seconds) and
+  writes the sound to a `.wav`. **Pictures** picks what else: the last frame as one `.png`, every
+  frame as a **PNG sequence**, an **OpenEXR sequence** (half-float, linear light, so values brighter
+  than white are kept for grading) or a **ProRes movie** (`.mov`, ProRes 422 with the sound as
+  PCM), at the **Frames per second** set. Numbered files go next to the name given
+  (`shot` writes `shot_00001.png`, …). Every frame is computed however long it takes, so a light
+  graph renders much faster than real time and a heavy one slower, never dropping a frame; the
+  status bar says how many times real time it ran. The render runs in the background with a
+  progress bar and **Cancel Render**; a cancelled movie leaves no half-written file. With **Keep the
+  graph inside the files** on, the sound and the first picture carry the graph, so opening the
+  render restores the patch.
+- **Record Live Picture** (F9, also in the Render window) writes the live picture, as it plays, to
+  a ProRes movie or a PNG or OpenEXR sequence on a thread of its own; F9 again stops and closes the
+  file. When the disk cannot keep up, pictures are skipped and counted rather than slowing the
+  show; a full disk stops the recording with a message. The recording has no sound: render the
+  sound offline, or record it from the Spectral workspace.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
@@ -1398,7 +1411,7 @@ standard output.
 | `nodes [family]` | List the node types as JSON |
 | `info <file.weave>` | The document's title, workspace, transport and node and wire counts |
 | `run <file.weave> <commands.jsonl> [--out F]` | Apply engine commands, one JSON object per line, then save |
-| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame |
+| `render <file.weave> [--seconds S] [--wav W] [--png P] [--no-graph] [--frames F --format png\|exr\|prores --fps N]` | Run the graph offline (4 s by default, up to 600) and write its sound and last frame, or with `--frames` every frame as a picture sequence or ProRes movie |
 | `extract <render.png\|wav> <out.weave>` | Restore the graph a render carries |
 | `variations <file.weave> --dir D …` | Batch-render named, tagged variations |
 | `package <file.weave> <out.zip>` | A project and its media in one zip |
