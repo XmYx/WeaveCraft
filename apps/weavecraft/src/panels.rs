@@ -264,6 +264,12 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 ui.data_mut(|d| d.insert_temp(mem, buf));
             }
         }
+        if node.kind == crate::path_editor::KIND {
+            let current = node.texts.get("path").cloned().unwrap_or_else(|| weavecraft_nodes::paths::DEFAULT_PATH.to_string());
+            if let Some(text) = crate::path_editor::show(ui, id, &current, &pal) {
+                cmds.push(Command::SetText { id, key: "path".into(), value: Some(text) });
+            }
+        }
         if !node.outputs.is_empty() {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(tl!("Outputs")).strong().color(pal.text));

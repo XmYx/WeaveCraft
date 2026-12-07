@@ -182,10 +182,10 @@ fn run(socket: &UdpSocket, port: u16, id: u64, shared: &Mutex<Shared>, stop: &At
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            match g.peers.iter_mut().find(|(p, _)| *p == peer) {
-                Some(p) => p.1 = t,
-                None if g.peers.len() < MAX_PEERS => g.peers.push((peer, t)),
-                None => {}
+            if let Some(p) = g.peers.iter_mut().find(|(p, _)| *p == peer) {
+                p.1 = t;
+            } else if g.peers.len() < MAX_PEERS {
+                g.peers.push((peer, t));
             }
             g.peers.retain(|(_, at)| t - at < GONE);
             if g.timeline.older_than(&theirs) {

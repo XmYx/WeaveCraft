@@ -69,6 +69,7 @@ mod panels;
 mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
+mod path_editor;
 mod perform;
 mod poly_view;
 mod radial;

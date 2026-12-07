@@ -4,6 +4,7 @@
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
 use crate::expr::{ExprError, Program};
+use crate::script_lang::Script;
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, audio_out, ctl, finite, input, pv, set};
 
 /// What a control expression can read: its four inputs, the transport time in seconds and in
@@ -59,9 +60,87 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("b", "B", 0.0, -1.0e6, 1.0e6)
         .t("expr", "Expression", AUDIO_DEFAULT, true),
     );
+    v.push(
+        NodeDef::new(
+            "control.script",
+            "Script",
+            Place { family: Family::Control, workspace: Workspace::Live, clock: Clock::Control },
+            "Runs a typed script each tick: variables that keep their values, if and else, repeat loops, four inputs and four outputs.",
+            script,
+        )
+        .i("a", K::Control)
+        .i("b", K::Control)
+        .i("c", K::Control)
+        .i("d", K::Control)
+        .o("out1", K::Control)
+        .o("out2", K::Control)
+        .o("out3", K::Control)
+        .o("out4", K::Control)
+        .p("a", "A", 0.0, -1.0e6, 1.0e6)
+        .p("b", "B", 0.0, -1.0e6, 1.0e6)
+        .p("c", "C", 0.0, -1.0e6, 1.0e6)
+        .p("d", "D", 0.0, -1.0e6, 1.0e6)
+        .t("script", "Script", SCRIPT_DEFAULT, true),
+    );
+}
+
+/// The Script node: a compiled [`Script`] and, when the typed one did not compile, why.
+struct ScriptNode {
+    script: Script,
+    problem: Option<String>,
+}
+
+fn script(_: &Setup) -> Box<dyn Processor> {
+    let mut n = ScriptNode { script: empty_script(), problem: None };
+    n.load(SCRIPT_DEFAULT);
+    Box::new(n)
+}
+
+fn empty_script() -> Script {
+    Script::empty()
+}
+
+impl ScriptNode {
+    fn load(&mut self, src: &str) {
+        match Script::compile(src) {
+            Ok(mut s) => {
+                // an edited script keeps the values of the variables it still has
+                s.take_values(&self.script);
+                self.script = s;
+                self.problem = None;
+            }
+            Err(e) => {
+                self.script = empty_script();
+                self.problem = Some(format!("the script does not work: {e}"));
+            }
+        }
+    }
+}
+
+impl Processor for ScriptNode {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let ins = [ctl(i, 0, pv(p, 0)), ctl(i, 1, pv(p, 1)), ctl(i, 2, pv(p, 2)), ctl(i, 3, pv(p, 3)), cx.time, beats(cx), cx.bpm, cx.dt];
+        self.script.run(&ins);
+        for k in 0..4 {
+            set(o, k, Value::Control(self.script.out(k)));
+        }
+    }
+
+    fn set_texts(&mut self, texts: &[String]) {
+        self.load(texts.first().map_or(SCRIPT_DEFAULT, String::as_str));
+    }
+
+    fn problem(&self) -> Option<String> {
+        if self.script.overran {
+            return Some(format!("the script stopped after {} steps in one tick; it keeps running from there", crate::script_lang::MAX_STEPS));
+        }
+        self.problem.clone()
+    }
 }
 
 const CONTROL_DEFAULT: &str = "a + b";
+const SCRIPT_DEFAULT: &str =
+    "// variables keep their values from tick to tick\nvar phase\nphase = fract(phase + dt * (a + 1))\nout1 = phase\nout2 = if(phase < 0.5, 1, 0)";
 const AUDIO_DEFAULT: &str = "x";
 
 /// A compiled expression and, when the typed one did not compile, why.
