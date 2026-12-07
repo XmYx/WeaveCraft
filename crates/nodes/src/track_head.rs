@@ -326,9 +326,14 @@ pub(crate) mod tests {
 
     static FAKE_FACES: ModelCard = ModelCard { id: "nodes-fake-faces", nodes: &["test.faces"], ..weavecraft_ai::fake::FAKE };
 
+    /// A dark picture with a light square, large enough to change the picture's fingerprint.
     fn picture_with_light_at(x: usize, y: usize) -> Value {
         let mut img = Image::filled(320, 240, [0.2, 0.2, 0.2, 1.0]);
-        img.px[y * 320 + x] = [1.0, 1.0, 1.0, 1.0];
+        for row in y..(y + 20).min(240) {
+            for col in x..(x + 20).min(320) {
+                img.px[row * 320 + col] = [1.0, 1.0, 1.0, 1.0];
+            }
+        }
         Value::Texture(Arc::new(img))
     }
 
