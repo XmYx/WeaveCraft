@@ -48,6 +48,15 @@ pub(crate) fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
     h.run();
 }
 
+/// Presses the button called `label` that sits furthest right: the Selection panel's, when the
+/// Browser also lists a node of that name.
+fn press_in_panel(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.query_all_by_label(label).max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).expect("the button").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
 fn colours(h: &Harness<'static, WeaveApp>) -> Vec<[f32; 3]> {
     h.state().splat.session.scene.objects.iter().flat_map(|o| o.cloud.dc.clone()).collect()
 }
@@ -144,4 +153,170 @@ fn the_capture_panel_offers_pose_presets_and_the_training_controls() {
     assert_eq!(h.state().capture.preset, weavecraft_sfm::Preset::Accurate);
     press(&mut h, "Relocate");
     assert_eq!(h.state().capture.strategy, weavecraft_splat_gpu::train::Strategy::Relocate);
+}
+
+// ---- selection kinds, handles, crop and floaters, the data panel ----
+
+use egui::{Event, PointerButton, Pos2};
+
+use crate::splat_view::{Gizmo, SelectKind};
+
+fn selected(h: &Harness<'static, WeaveApp>) -> usize {
+    h.state().splat.session.scene.selected_count()
+}
+
+fn viewport(h: &Harness<'static, WeaveApp>) -> egui::Rect {
+    h.get_by_label("Splat viewport").rect()
+}
+
+fn select_tool(h: &mut Harness<'static, WeaveApp>, kind: SelectKind) {
+    h.key_press_modifiers(Modifiers::ALT, Key::S);
+    h.run();
+    assert_eq!(h.state().splat.tool, crate::splat_view::Tool::Select);
+    h.state_mut().splat.select_kind = kind;
+    h.run();
+}
+
+/// Presses at the first point, moves through the rest and lets go.
+fn drag_through(h: &mut Harness<'static, WeaveApp>, points: &[Pos2]) {
+    let Some((first, rest)) = points.split_first() else { return };
+    h.hover_at(*first);
+    h.run();
+    h.drag_at(*first);
+    h.run();
+    for p in rest {
+        h.hover_at(*p);
+        h.run();
+    }
+    h.drop_at(*rest.last().unwrap_or(first));
+    h.run();
+}
+
+fn click_at(h: &mut Harness<'static, WeaveApp>, p: Pos2) {
+    h.hover_at(p);
+    h.run();
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run();
+}
+
+#[test]
+fn a_lasso_drawn_around_the_middle_selects_splats() {
+    let mut h = splat();
+    select_tool(&mut h, SelectKind::Lasso);
+    let r = viewport(&h);
+    let (c, d) = (r.center(), r.width().min(r.height()) * 0.4);
+    drag_through(&mut h, &[c + vec2(-d, -d), c + vec2(d, -d), c + vec2(d, d), c + vec2(-d, d), c + vec2(-d, -d * 0.9)]);
+    assert!(selected(&h) > 0, "{}", h.state().status);
+    assert!(h.state().splat.outline.is_empty(), "the lasso is finished");
+}
+
+#[test]
+fn polygon_corners_are_clicked_then_closed_from_the_toolbar() {
+    let mut h = splat();
+    select_tool(&mut h, SelectKind::Polygon);
+    let r = viewport(&h);
+    let (c, d) = (r.center(), r.width().min(r.height()) * 0.4);
+    for p in [c + vec2(-d, -d), c + vec2(d, -d), c + vec2(0.0, d)] {
+        click_at(&mut h, p);
+    }
+    assert_eq!(h.state().splat.outline.len(), 3);
+    press(&mut h, "Close Polygon");
+    assert!(selected(&h) > 0);
+}
+
+#[test]
+fn a_brush_stroke_paints_a_selection() {
+    let mut h = splat();
+    select_tool(&mut h, SelectKind::Brush);
+    h.state_mut().splat.brush = 60.0;
+    let r = viewport(&h);
+    let c = r.center();
+    drag_through(&mut h, &[c + vec2(-80.0, 0.0), c, c + vec2(80.0, 0.0)]);
+    assert!(selected(&h) > 0);
+}
+
+#[test]
+fn sphere_and_colour_select_from_the_splat_under_the_pointer() {
+    for kind in [SelectKind::Sphere, SelectKind::Colour] {
+        let mut h = splat();
+        select_tool(&mut h, kind);
+        h.state_mut().splat.sphere_radius = 100.0;
+        h.state_mut().splat.tolerance = 1.0;
+        let c = viewport(&h).center();
+        click_at(&mut h, c);
+        assert!(selected(&h) > 0 || h.state().status.contains("Nothing there"), "{kind:?}: {}", h.state().status);
+    }
+}
+
+#[test]
+fn dragging_a_move_handle_moves_the_selection_in_one_undo_step() {
+    let mut h = splat();
+    select_tool(&mut h, SelectKind::Box);
+    h.key_press(Key::A);
+    h.run();
+    h.state_mut().splat.gizmo = Gizmo::Move;
+    h.run();
+    let r = viewport(&h);
+    let k = (720.0 / r.width().max(r.height())).min(1.0);
+    let (w, hh) = (((r.width() * k) as u32).max(8), ((r.height() * k) as u32).max(8));
+    let (centre, ends, _) = crate::splat_view::handles(h.state(), r, k, w, hh).expect("handles at the selection");
+    let before: Vec<[f32; 3]> = h.state().splat.session.scene.objects[0].cloud.pos.clone();
+    let along = ends[0] - centre;
+    drag_through(&mut h, &[centre.lerp(ends[0], 0.6), centre.lerp(ends[0], 0.6) + along * 0.5, centre.lerp(ends[0], 0.6) + along]);
+    let after = &h.state().splat.session.scene.objects[0].cloud.pos;
+    assert!(after.iter().zip(&before).all(|(a, b)| (a[1] - b[1]).abs() < 1e-4), "only X moves");
+    assert!(after.iter().zip(&before).any(|(a, b)| a[0] > b[0]), "{}", h.state().status);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(h.state().splat.session.scene.objects[0].cloud.pos, before);
+}
+
+#[test]
+fn crop_and_remove_floaters_are_one_undo_step_each() {
+    let mut h = splat();
+    let total = h.state().splat.session.scene.splat_count();
+    open_section(&mut h, "Splat Data");
+    h.get_by_label("Histogram").scroll_to_me();
+    h.run();
+    let s = &h.state().splat;
+    let counts = weavecraft_splat::data::histogram(&s.session.scene.objects[0], s.data_property, s.data_bins).counts;
+    let tallest = (0..counts.len()).max_by_key(|&k| counts[k]).unwrap();
+    // walk the keyboard's bar cursor to the tallest bar and pick it
+    h.get_by_label("Histogram").focus();
+    h.run();
+    h.key_press(Key::Home);
+    h.run();
+    for _ in 0..tallest {
+        h.key_press(Key::ArrowRight);
+        h.run();
+    }
+    h.key_press(Key::Space);
+    h.run();
+    let picked = selected(&h);
+    assert!(picked as u32 >= counts[tallest] && counts[tallest] > 0, "a bar picks the splats it counts: {picked} of {}; {}", counts[tallest], h.state().status);
+    press(&mut h, "Crop to Selection");
+    assert_eq!(h.state().splat.session.scene.splat_count(), picked);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(h.state().splat.session.scene.splat_count(), total);
+    h.state_mut().splat.floater_spacing = 1.0e-4;
+    h.run();
+    press_in_panel(&mut h, "Remove Floaters");
+    assert!(h.state().splat.session.scene.splat_count() < total, "lonely splats go");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(h.state().splat.session.scene.splat_count(), total);
+}
+
+#[test]
+fn a_typed_value_range_selects_by_keyboard() {
+    let mut h = splat();
+    open_section(&mut h, "Splat Data");
+    h.state_mut().splat.data_property = weavecraft_splat::data::Property::Opacity;
+    h.state_mut().splat.data_range = [0.0, 2.0];
+    h.run();
+    press(&mut h, "Select Range");
+    assert_eq!(selected(&h), h.state().splat.session.scene.splat_count(), "every opacity is in 0..2");
 }

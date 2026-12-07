@@ -61,7 +61,7 @@ fn summary(s: &SplatState) -> Value {
 pub fn list() -> Vec<Value> {
     let shape = json!({
         "type": "object",
-        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
+        "description": "What to select, tagged by `kind`: all, none, invert, box {min,max}, sphere {center,radius}, opacity {below}, size {above}, indices {list}, color {rgb, tolerance} (similar base colour), range {property, min, max} (property: x, y, z, size, opacity, red, green, blue, brightness)"
     });
     let n = |d: &str| json!({"type": "number", "description": d});
     let obj = json!({"type": "integer", "description": "Object index (see splat_info)"});
@@ -98,7 +98,7 @@ pub fn list() -> Vec<Value> {
         tool(
             "splat_apply",
             "Apply splat command",
-            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, add_camera, remove_camera. One undo step each (selecting is not).",
+            "Apply any splat command, tagged by `cmd`: select, transform, delete, hide {hidden}, lock {locked}, split {name}, duplicate {offset}, remove_object, set_visible, rename, set_opacity {factor}, adjust_color {brightness, saturation, hue_deg, tint}, merge {from, into}, crop (keep only the selection), remove_floaters {spacing, faint, neighbours}, add_camera, add_cameras {cameras}, remove_camera. One undo step each (selecting is not).",
             object(json!({"command": {"type": "object", "description": "The command"}}), &["command"]),
             Effect::Edits,
         ),

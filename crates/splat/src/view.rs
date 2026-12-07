@@ -212,6 +212,23 @@ pub fn build_splats(scene: &Scene, s: &ViewSettings, eye: V3, highlight: [f32; 3
     Splats { items }
 }
 
+/// Whether `p` lies inside the closed polygon `poly` (even-odd rule; any winding).
+pub fn in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
+    let mut inside = false;
+    let mut j = poly.len().wrapping_sub(1);
+    for (i, a) in poly.iter().enumerate() {
+        let Some(b) = poly.get(j) else { break };
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if p[0] < x {
+                inside = !inside;
+            }
+        }
+        j = i;
+    }
+    inside
+}
+
 /// The outline of each drawn splat for the Rings look, in world space: a closed loop two standard
 /// deviations out along the splat's two largest axes. At most [`MAX_RINGS`], thinned evenly,
 /// selected splats first.
@@ -394,6 +411,14 @@ mod tests {
         let mut c = Cloud::new(0);
         c.push([0.0; 3], [0.4; 3], [1.0, 0.0, 0.0, 0.0], 1.0, [1.8, -1.7, -1.7], &[]);
         Scene::from_cloud("red", c)
+    }
+
+    #[test]
+    fn points_inside_a_polygon() {
+        let l = [[0.0, 0.0], [10.0, 0.0], [10.0, 4.0], [4.0, 4.0], [4.0, 10.0], [0.0, 10.0]];
+        assert!(in_polygon([2.0, 2.0], &l) && in_polygon([2.0, 8.0], &l) && in_polygon([8.0, 2.0], &l));
+        assert!(!in_polygon([8.0, 8.0], &l), "the notch of an L is outside");
+        assert!(!in_polygon([1.0, 1.0], &l[..2]), "two points enclose nothing");
     }
 
     #[test]

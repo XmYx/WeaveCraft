@@ -1207,7 +1207,16 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
 - **Tools**: **Orbit Tool** (drag to orbit, right-drag to pan, scroll to zoom), **Select Tool**
   (click to pick a splat, drag to box-select; Shift adds, Ctrl removes), **Measure Tool** (click
   points for distances, and the angle at three), **Note Tool** (click to pin the note text to a
-  point). **Frame All** or double-click frames the scene. The tools are icon buttons; a right
+  point). **Frame All** or double-click frames the scene.
+- **Selection kind** (shown with the Select Tool): **Box Select** (drag a box), **Lasso Select**
+  (drag an outline), **Polygon Select** (click corners, then double-click or **Close Polygon**),
+  **Brush Select** (paint over splats; **Brush size** in points), **Sphere Select** (click a splat:
+  everything within **Radius** of it) and **Colour Select** (click a splat: everything of a similar
+  colour, within **Tolerance**). A plain click picks the splat under the pointer in every kind;
+  Shift adds, Ctrl removes, Alt-drag orbits.
+- **Handles** (with the Select Tool): **Move Handles**, **Turn Handles** or **Scale Handles** at
+  the selection's centre, X, Y and Z labelled. Drag a handle: the status bar shows the amount and
+  letting go applies it as one Transform step (one per object with a selection). The tools are icon buttons; a right
   click that does not drag opens a menu with the tools, **Frame All** and the overlays.
 - **Display**: **Spherical harmonics** (Colour only, Up to band 1, 2 or 3), **Tone mapping**,
   **Exposure (stops)**, **Field of view (°)**, **Background**, **Grid**, **Grid plane**,
@@ -1230,9 +1239,16 @@ The panel beside the view, in sections:
 - **Select**: **Select All**, **Select None**, **Invert Selection**, **Select Faint Splats**
   (more transparent than **Fainter than**) and **Select Large Splats** (biggest axis longer than
   **Larger than**).
+- **Splat Data**: a histogram of one **Property** (position X, Y, Z, size, opacity, red, green,
+  blue, brightness) over the active object, in **Bins** (log height, so small bins stay visible).
+  Click a bar to select its splats, or drag across bars; Shift adds, Ctrl removes. By keyboard,
+  focus the histogram, move along the bars with Left and Right (Home, End) and press Space or
+  Enter to pick one; **From**, **To** and **Select Range** pick any range.
 - **Edit Selection**: **Hide Selection**, **Lock Selection**, **Show All Hidden**, **Unlock
   All**, **Split Selection** (into its own object), **Duplicate Selection**, **Delete Selection**,
-  **Undo Edit**, **Redo Edit**.
+  **Crop to Selection** (keep only the selection), **Undo Edit**, **Redo Edit**. **Remove
+  Floaters** deletes splats fainter than **Fainter than** and splats with fewer than **Neighbours
+  needed** others within **Neighbourhood** (scene units), one undo step per object.
 - **Transform**: **Move**, **Rotate (°)** and **Scale**, then **Apply Transform** (about the
   selection's centre; each splat and its view-dependent colour turn with it).
 - **Adjust Colour**: **Brightness**, **Saturation**, **Hue turn (°)** and **Tint red**, **green**

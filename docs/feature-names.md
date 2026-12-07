@@ -145,6 +145,10 @@ suite and are checked there.
 | Rename Object, Merge Objects, Remove Object, Add as Object | Splat scene objects | Generic words |
 | Adjust Colour, Apply Colour | Splat colour adjustment | Generic words |
 | Import Cameras | Camera poses from a COLMAP text model | Generic words |
+| Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
+| Move Handles, Turn Handles, Scale Handles | Splat transform handles | Generic words |
+| Crop to Selection, Remove Floaters | Splat clean-up edits | Generic words |
+| Splat Data, Select Range | Splat property histogram and range selection | Generic words |
 | Draw splats as: Splats, Centres, Rings | Splat View draw styles | Generic words |
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
