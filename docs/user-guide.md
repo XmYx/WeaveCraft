@@ -939,10 +939,11 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (11 nodes)
+### Audio (12 nodes)
 
 | Node | Does |
 |---|---|
+| Test Signal | A test sound: a sine at a level in dB full scale, white or pink noise, a logarithmic or linear sweep between two frequencies over a time (once or repeating; the restart input starts it again), or an impulse train |
 | Oscillator | A band-limited oscillator; its frequency follows the freq input when connected |
 | Noise | White or pink noise |
 | Gain | Scales a signal; the gain input multiplies the parameter |
@@ -1011,7 +1012,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (21 nodes)
+### Texture (22 nodes)
 
 | Node | Does |
 |---|---|
@@ -1028,6 +1029,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Noise | Animated noise of five kinds (value, gradient, simplex, cellular and cell edges), layered smooth, ridged or turbulent with octaves, roughness and lacunarity, moved by the x and y inputs, drawn between a low and a high colour (see [Noise](#noise)) |
 | Shape | A soft-edged circle, rectangle, rounded rectangle, ring, polygon or star (3 to 64 points, inner radius), turned and stretched; its radius and position can follow control inputs (see [Shapes and patterns](#shapes-and-patterns)) |
 | Pattern | A repeating grid, checkerboard, stripes, rings or dots between a back and a front colour: repeats, line width, turn, move and scroll, edges smoothed over a set number of pixels |
+| Test Card | A test picture to line up outputs and projectors: colour bars at a level, a grey ramp, grey steps, a grid chart with a centre cross and circle, or red, green and blue ramps |
 | Blend | Composites b over a with a blend mode and amount |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |

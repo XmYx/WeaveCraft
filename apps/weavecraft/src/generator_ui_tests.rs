@@ -141,3 +141,24 @@ fn shapes_and_patterns_are_found_by_name_and_draw_in_the_app() {
     let cover = |px: &[[f32; 4]]| px.iter().map(|q| q[3]).sum::<f32>();
     assert!(cover(&star) < cover(&circle), "a star covers less than its circle");
 }
+
+#[test]
+fn the_test_card_and_test_signal_are_found_by_name_and_run_in_the_app() {
+    let mut h = harness();
+    let card = add_by_search(&mut h, "test card", "texture.test_card", [300.0, 200.0]);
+    let tone = add_by_search(&mut h, "test signal", "audio.test_signal", [300.0, 420.0]);
+    set(&mut h, card, "level", 1.0);
+    set(&mut h, tone, "level", -6.0);
+    run(&mut h, 0.2);
+    match h.state().runner.output(card, 0) {
+        Some(Value::Texture(t)) => assert_eq!(t.get(0, 0), [1.0, 1.0, 1.0, 1.0], "the bars start white"),
+        other => panic!("no picture: {other:?}"),
+    }
+    match h.state().runner.output(tone, 0) {
+        Some(Value::Audio(a)) => {
+            let peak = a.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!((peak - 0.5).abs() < 0.03, "a sine at -6 dBFS peaks near half scale: {peak}");
+        }
+        other => panic!("no sound: {other:?}"),
+    }
+}
