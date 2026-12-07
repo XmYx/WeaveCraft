@@ -63,6 +63,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             params,
             texts: Vec::new(),
             about: "A shared Craft audio effect.",
+            icon: crate::icons::family_icon(Family::Effects),
             maker: Maker::Effect(e.id),
         });
     }

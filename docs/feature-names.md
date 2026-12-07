@@ -78,6 +78,9 @@ suite and are checked there.
 | Macro | One control that moves many parameters | Generic |
 | Snapshot | A saved copy of every parameter | Generic |
 | Watch (an output) | Show an output's value as it runs | Generic |
+| Subgraph | A node that holds a graph of its own | Generic technical term |
+| Collapse to Subgraph, Expand Subgraph | Move selected nodes into a subgraph, and back out | Generic words |
+| Inputs, Outputs (subgraph ports) | The nodes inside a subgraph that stand for its exposed ports | Generic |
 | Favourites | Starred node types | Generic |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
@@ -99,6 +102,9 @@ suite and are checked there.
 | Start audio, Start camera | Open the devices | Generic |
 | Command Search | Finds and runs any command, node type, template, workspace or pane by name | Generic words |
 | Add Node | The node search that drops a node at the pointer | Generic |
+| Find Node at Pointer | Tab over the node editor: a search box at the pointer that places the picked node type there | Generic words |
+| Add Wired Node | A node picked after letting go of a wire on empty canvas, added and wired as one undo step | Generic words |
+| Node icons | The suite icon each node type wears in its header, the library and the searches | Generic |
 | Keyboard Shortcuts | The list of shortcuts | Generic |
 | Duplicate Node, Delete Node, Disconnect All Wires | Node editor commands on the selected node | Generic words |
 | Select All Nodes, Select None, Cut Nodes, Copy Nodes, Paste Nodes | Node editor selection and clipboard commands | Generic words |
@@ -118,6 +124,10 @@ suite and are checked there.
 | Save As | Writes the document to a file you name, which becomes its file | Generic |
 | Unsaved Changes (Save Changes, Discard Changes, Keep Editing) | The question asked before unsaved work would be lost | Generic words |
 | Footage File, Open Footage | Brings a movie or a picture sequence into the Track workspace's graph | Generic words |
+| Footage Bin, Add to Bin, Remove from Bin, Move Up, Move Down | The Track workspace's list of the shot's footage and its buttons | Generic words |
+| Chain, Add to Chain, Use Chain, Copy Entry, Remove from Chain, Earlier, Later, In, Out, Continues the shot | The footage chain: clips played one after the other, and its buttons | Generic words |
+| Chain strip | The bar under the footage that spans the chain | Generic words |
+| Footage Chain | The node that plays the footage chain as one texture | Generic words |
 | Movie File | The node that plays a QuickTime or MP4 movie as a texture | Generic words |
 | Save Splats, Open in Splat View | Keep the Capture panel's trained splats as a file or as the viewer's scene | Generic words |
 | Photos or movie | The Capture panel's field for a photo folder or a movie file | Generic words |

@@ -311,7 +311,11 @@ impl Runner {
         self.warnings.clear();
         self.problems.clear();
         let (sr, fr) = (f64::from(self.transport.sample_rate), self.transport.frame_rate);
-        for node in doc.graph.nodes() {
+        // Subgraphs run as the nodes inside them: the flat graph joins the wires through their
+        // ports. Built here, on the editing side, never on the audio thread.
+        let flat = doc.graph.flattened();
+        let mut chain: Option<String> = None;
+        for node in flat.nodes.values().copied() {
             let def = weavecraft_nodes::def(&node.kind);
             let kept = old.remove(&node.id).filter(|s| s.kind == node.kind);
             let (mut proc, outputs, ticks, last_texts) = match (kept, def) {
@@ -329,7 +333,11 @@ impl Runner {
                 }
             };
             // Texts reach the processor when it is new or when one of them changed.
-            let texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            let mut texts = def.map(|d| d.resolve_texts(&node.texts)).unwrap_or_default();
+            // the Footage Chain plays the document's chain, not a text of its own
+            if node.kind == weavecraft_nodes::footage::KIND {
+                texts = vec![chain.get_or_insert_with(|| weavecraft_nodes::footage::chain_text(&doc.extras.footage)).clone()];
+            }
             if last_texts.as_ref() != Some(&texts)
                 && let Some(p) = proc.as_mut()
             {
@@ -375,7 +383,7 @@ impl Runner {
         }
         self.channels = channels;
         self.link(doc);
-        self.wire(doc);
+        self.wire(&flat);
         self.plan();
         let alive: BTreeSet<NodeId> = self.slots.iter().map(|s| s.id).collect();
         self.probes.retain(|(id, _), _| alive.contains(id));
@@ -434,15 +442,15 @@ impl Runner {
         slot.params.get(at).copied()
     }
 
-    fn wire(&mut self, doc: &Document) {
-        for e in doc.graph.edges() {
+    fn wire(&mut self, flat: &weavecraft_graph::Flat<'_>) {
+        for e in &flat.edges {
             let (Some(&from), Some(&to)) = (self.index.get(&e.from.node), self.index.get(&e.to.node)) else { continue };
             let (fp, tp) = (usize::from(e.from.port), usize::from(e.to.port));
             let (Some(src), Some(dst)) = (self.slots.get(from), self.slots.get(to)) else { continue };
             if fp >= src.outputs.len() || tp >= dst.inputs.len() {
                 continue;
             }
-            let kind = doc.graph.node(e.from.node).and_then(|n| n.outputs.get(fp)).map(|p| p.kind);
+            let kind = flat.nodes.get(&e.from.node).and_then(|n| n.outputs.get(fp)).map(|p| p.kind);
             let crosses = src.clock != dst.clock;
             let wire = match kind {
                 Some(k @ (DataKind::Events | DataKind::Midi)) if crosses => {
@@ -1026,6 +1034,58 @@ mod tests {
 
     fn wire(doc: &mut Document, a: NodeId, ap: u16, b: NodeId, bp: u16) {
         doc.graph.connect(Edge { from: Socket { node: a, port: ap }, to: Socket { node: b, port: bp } }).unwrap();
+    }
+
+    #[test]
+    fn subgraphs_sound_the_same_across_clocks_and_keep_a_running_nodes_state() {
+        let mut d = Document::new("t");
+        let lfo = add(&mut d, "control.lfo", &[("rate", 3.0), ("depth", 200.0), ("offset", 400.0)]);
+        let osc = add(&mut d, "audio.osc", &[("amp", 0.5)]);
+        let out = add(&mut d, "audio.out", &[("volume", 1.0)]);
+        wire(&mut d, lfo, 0, osc, 0);
+        wire(&mut d, osc, 0, out, 0);
+        let flat = render(&d, 0.5);
+        let mut nested = d.clone();
+        // the control-clock LFO and the audio oscillator in one subgraph, that inside another
+        let inner = nested.graph.collapse(&[lfo, osc], "Voice").unwrap();
+        nested.graph.collapse(&[inner], "Rack").unwrap();
+        let deep = render(&nested, 0.5);
+        assert!(deep.warnings.is_empty(), "{:?}", deep.warnings);
+        assert_eq!(deep.audio, flat.audio, "a subgraph runs as the nodes inside it");
+        // editing a running graph into a subgraph carries on without a jump
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.25);
+        let before = r.take_audio();
+        r.update(&nested);
+        r.run_for(0.25);
+        let after = r.take_audio();
+        let mut straight = Runner::new(&d, 128);
+        straight.run_for(0.5);
+        let whole = straight.take_audio();
+        let joined = [before, after].concat();
+        let n = joined.len().min(whole.len());
+        assert!(n > 20_000);
+        assert_eq!(joined[..n], whole[..n], "the oscillator kept its phase through the collapse");
+    }
+
+    #[test]
+    fn the_footage_chain_node_follows_the_documents_chain() {
+        use weavecraft_graph::{ChainEntry, FootageClip};
+        let mut d = Document::new("t");
+        let clip = |name: &str, frames| FootageClip { name: name.into(), path: format!("/missing/{name}"), frames, ..FootageClip::default() };
+        d.extras.footage.clips = vec![clip("A", 10), clip("B", 4)];
+        d.extras.footage.chain = vec![ChainEntry { clip: "A".into(), start: 0, end: 9, continues: false }];
+        let n = add(&mut d, weavecraft_nodes::footage::KIND, &[]);
+        let mut r = Runner::new(&d, 128);
+        r.run_for(0.1);
+        let length = |r: &Runner| r.output(n, 6).and_then(Value::control);
+        assert_eq!(length(&r), Some(10.0));
+        // an edit to the chain reaches the running node
+        d.extras.footage.chain.push(ChainEntry { clip: "B".into(), start: 1, end: 2, continues: false });
+        r.update(&d);
+        r.run_for(0.1);
+        assert_eq!(length(&r), Some(12.0));
+        assert!(r.problems().get(&n).is_some(), "footage that cannot be read marks the node");
     }
 
     #[test]

@@ -15,7 +15,9 @@ use weavecraft_vision::solve::{Input, Observation, Solution, SolveOptions, solve
 
 use crate::texture::line;
 use crate::vis::{gray, pixels, tracks};
-use crate::{Cx, Family, Image, NodeDef, Place, Points, Processor, Setup, Value, count, input, pv, set};
+use weavecraft_graph::footage::MAX_CAMERAS;
+
+use crate::{Cx, Family, Image, NodeDef, Place, Points, Processor, Setup, Value, count, ctl, input, pv, set};
 
 const fn place() -> Place {
     Place { family: Family::Track, workspace: Workspace::Track, clock: Clock::Render }
@@ -35,6 +37,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         )
         .i("tracks", K::Track)
         .i("in", K::Texture)
+        .i("camera", K::Control)
         .o("overlay", K::Texture)
         .o("points", K::Geometry)
         .o("solved", K::Track)
@@ -78,10 +81,24 @@ struct Solver {
     size: (usize, usize),
     phase: Phase,
     key: Vec<f64>,
+    /// The camera of each collected view (from a Footage Chain's `camera`; 0 without one).
+    view_camera: Vec<u32>,
+    /// Each camera's picture size, in the order the cameras first showed.
+    camera_size: Vec<(u32, (usize, usize))>,
 }
 
 fn solver(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Solver { obs: Vec::new(), frames: Vec::new(), colours: BTreeMap::new(), frame: 0, size: (1920, 1080), phase: Phase::Collecting, key: Vec::new() })
+    Box::new(Solver {
+        obs: Vec::new(),
+        frames: Vec::new(),
+        colours: BTreeMap::new(),
+        frame: 0,
+        size: (1920, 1080),
+        phase: Phase::Collecting,
+        key: Vec::new(),
+        view_camera: Vec::new(),
+        camera_size: Vec::new(),
+    })
 }
 
 /// Pan, tilt and roll (degrees) of a camera whose camera-to-world rotation is `r`.
@@ -147,6 +164,35 @@ impl Solver {
         self.colours.clear();
         self.frame = 0;
         self.phase = Phase::Collecting;
+        self.view_camera.clear();
+        self.camera_size.clear();
+    }
+
+    /// Notes view `index`'s camera and picture size. A camera whose pictures change size cannot
+    /// be one lens: that is an error naming both sizes.
+    fn note_camera(&mut self, index: usize, camera: u32, size: (usize, usize)) -> Result<(), String> {
+        match self.camera_size.iter().find(|(c, _)| *c == camera) {
+            Some((_, first)) if *first != size => {
+                return Err(format!(
+                    "camera {} changed picture size from {}×{} to {}×{} at frame {}: give footage of another size its own camera in the footage bin",
+                    camera + 1,
+                    first.0,
+                    first.1,
+                    size.0,
+                    size.1,
+                    index + 1
+                ));
+            }
+            Some(_) => {}
+            None => self.camera_size.push((camera, size)),
+        }
+        if self.view_camera.len() <= index {
+            self.view_camera.resize(index + 1, camera);
+        }
+        if let Some(slot) = self.view_camera.get_mut(index) {
+            *slot = camera;
+        }
+        Ok(())
     }
 }
 
@@ -163,6 +209,13 @@ impl Processor for Solver {
         }
         let (w, h) = self.size;
         let index = self.frame % length;
+        if matches!(self.phase, Phase::Collecting) {
+            let camera = ctl(i, 2, 0.0);
+            let camera = if camera.is_finite() { camera.clamp(0.0, f64::from(MAX_CAMERAS - 1)) as u32 } else { 0 };
+            if let Err(e) = self.note_camera(index, camera, (w, h)) {
+                self.phase = Phase::Failed(e);
+            }
+        }
         if matches!(self.phase, Phase::Collecting) {
             if let Some(t) = input(i, 0).track() {
                 for (id, x, y, score) in pixels(t, w, h) {
@@ -190,11 +243,18 @@ impl Processor for Solver {
             }
             if index + 1 == length {
                 let fov = pv(p, 1).clamp(5.0, 150.0).to_radians();
-                let mut k = Intrinsics::pinhole(w as f64, h as f64, w as f64 * 0.5 / (fov * 0.5).tan());
-                k.lens = weavecraft_core::lens::Lens::default();
+                // one lens per camera, each from its own picture size
+                let guess = |(w, h): (usize, usize)| {
+                    let mut k = Intrinsics::pinhole(w as f64, h as f64, w as f64 * 0.5 / (fov * 0.5).tan());
+                    k.lens = weavecraft_core::lens::Lens::default();
+                    k
+                };
+                let cameras: Vec<Intrinsics> =
+                    if self.camera_size.is_empty() { vec![guess((w, h))] } else { self.camera_size.iter().map(|(_, s)| guess(*s)).collect() };
+                let view_camera: Vec<usize> = self.view_camera.iter().map(|c| self.camera_size.iter().position(|(k, _)| k == c).unwrap_or(0)).collect();
                 let input = Input {
-                    cameras: vec![k],
-                    view_camera: Vec::new(),
+                    cameras,
+                    view_camera,
                     obs: std::mem::take(&mut self.obs),
                     options: SolveOptions { refine_focal: pv(p, 2) >= 0.5, refine_distortion: pv(p, 3) >= 0.5, max_error: pv(p, 4), ..SolveOptions::default() },
                     ..Input::default()
@@ -295,6 +355,27 @@ fn draw_solve(img: &mut Image, proj: &[(u32, f64, f64, f32)], sol: &Solution, po
 mod tests {
     use super::*;
     use crate::{TrackPoint, Tracks};
+
+    #[test]
+    fn a_camera_that_changes_picture_size_is_an_error_and_another_camera_may() {
+        let def = crate::def("track.solve").unwrap();
+        let mut params = def.resolve(&Default::default());
+        params[0] = 4.0;
+        let model = |o: &[Value]| match &o[12] {
+            Value::Data(d) => d.to_string(),
+            _ => String::new(),
+        };
+        for (second, fails) in [(0.0, true), (1.0, false)] {
+            let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
+            let mut o = vec![Value::None; 13];
+            for (w, cam) in [(64, 0.0), (64, 0.0), (32, second)] {
+                let img = Value::Texture(Arc::new(Image::filled(w, 32, [0.1, 0.1, 0.1, 1.0])));
+                node.process(&Cx::at(0.0, 0.03, 0), &params, &[&crate::NONE, &img, &Value::Control(cam)], &mut o);
+            }
+            let m = model(&o);
+            assert_eq!(m.contains("changed picture size from 64×32 to 32×32"), fails, "{m}");
+        }
+    }
 
     #[test]
     fn a_synthetic_shot_solves_in_the_background_and_plays_back() {

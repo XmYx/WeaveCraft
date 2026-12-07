@@ -80,18 +80,18 @@ pub struct NodeFrame {
 impl Graph {
     /// Sets a node's size (`None`: fit its content) and returns the size it had.
     pub fn set_size(&mut self, id: NodeId, size: Option<[f32; 2]>) -> Result<Option<[f32; 2]>, GraphError> {
-        let node = self.nodes.get_mut(&id).ok_or(GraphError::NoNode(id))?;
+        let node = self.node_mut(id).ok_or(GraphError::NoNode(id))?;
         Ok(std::mem::replace(&mut node.size, size.map(clean_size)))
     }
 
     /// Puts each node at its frame; all or nothing. Returns what each was, in the same order.
     pub fn set_frames(&mut self, frames: &[NodeFrame]) -> Result<Vec<NodeFrame>, GraphError> {
-        if let Some(f) = frames.iter().find(|f| !self.nodes.contains_key(&f.id)) {
+        if let Some(f) = frames.iter().find(|f| self.node(f.id).is_none()) {
             return Err(GraphError::NoNode(f.id));
         }
         let mut before = Vec::with_capacity(frames.len());
         for f in frames {
-            if let Some(node) = self.nodes.get_mut(&f.id) {
+            if let Some(node) = self.node_mut(f.id) {
                 before.push(NodeFrame { id: f.id, pos: node.pos, size: node.size });
                 node.pos = finite_pos(f.pos);
                 node.size = f.size.map(clean_size);
@@ -102,12 +102,12 @@ impl Graph {
 
     /// Moves each node; all or nothing. Returns where each was, in the same order.
     pub fn move_nodes(&mut self, moves: &[NodeMove]) -> Result<Vec<NodeMove>, GraphError> {
-        if let Some(m) = moves.iter().find(|m| !self.nodes.contains_key(&m.id)) {
+        if let Some(m) = moves.iter().find(|m| self.node(m.id).is_none()) {
             return Err(GraphError::NoNode(m.id));
         }
         let mut before = Vec::with_capacity(moves.len());
         for m in moves {
-            if let Some(node) = self.nodes.get_mut(&m.id) {
+            if let Some(node) = self.node_mut(m.id) {
                 before.push(NodeMove { id: m.id, pos: node.pos });
                 node.pos = finite_pos(m.pos);
             }

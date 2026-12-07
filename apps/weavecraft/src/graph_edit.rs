@@ -268,7 +268,7 @@ impl WeaveApp {
         if clip.nodes.is_empty() {
             return false;
         }
-        match self.apply(Command::PasteNodes { nodes: clip.nodes, edges: clip.edges, offset }) {
+        match self.apply(Command::PasteNodes { nodes: clip.nodes, edges: clip.edges, offset, ids: Vec::new() }) {
             Some(Applied::Nodes { first, count }) => {
                 self.graph.group = None;
                 self.set_selection((0..count as u64).map(|k| NodeId(first.0 + k)));

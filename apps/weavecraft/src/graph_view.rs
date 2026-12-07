@@ -32,7 +32,7 @@ use crate::app::WeaveApp;
 use crate::context_menu::Request;
 use crate::graph_edit::GROUP_TITLE;
 
-const NODE_W: f32 = 172.0;
+pub(crate) const NODE_W: f32 = 172.0;
 const HEAD: f32 = 24.0;
 const ROW: f32 = 18.0;
 const PORT: f32 = 12.0;
@@ -260,7 +260,7 @@ impl GraphView {
     }
 
     /// The editor point under the window point `p`, for an editor drawn at `min`.
-    fn editor_point(&self, min: Pos2, p: Pos2) -> [f32; 2] {
+    pub(crate) fn editor_point(&self, min: Pos2, p: Pos2) -> [f32; 2] {
         let z = self.zoom.max(0.01);
         [(p.x - min.x - self.pan.x) / z, (p.y - min.y - self.pan.y) / z]
     }
@@ -714,6 +714,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     let released = ui.input(|i| i.pointer.primary_released());
     let drop_at = if app.graph.wire_drag && released { ctx.pointer_latest_pos() } else { None };
     let hover = ctx.pointer_hover_pos();
+    let mut outs_at = Vec::new();
     for d in &drawn {
         if !rect.intersects(d.rect) {
             continue;
@@ -774,8 +775,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             painter.rect_stroke(d.rect.expand(2.0), radius + 1.0, Stroke::new(2.0, pal.focus), egui::StrokeKind::Outside);
         }
         if text_on {
+            let x = crate::node_search::header_icon(app, ui, rect, d.id, head, z);
             let name_clip = painter.with_clip_rect(head.intersect(rect));
-            name_clip.text(head.left_center() + vec2(8.0 * z, 0.0), egui::Align2::LEFT_CENTER, &d.name, body.clone(), pal.text);
+            name_clip.text(head.left_center() + vec2(x, 0.0), egui::Align2::LEFT_CENTER, &d.name, body.clone(), pal.text);
         }
         if let Some(p) = problem {
             let c = pos2(head.right() - 12.0 * z.max(0.7), head.center().y);
@@ -807,7 +809,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             if text_on {
                 painter.text(p + vec2(10.0 * z, 0.0), egui::Align2::LEFT_CENTER, tl!(name.as_str()), small.clone(), pal.weak);
             }
-            let pr = ui.interact(Rect::from_center_size(p, port_hit), id.with(("in", d.id.0, k)), Sense::click());
+            let pr = ui.interact(Rect::from_center_size(p, port_hit), id.with(("in", d.id.0, k)), Sense::click_and_drag());
             let label = tlf!("{node} input {port}", node = d.name, port = name);
             pr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
             let wired = edges.iter().find(|e| e.to.node == d.id && usize::from(e.to.port) == k).copied();
@@ -818,6 +820,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 painter.circle_stroke(p, 7.0 * z.max(0.7), Stroke::new(1.5, pal.accent));
             }
             let port = u16::try_from(k).unwrap_or(u16::MAX);
+            if pr.drag_started_by(PointerButton::Primary) {
+                crate::node_search::start_from_input(app, Socket { node: d.id, port }, *kind, p);
+            }
             let dropped = drop_at.is_some_and(|at| Rect::from_center_size(p, port_hit * 2.0).contains(at));
             if (pr.clicked() || dropped)
                 && let Some(from) = app.graph.pending.take()
@@ -833,8 +838,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                 cmds.push(Command::Disconnect { edge: old });
             }
         }
-        for (k, (name, _)) in d.outs.iter().enumerate() {
+        for (k, (name, kind)) in d.outs.iter().enumerate() {
             let p = out_port(d.rect, k, z);
+            outs_at.push(crate::node_search::OutPort { socket: Socket { node: d.id, port: u16::try_from(k).unwrap_or(u16::MAX) }, at: p, kind: *kind });
             let label_w = if text_on {
                 painter.text(p - vec2(10.0 * z, 0.0), egui::Align2::RIGHT_CENTER, tl!(name.as_str()), small.clone(), pal.weak).width()
             } else {
@@ -868,6 +874,11 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             pr.on_hover_text(tl!("Drag to an input to wire, or click here and then the input; right-click to watch this output"));
         }
     }
+    // wires dragged from inputs, and a wire let go on empty canvas opens the node search
+    let loose = if app.graph.wire_drag && released { app.graph.pending.zip(pending_kind) } else { None };
+    let nodes: Vec<Rect> = drawn.iter().map(|d| d.rect).collect();
+    let gesture = crate::node_search::Drawn { canvas: rect, nodes: &nodes, outs: &outs_at, released, loose };
+    crate::node_search::wires(app, &ctx, &painter, &gesture, &mut cmds);
     // a dragged wire let go anywhere else is dropped
     if app.graph.wire_drag && released {
         app.graph.wire_drag = false;
@@ -909,7 +920,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     }
 
     if drawn.is_empty() {
-        let hint = tl!("Empty graph: double-click here or press Shift+A to add a node, or start from a template in the File menu.");
+        let hint =
+            tl!("Empty graph: double-click here, press Shift+A, or press Tab with the pointer here to add a node, or start from a template in the File menu.");
         painter.text(rect.center(), egui::Align2::CENTER_CENTER, hint, egui::TextStyle::Body.resolve(ui.style()), pal.weak);
     }
     for (id, m) in clicks {
@@ -984,6 +996,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         }
         app.graph_shortcuts(&ctx, all);
     }
+    crate::node_search::track_canvas(app, &ctx, rect, over);
     for a in picked {
         app.act(&ctx, a);
     }
@@ -1000,7 +1013,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
 /// Escape as a Cancel intent; the editor takes the one no dialog, menu or field took first.
 fn escape(app: &mut WeaveApp, ctx: &egui::Context, over: bool) {
     let listening = crate::dock::main_view(app.workspace) == crate::dock::Pane::Graph || over;
-    if !listening || app.ui.palette.mode().is_some() || !Action::SelectNone.enabled(app) {
+    if !listening || app.ui.palette.mode().is_some() || app.ui.node_search.is_open() || !Action::SelectNone.enabled(app) {
         return;
     }
     let cancel = craft_ui::runtime::keys::with_canvas_window_intents(ctx, false, |i| i.take(craft_behavior::Intent::Cancel));

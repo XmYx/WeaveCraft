@@ -21,6 +21,9 @@ mod dialogs;
 mod dock;
 mod foley_panels;
 mod footage;
+mod footage_bin;
+#[cfg(test)]
+mod footage_bin_tests;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
@@ -30,6 +33,9 @@ mod graph_edit_tests;
 mod graph_view;
 mod learn;
 mod live_panels;
+mod node_search;
+#[cfg(test)]
+mod node_search_tests;
 mod notes_view;
 mod output_window;
 mod palette;

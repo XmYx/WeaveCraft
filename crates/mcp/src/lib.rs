@@ -87,6 +87,7 @@ pub fn render_to(doc: &Document, seconds: f64, wav: Option<&Path>, png: Option<&
 pub fn command_catalogue() -> Value {
     json!([
         {"cmd": "add_node", "about": "Add a node (prefer the add_node tool).", "example": {"cmd": "add_node", "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "add_wired", "about": "Add a node wired to a port already in the graph, as one step: side from_output feeds the new node's input port from an existing output; side to_input feeds an existing input (replacing its wire) from the new node's output port.", "example": {"cmd": "add_wired", "node": {"kind": "audio.out", "name": "Audio Out", "clock": "audio"}, "wire": {"side": "from_output", "from": {"node": 0, "port": 0}, "port": 0}}},
         {"cmd": "remove_node", "about": "Delete a node and its wires.", "example": {"cmd": "remove_node", "id": 0}},
         {"cmd": "connect", "about": "Wire an output to an input.", "example": {"cmd": "connect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
         {"cmd": "disconnect", "about": "Remove a wire.", "example": {"cmd": "disconnect", "edge": {"from": {"node": 0, "port": 0}, "to": {"node": 1, "port": 0}}}},
@@ -118,30 +119,62 @@ pub fn command_catalogue() -> Value {
         {"cmd": "add_group", "about": "A titled, coloured frame in the node editor (colour 0..7); returns its id.", "example": {"cmd": "add_group", "group": {"name": "Drums", "colour": 2, "pos": [0.0, 0.0], "size": [400.0, 240.0]}}},
         {"cmd": "set_group", "about": "Rename, recolour or resize a group.", "example": {"cmd": "set_group", "group": {"id": 0, "name": "Beat", "colour": 4, "pos": [0.0, 0.0], "size": [420.0, 260.0]}}},
         {"cmd": "move_group", "about": "Move a group's frame and the nodes inside it as one step.", "example": {"cmd": "move_group", "id": 0, "pos": [40.0, 0.0], "nodes": [{"id": 0, "pos": [60.0, 30.0]}]}},
-        {"cmd": "remove_group", "about": "Ungroup: the frame goes, its nodes stay.", "example": {"cmd": "remove_group", "id": 0}}
+        {"cmd": "remove_group", "about": "Ungroup: the frame goes, its nodes stay.", "example": {"cmd": "remove_group", "id": 0}},
+        {"cmd": "rename_node", "about": "Rename a node.", "example": {"cmd": "rename_node", "id": 0, "name": "Bass"}},
+        {"cmd": "collapse_to_subgraph", "about": "Move nodes (all in one graph) into a new subgraph node; wires crossing the selection go through new exposed ports. Returns the subgraph's id.", "example": {"cmd": "collapse_to_subgraph", "nodes": [0, 1], "name": "Voice"}},
+        {"cmd": "expand_subgraph", "about": "Put a subgraph's nodes back in its place and join its wires.", "example": {"cmd": "expand_subgraph", "id": 2}},
+        {"cmd": "add_node_in", "about": "Add a node inside a subgraph.", "example": {"cmd": "add_node_in", "parent": 2, "node": {"kind": "audio.osc", "name": "Oscillator", "clock": "audio"}}},
+        {"cmd": "add_subgraph_port", "about": "Add an exposed input (or with output true, an output) to a subgraph.", "example": {"cmd": "add_subgraph_port", "id": 2, "output": false, "name": "pitch", "kind": "control"}},
+        {"cmd": "remove_subgraph_port", "about": "Remove an exposed port of a subgraph and the wires on it.", "example": {"cmd": "remove_subgraph_port", "id": 2, "output": false, "index": 0}},
+        {"cmd": "rename_subgraph_port", "about": "Rename an exposed port of a subgraph.", "example": {"cmd": "rename_subgraph_port", "id": 2, "output": true, "index": 0, "name": "mix"}},
+        {"cmd": "remove_footage", "about": "Take a clip out of the Track footage bin and out of the chain (add clips with the footage_add tool).", "example": {"cmd": "remove_footage", "name": "plate"}},
+        {"cmd": "move_footage", "about": "Move the footage bin's clip at `from` to `to`.", "example": {"cmd": "move_footage", "from": 1, "to": 0}},
+        {"cmd": "set_footage_camera", "about": "The camera (0 to 15) a bin clip was shot with; clips of one camera share one solved lens and must have one picture size.", "example": {"cmd": "set_footage_camera", "name": "pickup", "camera": 1}},
+        {"cmd": "set_footage_chain", "about": "Replace the footage chain: bin clips played in order, each from frame `start` to frame `end` (0-based, both included); a clip may come more than once; `continues` carries the trackers on from the entry before instead of starting a new shot. A Footage Chain node (texture.footage) plays it.", "example": {"cmd": "set_footage_chain", "chain": [{"clip": "plate", "start": 0, "end": 99}, {"clip": "pickup", "start": 10, "end": 40, "continues": false}]}}
     ])
 }
 
+/// The footage bin and chain as JSON: the clips, the chain's segments, its length and problems.
+pub fn footage_json(doc: &Document) -> Value {
+    let f = &doc.extras.footage;
+    json!({
+        "clips": f.clips,
+        "chain": f.chain,
+        "segments": f.segments(),
+        "frames": f.len(),
+        "problems": f.problems(),
+    })
+}
+
 /// The graph as text an agent can read at a glance: each node with its id, type, parameters and
-/// where each input comes from.
+/// where each input comes from. A subgraph node lists the graph inside it under `subgraph`, with
+/// the ids of its inputs and outputs nodes.
 pub fn describe(doc: &Document) -> Value {
-    let nodes: Vec<Value> = doc
-        .graph
-        .nodes()
+    json!({"title": doc.title, "nodes": describe_graph(&doc.graph, 0), "wires": doc.graph.total_edges(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+}
+
+fn describe_graph(g: &weavecraft_graph::Graph, level: usize) -> Vec<Value> {
+    g.nodes()
         .map(|n| {
             let inputs: Vec<Value> = n
                 .inputs
                 .iter()
                 .enumerate()
                 .map(|(k, p)| {
-                    let from = doc.graph.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
+                    let from = g.edges().iter().find(|e| e.to.node == n.id && usize::from(e.to.port) == k).map(|e| json!({"node": e.from.node.0, "port": e.from.port}));
                     json!({"name": p.name, "kind": p.kind, "from": from})
                 })
                 .collect();
-            json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()})
+            let mut v = json!({"id": n.id.0, "kind": n.kind, "name": n.name, "clock": n.clock.label(), "params": n.params, "inputs": inputs, "outputs": n.outputs.iter().map(|p| json!({"name": p.name, "kind": p.kind})).collect::<Vec<_>>()});
+            // the depth is held by the document's limits; the check keeps this walk bounded anyway
+            if let (Some(sub), Some(obj)) = (n.subgraph.as_deref(), v.as_object_mut())
+                && level < weavecraft_core::limits::MAX_SUBGRAPH_DEPTH
+            {
+                obj.insert("subgraph".into(), json!({"inputs_node": sub.inputs.0, "outputs_node": sub.outputs.0, "nodes": describe_graph(&sub.graph, level + 1)}));
+            }
+            v
         })
-        .collect();
-    json!({"title": doc.title, "nodes": nodes, "wires": doc.graph.edges().len(), "macros": doc.extras.macros.iter().map(|m| &m.name).collect::<Vec<_>>(), "snapshots": doc.extras.snapshots.iter().map(|s| &s.name).collect::<Vec<_>>(), "bookmarks": doc.extras.bookmarks.iter().map(|b| &b.name).collect::<Vec<_>>()})
+        .collect()
 }
 
 fn node_label(doc: &Document, id: NodeId) -> String {
@@ -153,15 +186,16 @@ fn node_label(doc: &Document, id: NodeId) -> String {
 pub fn probe(doc: &Document, seconds: f64) -> Value {
     let mut r = Runner::new(doc, weavecraft_sched::DEFAULT_BLOCK);
     r.set_capture(false);
-    for n in doc.graph.nodes() {
+    let flat = doc.graph.flattened();
+    for n in flat.nodes.values() {
         for k in 0..n.outputs.len() {
             r.watch(n.id, k);
         }
     }
     r.run_for(seconds);
-    let outputs: Vec<Value> = doc
-        .graph
-        .nodes()
+    let outputs: Vec<Value> = flat
+        .nodes
+        .values()
         .flat_map(|n| {
             let r = &r;
             n.outputs.iter().enumerate().map(move |(k, p)| {
@@ -401,6 +435,28 @@ impl Tools for WeaveTools {
                 object(json!({"path": string("The file")}), &["path"]),
                 Effect::Replaces,
             ),
+            tool(
+                "footage",
+                "Footage",
+                "The Track footage bin (clips with frames, rate, size and camera), the chain resolved into segments, its length in frames and what would stop it solving.",
+                object(json!({}), &[]),
+                Effect::ReadOnly,
+            ),
+            tool(
+                "footage_add",
+                "Add footage",
+                "Read a folder of numbered pictures, a name with #### for the number, or a .mov/.mp4 movie, and add it to the footage bin (one undo step). Optionally put the whole clip at the end of the chain (a second step).",
+                object(
+                    json!({
+                        "path": string("The footage, inside the automation read root"),
+                        "name": string("The clip's name in the bin (default: from the path; made unique)"),
+                        "camera": {"type": "integer", "description": "The camera it was shot with, 0 to 15 (default 0)"},
+                        "chain": {"type": "boolean", "description": "Also put it at the end of the chain (default false)"}
+                    }),
+                    &["path"],
+                ),
+                Effect::Edits,
+            ),
             tool("undo", "Undo", "Take back the last step.", object(json!({}), &[]), Effect::Edits),
             tool("redo", "Redo", "Apply the last undone step again.", object(json!({}), &[]), Effect::Edits),
             tool("history", "History", "The undo history, oldest first.", object(json!({}), &[]), Effect::ReadOnly),
@@ -502,6 +558,8 @@ impl Tools for WeaveTools {
                 }
             }
             "check_models" => ok(models::report(self.session.document())),
+            "footage" => ok(footage_json(self.session.document())),
+            "footage_add" => self.footage_add(args),
             "open_file" => self.open_file(args),
             "probe" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(probe(self.session.document(), s))),
             "profile" => seconds_arg(args, 1.0).map_or_else(err, |s| ok(profile(self.session.document(), s))),
@@ -635,6 +693,38 @@ impl WeaveTools {
         Ok(())
     }
 
+    fn footage_add(&mut self, args: &Value) -> Value {
+        let Some(path) = args.get("path").and_then(Value::as_str) else { return err("`path` must be the footage") };
+        if let Err(e) = self.roots.readable(Path::new(path)) {
+            return err(e);
+        }
+        let mut clip = match weavecraft_nodes::footage::probe(path) {
+            Ok(c) => c,
+            Err(e) => return err(format!("footage not added: {e}")),
+        };
+        let footage = &self.session.document().extras.footage;
+        clip.name = footage.unique_name(args.get("name").and_then(Value::as_str).unwrap_or(&clip.name));
+        if let Some(c) = args.get("camera") {
+            match c.as_u64().and_then(|c| u32::try_from(c).ok()).filter(|c| *c < weavecraft_graph::footage::MAX_CAMERAS) {
+                Some(c) => clip.camera = c,
+                None => return err("`camera` must be 0 to 15"),
+            }
+        }
+        let summary = json!({"name": clip.name, "frames": clip.frames, "fps": clip.fps, "width": clip.width, "height": clip.height, "camera": clip.camera});
+        let name = clip.name.clone();
+        if let Err(e) = self.session.apply(Command::AddFootage { clip }) {
+            return err(e);
+        }
+        if args.get("chain").and_then(Value::as_bool).unwrap_or(false) {
+            let mut chain = self.session.document().extras.footage.chain.clone();
+            chain.push(weavecraft_graph::ChainEntry { clip: name, start: 0, end: u32::MAX, continues: false });
+            if let Err(e) = self.session.apply(Command::SetFootageChain { chain }) {
+                return err(e);
+            }
+        }
+        ok(summary)
+    }
+
     fn apply(&mut self, cmd: Command) -> Value {
         match self.session.apply(cmd) {
             Ok(Applied::Node(id)) => ok(json!({"node": id.0})),
@@ -695,6 +785,40 @@ mod tests {
 
     fn text(r: &Value) -> Value {
         serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap_or("null")).unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn an_agent_fills_the_footage_bin_and_chains_it() {
+        let dir = std::env::temp_dir().join(format!("weavecraft-mcp-footage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut png = Vec::new();
+        craft_png::write_8bit(&mut png, 8, 4, craft_png::Layout::Rgba, &[128u8; 8 * 4 * 4]).unwrap();
+        for k in 0..3 {
+            std::fs::write(dir.join(format!("shot_{k:04}.png")), &png).unwrap();
+        }
+        let mut s = started();
+        let r = call(&mut s, 1, "footage_add", json!({"path": dir.join("shot_####.png").display().to_string(), "name": "plate", "chain": true}));
+        assert!(!is_error(&r), "{r}");
+        assert_eq!(text(&r)["frames"], 3);
+        let r = call(&mut s, 2, "footage_add", json!({"path": dir.display().to_string(), "name": "plate", "camera": 1}));
+        assert_eq!(text(&r)["name"], "plate 2", "names stay unique");
+        let r = call(
+            &mut s,
+            3,
+            "apply",
+            json!({"command": {"cmd": "set_footage_chain", "chain": [{"clip": "plate", "start": 1, "end": 2}, {"clip": "plate 2"}, {"clip": "plate", "start": 0, "end": 0, "continues": true}]}}),
+        );
+        assert!(!is_error(&r), "{r}");
+        let f = text(&call(&mut s, 4, "footage", json!({})));
+        assert_eq!(f["frames"], 2 + 3 + 1);
+        assert_eq!(f["segments"].as_array().map(Vec::len), Some(3));
+        assert!(is_error(&call(&mut s, 5, "apply", json!({"command": {"cmd": "set_footage_chain", "chain": [{"clip": "nope"}]}}))));
+        assert!(is_error(&call(&mut s, 6, "footage_add", json!({"path": "/etc/hostname"}))), "outside the roots");
+        assert!(is_error(&call(&mut s, 7, "footage_add", json!({"path": dir.display().to_string(), "camera": 99}))));
+        call(&mut s, 8, "undo", json!({}));
+        assert_eq!(text(&call(&mut s, 9, "footage", json!({})))["frames"], 3, "the chain edit was one step");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
