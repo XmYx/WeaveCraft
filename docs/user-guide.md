@@ -882,7 +882,13 @@ Open a scene: drop a `.ply`, `.compressed.ply` or `.spz` file on the window, typ
   **Bounding box**, **Camera poses** and **Tint selection**. **Draw splats as** **Splats**,
   **Centres** (each splat as a small solid dot: where splats really are, and stray floaters) or
   **Rings** (splats faint, with a ring around each one's two largest axes; at most 4000 rings,
-  thinned evenly).
+  thinned evenly). **Draw on the graphics card** (on by default) draws every splat sorted on the
+  graphics card; **Transparency** **Sorted** (exact), **Stochastic** (sort-free, averaged over
+  samples: faster on huge scenes, a little grainy) or **Automatic** (stochastic for very large
+  scenes and while the view moves); **Anti-aliased splats** keeps thin and far splats from
+  sparkling. Scenes larger than **Graphics card budget (splats)** stream: cells near the view are
+  drawn in full, far ones at coarser levels of detail, and only cells that change are sent to the
+  card. The line under the picture says how it was drawn, or why the processor drew it.
 - **Keys**: F frames, A selects all, I inverts, D clears the measurement or the selection, H hides
   the selection, L locks it, Delete removes it; Ctrl+Z and Ctrl+Shift+Z undo and redo scene edits.
 
@@ -936,9 +942,9 @@ The panel beside the view, in sections:
   and the columns a person can walk on, with **Cell size** and **Head room**) and **Export Web
   Viewer** (one HTML file that shows the scene in a browser).
 
-Limits: the viewer draws with the processor reference renderer, at most 720 pixels on the long
-side, so it is not smooth on large scenes; the graphics-card renderer is used by the **Render
-Splats** node, not by this view. The scene and its edits are not saved with the document; export
+Limits: without a graphics card the viewer draws with the processor reference renderer, at most
+720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.
+While the view turns, view-dependent colour is kept from where it last rested. The scene and its edits are not saved with the document; export
 the scene to keep them.
 
 ### Capture

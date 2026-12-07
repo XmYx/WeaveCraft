@@ -137,6 +137,58 @@ pub struct ViewSettings {
     /// Splats, centres or rings.
     #[serde(default)]
     pub look: Look,
+    /// Draw on the graphics card (falls back to the processor when there is none).
+    #[serde(default = "yes")]
+    pub use_gpu: bool,
+    /// How the graphics card resolves transparency.
+    #[serde(default)]
+    pub transparency: Transparency,
+    /// Anti-aliased splats on the graphics card.
+    #[serde(default)]
+    pub antialias: bool,
+    /// The most splats on the graphics card at once; larger scenes stream in cells with levels of
+    /// detail.
+    #[serde(default = "gpu_budget")]
+    pub gpu_budget: usize,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn gpu_budget() -> usize {
+    DEFAULT_GPU_BUDGET
+}
+
+/// The graphics card's splat budget unless changed: larger scenes stream.
+pub const DEFAULT_GPU_BUDGET: usize = 8_000_000;
+/// The most splats the viewer prepares for the graphics card.
+pub const MAX_GPU_SPLATS: usize = 1 << 25;
+
+/// How transparency is resolved on the graphics card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transparency {
+    /// Sorted back to front: exact.
+    #[default]
+    Sorted,
+    /// Sort-free and averaged over samples: faster on huge scenes, a little grainy.
+    Stochastic,
+    /// Stochastic for very large scenes and while the view moves, sorted otherwise.
+    Automatic,
+}
+
+impl Transparency {
+    pub const ALL: [Transparency; 3] = [Transparency::Sorted, Transparency::Stochastic, Transparency::Automatic];
+
+    /// The English name (the caller translates it).
+    pub fn label(self) -> &'static str {
+        match self {
+            Transparency::Sorted => "Sorted",
+            Transparency::Stochastic => "Stochastic",
+            Transparency::Automatic => "Automatic",
+        }
+    }
 }
 
 impl Default for ViewSettings {
@@ -154,6 +206,10 @@ impl Default for ViewSettings {
             show_selection: true,
             max_splats: 200_000,
             look: Look::Splats,
+            use_gpu: true,
+            transparency: Transparency::Sorted,
+            antialias: false,
+            gpu_budget: DEFAULT_GPU_BUDGET,
         }
     }
 }
@@ -167,15 +223,23 @@ impl ViewSettings {
         self.fov_deg = fin(self.fov_deg, 50.0).clamp(5.0, 150.0);
         self.background = fin(self.background, 0.08).clamp(0.0, 1.0);
         self.max_splats = self.max_splats.clamp(1000, weavecraft_nodes::value::MAX_SPLATS);
+        self.gpu_budget = self.gpu_budget.clamp(100_000, MAX_GPU_SPLATS);
         self
     }
 }
 
 /// The scene as plain splats for the renderer, coloured as seen from `eye`.
 pub fn build_splats(scene: &Scene, s: &ViewSettings, eye: V3, highlight: [f32; 3]) -> Splats {
+    let cap = s.clone().sanitized().max_splats;
+    build_capped(scene, s, eye, highlight, cap)
+}
+
+/// [`build_splats`] thinned to at most about `cap` splats instead of the settings' count (the
+/// graphics-card viewer draws far more than the processor can).
+pub fn build_capped(scene: &Scene, s: &ViewSettings, eye: V3, highlight: [f32; 3], cap: usize) -> Splats {
     let s = s.clone().sanitized();
     let total: usize = scene.objects.iter().filter(|o| o.visible).map(|o| o.len()).sum();
-    let step = total.div_ceil(s.max_splats).max(1);
+    let step = total.div_ceil(cap.max(1)).max(1);
     let grow = (step as f32).sqrt().min(3.0);
     // a centre dot is a fixed small size against the whole scene
     let dot = scene.bounds().map_or(0.01, |(lo, hi)| (math::len(math::sub(hi, lo)) * 0.0015).max(1.0e-5));

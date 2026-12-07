@@ -18,8 +18,10 @@ use weavecraft_splat::{Command, Mode, OrbitView, Segment, Session, Shape, ViewSe
 
 use crate::app::WeaveApp;
 
-/// The longest side of the picture the viewer draws, in pixels.
+/// The longest side of the picture the viewer draws on the processor, in pixels.
 const MAX_PICTURE: f32 = 720.0;
+/// The longest side of the picture the viewer draws on the graphics card, in pixels.
+const MAX_GPU_PICTURE: f32 = 1920.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -236,6 +238,9 @@ pub struct SplatUi {
     pub render: RenderUi,
     /// Playing the camera path in the viewer: how far along it is (0..1).
     pub path_play: Option<f32>,
+    /// The graphics-card viewer, and how the last frame was drawn (`None`: on the processor).
+    pub gpu: weavecraft_splat::gpu::GpuView,
+    pub drawn: Option<weavecraft_splat::gpu::Drawn>,
     texture: Option<egui::TextureHandle>,
     shown: Option<Shown>,
     marquee: Option<Pos2>,
@@ -290,6 +295,8 @@ impl Default for SplatUi {
             data_drag: None,
             render: RenderUi::default(),
             path_play: None,
+            gpu: weavecraft_splat::gpu::GpuView::default(),
+            drawn: None,
             texture: None,
             shown: None,
             marquee: None,
@@ -484,15 +491,31 @@ pub fn view(app: &mut WeaveApp, ui: &mut Ui) {
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tl!("Splat viewport")));
     ui.painter().rect_filled(rect, 0.0, Color32::from_gray((app.splat.settings.background * 255.0) as u8));
-    let k = (MAX_PICTURE / rect.width().max(rect.height()).max(1.0)).min(1.0);
+    let on_gpu = app.splat.settings.use_gpu && app.splat.gpu.failure().is_none();
+    let most = if on_gpu { MAX_GPU_PICTURE } else { MAX_PICTURE };
+    let k = (most / rect.width().max(rect.height()).max(1.0)).min(1.0);
     let (w, h) = (((rect.width() * k) as u32).max(8), ((rect.height() * k) as u32).max(8));
     input(app, ui, &resp, rect, k, w, h);
+    let moving = resp.dragged() || ui.input(|i| i.smooth_scroll_delta != egui::Vec2::ZERO);
     if std::mem::take(&mut app.splat.close_polygon) {
         close_outline(app, rect, k, w, h, Mode::Replace);
     }
     viewport_menu(app, ui, &resp);
-    draw(app, ui, rect, k, w, h);
-    let text = tlf!("{count} splats · {selected} selected", count = app.splat.session.scene.splat_count(), selected = selected(app));
+    draw(app, ui, rect, k, w, h, moving);
+    let device = match (&app.splat.drawn, app.splat.settings.use_gpu) {
+        (Some(d), _) => {
+            let mode = if d.mode == weavecraft_splat_gpu::Mode::Stochastic { tl!("stochastic") } else { tl!("sorted") };
+            if d.streamed {
+                tlf!("graphics card, {mode}, streaming {count} splats", mode = mode, count = d.splats)
+            } else {
+                tlf!("graphics card, {mode}", mode = mode)
+            }
+        }
+        (None, true) => tlf!("processor ({reason})", reason = app.splat.gpu.failure().unwrap_or(tl!("no graphics card"))),
+        (None, false) => tl!("processor").to_string(),
+    };
+    let text =
+        tlf!("{count} splats · {selected} selected · {device}", count = app.splat.session.scene.splat_count(), selected = selected(app), device = device);
     ui.painter().text(rect.left_bottom() + vec2(10.0, -8.0), egui::Align2::LEFT_BOTTOM, text, egui::TextStyle::Small.resolve(ui.style()), pal.weak);
 }
 
@@ -630,6 +653,24 @@ fn display_menu(app: &mut WeaveApp, ui: &mut Ui) {
     changed |= ui.checkbox(&mut s.show_bounds, tl!("Bounding box")).changed();
     changed |= ui.checkbox(&mut s.show_cameras, tl!("Camera poses")).changed();
     changed |= ui.checkbox(&mut s.show_selection, tl!("Tint selection")).changed();
+    ui.separator();
+    changed |= ui.checkbox(&mut s.use_gpu, tl!("Draw on the graphics card")).changed();
+    ui.add_enabled_ui(s.use_gpu, |ui| {
+        egui::ComboBox::from_label(tl!("Transparency")).selected_text(tl!(s.transparency.label())).show_ui(ui, |ui| {
+            for t in weavecraft_splat::Transparency::ALL {
+                changed |= ui.selectable_value(&mut s.transparency, t, tl!(t.label())).changed();
+            }
+        });
+        changed |= ui.checkbox(&mut s.antialias, tl!("Anti-aliased splats")).changed();
+        ui.horizontal(|ui| {
+            let l = ui.label(tl!("Graphics card budget (splats)")).id;
+            changed |= ui
+                .add(egui::DragValue::new(&mut s.gpu_budget).range(100_000..=weavecraft_splat::view::MAX_GPU_SPLATS).speed(10_000.0))
+                .labelled_by(l)
+                .on_hover_text(tl!("Larger scenes stream: cells near the view in full, far ones coarser"))
+                .changed();
+        });
+    });
     if changed {
         app.splat.settings = s;
     }
@@ -932,14 +973,20 @@ pub(crate) fn delete_selected(app: &mut WeaveApp) {
 }
 
 /// Draws the picture and the overlays.
-fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32) {
+fn draw(app: &mut WeaveApp, ui: &mut Ui, rect: Rect, k: f32, w: u32, h: u32, moving: bool) {
     let pal = app.theme.palette(app.light);
     let accent = [pal.accent.r(), pal.accent.g(), pal.accent.b()];
     let mut view = app.splat.view.sanitized();
     view.fov_deg = app.splat.settings.fov_deg;
     let now = Shown { revision: app.splat.revision, view, settings: app.splat.settings.clone(), size: [w, h], accent };
     if app.splat.shown.as_ref() != Some(&now) || app.splat.texture.is_none() {
-        let img = weavecraft_splat::render(&app.splat.session.scene, &app.splat.settings, &view, w, h, rgb(pal.accent));
+        let at = weavecraft_splat::gpu::Moment { revision: app.splat.revision, moving, highlight: rgb(pal.accent) };
+        let gpu = if app.splat.settings.use_gpu { app.splat.gpu.draw(&app.splat.session.scene, &app.splat.settings, &view, [w, h], at).ok() } else { None };
+        app.splat.drawn = gpu.as_ref().map(|(_, d)| *d);
+        let img = match gpu {
+            Some((img, _)) => img,
+            None => weavecraft_splat::render(&app.splat.session.scene, &app.splat.settings, &view, w, h, rgb(pal.accent)),
+        };
         let color = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_rgba8());
         match app.splat.texture.as_mut() {
             Some(t) => t.set(color, egui::TextureOptions::LINEAR),

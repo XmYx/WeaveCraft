@@ -11,6 +11,7 @@
 pub mod data;
 pub mod demo;
 pub mod edit;
+pub mod gpu;
 pub mod import;
 pub mod math;
 pub mod measure;
@@ -26,8 +27,8 @@ use std::path::Path;
 pub use edit::{Applied, Command, MAX_UNDO, Mode, Session, Shape, floaters, selection_centre, selection_cloud};
 pub use scene::{Annotation, CameraPose, GeoAnchor, HIDDEN, LOCKED, Object, SELECTED, Scene};
 pub use view::{
-    GridPlane, Hit, Look, Segment, ToneMap, ViewSettings, bounds_segments, build_splats, camera_segments, camera_size, frame, grid_segments, pick, render,
-    ring_loops,
+    GridPlane, Hit, Look, Segment, ToneMap, Transparency, ViewSettings, bounds_segments, build_splats, camera_segments, camera_size, frame, grid_segments,
+    pick, render, ring_loops,
 };
 pub use weavecraft_nodes::OrbitView;
 pub use weavecraft_splat_format::{Cloud, Format};

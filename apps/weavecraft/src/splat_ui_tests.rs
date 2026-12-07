@@ -349,3 +349,40 @@ fn a_still_with_depth_of_field_and_a_movie_along_the_cameras_are_rendered() {
     assert_ne!(h.state().splat.view, before, "the view follows the path");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- the graphics-card viewer ----
+
+#[test]
+fn the_viewer_draws_on_the_graphics_card_or_says_why_not_and_its_modes_apply() {
+    let mut h = splat();
+    let s = &h.state().splat;
+    assert!(s.drawn.is_some() || s.gpu.failure().is_some(), "either the graphics card drew or there is a reason");
+    if s.drawn.is_some() {
+        h.state_mut().splat.settings.transparency = weavecraft_splat::Transparency::Stochastic;
+        h.state_mut().splat.settings.antialias = true;
+        h.run();
+        assert_eq!(h.state().splat.drawn.map(|d| d.mode), Some(weavecraft_splat_gpu::Mode::Stochastic));
+        // a budget smaller than the scene streams it
+        h.state_mut().splat.settings.gpu_budget = 1;
+        h.state_mut().splat.settings.transparency = weavecraft_splat::Transparency::Sorted;
+        h.state_mut().splat.add_path.clear();
+        let big = weavecraft_splat::Scene::from_cloud("big", {
+            let mut c = weavecraft_splat::Cloud::new(0);
+            for i in 0..200_000 {
+                let f = i as f32;
+                c.push([(f * 0.37).sin() * 5.0, (f * 0.11).cos() * 5.0, (f * 0.07).sin() * 5.0], [0.02; 3], [1.0, 0.0, 0.0, 0.0], 0.8, [0.3, 0.1, -0.2], &[]);
+            }
+            c
+        });
+        h.state_mut().splat.set_scene(big);
+        h.run();
+        let d = h.state().splat.drawn.expect("still on the graphics card");
+        assert!(d.streamed && d.splats < 200_000, "{d:?}");
+    }
+    // switching it off in the Display menu, by keyboard, draws on the processor
+    h.get_by_label("Display").click();
+    h.run();
+    press(&mut h, "Draw on the graphics card");
+    assert!(!h.state().splat.settings.use_gpu);
+    assert!(h.state().splat.drawn.is_none());
+}
