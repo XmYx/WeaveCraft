@@ -211,6 +211,27 @@ fn a_search_result_dragged_onto_an_output_is_added_and_wired() {
 }
 
 #[test]
+fn pixel_map_out_is_found_by_keys_and_its_patch_shows_its_universes() {
+    let mut h = harness();
+    let p = on_canvas(&h, [420.0, 260.0]);
+    h.hover_at(p);
+    h.run();
+    ready(&h);
+    press_tab(&mut h);
+    type_keys(&mut h, "pixel map");
+    h.key_press(Key::Enter);
+    h.run();
+    let n = h.state().session.document().graph.nodes().find(|n| n.kind == "data.pixel_map_out").cloned();
+    let n = n.expect("Enter adds Pixel Map Out");
+    h.state_mut().apply(weavecraft_engine::Command::SetText { id: n.id, key: "patch".into(), value: Some("universe 1 grid 60x6".into()) });
+    h.state_mut().runner.run_for(0.1);
+    h.run();
+    let universes = h.state().runner.output(n.id, 1).and_then(weavecraft_nodes::Value::control);
+    assert_eq!(universes, Some(3.0), "360 fixtures fill three universes (dark until a picture comes)");
+    assert!(h.state().session.document().graph.node(n.id).is_some_and(|x| x.texts.contains_key("patch")), "the patch is the node's, saved and undone with it");
+}
+
+#[test]
 fn fulldome_master_is_found_by_keys_and_makes_a_square_master() {
     let mut h = harness();
     let p = on_canvas(&h, [420.0, 260.0]);
