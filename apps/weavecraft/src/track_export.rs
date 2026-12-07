@@ -171,7 +171,11 @@ mod tests {
 
     #[test]
     fn a_cloud_is_written_y_up_with_a_header_that_counts_it() {
-        let p = weavecraft_nodes::Points { pos: vec![[1.0, 2.0, 3.0], [f32::NAN, 0.0, 0.0]], color: vec![[1.0, 0.0, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]] };
+        let p = weavecraft_nodes::Points {
+            pos: vec![[1.0, 2.0, 3.0], [f32::NAN, 0.0, 0.0]],
+            color: vec![[1.0, 0.0, 0.5, 1.0], [0.0, 0.0, 0.0, 1.0]],
+            attrs: Vec::new(),
+        };
         let s = cloud_ply(&p);
         assert!(s.contains("element vertex 2\n") && s.contains("1 -2 -3 255 0 128\n") && s.contains("0 0 0 0 0 0\n"), "{s}");
     }
