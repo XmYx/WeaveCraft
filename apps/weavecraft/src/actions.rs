@@ -577,6 +577,10 @@ impl WeaveApp {
             if a.scope() != Scope::Graph || !(all || matches!(a, Action::FitView | Action::Delete)) {
                 continue;
             }
+            // Escape is left for the node search and other closers when there is nothing to clear
+            if a == Action::SelectNone && (!a.enabled(self) || self.ui.palette.mode().is_some()) {
+                continue;
+            }
             let Some(s) = a.shortcut() else { continue };
             let hit = ctx.input_mut(|i| i.consume_shortcut(&s)) || (a == Action::ZoomIn && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Equals)));
             if hit && a.enabled(self) {

@@ -106,7 +106,13 @@ fn select_all_and_none_by_keys_and_delete_takes_the_selection_as_one_step() {
     assert_eq!(h.state().selection().len(), count);
     h.key_press(Key::Escape);
     h.run();
-    assert!(h.state().selection().is_empty(), "Escape clears the selection");
+    let focus = h.ctx.memory(|m| m.focused());
+    assert!(
+        h.state().selection().is_empty(),
+        "Escape clears the selection (status {:?}, focus {focus:?}, wire {:?})",
+        h.state().status,
+        h.state().graph.pending
+    );
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.run();
     h.key_press(Key::Delete);
@@ -165,6 +171,9 @@ fn align_and_size_keys_act_on_the_selection_as_one_step_each() {
     h.state_mut().set_selection(ids);
     point_at_graph(&mut h);
     let wires = h.state().graph.wires;
+    // one node wider than the others, so matching widths has something to do
+    h.state_mut().apply(Command::ResizeNode { id: ids[1], pos: pos(&h, ids[1]), size: Some([260.0, 60.0]) });
+    h.run();
     let before = h.state().session.history().len();
     h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
     h.run();
