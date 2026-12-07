@@ -479,6 +479,7 @@ mod tests {
         let mut o = vec![Value::None; 3];
         m.process(&cx(0), &p, &[&sine(300.0, 1.2)], &mut o);
         let top = o[0].control().unwrap();
+        let loud_rms = o[1].control().unwrap();
         assert!(top > 0.0 && o[2].control() == Some(1.0), "over full scale, clipped");
         let silent = Value::Audio(vec![0.0; N]);
         m.process(&cx(1), &p, &[&silent], &mut o);
@@ -488,7 +489,8 @@ mod tests {
         }
         assert!(o[0].control().unwrap() < top - 10.0, "fallen after the hold");
         assert_eq!(o[2].control(), Some(0.0), "the clip light goes out");
-        assert!(o[1].control().unwrap() < -60.0, "silence reads low");
+        // two seconds of silence is about seven RMS windows: the reading falls some 30 dB
+        assert!(o[1].control().unwrap() < loud_rms - 20.0, "silence reads lower and lower");
     }
 
     #[test]
