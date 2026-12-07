@@ -87,6 +87,11 @@ fn category_of(kind: &str, choice: Option<&str>) -> Option<Category> {
         "foley.footstep" => Category::new("Footsteps", sub),
         "foley.wind" => Category::new("Weather", "Wind"),
         "foley.rain" => Category::new("Weather", "Rain"),
+        "foley.whoosh" => Category::new("Whoosh", "General"),
+        "foley.engine" => Category::new("Vehicles", "Engine"),
+        "foley.debris" => Category::new("Debris", sub),
+        "foley.fire" => Category::new("Fire", "General"),
+        "foley.water" => Category::new("Water", "Flow"),
         _ => return None,
     })
 }
