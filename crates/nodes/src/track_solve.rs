@@ -883,13 +883,15 @@ mod tests {
         assert!(done, "{:?}", o[OUT_COLMAP]);
         assert!(o[OUT_ERROR].control().unwrap() < 1.0);
         // played back frame by frame: the camera moves along its path over the shot
-        let mut zs = Vec::new();
+        // (the solve's axes follow the face it started from, so the move is measured in 3D)
+        let mut path = Vec::new();
         for _ in 0..n {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            zs.push(o[5].control().unwrap());
+            path.push(Vector3::new(o[3].control().unwrap(), o[4].control().unwrap(), o[5].control().unwrap()));
         }
-        let span = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max) - zs.iter().copied().fold(f64::INFINITY, f64::min);
-        assert!(span > 1e-3, "{zs:?}");
+        let span = path.iter().map(|c| (c - path[0]).norm()).fold(0.0, f64::max);
+        let rms = o[OUT_ERROR].control().unwrap();
+        assert!(span > 1e-3 && span.is_finite(), "{path:?} (rms {rms})");
         let Value::Data(colmap) = &o[OUT_COLMAP] else { panic!("no model") };
         assert!(colmap.contains("PINHOLE 256 256"), "the shot's camera is the cube's front face");
     }
