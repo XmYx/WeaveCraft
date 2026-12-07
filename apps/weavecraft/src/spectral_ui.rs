@@ -734,6 +734,7 @@ pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     assistant_section(app, ui);
+    crate::batch_ui::section(app, ui);
 }
 
 /// The repair assistant: looks at the selection (or the whole recording), lists what it finds

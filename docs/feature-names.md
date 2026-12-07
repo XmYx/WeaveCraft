@@ -95,6 +95,7 @@ suite and are checked there.
 | EQ Match | Module: match a reference's tonal balance | Generic technical term; see the note below |
 | Ambience Match | Module: match a reference's room tone | Generic words |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
+| Batch | Run a repair over many files | Generic word |
 | Repair Assistant | Finds problems and proposes a chain of fixes | Generic words; see the note below |
 | Bypass, Listen to removed, Loop | Module preview choices | Generic words |
 | Detect notes, Render edits, Export MIDI | Note tools | Generic words |

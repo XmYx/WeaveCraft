@@ -213,3 +213,53 @@ fn the_repair_assistant_finds_hum_and_fixes_it_as_one_edit_and_a_repair_module_r
     let fixed = h.state().spectral.clip().to_vec();
     assert!(level_at(&fixed[48_000..96_000], 50.0) < 0.5 * level_at(&x[48_000..96_000], 50.0), "{}", h.state().status);
 }
+
+#[test]
+fn a_batch_repairs_a_folder_of_files_in_the_background_and_keeps_their_channels() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-spectral-ui-batch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    let frames: Vec<f32> = (0..48_000)
+        .flat_map(|k| {
+            let t = k as f64 / 48_000.0;
+            let s = (0.3 * (std::f64::consts::TAU * 440.0 * t).sin() + 0.2 * (std::f64::consts::TAU * 50.0 * t).sin()) as f32;
+            [s, s * 0.5]
+        })
+        .collect();
+    let bytes = weavecraft_media::wide_wav::write(&frames, 2, 48_000, craft_audio::pcm_export::SampleFormat::Float32, &[], None).unwrap();
+    std::fs::write(dir.join("in/take.wav"), bytes).unwrap();
+    let mut h = harness();
+    h.get_by_label("Modules").click();
+    h.run();
+    h.get_by_label("Batch").click();
+    h.run();
+    // nothing typed: refused with a reason
+    h.get_by_label("Run Batch").click();
+    h.run();
+    assert!(h.state().status.starts_with("Batch not started"), "{}", h.state().status);
+    h.state_mut().batch.inputs = dir.join("in").display().to_string();
+    h.state_mut().batch.out_dir = dir.join("out").display().to_string();
+    h.state_mut().batch.loudness = true;
+    h.get_by_label("Run Batch").focus();
+    h.run();
+    h.key_press(Key::Space);
+    for _ in 0..3000 {
+        h.step();
+        if !h.state().batch.running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(h.state().status.starts_with("Batch finished"), "{}", h.state().status);
+    let out = weavecraft_media::wide_wav::read(&std::fs::read(dir.join("out/take.wav")).unwrap(), Some("wav")).unwrap();
+    assert_eq!((out.channels, out.frames()), (2, 48_000));
+    let left: Vec<f32> = out.samples.iter().step_by(2).copied().collect();
+    let src: Vec<f32> = frames.iter().step_by(2).copied().collect();
+    assert!(
+        level_at(&left[12_000..36_000], 50.0) / level_at(&left[12_000..36_000], 440.0)
+            < 0.5 * level_at(&src[12_000..36_000], 50.0) / level_at(&src[12_000..36_000], 440.0),
+        "the hum went"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

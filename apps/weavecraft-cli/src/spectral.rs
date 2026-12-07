@@ -38,74 +38,37 @@ pub const USAGE: &str = "  weavecraft-cli spectral notes <in> [--ops edits.jsonl
   weavecraft-cli spectral eq-match <reference> <in> --out <out.wav> [--amount 0..1]
   weavecraft-cli spectral loudness <in> --target LUFS [--ceiling dBTP] --out <out.wav>
   weavecraft-cli spectral batch <in or folder>... --out <dir> (--chain chain.json | --auto)
+                                 [--loudness LUFS [--ceiling dBTP]]
                                                  run one repair chain (or each file's own proposed chain)
-                                                 over many files; a JSON line per file; exit 1 if any failed
+                                                 over many files, every channel alike, then optionally to a
+                                                 loudness target (mono to 7.1.2); a JSON line per file;
+                                                 exit 1 if any failed
   weavecraft-cli spectral tempo <in> [--ops edits.jsonl] [--json map.json]
                                                  the tempo and beats of a free-time recording, with corrections
 ";
 
-/// The most files one batch takes.
-const MAX_BATCH: usize = 10_000;
-/// The extensions a batch picks from a folder.
-const AUDIO_EXT: [&str; 7] = ["wav", "flac", "mp3", "ogg", "aif", "aiff", "m4a"];
-
 /// The files a batch names: files as given, folders by their audio files (not recursive).
 fn batch_inputs(args: &[String]) -> Result<Vec<PathBuf>, String> {
-    let mut files = Vec::new();
+    let mut paths = Vec::new();
     let mut k = 1;
     while let Some(a) = args.get(k) {
         if a.starts_with("--") {
-            k += 2; // every batch option takes a value except --auto
-            if a == "--auto" {
-                k -= 1;
-            }
+            k += if a == "--auto" { 1 } else { 2 }; // every batch option takes a value except --auto
             continue;
         }
-        let p = PathBuf::from(a);
-        if p.is_dir() {
-            let mut found: Vec<PathBuf> = std::fs::read_dir(&p)
-                .map_err(|e| format!("{}: {e}", p.display()))?
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|f| f.is_file() && f.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXT.contains(&e.to_lowercase().as_str())))
-                .take(MAX_BATCH)
-                .collect();
-            found.sort();
-            files.extend(found);
-        } else {
-            files.push(p);
-        }
-        if files.len() > MAX_BATCH {
-            return Err(format!("a batch takes at most {MAX_BATCH} files"));
-        }
+        paths.push(PathBuf::from(a));
         k += 1;
     }
-    if files.is_empty() {
-        return Err("name the files or folders to process".into());
-    }
-    Ok(files)
+    weavecraft_media::batch::inputs(&paths)
 }
 
-/// One file of a batch through `fixed`, or through its own proposed chain.
-fn batch_one(f: &Path, fixed: Option<&[Step]>, dir: &Path) -> Result<(PathBuf, Vec<Step>), String> {
-    let (x, sr, _) = read(f)?;
-    let steps = match fixed {
-        Some(s) => s.to_vec(),
-        None => assist::chain(&assist::diagnose(&x, sr)),
-    };
-    let y = chain::run(&x, sr, &steps)?;
-    let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("out");
-    let dest = dir.join(format!("{stem}.wav"));
-    write(&dest, &y, sr)?;
-    Ok((dest, steps))
-}
-
-/// `spectral batch`: every file through the chain; `Err` names how many failed.
+/// `spectral batch`: every file through the chain (keeping its channels, rate and markers), then
+/// to the loudness target when one is given; `Err` names how many failed.
 fn batch(args: &[String]) -> Result<(), String> {
     let files = batch_inputs(args)?;
     let dir = out(args)?;
     let auto = args.iter().any(|a| a == "--auto");
-    let fixed: Option<Vec<Step>> = match flag(args, "--chain") {
+    let steps: Option<Vec<Step>> = match flag(args, "--chain") {
         Some(p) => {
             let text = std::fs::read_to_string(&p).map_err(|e| format!("{p}: {e}"))?;
             let steps: Vec<Step> = serde_json::from_str(&text).map_err(|e| format!("{p}: not a chain (a JSON list of {{node, params}}): {e}"))?;
@@ -113,13 +76,19 @@ fn batch(args: &[String]) -> Result<(), String> {
             Some(steps)
         }
         None if auto => None,
-        None => return Err("give --chain chain.json or --auto".into()),
+        None if flag(args, "--loudness").is_some() => Some(Vec::new()),
+        None => return Err("give --chain chain.json, --auto or --loudness LUFS".into()),
     };
+    let loudness = match flag(args, "--loudness") {
+        Some(_) => Some((num(args, "--loudness", -23.0)?, num(args, "--ceiling", -1.0)?)),
+        None => None,
+    };
+    let plan = weavecraft_media::batch::Plan { steps, loudness };
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut failed = 0;
     for f in &files {
-        match batch_one(f, fixed.as_deref(), &dir) {
-            Ok((dest, steps)) => println!("{}", json!({"file": f, "out": dest, "steps": steps.iter().map(|s| &s.node).collect::<Vec<_>>()})),
+        match weavecraft_media::batch::one(f, &plan, &dir, &|| false) {
+            Ok(o) => println!("{}", json!({"file": f, "out": o.out, "steps": o.steps, "channels": o.channels, "lufs": o.lufs})),
             Err(e) => {
                 failed += 1;
                 println!("{}", json!({"file": f, "error": e}));

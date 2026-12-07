@@ -630,6 +630,18 @@ the fix as a module with its settings, to preview and tune it. **Apply Fixes** r
 switched-on fixes in order over the stretch it looked at, as one edit that **Undo Edit** takes
 back. After any edit the findings are stale and it asks to diagnose again.
 
+**Batch** (under the Repair Assistant) runs a repair over many files in the background: type
+files and folders, one per line (a folder gives its audio files, not those in folders inside it),
+and a **Results folder**. **Repair** is **Each file's proposed fixes** (the Repair Assistant's
+chain for that file), **The chosen module** (a repair effect or De-clip with its settings) or
+**No repair**; **Loudness target** then brings each file to the Target under the True-peak
+ceiling, measured and limited across all its channels (mono, stereo, 5.1, 7.1 or 7.1.2; other
+channel counts are refused by name). Every channel goes through the same steps, and each result
+is a float WAV with the file's channels, sample rate and markers, named after it in the results
+folder (never over the source). Each file's line says how many steps ran, its channels and its
+loudness, or why it failed; **Cancel Batch** stops after the current step. `weavecraft-cli
+spectral batch` does the same, with `--loudness` and `--ceiling`.
+
 **Search** filters the modules. **Bypass**, **Listen to removed** and **Loop** choose what the
 preview plays and shows: the selection as it was, exactly what the module takes away, or the
 result. **Play Preview** plays it (looped over the selection while **Loop** is on); switching
