@@ -260,13 +260,8 @@ pub fn run(frame: &Frame) -> Result<Vec<[f32; 4]>, Error> {
         }
         enc.copy_buffer_to_buffer(&out, 0, &back, 0, out_bytes);
         let bytes = gpu.submit_and_read(enc, &back, out_bytes)?;
-        let px = bytes
-            .chunks_exact(16)
-            .map(|c| {
-                let f = |k: usize| fin(f32::from_le_bytes([c[k], c[k + 1], c[k + 2], c[k + 3]]));
-                [f(0), f(4), f(8), f(12)]
-            })
-            .collect();
+        let floats: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|c| fin(f32::from_le_bytes(*c))).collect();
+        let px = floats.as_chunks::<4>().0.to_vec();
         Ok(px)
     })
 }
