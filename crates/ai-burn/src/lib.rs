@@ -14,6 +14,7 @@
 
 pub mod depth;
 pub mod device;
+pub mod flow;
 pub mod hands;
 pub mod image;
 pub mod nn;
@@ -37,5 +38,6 @@ pub fn install(rt: &Runtime) -> Result<(), AiError> {
     rt.register(Arc::new(image::ImageRunner))?;
     rt.register(Arc::new(stems::StemsRunner))?;
     rt.register(Arc::new(hands::HandsRunner))?;
+    rt.register(Arc::new(flow::FlowRunner))?;
     Ok(())
 }
