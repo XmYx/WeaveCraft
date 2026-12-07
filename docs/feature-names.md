@@ -109,6 +109,17 @@ suite and are checked there.
 | Gain | Module: turn a selection up or down | Generic |
 | Loudness Normalise | Module: set a selection's integrated loudness | Generic technical words |
 | Shorten Silence and Breaths | Module: cut long silences and breaths | Generic words |
+| Loudness Optimise | Module: reach a loudness target with a peak limiter | Generic technical words |
+| De-clip | Module: rebuild clipped waves | Generic technical term |
+| Spectral Repair | Module: fill or turn down a time and frequency box | Generic technical words |
+| Dialogue Isolate | Module: keep the voice, lower the background | Generic words |
+| De-click, De-hum, Denoise, Noise Suppression, De-ess, De-reverb | Modules: the shared restoration effects | Generic technical terms |
+| Pitch Shift | Module: the shared pitch shifter | Generic technical term |
+| EQ Match | Module: match a reference's tonal balance | Generic technical term; see the note below |
+| Ambience Match | Module: match a reference's room tone | Generic words |
+| Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
+| Batch | Run a repair over many files | Generic word |
+| Repair Assistant | Finds problems and proposes a chain of fixes | Generic words; see the note below |
 | Bypass, Listen to removed, Loop | Module preview choices | Generic words |
 | Detect notes, Render edits, Export MIDI | Note tools | Generic words |
 | Correct pitch to key, Correct pitch to semitones | Pitch correction of every note | Generic words |
@@ -218,4 +229,6 @@ suite and are checked there.
   are close to module names some audio products use. The guide uses the button's own words and
   the command names, and calls the diagnose output "problems and a proposed chain of fixes"
   rather than coining a name. Recheck these before release.
+- "EQ Match", "Ambience Match" and "Repair Assistant" (2026-12-07) are plain descriptions, but
+  close to module names some restoration products use; recheck them with the others before release.
 - The shared effect name "GuitarSuite" comes from craft-audio-dsp; its check belongs there.

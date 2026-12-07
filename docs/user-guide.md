@@ -793,13 +793,49 @@ feeding logic (buffer, loop, position, resampling) and of opening a device, not 
 
 ### Modules
 
-Edit modules for the spectrogram selection:
+Edit modules for the spectrogram selection, listed in four groups:
 
-| Module | Does |
-|---|---|
-| Gain | Turns the selection up or down (−48 to +48 dB) |
-| Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
-| Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Group | Module | Does |
+|---|---|---|
+| Edit | Gain | Turns the selection up or down (−48 to +48 dB) |
+| Edit | Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
+| Edit | Loudness Optimise | Brings the selection to the Target loudness and limits only the peaks that would pass the True-peak ceiling |
+| Edit | Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Repair | De-clip | Rebuilds the tops of clipped waves from the audio on either side |
+| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Turn down** lowers it by the set amount |
+| Repair | Dialogue Isolate | Keeps the voice and turns the background down; **Listen to removed** plays the background |
+| Repair | De-click, De-hum, Denoise, Noise Suppression, De-ess, De-reverb | The suite's shared restoration effects, run over the selection |
+| Repair | De-plosive, Mouth De-click, Breath Control, Spectral Gate | The voice and spectral repair nodes, run over the selection |
+| Match | EQ Match | Gives the selection the reference's tonal balance (Amount) |
+| Match | Ambience Match | Adds the reference's room tone where the selection's background is quieter |
+| Voice and pitch | Pitch Shift, Voice Pitch, Voice Formant | The shared pitch effects, run over the selection |
+
+The effects and nodes run offline over the selection with half a second of the audio before it
+as a run-up, and their processing delay is measured and taken out, so the result lines up with
+the audio around it. **Only the selected frequencies** keeps a module's change inside the
+selection's frequency band and leaves the rest exactly as it was; Spectral Repair always works on
+the box. The Match modules need a **Reference**: save a selection of the sound to match (see
+[Spectrogram](#spectrogram)) and choose it.
+
+**Repair Assistant** (under the module settings) looks at the selection, or the whole recording
+when nothing is selected: **Diagnose** lists the problems it finds (DC offset, clipping, clicks,
+hum, background noise, harsh sibilance, low level), each with a measurement and a proposed fix,
+and each is a switch. **Select** selects where a problem happens first; **Open in Modules** loads
+the fix as a module with its settings, to preview and tune it. **Apply Fixes** runs the
+switched-on fixes in order over the stretch it looked at, as one edit that **Undo Edit** takes
+back. After any edit the findings are stale and it asks to diagnose again.
+
+**Batch** (under the Repair Assistant) runs a repair over many files in the background: type
+files and folders, one per line (a folder gives its audio files, not those in folders inside it),
+and a **Results folder**. **Repair** is **Each file's proposed fixes** (the Repair Assistant's
+chain for that file), **The chosen module** (a repair effect or De-clip with its settings) or
+**No repair**; **Loudness target** then brings each file to the Target under the True-peak
+ceiling, measured and limited across all its channels (mono, stereo, 5.1, 7.1 or 7.1.2; other
+channel counts are refused by name). Every channel goes through the same steps, and each result
+is a float WAV with the file's channels, sample rate and markers, named after it in the results
+folder (never over the source). Each file's line says how many steps ran, its channels and its
+loudness, or why it failed; **Cancel Batch** stops after the current step. `weavecraft-cli
+spectral batch` does the same, with `--loudness` and `--ceiling`.
 
 **Search** filters the modules. **Bypass**, **Listen to removed** and **Loop** choose what the
 preview plays and shows: the selection as it was, exactly what the module takes away, or the
