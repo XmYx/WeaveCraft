@@ -925,8 +925,9 @@ The panel beside the view, in sections:
   **Larger than**).
 - **Splat Data**: a histogram of one **Property** (position X, Y, Z, size, opacity, red, green,
   blue, brightness) over the active object, in **Bins** (log height, so small bins stay visible).
-  Click a bar to select its splats, or drag across bars; Shift adds, Ctrl removes. **From**, **To**
-  and **Select Range** do the same by keyboard.
+  Click a bar to select its splats, or drag across bars; Shift adds, Ctrl removes. By keyboard,
+  focus the histogram, move along the bars with Left and Right (Home, End) and press Space or
+  Enter to pick one; **From**, **To** and **Select Range** pick any range.
 - **Edit Selection**: **Hide Selection**, **Lock Selection**, **Show All Hidden**, **Unlock
   All**, **Split Selection** (into its own object), **Duplicate Selection**, **Delete Selection**,
   **Crop to Selection** (keep only the selection), **Undo Edit**, **Redo Edit**. **Remove
