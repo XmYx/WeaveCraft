@@ -73,6 +73,9 @@ impl Action {
         Action::Undo,
         Action::Rewind,
         Action::PlayStop,
+        // before Command Search: its keys add Shift to that one's
+        Action::ShowLock,
+        Action::ToggleHands,
         Action::Palette,
         Action::AddNode,
         Action::NodeSearch,
@@ -95,8 +98,6 @@ impl Action {
         Action::StepBlock,
         Action::OutputWindow,
         Action::OutputFullscreen,
-        Action::ToggleHands,
-        Action::ShowLock,
     ];
 
     /// The English name (the caller translates it).
@@ -205,8 +206,8 @@ impl Action {
             Action::OutputWindow => "monitor",
             Action::OutputFullscreen => "maximize_2",
             Action::ToggleHands => "hand",
-            Action::ShowLock if app.hands.reader.show_lock => "locked",
-            Action::ShowLock => "unlocked",
+            Action::ShowLock if app.hands.reader.show_lock => "lock",
+            Action::ShowLock => "lock_open",
         })
     }
 
