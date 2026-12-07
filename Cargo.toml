@@ -53,7 +53,7 @@ craft-zip = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3
 craft-png = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 # movie files for the Track workspace: the QuickTime/MP4 reader and the ProRes decoder
 craft-media = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
-craft-video = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false, features = ["prores"] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false, features = ["prores", "hap"] }
 craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-develop = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 # 3D scene files for the Scene File node: glTF, FBX and Alembic meshes, and USD layers

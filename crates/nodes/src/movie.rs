@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use craft_media::isobmff::{self, CodecConfig, Mp4File, TrackKind};
-use craft_video::prores;
+use craft_video::{hap, prores};
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
 use crate::lut::srgb_to_linear;
@@ -31,7 +31,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "texture.movie",
             "Movie File",
             Place { family: Family::Texture, workspace: Workspace::Track, clock: Clock::Render },
-            "Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG as a texture, following the transport or a time input.",
+            "Plays a QuickTime or MP4 movie whose video is ProRes, Motion JPEG or Hap (with alpha) as a texture, following the transport or a time input.",
             make,
         )
         .i("seconds", K::Control)
@@ -54,7 +54,13 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 pub enum Coding {
     ProRes,
     Jpeg,
+    /// Hap, Hap Alpha, Hap Q, Hap Q Alpha or Hap Alpha-Only: block-compressed frames that
+    /// decode quickly and carry alpha; decoded in software here.
+    Hap,
 }
+
+/// The Hap FourCCs a movie's video may carry.
+const HAP_FOURCCS: [&[u8; 4]; 5] = [b"Hap1", b"Hap5", b"HapY", b"HapM", b"HapA"];
 
 /// An open movie: its file, its sample table and the video track that is played.
 pub struct Movie {
@@ -66,6 +72,8 @@ pub struct Movie {
     pub frames: usize,
     /// Frames per second, from the track's length and frame count.
     pub fps: f64,
+    /// The picture size the sample entry gives.
+    pub size: (u32, u32),
 }
 
 impl std::fmt::Debug for Movie {
@@ -90,9 +98,10 @@ impl Movie {
         let coding = match t.codec() {
             Some(CodecConfig::ProRes { .. }) => Coding::ProRes,
             Some(CodecConfig::Jpeg { .. }) => Coding::Jpeg,
+            _ if t.entries.first().is_some_and(|e| HAP_FOURCCS.iter().any(|f| **f == e.format.0)) => Coding::Hap,
             _ => {
                 let name = t.entries.first().map_or_else(|| "unknown".to_string(), |e| e.format.to_string());
-                return Err(err(format!("its video is coded as “{}”; this version reads ProRes and Motion JPEG", name.trim())));
+                return Err(err(format!("its video is coded as “{}”; this version reads ProRes, Motion JPEG and Hap", name.trim())));
             }
         };
         let frames = t.samples.len().min(MAX_FRAMES);
@@ -101,7 +110,11 @@ impl Movie {
         }
         let seconds = t.duration as f64 / f64::from(t.timescale.max(1));
         let fps = if seconds > 0.0 { (frames as f64 / seconds).clamp(1.0, 240.0) } else { 24.0 };
-        Ok(Movie { file, mp4, track, coding, frames, fps })
+        let size = t.video().map_or((0, 0), |v| (u32::from(v.width), u32::from(v.height)));
+        if coding == Coding::Hap && (size.0 == 0 || size.1 == 0 || size.0 > MAX_TEXTURE_SIDE || size.1 > MAX_TEXTURE_SIDE) {
+            return Err(err(format!("its Hap video is {}×{}, a size this version does not read", size.0, size.1)));
+        }
+        Ok(Movie { file, mp4, track, coding, frames, fps, size })
     }
 
     /// The movie's length in seconds.
@@ -122,6 +135,12 @@ impl Movie {
                 ycbcr_image(&f)
             }
             Coding::Jpeg => crate::sequence::from_bytes(&data).map_err(|e| format!("frame {}: {e}", k + 1)),
+            Coding::Hap => {
+                let (w, h) = self.size;
+                let dec = hap::Decoder::new(w, h).map_err(|e| e.to_string())?;
+                let pic = dec.decode_rgba(&data).map_err(|e| format!("frame {}: {e}", k + 1))?;
+                Ok(rgba8_image(pic.width, pic.height, &pic.rgba))
+            }
         }
     }
 }
@@ -397,6 +416,100 @@ impl Processor for Player {
 
 /// A small ProRes movie for tests: `levels.len()` frames of `w`×`h`, each a flat grey of the
 /// given 10-bit luma, at 24 frames a second, as the bytes of a QuickTime file.
+/// An 8-bit sRGB RGBA picture as a linear-light texture.
+pub fn rgba8_image(width: u32, height: u32, rgba: &[u8]) -> Image {
+    let lin: Vec<f32> = (0..=255u8).map(|v| crate::lut::srgb_to_linear(f32::from(v) / 255.0)).collect();
+    let l = |v: u8| lin.get(usize::from(v)).copied().unwrap_or(0.0);
+    let mut img = Image::new(width, height);
+    for (d, [r, g, b, a]) in img.px.iter_mut().zip(rgba.as_chunks::<4>().0) {
+        *d = [l(*r), l(*g), l(*b), f32::from(*a) / 255.0];
+    }
+    img
+}
+
+/// The Hap kinds the transcoder writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HapKind {
+    /// Hap: colour without alpha, the smallest and fastest.
+    Hap,
+    /// Hap Alpha: colour with alpha.
+    Alpha,
+    /// Hap Q: higher quality colour without alpha.
+    Q,
+    /// Hap Q Alpha: higher quality colour with alpha.
+    QAlpha,
+}
+
+impl HapKind {
+    pub const ALL: [HapKind; 4] = [HapKind::Hap, HapKind::Alpha, HapKind::Q, HapKind::QAlpha];
+
+    /// The name the command line takes.
+    pub fn key(self) -> &'static str {
+        match self {
+            HapKind::Hap => "hap",
+            HapKind::Alpha => "hap-alpha",
+            HapKind::Q => "hap-q",
+            HapKind::QAlpha => "hap-q-alpha",
+        }
+    }
+
+    fn variant(self) -> hap::Variant {
+        match self {
+            HapKind::Hap => hap::Variant::Hap,
+            HapKind::Alpha => hap::Variant::HapAlpha,
+            HapKind::Q => hap::Variant::HapQ,
+            HapKind::QAlpha => hap::Variant::HapQAlpha,
+        }
+    }
+}
+
+/// Writes every frame of the movie at `src` (ProRes, Motion JPEG or Hap) to a Hap movie at
+/// `dst`, at the same size and rate. Written to `<dst>.part` and renamed only when whole.
+/// `progress` hears each frame number and may return false to stop (the partial file goes).
+pub fn transcode_to_hap(src: &Path, dst: &Path, kind: HapKind, progress: &mut dyn FnMut(usize, usize) -> bool) -> Result<usize, String> {
+    use craft_media::isobmff::{Brand, FourCc, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
+    let movie = Movie::open(src)?;
+    let first = movie.frame(0)?;
+    let (w, h) = (first.width, first.height);
+    let (w16, h16) = (u16::try_from(w).map_err(|e| e.to_string())?, u16::try_from(h).map_err(|e| e.to_string())?);
+    let enc = hap::Encoder::new(w, h, kind.variant()).map_err(|e| e.to_string())?.with_snappy(true);
+    let fourcc = FourCc(kind.variant().fourcc());
+    let mut part = dst.as_os_str().to_owned();
+    part.push(".part");
+    let part = std::path::PathBuf::from(part);
+    let result = (|| -> Result<usize, String> {
+        let file = std::fs::File::create(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        let mut writer = Mp4Writer::new(std::io::BufWriter::new(file), WriterOptions::new(Brand::Mov)).map_err(|e| e.to_string())?;
+        let entry = SampleEntry::video(fourcc, CodecConfig::Unknown { fourcc, raw: Vec::new() }, w16, h16);
+        let fps = movie.fps.round().clamp(1.0, 240.0) as u32;
+        let track = writer.add_track(TrackConfig::new(entry, fps)).map_err(|e| e.to_string())?;
+        for k in 0..movie.frames {
+            if !progress(k, movie.frames) {
+                return Err("stopped".into());
+            }
+            let img = if k == 0 { first.clone() } else { movie.frame(k)? };
+            if (img.width, img.height) != (w, h) {
+                return Err(format!("frame {} changes size", k + 1));
+            }
+            let data = enc.encode_rgba(&img.to_rgba8()).map_err(|e| format!("frame {}: {e}", k + 1))?;
+            writer.write_sample(track, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).map_err(|e| e.to_string())?;
+        }
+        let mut out = writer.finish().map_err(|e| e.to_string())?;
+        std::io::Write::flush(&mut out).map_err(|e| format!("{}: {e}", part.display()))?;
+        Ok(movie.frames)
+    })();
+    match result {
+        Ok(n) => {
+            std::fs::rename(&part, dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn test_movie(w: u32, h: u32, levels: &[u16]) -> Vec<u8> {
     use craft_media::isobmff::{Brand, FourCc, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
@@ -534,5 +647,31 @@ mod tests {
         p.set_texts(&[String::new()]);
         assert!(p.problem().is_none() && p.movie.is_none(), "no file named is not a problem");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn movies_transcode_to_hap_and_play_back_with_alpha() {
+        let src = temp("hap-src.mov");
+        std::fs::write(&src, test_movie(16, 16, &[200, 800, 500])).unwrap();
+        for kind in HapKind::ALL {
+            let dst = temp(&format!("hap-{}.mov", kind.key()));
+            let mut seen = 0;
+            let n = transcode_to_hap(&src, &dst, kind, &mut |k, _| {
+                seen = k + 1;
+                true
+            })
+            .unwrap();
+            assert_eq!((n, seen), (3, 3));
+            let m = Movie::open(&dst).unwrap();
+            assert_eq!((m.coding, m.frames, m.size), (Coding::Hap, 3, (16, 16)));
+            let (dark, bright) = (luma(&m.frame(0).unwrap()), luma(&m.frame(1).unwrap()));
+            assert!(bright > dark, "{kind:?}: frames keep their order and levels");
+            assert!(m.frame(1).unwrap().px.iter().all(|p| p[3] > 0.9), "opaque input stays opaque");
+            let _ = std::fs::remove_file(&dst);
+        }
+        let stopped = temp("hap-stopped.mov");
+        assert!(transcode_to_hap(&src, &stopped, HapKind::Hap, &mut |_, _| false).is_err());
+        assert!(!stopped.exists() && !temp("hap-stopped.mov.part").exists(), "a stopped transcode leaves nothing");
+        let _ = std::fs::remove_file(&src);
     }
 }

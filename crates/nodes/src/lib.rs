@@ -73,6 +73,7 @@ mod spectral;
 pub mod spectral_models;
 mod splat;
 mod splatfx;
+pub mod stream_in;
 pub mod stream_out;
 mod testsignal;
 pub mod text;
@@ -476,6 +477,7 @@ pub fn registry() -> &'static [NodeDef] {
         midi_io::defs(&mut v);
         net::defs(&mut v);
         stream_out::defs(&mut v);
+        stream_in::defs(&mut v);
         pixelmap::defs(&mut v);
         websocket::defs(&mut v);
         voice::defs(&mut v);

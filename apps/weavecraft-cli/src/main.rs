@@ -139,6 +139,8 @@ const USAGE: &str = "usage:
   weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--outputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
+  weavecraft-cli transcode <movie>... --to hap|hap-alpha|hap-q|hap-q-alpha [--dir D]
+                            (each movie becomes <name>.<kind>.mov beside it or in D)
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
@@ -484,6 +486,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("live") => live::run(&path(1)?, args),
         Some("live-bench") => live::bench(args),
+        Some("transcode") => transcode(&args[1..]),
         Some("models") => models(&args[1..]).map(|()| 0),
         Some("foley") => foley(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
@@ -833,4 +836,38 @@ fn lens(args: &[String]) -> Result<u8, String> {
     let all: Vec<_> = c.all.iter().map(|k| json!({"name": k.name, "rms": k.rms, "score": k.score, "lens": lens(&k.lens)})).collect();
     println!("{}", json!({"best": c.best.name, "lens": lens(&c.best.lens), "rms": c.best.rms, "pairs": pairs.len(), "candidates": all}));
     Ok(0)
+}
+
+/// `transcode`: every named movie to a Hap movie; reports each and fails if any failed.
+fn transcode(args: &[String]) -> Result<u8, String> {
+    use weavecraft_nodes::movie::{HapKind, transcode_to_hap};
+    let to = flag(args, "--to").ok_or("transcode needs --to hap|hap-alpha|hap-q|hap-q-alpha")?;
+    let kind = HapKind::ALL.into_iter().find(|k| k.key() == to).ok_or_else(|| format!("`{to}` is not one of hap, hap-alpha, hap-q, hap-q-alpha"))?;
+    let dir = flag(args, "--dir").map(PathBuf::from);
+    let mut skip = false;
+    let files: Vec<PathBuf> = args
+        .iter()
+        .filter(|a| {
+            let take = !skip && !a.starts_with("--");
+            skip = a.as_str() == "--to" || a.as_str() == "--dir";
+            take
+        })
+        .map(PathBuf::from)
+        .collect();
+    if files.is_empty() {
+        return Err("transcode needs at least one movie".into());
+    }
+    let mut failed = 0u8;
+    for src in &files {
+        let name = format!("{}.{}.mov", src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "movie".into()), kind.key());
+        let dst = dir.as_ref().map_or_else(|| src.with_file_name(&name), |d| d.join(&name));
+        match transcode_to_hap(src, &dst, kind, &mut |_, _| true) {
+            Ok(n) => println!("{}", json!({"from": src.display().to_string(), "to": dst.display().to_string(), "frames": n})),
+            Err(e) => {
+                eprintln!("weavecraft-cli: {}: {e}", src.display());
+                failed = 1;
+            }
+        }
+    }
+    Ok(failed)
 }
