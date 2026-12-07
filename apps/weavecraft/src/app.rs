@@ -154,6 +154,9 @@ impl WeaveApp {
             shot_done: Arc::new(AtomicBool::new(false)),
         };
         app.graph.backdrop = backdrop;
+        if !isolated {
+            app.ui.library.root = crate::store::dir().map(|d| d.join("library"));
+        }
         app.check_models();
         if cli_app && !app.session.document().extras.app_mode {
             app.apply(Command::SetAppMode { on: true });

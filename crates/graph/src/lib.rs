@@ -12,11 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{Clock, DataKind, Workspace, clean_name, clean_text, limits};
 
+pub mod component;
 pub mod cues;
 pub mod extras;
 pub mod footage;
 pub mod layout;
 pub mod subgraph;
+pub use component::{Component, ModulePanel, PanelParam};
 pub use cues::{Cue, Fade, Watchpoint};
 pub use extras::{
     BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,

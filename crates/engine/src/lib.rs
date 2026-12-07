@@ -22,6 +22,7 @@ use weavecraft_graph::{
     LinkSource, Macro, MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket,
     Transport, Watchpoint,
 };
+use weavecraft_graph::{Component, ModulePanel, PanelParam};
 
 pub use weavecraft_format::FormatError;
 use weavecraft_graph::{ChainEntry, FootageClip};
@@ -139,6 +140,18 @@ pub enum Command {
     /// Computes only what is seen (`true`), or every node on every tick.
     SetLazy {
         on: bool,
+    },
+    /// Puts a component (a saved module) in at `pos`, every node inside it with a fresh id; its
+    /// panel comes with it.
+    InsertComponent {
+        component: Box<Component>,
+        #[serde(default)]
+        pos: [f32; 2],
+    },
+    /// Sets the parameters a module's panel shows (empty takes the panel away).
+    SetModulePanel {
+        node: NodeId,
+        params: Vec<PanelParam>,
     },
     /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
     /// bottom right); `None` empties the corner.
@@ -411,6 +424,8 @@ impl Command {
             Command::RemoveWatchpoint { .. } => "Remove Watchpoint",
             Command::SetLazy { on: true } => "Compute Only What Is Seen",
             Command::SetLazy { on: false } => "Compute Every Node",
+            Command::InsertComponent { .. } => "Insert Component",
+            Command::SetModulePanel { .. } => "Change Module Panel",
             Command::SetMorphCorner { .. } => "Set Morph Corner",
             Command::SetMorphPoint { .. } => "Move Morph Point",
             Command::ToggleFavourite { .. } => "Toggle Favourite",
@@ -487,6 +502,8 @@ enum Inverse {
     Frames(Vec<NodeFrame>),
     /// The extras as they were and where the group's nodes were.
     GroupMove(Box<Extras>, Vec<NodeMove>),
+    /// The graph and the extras as they were.
+    GraphExtras(Box<Graph>, Box<Extras>),
 }
 
 #[derive(Clone, Debug)]
@@ -773,6 +790,20 @@ impl Session {
                 };
                 // the redo hands out the same ids, so later steps that name them still find them
                 (applied, Inverse::Graph(before), Command::PasteNodes { nodes, edges, offset, ids })
+            }
+            Command::InsertComponent { ref component, pos } => {
+                let c = (**component).clone().checked()?;
+                let (graph, extras) = (Box::new(self.doc.graph.clone()), Box::new(self.doc.extras.clone()));
+                let (node, map) = self.doc.graph.renumbered(&c.node, pos);
+                let id = node.id;
+                self.doc.graph.insert(node)?;
+                let params: Vec<PanelParam> = c.panel.iter().filter_map(|p| map.get(&p.node).map(|n| PanelParam { node: *n, ..p.clone() })).collect();
+                if !params.is_empty() {
+                    self.doc.extras.panels.retain(|m| m.node != id);
+                    self.doc.extras.panels.push(ModulePanel { node: id, params });
+                    self.doc.extras = std::mem::take(&mut self.doc.extras).sanitized();
+                }
+                (Applied::Node(id), Inverse::GraphExtras(graph, extras), cmd)
             }
             Command::MoveGroup { id, pos, ref nodes } => {
                 let old = Box::new(self.doc.extras.clone());
@@ -1134,6 +1165,22 @@ impl Session {
                 ex.watchpoints.remove(at);
             }
             Command::SetLazy { on } => self.doc.extras.lazy = *on,
+            Command::SetModulePanel { node, params } => {
+                let n = self.doc.graph.node(*node).ok_or(GraphError::Invalid("module node"))?;
+                let inner = n.subgraph.as_ref().ok_or(GraphError::Invalid("a module panel belongs to a subgraph node"))?;
+                let params = weavecraft_graph::component::sanitized_params(params.clone());
+                if let Some(p) = params.iter().find(|p| inner.graph.node(p.node).is_none()) {
+                    return Err(EngineError::NoName("parameter inside the module", p.key.clone()));
+                }
+                let ex = &mut self.doc.extras;
+                ex.panels.retain(|m| m.node != *node);
+                if !params.is_empty() {
+                    if ex.panels.len() >= weavecraft_graph::component::MAX_PANELS {
+                        return Err(EngineError::TooMany("module panels"));
+                    }
+                    ex.panels.push(ModulePanel { node: *node, params });
+                }
+            }
             Command::GoCue { index } => {
                 let cue = self.doc.extras.cues.get(*index).cloned().ok_or(GraphError::Invalid("cue index"))?;
                 if let Some(p) = &cue.channels {
@@ -1403,6 +1450,10 @@ impl Session {
             Inverse::Transport(t) => self.doc.transport = t,
             Inverse::Workspace(w) => self.doc.workspace = w,
             Inverse::Extras(e) => self.doc.extras = *e,
+            Inverse::GraphExtras(graph, extras) => {
+                self.doc.graph = *graph;
+                self.doc.extras = *extras;
+            }
             Inverse::Params(values, e) => {
                 for (id, key, before) in values.into_iter().rev() {
                     g.set_param(id, &key, before)?;
@@ -1614,6 +1665,37 @@ mod tests {
         let opened = Session::open(&p).unwrap();
         assert_eq!(opened.document().title, "B");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_component_goes_in_with_fresh_ids_and_its_panel_and_comes_out_in_one_undo_step() {
+        let mut s = Session::new("Lib");
+        let mut lfo = spec("control.lfo", vec![], vec![Port::new("out", DataKind::Control)]);
+        lfo.params.insert("rate".into(), 2.0);
+        let a = add(&mut s, lfo);
+        let m = match s.apply(Command::CollapseToSubgraph { nodes: vec![a], name: "Wobble".into() }).unwrap() {
+            Applied::Node(id) => id,
+            other => panic!("{other:?}"),
+        };
+        s.apply(Command::SetModulePanel { node: m, params: vec![PanelParam { node: a, key: "rate".into(), label: "Speed".into() }] }).unwrap();
+        assert!(s.apply(Command::SetModulePanel { node: a, params: vec![] }).is_err(), "only a module has a panel");
+        let node = s.document().graph.node(m).cloned().unwrap();
+        let panel = s.document().extras.panels[0].params.clone();
+        let c = Component { name: "Wobble".into(), about: String::new(), node, panel };
+        let before = s.document().graph.total_nodes();
+        let id = match s.apply(Command::InsertComponent { component: Box::new(c.clone()), pos: [300.0, 0.0] }).unwrap() {
+            Applied::Node(id) => id,
+            other => panic!("{other:?}"),
+        };
+        assert_ne!(id, m);
+        assert_eq!(s.document().graph.total_nodes(), before * 2, "a whole second copy");
+        let p = s.document().extras.panels.iter().find(|p| p.node == id).cloned().expect("the copy's panel");
+        assert!(p.params[0].node != a && s.document().graph.node(p.params[0].node).is_some(), "its panel names the copy's own node");
+        s.undo().unwrap();
+        assert_eq!(s.document().graph.total_nodes(), before);
+        assert_eq!(s.document().extras.panels.len(), 1);
+        let json = serde_json::to_string(&Command::InsertComponent { component: Box::new(c), pos: [0.0, 0.0] }).unwrap();
+        assert!(serde_json::from_str::<Command>(&json).is_ok(), "the command travels as JSON");
     }
 
     #[test]
