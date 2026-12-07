@@ -76,6 +76,7 @@ suite and are checked there.
 |---|---|---|
 | New from Template | Start from a ready-made document | Generic |
 | Render to Files | Offline render to WAV and PNG | Generic words |
+| Record Live Picture, PNG sequence, OpenEXR sequence (HDR), ProRes movie | Live recording and the render's picture formats | Generic words; ProRes and OpenEXR are format names, kept as compatibility names (standards/naming.md rule 3), checked 2026-12-07 |
 | Package Project | The document and its media in one zip | Generic words |
 | Check Models | Open Models Needed | Generic words |
 | Send Back to Host | Return an edited file to the program that opened it | Generic words |
