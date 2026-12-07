@@ -12,16 +12,16 @@ files or assets.
 <!-- parity:start -->
 | | Value | Kind |
 |---|---|---|
-| In-scope feature rows | 177 | counted |
-| Done / exceeds / partial / missing | 28 / 0 / 123 / 26 | counted |
+| In-scope feature rows | 178 | counted |
+| Done / exceeds / partial / missing | 29 / 0 / 124 / 25 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **50.6 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **45.1 %** | counted |
-| Size-weighted parity over all rows, no area weights | 43.8 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **51.1 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **45.5 %** | counted |
+| Size-weighted parity over all rows, no area weights | 44.2 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 72 | 9 | 0 | 44 | 19 | 0 | 43 % | 35 % |
+| Live | 30 (30 %) | 73 | 10 | 0 | 45 | 18 | 0 | 45 % | 36 % |
 | Spectral | 25 (25 %) | 30 | 8 | 0 | 19 | 3 | 0 | 58 % | 46 % |
 | Track | 20 (20 %) | 27 | 1 | 0 | 25 | 1 | 0 | 50 % | 50 % |
 | Splat | 15 (15 %) | 31 | 7 | 0 | 22 | 2 | 0 | 58 % | 54 % |
@@ -91,6 +91,7 @@ The engine's home: patch, perform and map outputs.
 | Parameter links: tie any parameter to the BPM, an LFO, an envelope or an audio band from the parameter itself | RES, MAX | P | M | P0 (UI capture, 2026-12-04); P: any parameter links to an LFO, the beat, an envelope struck every N beats, the output level, another node's control output or an expression, with depth or replace, as one-undo-step commands (`set_link`, `remove_link`) shared by `weavecraft-cli run` and the MCP `apply` tool, worked out by the scheduler before each tick; no per-band audio source and no link control on the parameter in the app yet (2026-12-05) |
 | Presets with interpolation, and snapshots of a graph's parameter state | MAX, RES | P | M | P0 (UI capture, 2026-12-04); P: named snapshots of every parameter are saved and recalled from the Live panel and the `save_snapshot`/`recall_snapshot` commands, and the morph pad interpolates between up to four; no timed transitions between presets yet (2026-12-05) |
 | Graph navigation: node search by category with favourites, minimap, bookmarks, fit view, hide wires | CUI, MAX | D | S | P0 (UI capture, 2026-12-04); D: the library searches by name, family and description and keeps starred favourites; the editor zooms, fits (F), shows a minimap, keeps named bookmarks and hides wires (2026-12-04) |
+| Graph tidying: box and multi-selection, resizable nodes, align, distribute and match-size tools, titled coloured groups that move their nodes | CUI, MAX | D | M | P0 (user request, 2026-12-07); D: a selection box with add and toggle, moving, deleting, duplicating and cut, copy and paste of the selection, nodes resized by edges and corners and saved in the document, align, distribute, match size and fit to content, and groups that move, resize, rename, recolour and ungroup, each one undo step and each a command for agents (2026-12-07) |
 | Signal probes, a value console and per-node error marks while patching | MAX, CUI | D | S | P0 (UI capture, 2026-12-04); D: right-click an output to probe it; the Console lists every output's value with sparklines; nodes the engine cannot run wear a mark that names the problem (2026-12-04) |
 | Missing-model check per document, with a one-step consented download | CUI | D | S | P0 (with craft-ai-core consent) (UI capture, 2026-12-04); D: opening a document that needs models lists each one with its size, licence and source, and downloads and checks the files through the model runtime only after the Download button, with cancel; the command line and agent tools report the same list and never download (2026-12-04) |
 | A/B crossfader and clip transitions with transition effects | RES | P | M | P1 (UI capture, 2026-12-04); P: the Crossfader node fades texture A to B by a mix, two wipes, a dissolve, through black or an iris, with soft edges, its position on a control input; no clip deck yet (2026-12-05) |

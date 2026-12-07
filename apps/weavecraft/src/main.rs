@@ -28,6 +28,9 @@ mod framework;
 #[cfg(test)]
 mod gaps_tests;
 mod gestures;
+mod graph_edit;
+#[cfg(test)]
+mod graph_edit_tests;
 mod graph_view;
 mod hands;
 mod hands_overlay;

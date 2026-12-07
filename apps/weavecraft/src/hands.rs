@@ -472,6 +472,28 @@ impl WeaveApp {
         }
     }
 
+    /// A copy of `node` at the editor point `at` (beside it when there is none), with its
+    /// parameters and texts, selected: what Copy off leaves where the second hand lets go. The
+    /// wires are not copied.
+    fn copy_node_to(&mut self, node: NodeId, at: Option<[f32; 2]>) {
+        let Some(node) = self.session.document().graph.node(node).cloned() else { return };
+        let spec = weavecraft_graph::NodeSpec {
+            kind: node.kind.clone(),
+            name: node.name.clone(),
+            clock: node.clock,
+            inputs: node.inputs.clone(),
+            outputs: node.outputs.clone(),
+            params: node.params.clone(),
+            pos: at.filter(|p| p[0].is_finite() && p[1].is_finite()).map_or([node.pos[0] + 24.0, node.pos[1] + 24.0], |p| self.graph.snapped(p)),
+        };
+        let Some(weavecraft_engine::Applied::Node(id)) = self.apply(Command::AddNode { node: spec }) else { return };
+        for (key, value) in &node.texts {
+            self.apply(Command::SetText { id, key: key.clone(), value: Some(value.clone()) });
+        }
+        self.selected = Some(id);
+        self.status = tlf!("Duplicated {name}", name = node.name);
+    }
+
     /// Does what the reader asked. `pointer` is off while the real mouse has the pointer.
     fn hand_intent(&mut self, ctx: &Context, intent: Intent, pointer: bool) {
         match intent {
@@ -575,9 +597,8 @@ impl WeaveApp {
                 self.hands.say(tlf!("Deleted {name} · Undo brings it back", name = name));
             }
             Intent::Duplicate { node, at } => {
-                self.selected = Some(node);
                 let to = self.hands.seen.graph.map(|canvas| self.graph.editor_point(canvas.min, at));
-                self.duplicate_at(to);
+                self.copy_node_to(node, to);
                 self.hands.say(self.status.clone());
             }
             Intent::TurnStart { node, key } => {

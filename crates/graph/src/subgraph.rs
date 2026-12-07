@@ -139,6 +139,7 @@ fn shell(id: NodeId, kind: &str, name: &str, pos: [f32; 2]) -> Node {
         params: BTreeMap::new(),
         texts: BTreeMap::new(),
         pos,
+        size: None,
         subgraph: None,
     }
 }
@@ -275,6 +276,7 @@ impl Graph {
             params: spec.params,
             texts: BTreeMap::new(),
             pos: spec.pos,
+            size: None,
             subgraph: None,
         };
         if kind == SUBGRAPH {
