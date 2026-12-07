@@ -210,6 +210,8 @@ impl Processor for Player {
     }
 
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let now = if cx.time.is_finite() { cx.time } else { 0.0 };
+        let t = self.playhead(p, now, ctl(i, 0, now));
         let Some(movie) = &self.movie else {
             set(o, 0, Value::None);
             set(o, 1, Value::Control(-1.0));
@@ -217,8 +219,6 @@ impl Processor for Player {
             return;
         };
         set(o, 2, Value::Control(movie.seconds()));
-        let now = if cx.time.is_finite() { cx.time } else { 0.0 };
-        let t = self.playhead(p, now, ctl(i, 0, now));
         let Some(k) = crate::sequence::frame_at(t, movie.fps, movie.frames, count(pv(p, 1).round(), 2)) else {
             set(o, 0, Value::None);
             set(o, 1, Value::Control(-1.0));
