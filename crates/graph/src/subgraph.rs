@@ -251,11 +251,51 @@ impl Graph {
         self.subgraphs().map(|s| s.graph.depth().saturating_add(1)).max().unwrap_or(0)
     }
 
-    /// A fresh id, unique across the document.
-    fn alloc(&mut self) -> NodeId {
+    /// A fresh id, unique across the document: no node has had it.
+    pub fn alloc(&mut self) -> NodeId {
         let id = NodeId(self.next_id);
         self.next_id = self.next_id.saturating_add(1);
         id
+    }
+
+    /// `node` with fresh ids, unique across the document, for every node inside it and the
+    /// wires between them, ready to go into subgraph `parent` (or the top level for `None`); its
+    /// own id is the caller's. A copied subgraph node goes through this so the copy and the
+    /// original share no ids. A tree too deep or too big for the limits is refused before any id
+    /// is handed out.
+    pub fn fresh_inside(&mut self, mut node: Node, parent: Option<NodeId>) -> Result<Node, GraphError> {
+        let level = self.path(parent).ok_or(GraphError::Invalid("not a subgraph"))?.len();
+        let mut survey = Survey::default();
+        survey.node(&node, level)?;
+        if let Some(sub) = node.subgraph.take() {
+            node.subgraph = Some(Box::new(self.fresh_sub(*sub)?));
+        }
+        Ok(node)
+    }
+
+    /// The graph inside a subgraph with fresh ids; the depth was checked by the caller.
+    fn fresh_sub(&mut self, sub: Subgraph) -> Result<Subgraph, GraphError> {
+        let Subgraph { graph, inputs, outputs } = sub;
+        let mut map: BTreeMap<NodeId, NodeId> = BTreeMap::new();
+        let mut inner = Graph::new();
+        for (old, mut n) in graph.nodes {
+            let id = self.alloc();
+            map.insert(old, id);
+            n.id = id;
+            if let Some(s) = n.subgraph.take() {
+                n.subgraph = Some(Box::new(self.fresh_sub(*s)?));
+                inner.subs.insert(id);
+            }
+            inner.nodes.insert(id, n);
+        }
+        for e in graph.edges {
+            if let (Some(&from), Some(&to)) = (map.get(&e.from.node), map.get(&e.to.node)) {
+                inner.edges.push(Edge { from: Socket { node: from, ..e.from }, to: Socket { node: to, ..e.to } });
+            }
+        }
+        inner.next_id = self.next_id;
+        let new = |id: NodeId| map.get(&id).copied().ok_or(GraphError::Invalid("subgraph port nodes"));
+        Ok(Subgraph { graph: inner, inputs: new(inputs)?, outputs: new(outputs)? })
     }
 
     /// Adds a node to the top level (`None`) or inside subgraph `parent` and returns its new id,
