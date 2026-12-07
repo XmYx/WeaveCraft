@@ -271,3 +271,30 @@ fn a_shader_node_from_the_search_draws_on_the_graphics_card_and_names_a_mistakes
     let mark = h_label(&h, "Shader has a problem");
     assert!(mark.contains("line 2"), "the mark names the user's line: {mark}");
 }
+
+#[test]
+fn an_audio_expression_from_the_search_keeps_state_from_sample_to_sample_in_the_running_engine() {
+    let mut h = harness();
+    let osc = add(&mut h, "audio.osc", [20.0, 20.0]);
+    param(&mut h, osc, "wave", 1.0); // square
+    param(&mut h, osc, "amp", 1.0);
+    let ex = place_by_search(&mut h, "Audio Expression", "audio.expr", [300.0, 40.0]);
+    // an envelope follower: a register rises at once and decays slowly
+    text(&mut h, ex, "expr", "s0 = max(abs(x), s0 * 0.9995)\nout = s0");
+    wire(&mut h, (osc, 0), (ex, 0));
+    h.state_mut().runner.run_for(0.2);
+    h.run();
+    assert!(h.state().runner.problems().get(&ex).is_none(), "{:?}", h.state().runner.problems().get(&ex));
+    let block = h.state().runner.output(ex, 0).and_then(Value::audio).map(<[f32]>::to_vec).unwrap_or_default();
+    assert!(
+        !block.is_empty() && block.iter().all(|s| *s > 0.9),
+        "the follower holds near the square's level through its zero crossings: {:?}",
+        &block[..block.len().min(8)]
+    );
+    text(&mut h, ex, "expr", "s0 = x\ns0 +");
+    // the engine gathers node problems as it runs
+    h.state_mut().runner.run_for(0.05);
+    h.run();
+    let mark = h_label(&h, "Audio Expression has a problem");
+    assert!(mark.contains("line 2"), "a broken line is named: {mark}");
+}

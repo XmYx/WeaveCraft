@@ -1030,7 +1030,7 @@ their ranges; the family ids are `audio`, `effects`, `control`, `events`, `midi`
 `geometry`, `splat`, `spectral`, `track`, `physics`, `foley`, `data` and `ai`. The Browser shows
 the same list. Below, each family's nodes as the app names them.
 
-### Audio (19 nodes)
+### Audio (20 nodes)
 
 | Node | Does |
 |---|---|
@@ -1049,6 +1049,7 @@ the same list. Below, each family's nodes as the app names them.
 | DC Block | Removes a constant offset and drift below a set cutoff |
 | Saturate | Drives a signal into a soft curve, a hard clip or a wavefold, with output level and a mix with the clean sound |
 | Control to Audio | Turns a control value into an audio signal, glided so it never clicks |
+| Audio Expression | Runs a typed program once per sample, allocation-free on the audio clock. It reads `x` (the input), `y` (its own last output), `x1`..`x4` (the last four inputs), `t`, `sr`, `beat`, the controls `a` and `b`, and eight state registers `s0`..`s7` that keep their values from sample to sample. Write one statement a line (or split with `;`): `s0 = …` sets a register, `out = …` or a bare expression gives the output; up to 32 lines, `//` starts a comment. A two-pole low-pass is `s0 = s0 + 0.1 * (x - s0)` then `s1 = s1 + 0.1 * (s0 - s1)` then `out = s1`. A line that does not compile is named in the node's mark and the input passes through |
 | Audio Out | The document's audio output; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
