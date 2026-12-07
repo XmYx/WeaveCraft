@@ -479,12 +479,21 @@ of parameter lanes.
 
 ### Learn
 
-Beside the Browser. A start-up **Tip** (**Next Tip** shows another), the example documents (each
-template, opened with **Open Example …**, which replaces the document), and **Node help**: a page
-for every node type with what it does, its family and clock, its inputs and outputs with their
-kinds, and each parameter's range and default. **Search help** keeps the types whose name, type,
-family or description holds every word typed. Limits: no tutorial videos ship with the app, and
-the pages are generated from the node library, not written guides.
+Beside the Browser. A start-up **Tip** (**Next Tip** shows another), then:
+
+- **Tutorials**: **Start Tutorial …** puts its steps at the top of the panel, each marked **Done**,
+  **Now** or **Next**. The app watches what you do and ticks a step off when it is done (a node
+  added, a wire made, a cue gone to), saying so in the status bar; **Stop Tutorial** puts it away.
+  Three ship: *Make a first sound*, *Play a parameter live* and *Build a show with cues*.
+- The example documents (each template, opened with **Open Example …**, which replaces the
+  document).
+- **Node help**: a page for every node type with what it does, its family and clock, its inputs and
+  outputs with their kinds, and each parameter's range and default.
+- **User guide**: this guide, built in, one section per heading.
+
+**Search help** keeps the node types and guide sections that hold every word typed. Limits: the
+tutorials take the place of videos (no video ships with the app); node pages are generated from the
+node library.
 
 ### Curve Editor
 
@@ -635,8 +644,15 @@ it opens that way next time; `weavecraft --app` opens any document like this.
 A Crossfader's **Position** added to Perform is drawn as an A/B crossfader: its ends are marked
 **A** and **B** and its middle is marked; Home puts it on A and End on B.
 
+The control app shows more than the main picture when asked: tick **In app** beside an output in
+the Inspector and it appears in a strip under the picture (a picture as a small view, a number in
+large type, a sound as its level; `set_app_outputs`). **Export Launcher** (on the Perform strip)
+writes a launcher beside the saved document, `<name> control app.sh` (or `.cmd` on Windows), that
+opens it as a control app with one click.
+
 Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
-custom layouts yet), and the control app is the same window, not a separate exported program.
+custom layouts yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not
+a separate program.
 
 ### Devices
 

@@ -83,6 +83,27 @@ impl Cue {
     }
 }
 
+/// Outputs a control app shows beside its main picture, at most.
+pub const MAX_APP_OUTPUTS: usize = 16;
+
+/// An output the control app shows (a picture, a number or a level), beside the main output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppOutput {
+    pub node: NodeId,
+    pub port: u16,
+}
+
+/// App outputs held to their bounds: each once.
+pub fn sanitized_app_outputs(v: Vec<AppOutput>) -> Vec<AppOutput> {
+    let mut out: Vec<AppOutput> = Vec::new();
+    for o in v.into_iter().take(MAX_APP_OUTPUTS * 4) {
+        if out.len() < MAX_APP_OUTPUTS && !out.contains(&o) {
+            out.push(o);
+        }
+    }
+    out
+}
+
 /// Watchpoints one document keeps.
 pub const MAX_WATCHPOINTS: usize = 32;
 

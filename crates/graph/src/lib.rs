@@ -19,7 +19,7 @@ pub mod footage;
 pub mod layout;
 pub mod subgraph;
 pub use component::{Component, ModulePanel, PanelParam};
-pub use cues::{Cue, Fade, Watchpoint};
+pub use cues::{AppOutput, Cue, Fade, Watchpoint};
 pub use extras::{
     BAND_HZ, BANDS, Bind, Bookmark, CameraSetting, Channel, ChannelPreset, ChannelValue, DeviceSettings, Extras, Link, LinkSource, Macro, MacroTarget,
     MediaKind, MediaRef, Morph, ParamValue, PerformControl, PerformSource, Snapshot, Wave,

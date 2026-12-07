@@ -17,12 +17,12 @@ use weavecraft_graph::extras::{
     MAX_BINDS, MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
 use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
+use weavecraft_graph::{AppOutput, Component, ModulePanel, PanelParam};
 use weavecraft_graph::{
     Bind, Bookmark, Channel, ChannelPreset, ChannelValue, Cue, DeviceSettings, Document, Edge, Extras, Fade, Graph, GraphError, Group, GroupId, Link,
     LinkSource, Macro, MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket,
     Transport, Watchpoint,
 };
-use weavecraft_graph::{Component, ModulePanel, PanelParam};
 
 pub use weavecraft_format::FormatError;
 use weavecraft_graph::{ChainEntry, FootageClip};
@@ -152,6 +152,10 @@ pub enum Command {
     SetModulePanel {
         node: NodeId,
         params: Vec<PanelParam>,
+    },
+    /// Sets the outputs the control app shows beside its main picture.
+    SetAppOutputs {
+        outputs: Vec<AppOutput>,
     },
     /// Chooses the snapshot at a morph pad corner (0 top left, 1 top right, 2 bottom left, 3
     /// bottom right); `None` empties the corner.
@@ -426,6 +430,7 @@ impl Command {
             Command::SetLazy { on: false } => "Compute Every Node",
             Command::InsertComponent { .. } => "Insert Component",
             Command::SetModulePanel { .. } => "Change Module Panel",
+            Command::SetAppOutputs { .. } => "Change Control App Outputs",
             Command::SetMorphCorner { .. } => "Set Morph Corner",
             Command::SetMorphPoint { .. } => "Move Morph Point",
             Command::ToggleFavourite { .. } => "Toggle Favourite",
@@ -1165,6 +1170,15 @@ impl Session {
                 ex.watchpoints.remove(at);
             }
             Command::SetLazy { on } => self.doc.extras.lazy = *on,
+            Command::SetAppOutputs { outputs } => {
+                for o in outputs {
+                    let n = self.doc.graph.node(o.node).ok_or(GraphError::Invalid("app output node"))?;
+                    if usize::from(o.port) >= n.outputs.len() {
+                        return Err(GraphError::Invalid("app output port").into());
+                    }
+                }
+                self.doc.extras.app_outputs = outputs.clone();
+            }
             Command::SetModulePanel { node, params } => {
                 let n = self.doc.graph.node(*node).ok_or(GraphError::Invalid("module node"))?;
                 let inner = n.subgraph.as_ref().ok_or(GraphError::Invalid("a module panel belongs to a subgraph node"))?;
@@ -1696,6 +1710,17 @@ mod tests {
         assert_eq!(s.document().extras.panels.len(), 1);
         let json = serde_json::to_string(&Command::InsertComponent { component: Box::new(c), pos: [0.0, 0.0] }).unwrap();
         assert!(serde_json::from_str::<Command>(&json).is_ok(), "the command travels as JSON");
+    }
+
+    #[test]
+    fn the_control_app_outputs_are_checked_saved_and_undone() {
+        let mut s = Session::new("App");
+        let a = add(&mut s, spec("live.lfo", vec![], vec![Port::new("out", DataKind::Control)]));
+        s.apply(Command::SetAppOutputs { outputs: vec![AppOutput { node: a, port: 0 }, AppOutput { node: a, port: 0 }] }).unwrap();
+        assert_eq!(s.document().extras.app_outputs.len(), 1, "each output once");
+        assert!(s.apply(Command::SetAppOutputs { outputs: vec![AppOutput { node: a, port: 4 }] }).is_err());
+        s.undo().unwrap();
+        assert!(s.document().extras.app_outputs.is_empty());
     }
 
     #[test]

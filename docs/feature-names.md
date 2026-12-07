@@ -41,6 +41,8 @@ suite and are checked there.
 | Curve Editor | Draws and edits a Curve node's keys | Generic |
 | Output Window | The output picture in its own window, full screen on a chosen display | Generic |
 | Control App View | A document shown as a small control app: its Perform controls and output | Generic words |
+| In app, Export Launcher | Outputs shown in the control app, and a launcher that opens a document as one | Generic words |
+| Tutorials (Start Tutorial, Stop Tutorial), User guide | Step-by-step tutorials checked in the app, and the guide in the Learn panel | Generic words |
 | Dashboard | Macro controls | Generic |
 | Morph Pad | Blends four parameter snapshots on a square | Generic words |
 | Console | Every output's live value | Generic |

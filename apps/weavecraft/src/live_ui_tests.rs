@@ -415,3 +415,57 @@ fn a_module_shows_its_panel_is_saved_as_a_component_and_comes_back_from_the_pale
     assert!(!root.join("packages").join("Wobbles").exists(), "removed after asking");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_tutorial_ticks_its_steps_off_as_they_are_done_and_the_guide_is_searchable() {
+    let mut h = harness(app_with(Pane::Learn));
+    let start = h.get_by_label("Start Tutorial Make a first sound");
+    start.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert_eq!(h.state().ui.learn.tutorial, Some(0));
+    assert!(h.query_all_by_label_contains("Now 1.").next().is_some(), "the first step is the one to do");
+    let app = h.state_mut();
+    app.add_node("audio.osc");
+    let osc = app.selected.unwrap_or(NodeId(0));
+    app.add_node("audio.out");
+    let out = app.selected.unwrap_or(NodeId(0));
+    wire(app, osc, 0, out, 0);
+    h.run();
+    assert!(h.query_all_by_label_contains("Now 4.").next().is_some(), "three steps done");
+    h.state_mut().set_playing(true);
+    h.run();
+    assert!(h.state().status.contains("finished"), "{}", h.state().status);
+    // the user guide, by section, found by the same search
+    type_into(&mut h, "Search help", "cue list");
+    assert!(h.query_all_by_label_contains("Guide: Cue List").next().is_some());
+}
+
+#[test]
+fn the_control_app_shows_chosen_outputs_and_a_launcher_opens_the_document_as_one() {
+    let mut app = app_with(Pane::Inspector);
+    app.add_node("control.lfo");
+    let lfo = app.selected.unwrap_or(NodeId(0));
+    let mut h = harness(app);
+    let in_app = h.get_all_by_label("In app").next().expect("the output's In app switch");
+    in_app.focus();
+    h.run();
+    press(&mut h, Key::Space);
+    assert_eq!(h.state().session.document().extras.app_outputs, vec![weavecraft_graph::AppOutput { node: lfo, port: 0 }]);
+    h.state_mut().apply(Command::SetAppMode { on: true });
+    h.state_mut().set_playing(true);
+    for _ in 0..3 {
+        h.step();
+    }
+    assert!(h.query_all_by_label_contains("LFO").next().is_some(), "the chosen output shows beside the picture");
+    // a launcher needs a saved document, and then sits beside it
+    assert!(crate::perform::export_launcher(h.state()).is_err());
+    let dir = std::env::temp_dir().join(format!("weavecraft-launcher-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let doc = dir.join("show.weave");
+    h.state_mut().session.save(Some(doc.as_path())).unwrap();
+    let launcher = crate::perform::export_launcher(h.state()).unwrap();
+    let text = std::fs::read_to_string(&launcher).unwrap();
+    assert!(text.contains("--app") && text.contains("show.weave"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

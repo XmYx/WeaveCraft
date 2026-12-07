@@ -18,6 +18,8 @@ use crate::app::WeaveApp;
 pub struct PerformUi {
     /// The control being dragged and where it is, 0..1.
     pub drag: Option<(usize, f64)>,
+    /// The pictures of the control app's extra outputs: the output, the frame shown, its texture.
+    thumbs: Vec<(weavecraft_graph::AppOutput, u64, egui::TextureHandle)>,
 }
 
 /// `v` as a place 0..1 between `min` and `max` (logarithmic when `log` and the range is
@@ -107,6 +109,12 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         add_menu(app, ui, &mut cmds);
         crate::toolbar::rule(ui);
         crate::toolbar::action_button(app, ui, "perform-app-mode", crate::actions::Action::ToggleAppMode);
+        if ui.button(tl!("Export Launcher")).on_hover_text(tl!("Write a launcher next to the saved document that opens it as a control app")).clicked() {
+            app.status = match export_launcher(app) {
+                Ok(p) => tlf!("Wrote the launcher {file}", file = p.display()),
+                Err(e) => tlf!("Could not write the launcher: {error}", error = e),
+            };
+        }
     });
     ui.add_space(4.0);
     controls(app, ui, &mut cmds);
@@ -295,6 +303,87 @@ pub fn param_control(node: NodeId, key: &str) -> PerformControl {
     PerformControl { source: PerformSource::Param { node, key: key.to_string() }, label: String::new() }
 }
 
+/// The control app's extra outputs, side by side: a picture, a number or a level each.
+fn outputs_strip(app: &mut WeaveApp, ui: &mut Ui, shown: &[weavecraft_graph::AppOutput]) {
+    let pal = app.theme.palette(app.light);
+    let ctx = ui.ctx().clone();
+    let w = (ui.available_width() / shown.len().max(1) as f32 - 8.0).clamp(80.0, 260.0);
+    ui.horizontal(|ui| {
+        for o in shown {
+            let doc = app.session.document();
+            let name = doc.graph.node(o.node).map_or_else(String::new, |n| {
+                let port = n.outputs.get(usize::from(o.port)).map(|p| p.name.clone()).unwrap_or_default();
+                format!("{} · {}", n.name, tl!(port.as_str()))
+            });
+            ui.vertical(|ui| {
+                ui.set_width(w);
+                ui.label(egui::RichText::new(&name).color(pal.text));
+                match app.runner.output(o.node, usize::from(o.port)) {
+                    Some(weavecraft_nodes::Value::Texture(img)) => {
+                        let frame = app.runner.frames();
+                        let slot = app.ui.perform.thumbs.iter().position(|(x, _, _)| x == o);
+                        let fresh = slot.and_then(|k| app.ui.perform.thumbs.get(k)).is_some_and(|(_, f, _)| *f == frame);
+                        if !fresh {
+                            let pixels = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.to_rgba8());
+                            match slot.and_then(|k| app.ui.perform.thumbs.get_mut(k)) {
+                                Some(t) => {
+                                    t.2.set(pixels, egui::TextureOptions::LINEAR);
+                                    t.1 = frame;
+                                }
+                                None => {
+                                    let tex = ctx.load_texture(format!("weavecraft-app-output-{}-{}", o.node.0, o.port), pixels, egui::TextureOptions::LINEAR);
+                                    app.ui.perform.thumbs.push((*o, frame, tex));
+                                }
+                            }
+                        }
+                        if let Some((_, _, tex)) = app.ui.perform.thumbs.iter().find(|(x, _, _)| x == o) {
+                            let aspect = img.height as f32 / img.width.max(1) as f32;
+                            let size = vec2(w, (w * aspect).min(ui.available_height().max(40.0)));
+                            ui.add(egui::Image::new((tex.id(), size)).alt_text(name.clone()));
+                        }
+                    }
+                    Some(weavecraft_nodes::Value::Audio(s)) => {
+                        let peak = s.iter().fold(0.0f32, |m, x| m.max(x.abs())).min(1.0);
+                        ui.add(egui::ProgressBar::new(peak).desired_width(w).text(tlf!("Level {percent}%", percent = format!("{:.0}", peak * 100.0))));
+                    }
+                    Some(v) => {
+                        let text = v.scalar().map_or_else(|| v.describe(), |x| number(x));
+                        ui.label(egui::RichText::new(text).size(22.0).color(pal.text));
+                    }
+                    None => {
+                        ui.label(egui::RichText::new(tl!("Nothing yet")).color(pal.weak));
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Writes a launcher beside the saved document that opens it as a control app: a shell script
+/// (or a command file on Windows) that runs this program with `--app`.
+pub fn export_launcher(app: &WeaveApp) -> Result<std::path::PathBuf, String> {
+    let doc = app.session.path().ok_or_else(|| tl!("Save the document first").to_string())?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let stem = doc.file_stem().map_or_else(|| "show".to_string(), |s| s.to_string_lossy().into_owned());
+    let dir = doc.parent().ok_or("the document has no folder")?;
+    let (path, body) = if cfg!(windows) {
+        (dir.join(format!("{stem} control app.cmd")), format!("@echo off\r\nstart \"\" \"{}\" --app \"{}\"\r\n", exe.display(), doc.display()))
+    } else {
+        let quote = |p: &std::path::Path| format!("'{}'", p.display().to_string().replace('\'', "'\\''"));
+        (
+            dir.join(format!("{stem} control app.sh")),
+            format!("#!/bin/sh\n# Opens {stem} as a WeaveCraft control app.\nexec {} --app {}\n", quote(&exe), quote(doc)),
+        )
+    };
+    craft_atomic::atomic_write(&path, body.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    Ok(path)
+}
+
 /// The control-app view: the document's Perform controls beside its output, under a slim bar
 /// with the transport and the way back to the editor.
 pub fn app_view(app: &mut WeaveApp, ui: &mut Ui) {
@@ -313,7 +402,17 @@ pub fn app_view(app: &mut WeaveApp, ui: &mut Ui) {
     let left = Rect::from_min_max(rest.min, pos2(split - 6.0, rest.bottom()));
     let right = Rect::from_min_max(pos2(split + 6.0, rest.top()), rest.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(left.shrink(8.0)), |ui| controls(app, ui, &mut cmds));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(right.shrink(8.0)), |ui| crate::panels::output(app, ui));
+    let shown = app.session.document().extras.app_outputs.clone();
+    let (main, strip) = if shown.is_empty() {
+        (right, None)
+    } else {
+        let h = (right.height() * 0.3).clamp(90.0, 200.0);
+        (Rect::from_min_max(right.min, pos2(right.right(), right.bottom() - h)), Some(Rect::from_min_max(pos2(right.left(), right.bottom() - h), right.max)))
+    };
+    ui.scope_builder(egui::UiBuilder::new().max_rect(main.shrink(8.0)), |ui| crate::panels::output(app, ui));
+    if let Some(strip) = strip {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(strip.shrink(8.0)), |ui| outputs_strip(app, ui, &shown));
+    }
     ui.allocate_rect(rest, Sense::hover());
     for c in cmds {
         app.apply(c);

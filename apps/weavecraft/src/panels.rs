@@ -268,6 +268,19 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         }
                     }
                     ui.label(egui::RichText::new(format!("{}: {v}", tl!(port.name.as_str()))).color(pal.weak));
+                    let o = weavecraft_graph::AppOutput { node: id, port: u16::try_from(k).unwrap_or(u16::MAX) };
+                    let mut list = app.session.document().extras.app_outputs.clone();
+                    let mut on = list.contains(&o);
+                    let a11y = tlf!("Show {port} in the control app", port = port.name);
+                    let cb = ui.add(egui::Checkbox::new(&mut on, tl!("In app"))).on_hover_text(a11y.clone());
+                    if cb.changed() {
+                        if on {
+                            list.push(o);
+                        } else {
+                            list.retain(|x| *x != o);
+                        }
+                        cmds.push(Command::SetAppOutputs { outputs: list });
+                    }
                 });
             }
         }
