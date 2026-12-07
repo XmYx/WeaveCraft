@@ -21,7 +21,9 @@
 
 mod gpu;
 pub mod pack;
+pub mod points;
 mod render;
+pub mod shader;
 pub mod sort;
 pub mod stream;
 pub mod train;

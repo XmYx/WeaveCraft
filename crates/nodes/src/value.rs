@@ -299,11 +299,125 @@ pub fn linear_to_srgb(v: f32) -> f32 {
     if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }
 
-/// A point cloud: positions with one colour each.
+/// The most named attributes one geometry value carries.
+pub const MAX_ATTRS: usize = 16;
+/// The longest attribute name, in characters.
+pub const MAX_ATTR_NAME: usize = 32;
+/// Names that stand for a point's position, colour or number rather than an attribute of its
+/// own: the attribute nodes read them, and writing `x`, `y`, `z`, `r`, `g`, `b` or `a` moves or
+/// colours the points.
+pub const BUILT_IN_ATTRS: &[&str] = &["x", "y", "z", "r", "g", "b", "a", "index", "radius"];
+
+/// One named float per point.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Attr {
+    pub name: String,
+    pub values: Vec<f32>,
+}
+
+/// A point cloud: positions with one colour each, and named per-point attributes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Points {
     pub pos: Vec<[f32; 3]>,
     pub color: Vec<[f32; 4]>,
+    /// Each holds one value per point (kept so by [`Points::set_attr`]).
+    pub attrs: Vec<Attr>,
+}
+
+/// `name` made into an attribute name: letters, digits and `_`, at most [`MAX_ATTR_NAME`]
+/// characters; `None` when nothing is left.
+pub fn clean_attr_name(name: &str) -> Option<String> {
+    let s: String = name.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(MAX_ATTR_NAME).collect();
+    (!s.is_empty()).then_some(s)
+}
+
+impl Points {
+    /// Points with positions and colours and no attributes.
+    pub fn new(pos: Vec<[f32; 3]>, color: Vec<[f32; 4]>) -> Points {
+        Points { pos, color, attrs: Vec::new() }
+    }
+
+    /// The attribute `name`, if the points carry it (built-in names are not stored).
+    pub fn attr(&self, name: &str) -> Option<&[f32]> {
+        self.attrs.iter().find(|a| a.name == name).map(|a| a.values.as_slice())
+    }
+
+    /// One value per point for `name`: an attribute, or a built-in (`x`, `y`, `z`, `r`, `g`,
+    /// `b`, `a`, `index`, `radius`); `None` for a name the points do not have.
+    pub fn read(&self, name: &str) -> Option<Vec<f32>> {
+        let n = self.pos.len();
+        let col = |c: usize| (0..n).map(|i| self.color.get(i).map_or(1.0, |k| k[c])).collect();
+        Some(match name {
+            "x" => self.pos.iter().map(|p| p[0]).collect(),
+            "y" => self.pos.iter().map(|p| p[1]).collect(),
+            "z" => self.pos.iter().map(|p| p[2]).collect(),
+            "r" => col(0),
+            "g" => col(1),
+            "b" => col(2),
+            "a" => col(3),
+            "index" => (0..n).map(|i| i as f32).collect(),
+            "radius" => self.pos.iter().map(|p| (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()).collect(),
+            _ => self.attr(name)?.to_vec(),
+        })
+    }
+
+    /// Sets `name` to `values` (cut or padded with 0 to one a point): a built-in position or
+    /// colour channel, or an attribute, added when new. Refuses (false) a bad name, `index`,
+    /// `radius`, or a new attribute past [`MAX_ATTRS`].
+    pub fn write(&mut self, name: &str, mut values: Vec<f32>) -> bool {
+        let n = self.pos.len();
+        values.resize(n, 0.0);
+        for v in &mut values {
+            if !v.is_finite() {
+                *v = 0.0;
+            }
+        }
+        let channel = |k: &str| ["x", "y", "z"].iter().position(|c| *c == k);
+        let colour = |k: &str| ["r", "g", "b", "a"].iter().position(|c| *c == k);
+        if let Some(c) = channel(name) {
+            for (p, v) in self.pos.iter_mut().zip(values) {
+                p[c] = v;
+            }
+            return true;
+        }
+        if let Some(c) = colour(name) {
+            self.color.resize(n, [1.0; 4]);
+            for (p, v) in self.color.iter_mut().zip(values) {
+                p[c] = v;
+            }
+            return true;
+        }
+        let Some(name) = clean_attr_name(name) else { return false };
+        if BUILT_IN_ATTRS.contains(&name.as_str()) {
+            return false;
+        }
+        if let Some(a) = self.attrs.iter_mut().find(|a| a.name == name) {
+            a.values = values;
+            return true;
+        }
+        if self.attrs.len() >= MAX_ATTRS {
+            return false;
+        }
+        self.attrs.push(Attr { name, values });
+        true
+    }
+
+    /// The points whose `keep` entry is true (missing entries keep), with their colours and
+    /// attributes.
+    pub fn keep(&self, keep: &[bool]) -> Points {
+        let k = |i: usize| keep.get(i).copied().unwrap_or(true);
+        let pick = |v: &[f32]| v.iter().enumerate().filter(|(i, _)| k(*i)).map(|(_, x)| *x).collect();
+        Points {
+            pos: self.pos.iter().enumerate().filter(|(i, _)| k(*i)).map(|(_, p)| *p).collect(),
+            color: self.color.iter().enumerate().filter(|(i, _)| k(*i)).map(|(_, c)| *c).collect(),
+            attrs: self.attrs.iter().map(|a| Attr { name: a.name.clone(), values: pick(&a.values) }).collect(),
+        }
+    }
+
+    /// These points with new positions, keeping colours and attributes.
+    pub fn moved(&self, pos: Vec<[f32; 3]>) -> Points {
+        Points { pos, color: self.color.clone(), attrs: self.attrs.clone() }
+    }
 }
 
 /// One 3D Gaussian.
