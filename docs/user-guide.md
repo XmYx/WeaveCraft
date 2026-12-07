@@ -1121,6 +1121,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 
 | Node | Does |
 |---|---|
+| Fulldome Master | Turns a 360° equirectangular picture into a square fisheye dome master (the front at the bottom), for a dome angle of 90° to 230°, tilted toward the front and turned; put it on an output for a dome projector, or render it for a dome player |
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
