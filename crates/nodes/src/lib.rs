@@ -32,6 +32,7 @@ pub mod fiducial;
 mod foley;
 pub mod footage;
 mod fx;
+mod gensound;
 mod geometry;
 pub mod icons;
 pub mod lens;
@@ -433,6 +434,7 @@ pub fn registry() -> &'static [NodeDef] {
         texture::defs(&mut v);
         patterns::defs(&mut v);
         testsignal::defs(&mut v);
+        gensound::defs(&mut v);
         ops_texture::defs(&mut v);
         ops_shader::defs(&mut v);
         panorama::defs(&mut v);
