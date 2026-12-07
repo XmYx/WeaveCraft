@@ -28,6 +28,7 @@ mod footage;
 mod footage_bin;
 #[cfg(test)]
 mod footage_bin_tests;
+mod footage_handles;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
@@ -40,6 +41,7 @@ mod graph_view;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;
+mod library;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
@@ -61,6 +63,7 @@ mod param_modes;
 mod parity_ui_tests;
 mod perform;
 mod radial;
+mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
 mod shortcut_overlay;
@@ -68,6 +71,8 @@ mod spectral;
 mod spectral_ui;
 #[cfg(test)]
 mod spectral_ui_tests;
+#[cfg(test)]
+mod splat_ui_tests;
 mod splat_view;
 mod state;
 mod stems_view;
@@ -75,7 +80,11 @@ mod store;
 mod theme;
 mod timeline;
 mod toolbar;
+mod track_curves;
 mod track_errors;
+mod track_export;
+#[cfg(test)]
+mod track_ui_tests;
 #[cfg(test)]
 mod ui_pass_tests;
 #[cfg(test)]
