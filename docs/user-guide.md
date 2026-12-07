@@ -1049,7 +1049,7 @@ voice rack for monsters and small creatures (pitch shift, growl, rasp and a body
 MIDI is the graph's own wire kind; MIDI In and MIDI Out connect it to the ports picked in the
 Devices pane (see [MIDI devices](#midi-devices)).
 
-### Texture (29 nodes)
+### Texture (30 nodes)
 
 | Node | Does |
 |---|---|
@@ -1066,6 +1066,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Noise | Animated fractal value noise |
 | Circle | A soft-edged circle; its radius and position can follow control inputs |
 | Blend | Composites b over a with a blend mode and amount: over, add, multiply, screen, difference, overlay, soft light, hard light, lighten, darken, subtract, colour dodge or colour burn |
+| Shader | Runs a WGSL function `shade(uv: vec2<f32>) -> vec4<f32>` for every pixel on the graphics card. It can read `u.time`, `u.frame`, `u.size`, four numbers `u.p` (the P1 to P4 parameters, or control inputs when wired) and two input pictures through `sample_a(uv)` and `sample_b(uv)`. The shader is checked as it is typed: a mistake marks the node with its line and the last good shader keeps running. Without a graphics card the node says so |
 | Composite | Stacks up to four layers, each over the ones below by its own transparency and an opacity |
 | Transform | Moves, scales and rotates a texture |
 | Levels | Brightness, contrast, saturation and hue |
@@ -1083,8 +1084,9 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Texture Out | The document's video output |
 | Live Camera In | Pictures from one of eight live video sources (a webcam or USB camera), newest frame each tick; the last frame holds; can mirror |
 
-Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
-there is no shader node.
+Limit: texture nodes other than Shader draw on the processor; the graphics-card texture path is
+not built yet. A shader that never finishes (an endless loop) is stopped after 20 seconds and the
+graphics device is opened again.
 
 ### Geometry (14 nodes)
 

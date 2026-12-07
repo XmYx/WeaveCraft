@@ -68,6 +68,7 @@ suite and are checked there.
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
 | Attribute Create, Attribute Math, Move by Attribute, Delete by Attribute, Merge, Colour by Attribute | Point operators on named per-point attributes (nodes) | Generic 3D terms |
 | Node Viewers | A live viewer under every node in the editor | Generic words |
+| Shader | A node that runs a typed WGSL shader per pixel | Generic technical term |
 
 ## Commands and tools
 
