@@ -40,6 +40,11 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("length", K::Control)
         .p("offset", "First frame shown at (seconds)", 0.0, -3600.0, 3600.0)
         .c("end", "After the last frame", 0, &["Loop", "Hold the last frame", "Show nothing"])
+        .c("cue", "Play from", 0, &["The clock", "Cue point 1", "Cue point 2", "Cue point 3", "Cue point 4"])
+        .p("cue_1", "Cue point 1 (seconds)", 0.0, 0.0, 36_000.0)
+        .p("cue_2", "Cue point 2 (seconds)", 0.0, 0.0, 36_000.0)
+        .p("cue_3", "Cue point 3 (seconds)", 0.0, 0.0, 36_000.0)
+        .p("cue_4", "Cue point 4 (seconds)", 0.0, 0.0, 36_000.0)
         .t("file", "Movie file (.mov or .mp4)", "", false),
     );
 }
@@ -311,10 +316,30 @@ struct Player {
     movie: Option<Movie>,
     shown: Option<(usize, Arc<Image>)>,
     problem: Option<String>,
+    /// The cue point jumped to and the clock time of the jump; `None` follows the clock.
+    cue: Option<(usize, f64)>,
+    /// The Play from choice last seen, so a held choice jumps once.
+    asked: usize,
 }
 
 fn make(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Player { movie: None, shown: None, problem: None })
+    Box::new(Player { movie: None, shown: None, problem: None, cue: None, asked: 0 })
+}
+
+impl Player {
+    /// Where in the movie to show at clock time `now`: from a cue point when one was jumped to
+    /// (a new choice of Play from jumps), else the clock (or the time input) less the offset.
+    fn playhead(&mut self, p: &[f64], now: f64, clock: f64) -> f64 {
+        let want = count(pv(p, 2).round(), 4);
+        if want != self.asked {
+            self.asked = want;
+            self.cue = (want > 0).then_some((want, now));
+        }
+        match self.cue {
+            Some((n, at)) => pv(p, 2 + n) + (now - at),
+            None => clock - pv(p, 0),
+        }
+    }
 }
 
 impl Processor for Player {
@@ -332,6 +357,8 @@ impl Processor for Player {
     }
 
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let now = if cx.time.is_finite() { cx.time } else { 0.0 };
+        let t = self.playhead(p, now, ctl(i, 0, now));
         let Some(movie) = &self.movie else {
             set(o, 0, Value::None);
             set(o, 1, Value::Control(-1.0));
@@ -339,7 +366,6 @@ impl Processor for Player {
             return;
         };
         set(o, 2, Value::Control(movie.seconds()));
-        let t = ctl(i, 0, cx.time) - pv(p, 0);
         let Some(k) = crate::sequence::frame_at(t, movie.fps, movie.frames, count(pv(p, 1).round(), 2)) else {
             set(o, 0, Value::None);
             set(o, 1, Value::Control(-1.0));
@@ -479,10 +505,25 @@ mod tests {
     }
 
     #[test]
+    fn a_cue_point_jumps_the_movie_there_and_plays_on_from_it() {
+        let mut pl = Player { movie: None, shown: None, problem: None, cue: None, asked: 0 };
+        // offset 1 s; cue points at 10 and 20 s
+        let mut p = [1.0, 0.0, 0.0, 10.0, 20.0, 0.0, 0.0];
+        assert_eq!(pl.playhead(&p, 5.0, 5.0), 4.0, "the clock less the offset");
+        p[2] = 2.0;
+        assert_eq!(pl.playhead(&p, 6.0, 6.0), 20.0, "jumped to cue point 2");
+        assert_eq!(pl.playhead(&p, 7.5, 7.5), 21.5, "and plays on from it");
+        p[2] = 1.0;
+        assert_eq!(pl.playhead(&p, 8.0, 8.0), 10.0);
+        p[2] = 0.0;
+        assert_eq!(pl.playhead(&p, 9.0, 9.0), 8.0, "back on the clock");
+    }
+
+    #[test]
     fn the_node_plays_the_movie_against_the_clock_and_says_what_is_wrong() {
         let path = temp("node.mov");
         std::fs::write(&path, test_movie(64, 32, &[100, 900])).unwrap();
-        let mut p = Player { movie: None, shown: None, problem: None };
+        let mut p = Player { movie: None, shown: None, problem: None, cue: None, asked: 0 };
         p.set_texts(&[path.display().to_string()]);
         assert!(p.problem().is_none(), "{:?}", p.problem());
         let m = p.movie.as_ref().unwrap();

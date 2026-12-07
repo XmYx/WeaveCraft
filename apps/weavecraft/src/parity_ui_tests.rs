@@ -132,7 +132,7 @@ fn a_watchpoint_on_a_wire_stops_the_engine_and_a_step_runs_one_block() {
     for _ in 0..4 {
         h.step();
     }
-    assert!(h.state().ui.debug.get(lfo, 0).is_some(), "Space set the watchpoint");
+    assert!(crate::debugger::get(h.state(), lfo, 0).is_some(), "Space set the watchpoint");
     assert!(!h.state().playing, "the LFO's value passed the limit and the engine stopped");
     assert!(h.state().status.contains("watchpoint"), "{}", h.state().status);
     let at = h.state().runner.time();
@@ -148,13 +148,13 @@ fn the_output_window_opens_from_the_view_menu_action_and_goes_full_screen() {
     let ctx = h.ctx.clone();
     h.state_mut().act(&ctx, crate::actions::Action::OutputWindow);
     h.run();
-    assert!(h.state().ui.output_window.open);
-    assert!(h.query_by_label("Output picture, full window").is_some(), "the window shows the output picture");
+    assert!(crate::output_window::first_open(h.state()));
+    assert!(h.query_by_label("Output picture, Output 1").is_some(), "the window shows the output picture");
     h.state_mut().act(&ctx, crate::actions::Action::OutputFullscreen);
-    assert!(h.state().ui.output_window.fullscreen && h.state().ui.output_window.open);
+    assert!(crate::output_window::first_fullscreen(h.state()));
     h.state_mut().act(&ctx, crate::actions::Action::OutputWindow);
     h.run();
-    assert!(h.query_by_label("Output picture, full window").is_none(), "closed again");
+    assert!(h.query_by_label("Output picture, Output 1").is_none(), "closed again");
 }
 
 /// The keys of the first Curve node.

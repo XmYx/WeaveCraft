@@ -6,6 +6,7 @@
 //! weavecraft-cli templates                        list the templates as JSON
 //! weavecraft-cli nodes [family]                   list the node types as JSON
 //! weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png]
+//!                        [--frames <stem or out.mov> --format png|exr|prores --fps N]
 //!                                                 run the graph offline; write its sound and last frame
 //!                                                 (both carry the graph; --no-graph leaves it out)
 //! weavecraft-cli info <file.weave>                print the document summary as JSON
@@ -35,9 +36,11 @@
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
 //! weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P]
-//!                           [--osc-port P] [--stop-file F] [--out file.weave]
+//!                           [--osc-port P] [--stop-file F] [--out file.weave] [--lan] [--announce]
 //!                                                 remote control: HTTP (OSCQuery-style parameter
-//!                                                 tree, commands, tools) and OSC on loopback
+//!                                                 tree, web remote at /remote, commands, tools)
+//!                                                 and OSC on loopback, or the network with --lan;
+//!                                                 --announce makes it discoverable (DNS-SD)
 //! weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
 //!                                                 PJLink projector control (password from
 //!                                                 WEAVECRAFT_PJLINK_PASSWORD)
@@ -107,6 +110,7 @@ const USAGE: &str = "usage:
   weavecraft-cli templates
   weavecraft-cli nodes [family]
   weavecraft-cli render <file.weave> [--seconds S] [--wav out.wav] [--png out.png] [--no-graph]
+                        [--frames <stem or out.mov> --format png|exr|prores --fps N]
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
   weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
@@ -123,7 +127,7 @@ const USAGE: &str = "usage:
   weavecraft-cli marker <id> <out.png>
   weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
   weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
-                            [--stop-file F] [--out file.weave]
+                            [--stop-file F] [--out file.weave] [--lan] [--announce]
   weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
   weavecraft-cli lens choose <pairs.txt>
   weavecraft-cli audio info <file> | audio mark <in> <out.wav> --at SECONDS[:NAME] [--bits 16|24|32|float]
@@ -133,7 +137,7 @@ const USAGE: &str = "usage:
   weavecraft-cli track <frames-dir> --out <dir> [--fov DEG] [--features N] [--distortion] [--max-error PX] [--fps N]
   weavecraft-cli devices [--midi]
   weavecraft-cli cameras [--modes]
-  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
+  weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--outputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
@@ -290,7 +294,25 @@ fn run(args: &[String]) -> Result<u8, String> {
             // An offline render waits for each AI result, so the output is complete.
             weavecraft_ai::runtime().set_offline(true);
             let embed = !args.iter().any(|a| a == "--no-graph");
-            let report = weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?;
+            let report = match flag(args, "--frames") {
+                Some(frames) => {
+                    use weavecraft_media::sequence::{PictureFormat, SequenceOptions, render_sequence};
+                    let format = match flag(args, "--format") {
+                        Some(f) => PictureFormat::from_id(&f).ok_or("--format takes png, exr or prores")?,
+                        None => PictureFormat::Png,
+                    };
+                    let fps = match flag(args, "--fps") {
+                        Some(v) => {
+                            v.parse::<f64>().ok().filter(|v| v.is_finite() && (1.0..=240.0).contains(v)).ok_or("--fps takes 1 to 240 frames a second")?
+                        }
+                        None => s.document().transport.frame_rate.clamp(1.0, 240.0),
+                    };
+                    let opts = SequenceOptions { seconds, fps, pictures: Some((PathBuf::from(frames), format)), wav, embed };
+                    let (done, cancel) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicBool::new(false));
+                    render_sequence(s.document(), &opts, &done, &cancel)?
+                }
+                None => weavecraft_media::render::render_files(s.document(), seconds, wav.as_deref(), png.as_deref(), embed)?,
+            };
             println!("{report}");
             Ok(0)
         }
@@ -728,9 +750,14 @@ fn serve(args: &[String]) -> Result<u8, String> {
         flag(args, name).map_or(Ok(default), |v| v.parse::<u16>().map_err(|_| format!("{name} takes a port number")))
     };
     let (http_port, osc_port) = (port("--port", 7700)?, port("--osc-port", 7701)?);
+    let switch = |name: &str| args.iter().any(|a| a == name);
+    let (lan, announce) = (switch("--lan"), switch("--announce"));
     let mut file = None;
     let mut rest = args.iter().skip(1);
     while let Some(a) = rest.next() {
+        if a == "--lan" || a == "--announce" {
+            continue;
+        }
         if a.starts_with("--") {
             rest.next();
         } else if file.is_none() {
@@ -742,9 +769,20 @@ fn serve(args: &[String]) -> Result<u8, String> {
         None => Session::new("Untitled"),
     };
     let out = flag(args, "--out").map(|o| roots.writable(Path::new(&o))).transpose()?;
+    let title = session.document().title.clone();
     let mut server = weavecraft_mcp::server(session, roots);
-    let http = std::net::TcpListener::bind(("127.0.0.1", http_port)).map_err(|e| format!("cannot listen on port {http_port}: {e}"))?;
-    let osc = std::net::UdpSocket::bind(("127.0.0.1", osc_port)).map_err(|e| format!("cannot listen for OSC on port {osc_port}: {e}"))?;
+    // loopback unless asked to take requests from other machines on the network
+    let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
+    let http = std::net::TcpListener::bind((host, http_port)).map_err(|e| format!("cannot listen on port {http_port}: {e}"))?;
+    let osc = std::net::UdpSocket::bind((host, osc_port)).map_err(|e| format!("cannot listen for OSC on port {osc_port}: {e}"))?;
+    let _announced = if announce {
+        let address = weavecraft_mcp::dnssd::local_address().filter(|_| lan).ok_or("--announce needs --lan and a network to announce on")?;
+        let port = http.local_addr().map(|a| a.port()).unwrap_or(http_port);
+        let a = weavecraft_mcp::dnssd::Announce { instance: format!("WeaveCraft {title}"), host: "weavecraft".into(), port, address };
+        Some(weavecraft_mcp::dnssd::Responder::start(a)?)
+    } else {
+        None
+    };
     let addr = |a: std::io::Result<std::net::SocketAddr>| a.map(|a| a.to_string()).unwrap_or_default();
     println!("{}", json!({"http": addr(http.local_addr()), "osc": addr(osc.local_addr())}));
     let stop = Arc::new(AtomicBool::new(false));
