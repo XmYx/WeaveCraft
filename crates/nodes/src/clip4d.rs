@@ -125,7 +125,7 @@ impl Processor for ClipPlayer {
             .take(MAX_SPLATS)
             .map(|(_, g)| Splat { pos: g.pos, scale: g.scale, rot: g.rot, color: g.color, opacity: g.opacity })
             .collect();
-        set(o, 0, Value::Splats(std::sync::Arc::new(Splats { items })));
+        set(o, 0, Value::Splat(std::sync::Arc::new(Splats { items })));
         set(o, 1, Value::Control(t));
     }
 
