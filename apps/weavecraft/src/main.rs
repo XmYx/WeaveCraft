@@ -13,6 +13,7 @@ mod app;
 mod audio_io;
 mod bridge;
 mod capture_panel;
+mod channels;
 mod clip;
 mod context_menu;
 mod curve_editor;
@@ -35,6 +36,8 @@ mod graph_view;
 mod keys_ui_tests;
 mod learn;
 mod live_panels;
+#[cfg(test)]
+mod live_ui_tests;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
@@ -42,6 +45,7 @@ mod notes_view;
 mod output_window;
 mod palette;
 mod panels;
+mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;

@@ -500,17 +500,49 @@ Snapshots of every parameter, blended on a square. Name a snapshot and **Save Sn
 left**, **Bottom right**), then drag the point on the pad, or Tab to the pad and use the arrow
 keys. The pad's point and corners are saved with the document.
 
+### Parameter modes
+
+Every number in the Inspector has a mode button beside its slider that says how its value is
+made, and opens a menu to change it:
+
+- **Constant**: the parameter keeps its own value (the slider).
+- **Expression**: the value is worked out from an expression over `t` (seconds), `beat`, `bpm`,
+  `level` (the output level) and `base` (the slider's value), typed in the field under the
+  slider; leaving the field sets it.
+- **Follow**: the parameter moves with a source while the graph runs: an **LFO**, **The beat**, **An
+  envelope on the beat**, **The output level**, **An audio band** (an octave of the document's sound,
+  from around 63 Hz to around 8 kHz), **A channel** (below) or **A MIDI controller** (turn a knob
+  next). The row under the slider sets the wave, rate, beats, decay or band, and whether the link
+  **Replace**s the value across the parameter's range or moves it from its own value by a **depth**.
+- **Export from**: the parameter takes another node's control output (an export).
+- **Bind to**: two parameters move together, both ways: moving either one moves the other, range
+  onto range. The row under the slider names the partner and has **Unbind**.
+
+Each change is one undo step through the engine commands `set_link` and `remove_link` (a link's
+`source` is `lfo`, `beat`, `envelope`, `level`, `band`, `node`, `expr`, `channel` or
+`midi_controller`), `set_bind` and `remove_bind` (`{"cmd":"set_bind","bind":{"node":3,"key":"amp",
+"to_node":4,"to_key":"cutoff","scale":2000,"offset":20}}`), from `weavecraft-cli run`, the MCP `apply`
+tool and `serve`. Limits: a bind reaches one step (a parameter bound to two others moves both, but
+not what those are bound to); a parameter has one link at a time.
+
 ### Channels
 
-Channels are named values the whole document shares, saved with it. A parameter follows one through
-a link with the source `channel` (`{"cmd":"set_link","link":{"node":3,"key":"freq","source":"channel","channel":"Energy","replace":true}}`).
-`set_channel` (`{"cmd":"set_channel","name":"Energy","value":0.8,"seconds":2}`) sets a channel,
-making it when it is new; the running graph glides there from the old value over the seconds.
-`save_channel_preset` keeps every channel's value under a name and `recall_channel_preset` (with
-`seconds`) glides them all back; `remove_channel` and `remove_channel_preset` delete. Each is one
-undo step, from `weavecraft-cli run`, the MCP `apply` tool and `serve` (OSC `/channel/<name> <value>
-[<seconds>]`). Limits: no panel in the app yet and no MIDI binding; a glide that is interrupted starts
-again from the value last set, not from where it had got to.
+Channels are named values the whole document shares, saved with it. The **Channels** panel (Live
+lower tabs) adds one by name (**Add Channel**, or Enter), sets it with its slider (letting go is one
+undo step; the running graph glides there from the old value over **Glide** seconds) and removes it.
+**Learn MIDI** binds a channel to the next knob or fader moved on the MIDI input (Devices pane);
+from then on the channel follows it, and **Unlink MIDI** frees it. **Save Preset** keeps every
+channel's value under a name; **Recall** glides them all back over the glide time.
+
+A parameter follows a channel through its mode button (**Follow ▸ A channel**), or a link with the
+source `channel` (`{"cmd":"set_link","link":{"node":3,"key":"freq","source":"channel","channel":"Energy","replace":true}}`).
+`set_channel` (`{"cmd":"set_channel","name":"Energy","value":0.8,"seconds":2}`), `set_channel_midi`
+(`{"cmd":"set_channel_midi","name":"Energy","midi":[1,21]}`, MIDI channel 1 to 16 or 0 for any,
+then the controller number; `null` unbinds), `save_channel_preset`, `recall_channel_preset` (with
+`seconds`), `remove_channel` and `remove_channel_preset` are the same steps from `weavecraft-cli run`,
+the MCP `apply` tool and `serve` (OSC `/channel/<name> <value> [<seconds>]`). Limits: a glide that is
+interrupted starts again from the value last set, not from where it had got to; a MIDI-bound channel
+reads the controller's 0 to 1 value.
 
 ### Console and Monitor
 

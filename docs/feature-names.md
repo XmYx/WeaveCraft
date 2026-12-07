@@ -56,7 +56,10 @@ suite and are checked there.
 | Selection | Splat selection and edits | Generic |
 | Capture | Photos or video frames to trained splats | Generic |
 | Models Needed | The window that lists and downloads missing models | Generic words |
-| Channels | Named values the document shares, with presets and glides | Generic |
+| Channels | Named values the document shares, with presets and glides; a panel of its own | Generic |
+| Parameter modes (Constant, Expression, Follow, Export from, Bind to) | How a parameter's value is made, from its mode button in the Inspector | Generic words |
+| Audio band (link source) | An octave band of the document's sound that a parameter follows | Generic technical term |
+| Learn MIDI | Binds a channel to the next MIDI controller moved | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |

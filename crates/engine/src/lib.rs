@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use weavecraft_core::{DataKind, Workspace, clean_name, limits};
 use weavecraft_graph::extras::{
-    MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
+    MAX_BINDS, MAX_BOOKMARKS, MAX_CHANNEL_PRESETS, MAX_CHANNELS, MAX_FAVOURITES, MAX_GLIDE, MAX_LINKS, MAX_MACROS, MAX_MEDIA, MAX_PERFORM, MAX_SNAPSHOTS,
 };
 use weavecraft_graph::layout::{MAX_GROUPS, next_group_id};
 use weavecraft_graph::{
-    Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, Graph, GraphError, Group, GroupId, Link, LinkSource, Macro,
+    Bind, Bookmark, Channel, ChannelPreset, ChannelValue, DeviceSettings, Document, Edge, Extras, Graph, GraphError, Group, GroupId, Link, LinkSource, Macro,
     MacroTarget, MediaRef, Node, NodeFrame, NodeId, NodeMove, NodeSpec, ParamValue, PerformControl, PerformSource, Snapshot, Socket, Transport,
 };
 
@@ -169,6 +169,24 @@ pub enum Command {
     },
     RemoveChannelPreset {
         name: String,
+    },
+    /// Ties two parameters together both ways (replacing a bind between the same two): setting
+    /// either one sets the other, `to = from × scale + offset`.
+    SetBind {
+        bind: Bind,
+    },
+    /// Unties two bound parameters (named either way round).
+    RemoveBind {
+        node: NodeId,
+        key: String,
+        to_node: NodeId,
+        to_key: String,
+    },
+    /// Binds a channel to a MIDI controller ([MIDI channel 1..=16 or 0 for any, controller
+    /// number]), or unbinds it with `None`.
+    SetChannelMidi {
+        name: String,
+        midi: Option<[u8; 2]>,
     },
     /// Moves the Perform panel's control at `from` to `to`.
     MovePerformControl {
@@ -358,6 +376,10 @@ impl Command {
             Command::RemovePerformControl { .. } => "Remove Perform Control",
             Command::MovePerformControl { .. } => "Move Perform Control",
             Command::SetChannel { .. } => "Set Channel",
+            Command::SetBind { .. } => "Bind Parameters",
+            Command::RemoveBind { .. } => "Unbind Parameters",
+            Command::SetChannelMidi { midi: Some(_), .. } => "Link Channel to MIDI",
+            Command::SetChannelMidi { midi: None, .. } => "Unlink Channel from MIDI",
             Command::RemoveChannel { .. } => "Remove Channel",
             Command::SaveChannelPreset { .. } => "Save Channel Preset",
             Command::RecallChannelPreset { .. } => "Recall Channel Preset",
@@ -653,6 +675,8 @@ impl Session {
                 g.disconnect(edge)?;
                 (Applied::Done, Inverse::Connect(edge), cmd)
             }
+            // a bound parameter moves its partners in the same step
+            Command::SetParam { id, ref key, value: Some(v) } if !self.doc.extras.bound(id, &clean_name(key), v).is_empty() => self.run_extras(cmd)?,
             Command::SetParam { id, ref key, value } => {
                 let before = g.set_param(id, key, value)?;
                 (Applied::Done, Inverse::Param(id, clean_name(key), before), cmd)
@@ -833,11 +857,11 @@ impl Session {
         let glide = if seconds.is_finite() { seconds.clamp(0.0, MAX_GLIDE) } else { 0.0 };
         let ex = &mut self.doc.extras;
         if let Some(c) = ex.channels.iter_mut().find(|c| c.name == name) {
-            *c = Channel { name: c.name.clone(), from: c.value, value, glide };
+            *c = Channel { name: c.name.clone(), from: c.value, value, glide, midi: c.midi };
         } else if ex.channels.len() >= MAX_CHANNELS {
             return Err(EngineError::TooMany("channels"));
         } else {
-            ex.channels.push(Channel { name: name.to_string(), value, from: value, glide: 0.0 });
+            ex.channels.push(Channel { name: name.to_string(), value, from: value, glide: 0.0, midi: None });
         }
         Ok(())
     }
@@ -938,6 +962,49 @@ impl Session {
                 let ex = &mut self.doc.extras;
                 let at = ex.snapshots.iter().position(|s| s.name == name).ok_or(EngineError::NoName("snapshot", name))?;
                 ex.snapshots.remove(at);
+            }
+            Command::SetParam { id, key, value: Some(v) } => {
+                let key = clean_name(key);
+                if self.doc.graph.node(*id).is_none() {
+                    return Err(GraphError::Invalid("node").into());
+                }
+                let mut values = vec![(*id, key.clone(), *v)];
+                values.extend(self.doc.extras.bound(*id, &key, *v));
+                params = Some(self.set_many(values)?);
+            }
+            Command::SetBind { bind } => {
+                let bind = bind.clone().sanitized();
+                for (node, key) in [(bind.node, &bind.key), (bind.to_node, &bind.to_key)] {
+                    let n = self.doc.graph.node(node).ok_or(GraphError::Invalid("bind node"))?;
+                    if key.is_empty() {
+                        return Err(EngineError::NoNameGiven);
+                    }
+                    if !n.params.contains_key(key) {
+                        return Err(EngineError::NoName("parameter", key.clone()));
+                    }
+                }
+                if bind.node == bind.to_node && bind.key == bind.to_key {
+                    return Err(GraphError::Invalid("bind: a parameter to itself").into());
+                }
+                let ex = &mut self.doc.extras;
+                if let Some(slot) = ex.binds.iter_mut().find(|b| b.same_pair(&bind)) {
+                    *slot = bind;
+                } else if ex.binds.len() >= MAX_BINDS {
+                    return Err(EngineError::TooMany("binds"));
+                } else {
+                    ex.binds.push(bind);
+                }
+            }
+            Command::RemoveBind { node, key, to_node, to_key } => {
+                let probe = Bind { node: *node, key: clean_name(key), to_node: *to_node, to_key: clean_name(to_key), scale: 1.0, offset: 0.0 };
+                let ex = &mut self.doc.extras;
+                let at = ex.binds.iter().position(|b| b.same_pair(&probe)).ok_or(EngineError::NoName("bind", probe.key.clone()))?;
+                ex.binds.remove(at);
+            }
+            Command::SetChannelMidi { name, midi } => {
+                let name = named(name)?;
+                let c = self.doc.extras.channels.iter_mut().find(|c| c.name == name).ok_or(EngineError::NoName("channel", name))?;
+                c.midi = midi.map(|[ch, n]| [ch.min(16), n.min(127)]);
             }
             Command::RecallSnapshot { name } => {
                 let name = named(name)?;
@@ -1480,6 +1547,28 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_parameter_moves_its_partner_in_one_undo_step() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        let a = add(&mut s, osc.clone());
+        let b = add(&mut s, osc);
+        let bind = Bind { node: a, key: "freq".into(), to_node: b, to_key: "freq".into(), scale: 2.0, offset: 0.0 };
+        s.apply(Command::SetBind { bind: bind.clone() }).unwrap();
+        s.apply(Command::SetParam { id: b, key: "freq".into(), value: Some(880.0) }).unwrap();
+        let p = |s: &Session, id: NodeId| s.document().graph.node(id).and_then(|n| n.params.get("freq").copied()).unwrap();
+        assert_eq!((p(&s, a), p(&s, b)), (440.0, 880.0), "setting either end moves the other");
+        s.undo().unwrap();
+        assert_eq!((p(&s, a), p(&s, b)), (220.0, 220.0), "both come back in one step");
+        assert!(s.apply(Command::SetBind { bind: Bind { to_node: a, ..bind.clone() } }).is_err(), "not to itself");
+        assert!(s.apply(Command::SetBind { bind: Bind { to_key: "nope".into(), ..bind.clone() } }).is_err());
+        s.apply(Command::RemoveBind { node: b, key: "freq".into(), to_node: a, to_key: "freq".into() }).unwrap();
+        s.apply(Command::SetParam { id: a, key: "freq".into(), value: Some(100.0) }).unwrap();
+        assert_eq!(p(&s, b), 220.0, "unbound, it stays");
+        assert!(s.apply(Command::SetParam { id: NodeId(77), key: "freq".into(), value: Some(1.0) }).is_err());
+    }
+
+    #[test]
     fn channels_glide_save_and_recall_as_commands_that_undo() {
         let mut s = Session::new("Set");
         let ch = |s: &Session, n: &str| s.document().extras.channel(n).cloned().unwrap();
@@ -1501,6 +1590,9 @@ mod tests {
         assert!(ch(&s, "Wild").value == 1.0 && ch(&s, "Wild").glide <= MAX_GLIDE);
         s.apply(Command::RemoveChannel { name: "Wild".into() }).unwrap();
         assert!(s.document().extras.channel("Wild").is_none());
+        s.apply(Command::SetChannelMidi { name: "Energy".into(), midi: Some([99, 200]) }).unwrap();
+        assert_eq!(ch(&s, "Energy").midi, Some([16, 127]), "held to MIDI's ranges");
+        assert!(s.apply(Command::SetChannelMidi { name: "Nope".into(), midi: None }).is_err());
         let c: Command = serde_json::from_str(r#"{"cmd":"set_channel","name":"Energy","value":0.5}"#).unwrap();
         assert!(matches!(c, Command::SetChannel { seconds, .. } if seconds == 0.0));
         let l: Link = serde_json::from_str(r#"{"node":1,"key":"freq","source":"channel","channel":"Energy"}"#).unwrap();
