@@ -715,6 +715,20 @@ fn the_devices_pane_reports_a_device_that_cannot_open_and_stays_usable() {
 }
 
 #[test]
+fn the_output_channel_count_is_picked_in_the_devices_pane_and_saved_with_the_document() {
+    let app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
+    let mut h = panel(app, crate::audio_io::devices_pane);
+    assert!(h.query_all_by_label_contains("Output channels").next().is_some(), "the pane offers the output channel count");
+    h.get_by_label_contains("Output channels").click();
+    h.run();
+    h.get_by_label("8").click();
+    h.run();
+    assert_eq!(h.state().session.document().extras.devices.output_channels, 8);
+    h.state_mut().undo();
+    assert_eq!(h.state().session.document().extras.devices.output_channels, 0, "one undo step");
+}
+
+#[test]
 fn a_live_input_node_is_in_the_library_and_silent_without_a_device() {
     let mut app = WeaveApp::with_context(&egui::Context::default(), Cli::default());
     app.add_node(weavecraft_nodes::live::AUDIO_INPUT);

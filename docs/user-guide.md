@@ -611,6 +611,15 @@ sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
 Audio, cameras and MIDI ports for the show; see [Live input devices](#live-input-devices) and
 [MIDI devices](#midi-devices).
 
+**Output channels** sets how many channels the output device plays (1 to 64; two by default),
+saved with the document. Each **Audio Out** node picks where its sound goes with **Channels**:
+**All** (the same sound on every channel, as before), **One** channel or a **Pair** of neighbouring
+channels, starting at **First channel**. Several Audio Out nodes on different channels make a
+multichannel show: front and rear speakers, a click track for the drummer on its own output, or
+one sound per loudspeaker of an installation. A channel past the device's last is silent. The
+routing happens on the audio clock with no allocation. `weavecraft-cli live --outputs N` does the
+same without a window.
+
 ## The Spectral workspace
 
 ![The Spectral workspace: the Spectral Clean-up template playing into the Spectrogram](images/weavecraft-spectral-dark.png)
@@ -1036,7 +1045,7 @@ the same list. Below, each family's nodes as the app names them.
 | Saturate | Drives a signal into a soft curve, a hard clip or a wavefold, with output level and a mix with the clean sound |
 | Control to Audio | Turns a control value into an audio signal, glided so it never clicks |
 | Audio Expression | Runs a typed program once per sample, allocation-free on the audio clock. It reads `x` (the input), `y` (its own last output), `x1`..`x4` (the last four inputs), `t`, `sr`, `beat`, the controls `a` and `b`, and eight state registers `s0`..`s7` that keep their values from sample to sample. Write one statement a line (or split with `;`): `s0 = …` sets a register, `out = …` or a bare expression gives the output; up to 32 lines, `//` starts a comment. A two-pole low-pass is `s0 = s0 + 0.1 * (x - s0)` then `s1 = s1 + 0.1 * (s0 - s1)` then `out = s1`. A line that does not compile is named in the node's mark and the input passes through |
-| Audio Out | The document's audio output; several outputs are summed |
+| Audio Out | The document's audio output, on every channel, one channel or a pair; several outputs are summed |
 | Live Audio In | Audio from an interface or microphone: one channel, a pair summed to mono, or every channel mixed, with gain and monitoring |
 | Timecode Signal | SMPTE linear time code as audio, following the transport from a start hour, at 24, 25, 29.97 drop-frame or 30 frames a second |
 | Timecode Reader | Reads linear time code from audio and gives the time it carries in seconds and whether it is locked |
