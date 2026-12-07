@@ -249,7 +249,7 @@ fn dragging_a_move_handle_moves_the_selection_in_one_undo_step() {
     h.state_mut().splat.gizmo = Gizmo::Move;
     h.run();
     let r = viewport(&h);
-    let k = (720.0 / r.width().max(r.height())).min(1.0);
+    let k = crate::splat_view::picture_scale(h.state(), r);
     let (w, hh) = (((r.width() * k) as u32).max(8), ((r.height() * k) as u32).max(8));
     let (centre, ends, _) = crate::splat_view::handles(h.state(), r, k, w, hh).expect("handles at the selection");
     let before: Vec<[f32; 3]> = h.state().splat.session.scene.objects[0].cloud.pos.clone();
