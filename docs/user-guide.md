@@ -862,8 +862,10 @@ batch, and as take *n* of the runtime's `Container` with the same seed and amoun
 
 ### Picture
 
-Plays a folder of numbered pictures in time with the transport, to make sound to picture. Type a
-**Picture folder** and **Add Picture**; it shows **Frame … of … at … fps**. The folder is kept as
+Plays a folder of numbered pictures, or a QuickTime or MP4 movie whose video is ProRes or Motion
+JPEG, in time with the transport, to make sound to picture. Type a **Picture folder** (or a movie
+file) and **Add Picture**; it shows **Frame … of … at … fps**: pictures play at the document's frame
+rate, a movie at its own. A movie in another codec is refused with a message naming its codec. The folder is kept as
 a media reference in the document, so **Package Project…** carries it.
 
 ### Sound Library
@@ -1393,7 +1395,8 @@ From outside, `weavecraft-cli serve` lets other programs play and build the grap
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
 runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds": 4, "wav":
-"take.wav"}`), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
+"take.wav"}`, or with `"markers": [1.5, 3.2, 4.0]` to render once and cut it into
+`take_01.wav`, `take_02.wav`, … one per stretch between markers, the first from the start), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
 

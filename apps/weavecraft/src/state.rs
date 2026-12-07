@@ -71,6 +71,8 @@ pub struct PictureUi {
     pub files_of: Option<String>,
     pub textures: BTreeMap<usize, egui::TextureHandle>,
     pub error: Option<String>,
+    /// The chosen movie file, open, when the picture is a movie rather than a folder.
+    pub movie: Option<weavecraft_nodes::movie::Movie>,
 }
 
 /// Which window is open over the app.

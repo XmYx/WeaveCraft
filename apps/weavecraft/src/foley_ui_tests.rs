@@ -228,3 +228,60 @@ fn the_variations_panel_auditions_takes_as_a_game_would_and_writes_the_manifest(
     assert!(names.iter().any(|n| n.ends_with("_manifest.csv")) && names.iter().any(|n| n.ends_with("_manifest.json")), "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A small ProRes movie: one flat grey frame per level, 24 frames a second, as QuickTime bytes.
+fn movie_bytes(levels: &[u16]) -> Vec<u8> {
+    use craft_media::isobmff::{Brand, FourCc, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
+    use craft_video::prores;
+    let (w, h) = (32u32, 16u32);
+    let cfg = prores::EncoderConfig { threads: false, ..prores::EncoderConfig::new(prores::Profile::Hq, w, h) };
+    let mut enc = prores::Encoder::with_config(cfg);
+    let mut writer = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).unwrap();
+    let track = writer.add_track(TrackConfig::new(SampleEntry::prores(FourCc(*b"apch"), 32, 16), 24)).unwrap();
+    for level in levels {
+        let mut frame = prores::Frame::new(w, h, prores::ChromaFormat::Yuv422, 10, false).unwrap();
+        frame.y.fill(*level);
+        let data = enc.encode(&frame).unwrap();
+        writer.write_sample(track, WriteSample { data: &data, duration: 1, composition_offset: 0, is_sync: true }).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn the_picture_panel_plays_a_movie_in_time_with_the_transport() {
+    let dir = std::env::temp_dir().join(format!("weavecraft-ui-movie-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let movie = dir.join("shot.mov");
+    std::fs::write(&movie, movie_bytes(&[100, 400, 700, 900])).unwrap();
+    let broken = dir.join("broken.mov");
+    std::fs::write(&broken, b"not a movie").unwrap();
+    let mut h = harness(Cli { workspace: Some(weavecraft_core::Workspace::Foley), panel: Some(crate::dock::Pane::Picture), ..Cli::default() });
+    let add = |h: &mut Harness<'static, WeaveApp>, path: &std::path::Path| {
+        h.state_mut().ui.picture.add_path.clear();
+        field(h, "Picture folder").focus();
+        h.run();
+        h.event(Event::Text(path.display().to_string()));
+        h.run();
+        press_on(h, "Add Picture", Key::Enter);
+    };
+    add(&mut h, &broken);
+    assert!(h.state().status.contains("movie"), "a file that is not a movie says so: {}", h.state().status);
+    assert!(h.state().session.document().extras.media.is_empty());
+    add(&mut h, &movie);
+    assert_eq!(h.state().session.document().extras.media.len(), 1, "the movie is a media reference: {}", h.state().status);
+    h.run();
+    assert!(h.query_all_by_label_contains("of 4 at 24 fps").next().is_some(), "the movie's own frame count and rate");
+    assert!(h.state().ui.picture.textures.contains_key(&0), "the first frame is shown");
+    h.state_mut().set_playing(true);
+    for _ in 0..300 {
+        if h.state().runner.time() >= 0.1 {
+            break;
+        }
+        h.run();
+    }
+    let at = h.state().runner.time();
+    let shown = h.state().ui.picture.textures.keys().copied().max().unwrap();
+    assert!(shown >= 2, "the frame follows the clock: frame {shown} at {at:.3} s");
+    let _ = std::fs::remove_dir_all(&dir);
+}
