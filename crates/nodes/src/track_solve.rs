@@ -41,6 +41,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .i("in", K::Texture)
         .i("camera", K::Control)
         .i("object", K::Track)
+        .i("fov", K::Control)
         .o("overlay", K::Texture)
         .o("points", K::Geometry)
         .o("solved", K::Track)
@@ -61,6 +62,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .o("object_tilt", K::Control)
         .o("object_roll", K::Control)
         .o("object_error", K::Control)
+        .o("lens", K::Data)
         .p("frames", "Shot length (frames)", 90.0, 4.0, 5000.0)
         .p("fov", "Field of view guess (°)", 50.0, 5.0, 150.0)
         .p("refine_focal", "Solve focal length", 1.0, 0.0, 1.0)
@@ -70,6 +72,9 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("refine", "Refinements", 0.0, 0.0, 1_000_000.0)
         .p("frame_error", "Refine: max frame error (px)", 6.0, 0.3, 100.0)
         .p("object_scale", "Object scale", 1.0, 0.001, 1000.0)
+        .p("choose_lens", "Choose lens model", 0.0, 0.0, 1.0)
+        .p("zoom", "Zooming lens", 0.0, 0.0, 1.0)
+        .p("zoom_block", "Zoom: frames per focal length", 8.0, 2.0, 200.0)
         .t("survey", "Survey", "", true),
     );
 }
@@ -83,6 +88,8 @@ struct Job {
     /// Tracks on a moving object, solved against the camera after it.
     object: Vec<Observation>,
     object_scale: f64,
+    /// Fit the lens models to the first solve's own tracks and keep the best.
+    choose_lens: bool,
 }
 
 /// What the background solve returns.
@@ -91,9 +98,17 @@ struct Solved {
     cloud: Points,
     colmap: Arc<str>,
     report: Arc<str>,
+    /// The lens model the solve chose, when asked to.
+    lens: Option<String>,
     /// The moving object's solve, or why it failed; `None` without object tracks.
     object: Option<Result<ObjectSolution, String>>,
     job: Arc<Job>,
+}
+
+#[derive(Clone, Copy)]
+enum WorkKind {
+    Solve,
+    Refine,
 }
 
 /// What a background job does.
@@ -166,13 +181,51 @@ fn euler(r: &Matrix3<f64>) -> (f64, f64, f64) {
     (pan, tilt, roll)
 }
 
+/// Fits the lens models to the solve's own tracks (each kept observation against its point's
+/// projection without distortion), puts the best on every camera and refines with it held.
+fn choose_lens(input: &Input, sol: Solution) -> (Solution, Option<String>) {
+    let mut pairs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for o in input.obs.iter().take(200_000) {
+        if sol.rejected.contains(&(o.track, o.view)) {
+            continue;
+        }
+        let v = o.view as usize;
+        let (Some(Some(pose)), Some(k), Some(x)) = (sol.poses.get(v), sol.camera_of(v), sol.points.get(&o.track)) else { continue };
+        let c = pose.apply(x);
+        if c.z <= 1e-9 {
+            continue;
+        }
+        let f = k.focal.max(1e-9);
+        pairs.push(([c.x / c.z, c.y / c.z], [(o.x - k.cx) / f, (o.y - k.cy) / (f * k.aspect.max(1e-9))]));
+        if pairs.len() >= 20_000 {
+            break;
+        }
+    }
+    let Some(choice) = weavecraft_core::lens_auto::choose(&pairs) else { return (sol, None) };
+    let mut with = sol.clone();
+    for k in &mut with.cameras {
+        k.lens = choice.best.lens;
+    }
+    let mut held = input.clone();
+    held.options.refine_distortion = false;
+    match refine(&held, &with, input.options.max_error, 0.0) {
+        Ok(r) if r.rms.is_finite() && r.rms <= sol.rms * 1.5 + 0.1 => (r, Some(choice.best.name.to_string())),
+        _ => (sol, Some(format!("{} (not used: the refit was worse)", choice.best.name))),
+    }
+}
+
 fn run(job: Arc<Job>, work: Work) -> Result<Solved, String> {
     let input = &job.input;
+    let work_kind = match work {
+        Work::Solve => WorkKind::Solve,
+        Work::Refine(..) => WorkKind::Refine,
+    };
     let solution = match work {
         Work::Solve => solve(input),
         Work::Refine(kept, frame_error) => refine(input, &kept, input.options.max_error, frame_error),
     }
     .map_err(|e| e.to_string())?;
+    let (solution, lens) = if job.choose_lens && matches!(work_kind, WorkKind::Solve) { choose_lens(input, solution) } else { (solution, None) };
     let mut cloud = Points::default();
     for (t, x) in &solution.points {
         let c = job.colours.get(t).copied().unwrap_or([180, 180, 180]);
@@ -192,7 +245,7 @@ fn run(job: Arc<Job>, work: Work) -> Result<Solved, String> {
         let obj = Input { obs: job.object.clone(), options: input.options, ..Input::default() };
         solve_object(&solution, &obj, job.object_scale).map_err(|e| e.to_string())
     });
-    Ok(Solved { solution, cloud, colmap, report, object, job })
+    Ok(Solved { solution, cloud, colmap, report, lens, object, job })
 }
 /// Dense depth of the middle solved frame against two neighbours, as a point cloud.
 fn dense_cloud(sol: &Solution, frames: &[Arc<Gray>]) -> Option<Points> {
@@ -276,10 +329,11 @@ impl Solver {
         };
     }
 
-    /// Starts the solve of the collected shot.
-    fn start(&mut self, p: &[f64]) {
+    /// Starts the solve of the collected shot; `fov` (degrees, from the `fov` input) replaces the
+    /// guess when given.
+    fn start(&mut self, p: &[f64], fov: Option<f64>) {
         let (w, h) = self.size;
-        let fov = pv(p, 1).clamp(5.0, 150.0).to_radians();
+        let fov = fov.filter(|f| f.is_finite() && *f > 0.0).unwrap_or(pv(p, 1)).clamp(5.0, 150.0).to_radians();
         // one lens per camera, each from its own picture size
         let guess = |(w, h): (usize, usize)| {
             let mut k = Intrinsics::pinhole(w as f64, h as f64, w as f64 * 0.5 / (fov * 0.5).tan());
@@ -288,7 +342,23 @@ impl Solver {
         };
         let cameras: Vec<Intrinsics> =
             if self.camera_size.is_empty() { vec![guess((w, h))] } else { self.camera_size.iter().map(|(_, s)| guess(*s)).collect() };
-        let view_camera: Vec<usize> = self.view_camera.iter().map(|c| self.camera_size.iter().position(|(k, _)| k == c).unwrap_or(0)).collect();
+        let mut view_camera: Vec<usize> = self.view_camera.iter().map(|c| self.camera_size.iter().position(|(k, _)| k == c).unwrap_or(0)).collect();
+        // a zooming lens: each run of frames of each camera gets a focal length of its own
+        let cameras = if pv(p, 10) >= 0.5 {
+            let block = count(pv(p, 11), 200).max(2);
+            let mut keys: Vec<(usize, usize)> = Vec::new();
+            for (v, c) in view_camera.iter_mut().enumerate() {
+                let key = (*c, v / block);
+                let at = keys.iter().position(|k| *k == key).unwrap_or_else(|| {
+                    keys.push(key);
+                    keys.len() - 1
+                });
+                *c = at;
+            }
+            keys.iter().map(|(c, _)| cameras.get(*c).copied().unwrap_or_else(|| guess((w, h)))).collect()
+        } else {
+            cameras
+        };
         let input = Input {
             cameras,
             view_camera,
@@ -305,6 +375,7 @@ impl Solver {
             dense: pv(p, 5) >= 0.5,
             object: std::mem::take(&mut self.object),
             object_scale: pv(p, 8),
+            choose_lens: pv(p, 9) >= 0.5,
         };
         self.spawn(Arc::new(job), Work::Solve);
     }
@@ -322,6 +393,7 @@ impl Solver {
             dense: old.dense,
             object: old.object.clone(),
             object_scale: old.object_scale,
+            choose_lens: old.choose_lens,
         };
         self.spawn(Arc::new(job), Work::Solve);
     }
@@ -398,7 +470,8 @@ impl Processor for Solver {
                 self.frames.push(Arc::new(g));
             }
             if index + 1 == length {
-                self.start(p);
+                let fov = input(i, 4).control();
+                self.start(p, fov);
             }
         }
         if let Phase::Solving(rx) = &self.phase {
@@ -448,6 +521,7 @@ impl Processor for Solver {
                 set(o, 1, Value::Geometry(Arc::new(s.cloud.clone())));
                 set(o, 12, Value::Data(s.colmap.clone()));
                 set(o, 13, Value::Data(s.report.clone()));
+                set(o, 21, s.lens.as_deref().map_or(Value::None, |l| Value::Data(Arc::from(l))));
                 set(o, 11, Value::Control(sol.rms));
                 if let (Some(pose), Some(k)) = (sol.poses.get(index).copied().flatten(), sol.camera_of(index)) {
                     let c = pose.center();
@@ -544,7 +618,7 @@ mod tests {
         };
         for (second, fails) in [(0.0, true), (1.0, false)] {
             let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
-            let mut o = vec![Value::None; 21];
+            let mut o = vec![Value::None; 22];
             for (w, cam) in [(64, 0.0), (64, 0.0), (32, second)] {
                 let img = Value::Texture(Arc::new(Image::filled(w, 32, [0.1, 0.1, 0.1, 1.0])));
                 node.process(&Cx::at(0.0, 0.03, 0), &params, &[&crate::NONE, &img, &Value::Control(cam)], &mut o);
@@ -552,6 +626,43 @@ mod tests {
             let m = model(&o);
             assert_eq!(m.contains("changed picture size from 64×32 to 32×32"), fails, "{m}");
         }
+    }
+
+    #[test]
+    fn the_lens_model_is_chosen_from_the_shots_own_tracks() {
+        // a shot through a barrel-distorting lens, solved as if the lens were straight
+        let straight = Intrinsics::pinhole(640.0, 360.0, 500.0);
+        let mut bent = straight;
+        bent.lens = weavecraft_core::lens::Lens { k1: -0.15, k2: 0.02, ..Default::default() };
+        let pts: Vec<Vector3<f64>> = (0..200)
+            .map(|i| Vector3::new(((i * 37) % 100) as f64 / 20.0 - 2.5, ((i * 53) % 100) as f64 / 33.0 - 1.5, ((i * 71) % 100) as f64 / 25.0 - 2.0))
+            .collect();
+        let poses: Vec<Pose> = (0..8)
+            .map(|f| {
+                let a = -0.3 + 0.6 * f64::from(f) / 7.0;
+                Pose::look_at(Vector3::new(6.0 * a.sin(), -0.5, -6.0 * a.cos()), Vector3::zeros(), Vector3::new(0.0, -1.0, 0.0))
+            })
+            .collect();
+        let mut obs = Vec::new();
+        for (v, pose) in poses.iter().enumerate() {
+            for (t, x) in pts.iter().enumerate() {
+                if let Some((u, w)) = bent.project(&pose.apply(x)) {
+                    obs.push(Observation { track: t as u32, view: v as u32, x: u, y: w });
+                }
+            }
+        }
+        let input = Input { cameras: vec![straight], obs, options: SolveOptions { refine_focal: false, ..SolveOptions::default() }, ..Input::default() };
+        let sol = Solution {
+            cameras: vec![straight],
+            view_camera: vec![0; poses.len()],
+            poses: poses.iter().copied().map(Some).collect(),
+            points: pts.iter().enumerate().map(|(t, x)| (t as u32, *x)).collect(),
+            keyframes: (0..poses.len()).collect(),
+            ..Solution::default()
+        };
+        let (_, name) = choose_lens(&input, sol);
+        let name = name.unwrap_or_default();
+        assert!(!name.is_empty() && !name.starts_with("none"), "{name}");
     }
 
     #[test]
@@ -575,7 +686,7 @@ mod tests {
         params[2] = 0.0;
         let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
         let frame = Value::Texture(Arc::new(Image::filled(640, 360, [0.1, 0.1, 0.1, 1.0])));
-        let mut o = vec![Value::None; 21];
+        let mut o = vec![Value::None; 22];
         let track_frame = |pose: &Pose| {
             let points = pts
                 .iter()

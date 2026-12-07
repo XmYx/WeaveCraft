@@ -807,6 +807,16 @@ entry is listed with **Remove**. The survey is the Camera Solve's **Survey** tex
 inspector too; a change solves the kept shot again at once, and lines that are not understood are
 named on the node.
 
+**Lens.** Wire a **Camera Sensor**'s `fov` into the Camera Solve's `fov` input and the solve
+starts from that camera and lens instead of **Field of view guess (°)**; turn **Solve focal
+length** off to hold it. **Choose lens model** fits seven distortion models (none, three radial
+Brown-Conrady variants, the full Brown-Conrady model, two division models) to the shot's own
+tracks after the first solve, keeps the one the information criterion prefers and refines with it;
+the Tracks panel names it (**Lens model: …**), or says it was not used when the refit came out
+worse. **Zooming lens** gives every run of **Zoom: frames per focal length** frames a focal
+length (and, with **Solve distortion**, a distortion) of its own, so a zoom is solved; the `fov`
+output follows it frame by frame and can drive **Lens by Zoom and Focus**.
+
 **Moving objects.** Wire a tracker that follows only the object (a Plane or Mesh Warp Tracker on
 it, or Auto Track under the object's matte) into the Camera Solve's **object** input. After the
 camera, the solve finds the object's motion against it: **object_x/y/z** and **object_pan/tilt/
