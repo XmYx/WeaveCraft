@@ -83,6 +83,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat-gpu",
             "weavecraft-splat4d",
             "weavecraft-vision",
+            "weavecraft-sfm",
         ],
     ),
     (

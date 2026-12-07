@@ -83,6 +83,7 @@ mod track_plane;
 mod track_plate;
 pub mod track_roto;
 pub mod track_solve;
+pub mod track_witness;
 mod trackaid;
 pub mod trackerr;
 pub mod value;
