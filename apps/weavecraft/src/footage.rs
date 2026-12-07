@@ -103,11 +103,11 @@ pub struct Solve {
 impl Solve {
     pub fn of(app: &WeaveApp) -> Solve {
         let node = app.session.document().graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id);
-        let model = node.and_then(|id| match app.runner.output(id, 12) {
+        let model = node.and_then(|id| match app.runner.output(id, weavecraft_nodes::track_solve::OUT_COLMAP) {
             Some(Value::Data(s)) => Some(s.to_string()),
             _ => None,
         });
-        let error = node.and_then(|id| app.runner.output(id, 11).and_then(Value::control));
+        let error = node.and_then(|id| app.runner.output(id, weavecraft_nodes::track_solve::OUT_ERROR).and_then(Value::control));
         Solve { node, model, error }
     }
 

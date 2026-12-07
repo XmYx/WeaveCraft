@@ -34,6 +34,14 @@ const fn place() -> Place {
 pub const SECOND: [&str; 4] = ["None", "Witness camera", "Fixed to the main camera", "Stereo pair (measured baseline)"];
 /// What the footage is.
 pub const FOOTAGE: [&str; 2] = ["Flat", "360° (equirectangular)"];
+/// Output slots read by the app, in the order of the node's outputs.
+pub const OUT_ERROR: usize = 10;
+pub const OUT_COLMAP: usize = 11;
+pub const OUT_REPORT: usize = 12;
+/// The object's x, y, z, pan, tilt and roll, from here on.
+pub const OUT_OBJECT: usize = 13;
+pub const OUT_OBJECT_ERROR: usize = 19;
+pub const OUT_LENS: usize = 20;
 /// Frame pairs of the two cameras matched to join their tracks.
 const PAIRS: usize = 6;
 
@@ -670,10 +678,10 @@ impl Processor for Solver {
             (_, Some(s)) => {
                 let sol = &s.solution;
                 set(o, 1, Value::Geometry(Arc::new(s.cloud.clone())));
-                set(o, 12, Value::Data(s.colmap.clone()));
-                set(o, 13, Value::Data(s.report.clone()));
-                set(o, 21, s.lens.as_deref().map_or(Value::None, |l| Value::Data(Arc::from(l))));
-                set(o, 11, Value::Control(sol.rms));
+                set(o, OUT_COLMAP, Value::Data(s.colmap.clone()));
+                set(o, OUT_REPORT, Value::Data(s.report.clone()));
+                set(o, OUT_LENS, s.lens.as_deref().map_or(Value::None, |l| Value::Data(Arc::from(l))));
+                set(o, OUT_ERROR, Value::Control(sol.rms));
                 if let (Some(pose), Some(k)) = (sol.poses.get(index).copied().flatten(), sol.camera_of(index)) {
                     let c = pose.center();
                     let (pan, tilt, roll) = euler(&pose.r.transpose());
@@ -699,26 +707,27 @@ impl Processor for Solver {
                 }
                 match &s.object {
                     Some(Ok(obj)) => {
-                        set(o, 20, Value::Control(obj.rms));
+                        set(o, OUT_OBJECT_ERROR, Value::Control(obj.rms));
                         if let Some(pose) = obj.poses.get(index).copied().flatten() {
                             // the object's pose maps object points to world: its origin is the translation
                             let (pan, tilt, roll) = euler(&pose.r);
-                            for (slot, v) in [(14, pose.t.x), (15, pose.t.y), (16, pose.t.z), (17, pan), (18, tilt), (19, roll)] {
+                            for (k, v) in [pose.t.x, pose.t.y, pose.t.z, pan, tilt, roll].into_iter().enumerate() {
+                                let slot = OUT_OBJECT + k;
                                 set(o, slot, Value::Control(v));
                             }
                         }
                     }
-                    Some(Err(_)) | None => set(o, 20, Value::Control(-1.0)),
+                    Some(Err(_)) | None => set(o, OUT_OBJECT_ERROR, Value::Control(-1.0)),
                 }
             }
             (Phase::Failed(e), None) => {
-                set(o, 12, Value::Data(Arc::from(format!("error: {e}"))));
-                set(o, 11, Value::Control(-1.0));
-                set(o, 20, Value::Control(-1.0));
+                set(o, OUT_COLMAP, Value::Data(Arc::from(format!("error: {e}"))));
+                set(o, OUT_ERROR, Value::Control(-1.0));
+                set(o, OUT_OBJECT_ERROR, Value::Control(-1.0));
             }
             _ => {
-                set(o, 11, Value::Control(-1.0));
-                set(o, 20, Value::Control(-1.0));
+                set(o, OUT_ERROR, Value::Control(-1.0));
+                set(o, OUT_OBJECT_ERROR, Value::Control(-1.0));
             }
         }
         if let Some(ov) = overlay {
@@ -773,13 +782,13 @@ mod tests {
         let def = crate::def("track.solve").unwrap();
         let mut params = def.resolve(&Default::default());
         params[0] = 4.0;
-        let model = |o: &[Value]| match &o[12] {
+        let model = |o: &[Value]| match &o[OUT_COLMAP] {
             Value::Data(d) => d.to_string(),
             _ => String::new(),
         };
         for (second, fails) in [(0.0, true), (1.0, false)] {
             let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
-            let mut o = vec![Value::None; 22];
+            let mut o = vec![Value::None; 21];
             for (w, cam) in [(64, 0.0), (64, 0.0), (32, second)] {
                 let img = Value::Texture(Arc::new(Image::filled(w, 32, [0.1, 0.1, 0.1, 1.0])));
                 node.process(&Cx::at(0.0, 0.03, 0), &params, &[&crate::NONE, &img, &Value::Control(cam)], &mut o);
@@ -857,21 +866,21 @@ mod tests {
                 .collect();
             Value::Track(Arc::new(Tracks { points }))
         };
-        let mut o = vec![Value::None; 22];
+        let mut o = vec![Value::None; 21];
         for pose in &poses {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(pose), &frame], &mut o);
         }
         let mut done = false;
         for _ in 0..1500 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            if o[11].control().is_some_and(|e| e >= 0.0) {
+            if o[OUT_ERROR].control().is_some_and(|e| e >= 0.0) {
                 done = true;
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(done, "{:?}", o[12]);
-        assert!(o[11].control().unwrap() < 1.0);
+        assert!(done, "{:?}", o[OUT_COLMAP]);
+        assert!(o[OUT_ERROR].control().unwrap() < 1.0);
         // played back frame by frame: the camera moves along its path over the shot
         let mut zs = Vec::new();
         for _ in 0..n {
@@ -880,7 +889,7 @@ mod tests {
         }
         let span = zs.iter().copied().fold(f64::NEG_INFINITY, f64::max) - zs.iter().copied().fold(f64::INFINITY, f64::min);
         assert!(span > 1e-3, "{zs:?}");
-        let Value::Data(colmap) = &o[12] else { panic!("no model") };
+        let Value::Data(colmap) = &o[OUT_COLMAP] else { panic!("no model") };
         assert!(colmap.contains("PINHOLE 256 256"), "the shot's camera is the cube's front face");
     }
 
@@ -905,7 +914,7 @@ mod tests {
         params[2] = 0.0;
         let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
         let frame = Value::Texture(Arc::new(Image::filled(640, 360, [0.1, 0.1, 0.1, 1.0])));
-        let mut o = vec![Value::None; 22];
+        let mut o = vec![Value::None; 21];
         let track_frame = |pose: &Pose| {
             let points = pts
                 .iter()
@@ -928,27 +937,27 @@ mod tests {
         let mut done = false;
         for _ in 0..600 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            if o[11].control().is_some_and(|e| e >= 0.0) {
+            if o[OUT_ERROR].control().is_some_and(|e| e >= 0.0) {
                 done = true;
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(done, "{:?}", o[12]);
-        assert!(o[11].control().unwrap() < 0.5);
+        assert!(done, "{:?}", o[OUT_COLMAP]);
+        assert!(o[OUT_ERROR].control().unwrap() < 0.5);
         assert!(o[1].geometry().is_some_and(|g| g.pos.len() > 100));
-        let Value::Data(colmap) = &o[12] else { panic!("no model") };
+        let Value::Data(colmap) = &o[OUT_COLMAP] else { panic!("no model") };
         assert!(colmap.contains("#@ cameras.txt") && colmap.contains("PINHOLE 640 360"));
         assert!((o[9].control().unwrap() - params[1]).abs() < 0.5);
         assert!(o[0].texture().is_some());
 
         // the per-track report is in pixels and lists the solved tracks
-        let Value::Data(report) = &o[13] else { panic!("no report") };
+        let Value::Data(report) = &o[OUT_REPORT] else { panic!("no report") };
         assert!(report.contains("\"unit\":\"px\"") && report.contains("\"id\":"), "{report}");
 
         // a measured distance solves the kept shot again at that scale, without collecting it again
         let gap = |o: &[Value]| -> Option<f64> {
-            let Value::Data(m) = &o[12] else { return None };
+            let Value::Data(m) = &o[OUT_COLMAP] else { return None };
             let points = m.split("#@ points3D.txt").nth(1)?;
             let at = |id: &str| -> Option<Vector3<f64>> {
                 let l = points.lines().find(|l| l.split_whitespace().next() == Some(id))?;
@@ -963,7 +972,7 @@ mod tests {
         let mut scaled = false;
         for _ in 0..600 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            assert!(o[11].control().is_some_and(|e| e >= 0.0), "the kept solve shows while solving again");
+            assert!(o[OUT_ERROR].control().is_some_and(|e| e >= 0.0), "the kept solve shows while solving again");
             if gap(&o).is_some_and(|g| (g - 10.0).abs() < 0.1) {
                 scaled = true;
                 break;
@@ -976,7 +985,7 @@ mod tests {
         params[6] = 1.0;
         for _ in 0..100 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            assert!(o[11].control().is_some_and(|e| e >= 0.0));
+            assert!(o[OUT_ERROR].control().is_some_and(|e| e >= 0.0));
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(node.problem().is_none(), "{:?}", node.problem());
