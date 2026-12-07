@@ -99,8 +99,9 @@ fn configure(path: &str, baud: u32) -> Result<(), String> {
         }
         let flag = if cfg!(target_os = "linux") { "-F" } else { "-f" };
         // raw bytes, no echo, reads return after 0.1 s without data so the thread can stop
+        let speed = baud.to_string();
         let out = std::process::Command::new("stty")
-            .args([flag, path, "raw", "-echo", "min", "0", "time", "1", &baud.to_string()])
+            .args([flag, path, "raw", "-echo", "min", "0", "time", "1", speed.as_str()])
             .output()
             .map_err(|e| format!("cannot run stty to set up {path}: {e}"))?;
         if !out.status.success() {
@@ -112,8 +113,9 @@ fn configure(path: &str, baud: u32) -> Result<(), String> {
     #[cfg(windows)]
     {
         let port = path.trim_start_matches(r"\\.\");
+        let (name, speed) = (format!("{port}:"), format!("BAUD={baud}"));
         let out = std::process::Command::new("mode")
-            .args([&format!("{port}:"), &format!("BAUD={baud}"), "PARITY=n", "DATA=8", "STOP=1", "to=on"])
+            .args([name.as_str(), speed.as_str(), "PARITY=n", "DATA=8", "STOP=1", "to=on"])
             .output()
             .map_err(|e| format!("cannot run mode to set up {port}: {e}"))?;
         if !out.status.success() {
