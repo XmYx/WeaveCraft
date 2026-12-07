@@ -161,6 +161,8 @@ pub struct TrackUi {
     pub handle: usize,
     /// The Track Curves section.
     pub curves: crate::track_curves::CurvesUi,
+    /// The sensor width the exports express focal lengths against.
+    pub sensor_mm: f64,
 }
 
 impl Default for TrackUi {
@@ -184,6 +186,7 @@ impl Default for TrackUi {
             grab: None,
             handle: 0,
             curves: crate::track_curves::CurvesUi::default(),
+            sensor_mm: 36.0,
         }
     }
 }
@@ -310,6 +313,8 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let tip = tl!("Writes the solved cameras and points as a COLMAP text model next to the document, for training splats.");
             export = ui.add_enabled(solve.ready(), egui::Button::new(tl!("Export cameras"))).on_hover_text(tip).clicked();
+            let menu = egui::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            egui::menu::MenuButton::new(tl!("Export Shot")).config(menu).ui(ui, |ui| crate::track_export::menu(app, ui));
         });
     });
     if export && let Some(m) = &solve.model {
@@ -637,7 +642,7 @@ pub(crate) fn export_model(app: &WeaveApp, model: &str) -> String {
 }
 
 /// The files in the solve node's model text (sections start with `#@ <file name>`).
-fn split(model: &str) -> Vec<(&'static str, String)> {
+pub(crate) fn split(model: &str) -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
     // lines under an unknown heading are dropped, not added to the file before it
     let mut open = false;

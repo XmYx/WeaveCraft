@@ -813,6 +813,19 @@ camera, the solve finds the object's motion against it: **object_x/y/z** and **o
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
 
+### Export Shot
+
+**Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
+apps into a folder named `<document>-export` next to the saved document, one preset at a time:
+**Blender (script and USD)** (a Python script to run in Blender's Scripting workspace that builds
+the animated camera and the points, with the USD layer beside it), **USD camera and points**,
+**Nuke camera** (a camera node whose transform is an animated matrix, with focal length and film
+back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's cloud, dense when
+Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
+(from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
+focal lengths are given against. The camera presets wait for the solve; the others say what they
+need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+
 ### Handles on the footage
 
 Select a **Plane Tracker** and its four start corners appear on the footage as numbered
@@ -858,8 +871,8 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. There is no export to 3D
-packages beyond the COLMAP text model.
+movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
+a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
