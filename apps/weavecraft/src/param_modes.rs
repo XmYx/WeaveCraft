@@ -216,7 +216,7 @@ pub fn details(app: &WeaveApp, ui: &mut Ui, id: NodeId, p: &ParamDef, cmds: &mut
                 }
                 LinkSource::Band { band } => {
                     let mut b = usize::from(*band);
-                    egui::ComboBox::from_id_salt(("link-band", id.0, key)).selected_text(band_label(b)).show_ui(ui, |ui| {
+                    egui::ComboBox::new(("link-band", id.0, key), tl!("Band")).selected_text(band_label(b)).show_ui(ui, |ui| {
                         for k in 0..BAND_HZ.len() {
                             if ui.selectable_value(&mut b, k, band_label(k)).clicked() {
                                 commit = true;
@@ -299,7 +299,7 @@ pub fn details(app: &WeaveApp, ui: &mut Ui, id: NodeId, p: &ParamDef, cmds: &mut
 
 fn wave_combo(ui: &mut Ui, salt: (NodeId, &str), wave: &mut Wave) -> bool {
     let mut changed = false;
-    egui::ComboBox::from_id_salt(("link-wave", salt.0.0, salt.1)).selected_text(wave_label(*wave)).show_ui(ui, |ui| {
+    egui::ComboBox::new(("link-wave", salt.0.0, salt.1), tl!("Wave")).selected_text(wave_label(*wave)).show_ui(ui, |ui| {
         for w in [Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square] {
             if ui.selectable_value(wave, w, wave_label(w)).clicked() {
                 changed = true;

@@ -55,7 +55,7 @@ fn a_parameter_mode_is_picked_by_keyboard_and_its_expression_typed_as_undo_steps
     mode.focus();
     h.run();
     press(&mut h, Key::Space);
-    h.get_by_label("Expression").click();
+    h.get_all_by_label("Expression").find(|n| n.accesskit_node().role() == Role::Button).expect("the menu's Expression item").click();
     h.run();
     let expr = |h: &Harness<'static, WeaveApp>| match h.state().session.document().extras.link(id, "freq").map(|l| l.source.clone()) {
         Some(LinkSource::Expr { expr }) => expr,
@@ -177,9 +177,14 @@ fn the_cue_list_saves_the_state_and_goes_and_backs_by_keys() {
     type_into(&mut h, "New cue", "Low");
     press(&mut h, Key::Enter);
     assert_eq!(h.state().session.document().extras.cues.len(), 2, "Enter added the cue");
-    // with the panel's keys: G goes, B goes back
-    h.get_by_label("Save State as Cue").focus();
-    h.run();
+    // F6 moves the keys to the Cues panel; with nothing focused, G goes and B goes back
+    for _ in 0..Pane::ALL.len() {
+        if h.state().key_pane() == Pane::Cues {
+            break;
+        }
+        press(&mut h, Key::F6);
+    }
+    assert_eq!(h.state().key_pane(), Pane::Cues, "F6 reaches the Cues panel");
     press(&mut h, Key::G);
     assert_eq!(h.state().session.document().extras.cue_at, Some(0));
     press(&mut h, Key::G);
