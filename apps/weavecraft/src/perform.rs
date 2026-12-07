@@ -347,7 +347,7 @@ fn outputs_strip(app: &mut WeaveApp, ui: &mut Ui, shown: &[weavecraft_graph::App
                         ui.add(egui::ProgressBar::new(peak).desired_width(w).text(tlf!("Level {percent}%", percent = format!("{:.0}", peak * 100.0))));
                     }
                     Some(v) => {
-                        let text = v.scalar().map_or_else(|| v.describe(), |x| number(x));
+                        let text = v.scalar().map_or_else(|| v.describe(), number);
                         ui.label(egui::RichText::new(text).size(22.0).color(pal.text));
                     }
                     None => {
