@@ -4,6 +4,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use weavecraft_engine::{Applied, Command};
 use weavecraft_graph::{Edge, NodeId, Socket};
 use weavecraft_nodes::Value;

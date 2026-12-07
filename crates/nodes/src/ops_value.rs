@@ -564,9 +564,9 @@ mod tests {
 
     #[test]
     fn functions_are_finite_everywhere_and_invert_where_they_should() {
-        for op in 0..FUNCTIONS.len() {
+        for (op, name) in FUNCTIONS.iter().enumerate() {
             for x in [-1.0e300, -3.0, -0.0, 0.0, 1.0e-300, 0.25, 7.0, 1.0e300] {
-                assert!(apply_function(op, x).is_finite(), "{} of {x}", FUNCTIONS[op]);
+                assert!(apply_function(op, x).is_finite(), "{name} of {x}");
             }
         }
         // decibels and gain undo each other
