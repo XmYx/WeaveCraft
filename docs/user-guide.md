@@ -1067,7 +1067,7 @@ Devices pane (see [MIDI devices](#midi-devices)).
 Limit: texture nodes draw on the processor; the graphics-card texture path is not built yet, and
 there is no shader node.
 
-### Geometry (7 nodes)
+### Geometry (14 nodes)
 
 | Node | Does |
 |---|---|
@@ -1075,9 +1075,24 @@ there is no shader node.
 | Path Resample | Spaces a path's points evenly, trimmed from a start to an end fraction, and gives the point a fraction of the way along as x and y |
 | Grid | A flat grid of points |
 | Sphere | Points spread evenly over a sphere |
-| Transform 3D | Rotates, scales and moves points; the spin input turns them about Y |
+| Transform 3D | Rotates, scales and moves points, each one sized by a named attribute if given; the spin input turns them about Y |
+| Attribute Create | Gives every point a named value: a constant, its number along the set (0 to 1 mapped to a range), a random value, animated noise at the point, or its distance from the centre |
+| Attribute Math | Works out a named value for every point from two others or a constant: add, subtract, multiply, divide, min, max, power, modulo, average, step and distance. Names can be attributes or the built-ins `x`, `y`, `z`, `r`, `g`, `b`, `a`, `index` and `radius`; writing `x`, `y`, `z` or a colour moves or tints the points |
+| Move by Attribute | Moves every point along X, Y, Z or away from the centre by its attribute times an amount |
+| Delete by Attribute | Removes the points whose attribute is less than, at most, equal to, at least, more than or between values, or keeps only those |
+| Instance | Copies a shape to every point of a point set, sized and turned by the points' `scale` and `turn` attributes, coloured by either |
+| Merge | Joins up to four point sets; an attribute missing from one set reads 0 there |
+| Colour by Attribute | Colours points along a two-colour ramp by an attribute between a low and a high end |
 | Displace | Pushes points along their direction from the origin by animated noise |
 | Render Points | Draws points through a perspective camera |
+
+Points carry up to 16 named attributes, one number per point, which travel through every geometry
+node; Particles give each point its `age`. Attribute Math, Move by Attribute and Transform 3D run
+on the graphics card when their Run on is Graphics card, or on Automatic from 20,000 points up,
+with the same arithmetic on the processor when there is no card (a node set to Graphics card says
+so in its mark). Instance sizes each copy by its point's `scale`
+attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
+point's attributes and a `copy` attribute naming the point.
 
 ### Splat (8 nodes)
 
