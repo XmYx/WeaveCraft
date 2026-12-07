@@ -1758,6 +1758,9 @@ fn clip_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
 }
 
+/// A change to a 4D clip's time edits (trim, speed, reverse), applied as one step.
+type ListEdit = Box<dyn FnOnce(&mut weavecraft_splat4d::EditList)>;
+
 fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
     use weavecraft_splat::clip4d::{Editor, Show};
     use weavecraft_splat4d::{EditOp, Selection, TimeRange, Transform};
@@ -1858,7 +1861,7 @@ fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
         }
     });
     let (time, speed) = (c.time, c.speed);
-    let mut trim: Option<(&str, Box<dyn FnOnce(&mut weavecraft_splat4d::EditList)>)> = None;
+    let mut trim: Option<(&str, ListEdit)> = None;
     ui.horizontal_wrapped(|ui| {
         if ui.button(tl!("Set In Here")).clicked() {
             trim = Some(("Set In", Box::new(move |l| l.trim_in = Some(time))));

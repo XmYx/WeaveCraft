@@ -438,13 +438,21 @@ fn a_4d_clip_is_opened_played_edited_over_time_simplified_and_put_on_the_timelin
     assert!(h.state().splat.clip.is_some(), "{}", h.state().status);
     assert_eq!(h.state().splat.session.scene.splat_count(), 40, "the first frame is in the viewer");
     // playing moves the clip on
-    press(&mut h, "Play Clip");
+    // step frame by frame while it plays: a playing clip keeps asking for frames, so it never settles
+    h.get_by_label("Play Clip").focus();
+    h.run();
+    h.key_press(Key::Space);
     for _ in 0..5 {
         h.step();
     }
     let t = h.state().splat.clip.as_ref().unwrap().time;
     assert!(t > 0.0, "{t}");
-    press(&mut h, "Pause Clip");
+    h.get_by_label("Pause Clip").focus();
+    h.step();
+    h.key_press(Key::Space);
+    h.step();
+    h.run();
+    assert!(!h.state().splat.clip.as_ref().unwrap().playing);
     // select every splat of this frame and move them up through the whole clip
     h.key_press(Key::A);
     h.run();
