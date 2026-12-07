@@ -181,12 +181,19 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_space(6.0);
     let mut cmds = Vec::new();
     let mut learn: Option<String> = None;
+    let mut learn_osc: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         for p in def.map(|d| d.params.as_slice()).unwrap_or(&[]) {
             let mut v = node.params.get(&p.key).copied().unwrap_or(p.default);
             let label = tl!(p.label.as_str()).to_string();
             if p.choices.is_empty() {
-                let resp = ui.add(egui::Slider::new(&mut v, p.min..=p.max).logarithmic(p.log).clamping(egui::SliderClamping::Always).text(label));
+                let resp = ui
+                    .horizontal(|ui| {
+                        let resp = ui.add(egui::Slider::new(&mut v, p.min..=p.max).logarithmic(p.log).clamping(egui::SliderClamping::Always).text(label));
+                        crate::param_modes::button(app, ui, id, p, &mut cmds, &mut learn);
+                        resp
+                    })
+                    .inner;
                 if resp.changed() {
                     app.param_live(id, &p.key, v);
                 }
@@ -212,11 +219,20 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         learn = Some(p.key.clone());
                         ui.close();
                     }
+                    if ui
+                        .button(tl!("Link to OSC message"))
+                        .on_hover_text(tl!("Move a control that sends OSC to an OSC In node next; the parameter follows it"))
+                        .clicked()
+                    {
+                        learn_osc = Some(p.key.clone());
+                        ui.close();
+                    }
                     if app.session.document().extras.link(id, &p.key).is_some() && ui.button(tl!("Unlink")).clicked() {
                         cmds.push(Command::RemoveLink { node: id, key: p.key.clone() });
                         ui.close();
                     }
                 });
+                crate::param_modes::details(app, ui, id, p, &mut cmds);
             } else {
                 let at = (v.round().max(0.0) as usize).min(p.choices.len().saturating_sub(1));
                 let shown = p.choices.get(at).copied().unwrap_or("");
@@ -265,6 +281,19 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                         }
                     }
                     ui.label(egui::RichText::new(format!("{}: {v}", tl!(port.name.as_str()))).color(pal.weak));
+                    let o = weavecraft_graph::AppOutput { node: id, port: u16::try_from(k).unwrap_or(u16::MAX) };
+                    let mut list = app.session.document().extras.app_outputs.clone();
+                    let mut on = list.contains(&o);
+                    let a11y = tlf!("Show {port} in the control app", port = port.name);
+                    let cb = ui.add(egui::Checkbox::new(&mut on, tl!("In app"))).on_hover_text(a11y.clone());
+                    if cb.changed() {
+                        if on {
+                            list.push(o);
+                        } else {
+                            list.retain(|x| *x != o);
+                        }
+                        cmds.push(Command::SetAppOutputs { outputs: list });
+                    }
                 });
             }
         }
@@ -279,6 +308,9 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 .color(pal.weak),
             );
         }
+        if node.subgraph.is_some() {
+            crate::library::module_panel(app, ui, id);
+        }
         if let Some(p) = app.runner.problems().get(&id) {
             ui.add_space(6.0);
             ui.label(egui::RichText::new(&p.text).color(if p.error { pal.bad } else { pal.warn }));
@@ -289,6 +321,9 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
     }
     if let Some(key) = learn {
         app.learn_midi(id, &key);
+    }
+    if let Some(key) = learn_osc {
+        app.learn_osc(id, &key);
     }
 }
 

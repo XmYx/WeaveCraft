@@ -13,13 +13,17 @@ mod app;
 mod audio_io;
 mod bridge;
 mod capture_panel;
+mod channels;
 mod clip;
 mod context_menu;
+mod cue_list;
 mod curve_editor;
 mod debugger;
 mod dialogs;
 mod dock;
 mod foley_panels;
+#[cfg(test)]
+mod foley_ui_tests;
 mod footage;
 mod footage_bin;
 #[cfg(test)]
@@ -27,6 +31,8 @@ mod footage_bin_tests;
 mod framework;
 #[cfg(test)]
 mod gaps_tests;
+#[cfg(test)]
+mod generator_ui_tests;
 mod graph_edit;
 #[cfg(test)]
 mod graph_edit_tests;
@@ -34,18 +40,31 @@ mod graph_view;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;
+mod library;
 mod live_panels;
+#[cfg(test)]
+mod live_ui_tests;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
+mod node_viewer;
 mod notes_view;
+#[cfg(test)]
+mod ops_ui_tests;
+mod osc_learn;
 mod output_window;
+#[cfg(test)]
+mod outputs_ui_tests;
 mod palette;
 mod panels;
+mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
 mod perform;
 mod radial;
+mod remote_host;
+#[cfg(test)]
+mod render_ui_tests;
 mod shortcut_overlay;
 mod spectral;
 mod spectral_ui;
