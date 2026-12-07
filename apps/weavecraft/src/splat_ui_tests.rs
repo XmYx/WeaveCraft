@@ -187,6 +187,7 @@ fn click_at(h: &mut Harness<'static, WeaveApp>, p: Pos2) {
     h.hover_at(p);
     h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
 }
@@ -348,7 +349,10 @@ fn a_still_with_depth_of_field_and_a_movie_along_the_cameras_are_rendered() {
     assert_eq!(movie.frames, 3, "{}", h.state().status);
     // the camera path plays in the viewer
     let before = h.state().splat.view;
-    press(&mut h, "Play Camera Path");
+    // step frame by frame: a settled run would play the whole path through
+    h.get_by_label("Play Camera Path").focus();
+    h.run();
+    h.key_press(Key::Space);
     h.step();
     h.step();
     assert!(h.state().splat.path_play.is_some());
