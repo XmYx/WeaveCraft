@@ -48,6 +48,15 @@ pub(crate) fn press(h: &mut Harness<'static, WeaveApp>, label: &str) {
     h.run();
 }
 
+/// Presses the button called `label` that sits furthest right: the Selection panel's, when the
+/// Browser also lists a node of that name.
+fn press_in_panel(h: &mut Harness<'static, WeaveApp>, label: &str) {
+    h.query_all_by_label(label).max_by(|a, b| a.rect().left().total_cmp(&b.rect().left())).expect("the button").focus();
+    h.run();
+    h.key_press(Key::Space);
+    h.run();
+}
+
 fn colours(h: &Harness<'static, WeaveApp>) -> Vec<[f32; 3]> {
     h.state().splat.session.scene.objects.iter().flat_map(|o| o.cloud.dc.clone()).collect()
 }
@@ -294,7 +303,7 @@ fn crop_and_remove_floaters_are_one_undo_step_each() {
     assert_eq!(h.state().splat.session.scene.splat_count(), total);
     h.state_mut().splat.floater_spacing = 1.0e-4;
     h.run();
-    press(&mut h, "Remove Floaters");
+    press_in_panel(&mut h, "Remove Floaters");
     assert!(h.state().splat.session.scene.splat_count() < total, "lonely splats go");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
