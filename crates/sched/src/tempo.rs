@@ -44,6 +44,9 @@ pub struct Tempo {
     pub(crate) next_send: f64,
     /// Ticks in this block (scratch).
     block_ticks: u32,
+    /// Seconds of audio run since the runner started: the follower's own clock, which a tempo
+    /// change (that moves the runner's time to keep the beat) leaves alone.
+    elapsed: f64,
 }
 
 impl Default for Tempo {
@@ -58,6 +61,7 @@ impl Default for Tempo {
             start: false,
             next_send: 0.0,
             block_ticks: 0,
+            elapsed: 0.0,
         }
     }
 }
@@ -85,9 +89,13 @@ impl Tempo {
         }
     }
 
-    /// Ends a block at `time` seconds: the tempo the clock showed over the window, when it has
-    /// moved by more than a hundredth of a beat a minute.
-    pub(crate) fn block_end(&mut self, time: f64) -> Option<f64> {
+    /// Ends a block `dt` seconds long: the tempo the clock showed over the window, when it has
+    /// moved by more than a twentieth of a beat a minute.
+    pub(crate) fn block_end(&mut self, dt: f64) -> Option<f64> {
+        if dt.is_finite() && dt > 0.0 {
+            self.elapsed += dt;
+        }
+        let time = self.elapsed;
         if !self.settings.follow_clock || self.block_ticks == 0 {
             return None;
         }
@@ -177,7 +185,7 @@ mod tests {
             let n = (due - sent) as usize;
             sent = due;
             t.hear(&vec![clock; n]);
-            if let Some(bpm) = t.block_end(time) {
+            if let Some(bpm) = t.block_end(0.01) {
                 got = Some(bpm);
                 t.bpm = Some(bpm);
             }

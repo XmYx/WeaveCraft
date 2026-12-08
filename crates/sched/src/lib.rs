@@ -1075,7 +1075,7 @@ impl Runner {
         if std::mem::take(&mut self.tempo.start) {
             self.set_beat(0.0);
         }
-        if let Some(bpm) = self.tempo.block_end(end / sr) {
+        if let Some(bpm) = self.tempo.block_end(self.block as f64 / sr) {
             self.retime(Some(bpm));
         }
     }
