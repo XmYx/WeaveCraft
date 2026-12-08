@@ -13,6 +13,7 @@ build = "build.rs"
 workspace = true
 
 [dependencies]
+weavecraft-format = { workspace = true }
 weavecraft-core = { workspace = true }
 weavecraft-engine = { workspace = true }
 weavecraft-graph = { workspace = true }
@@ -56,6 +57,5 @@ winresource = "0.1"
 [dev-dependencies]
 craft-media = { workspace = true }
 craft-video = { workspace = true }
-weavecraft-format = { workspace = true }
 craft-png = { workspace = true }
 egui_kittest = { workspace = true }

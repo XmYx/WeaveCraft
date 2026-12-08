@@ -190,14 +190,23 @@ fn to_px(pts: &[[f32; 2]], w: u32, h: u32) -> Vec<[f32; 2]> {
 
 /// Draws `pts` (in the -1..1 frame) into `img`.
 pub fn draw_path(img: &mut Image, pts: &[[f32; 2]], closed: bool, stroke: f32, fill: bool, c: [f32; 3]) {
+    draw_rings(img, &[pts], closed, stroke, fill, c);
+}
+
+/// Draws several rings of one path (a shape with holes, separate pieces): each is stroked, and
+/// the fill is even-odd over all of them.
+pub fn draw_rings(img: &mut Image, rings: &[&[[f32; 2]]], closed: bool, stroke: f32, fill: bool, c: [f32; 3]) {
     let (w, h) = (img.width, img.height);
-    let px = to_px(pts, w, h);
-    let mut edges: Vec<([f32; 2], [f32; 2])> = px.windows(2).map(|s| (s[0], s[1])).collect();
-    if (closed || fill)
-        && px.len() > 2
-        && let (Some(a), Some(b)) = (px.last(), px.first())
-    {
-        edges.push((*a, *b));
+    let mut edges: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    for pts in rings {
+        let px = to_px(pts, w, h);
+        edges.extend(px.windows(2).map(|s| (s[0], s[1])));
+        if (closed || fill)
+            && px.len() > 2
+            && let (Some(a), Some(b)) = (px.last(), px.first())
+        {
+            edges.push((*a, *b));
+        }
     }
     let paint = |img: &mut Image, x: u32, y: u32, cover: f32| {
         if let Some(d) = img.px.get_mut(y as usize * w as usize + x as usize) {
@@ -249,9 +258,11 @@ pub fn draw_path(img: &mut Image, pts: &[[f32; 2]], closed: bool, stroke: f32, f
 impl Processor for Draw {
     fn process(&mut self, _: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         let mut img = Image::new(side(pv(p, 0)), side(pv(p, 1)));
-        let pts = path_in(input(i, 0));
+        // a path of several rings (from Path Curve or Path Boolean) draws each ring
+        let rings = crate::paths::rings_in(input(i, 0));
+        let refs: Vec<&[[f32; 2]]> = rings.iter().map(Vec::as_slice).collect();
         let c = [pv(p, 5) as f32, pv(p, 6) as f32, pv(p, 7) as f32];
-        draw_path(&mut img, &pts, pv(p, 4) >= 0.5, pv(p, 2).clamp(0.0, 64.0) as f32, pv(p, 3) >= 0.5, c);
+        draw_rings(&mut img, &refs, pv(p, 4) >= 0.5, pv(p, 2).clamp(0.0, 64.0) as f32, pv(p, 3) >= 0.5, c);
         set(o, 0, Value::Texture(Arc::new(img)));
     }
 }

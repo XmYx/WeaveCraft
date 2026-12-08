@@ -40,6 +40,8 @@ pub struct Request {
     pub path: String,
     pub query: String,
     pub body: Vec<u8>,
+    /// The `Sec-WebSocket-Key` of a request to open a WebSocket (`Upgrade: websocket`).
+    pub ws_key: Option<String>,
 }
 
 /// One HTTP answer.
@@ -82,6 +84,7 @@ impl Response {
             405 => "Method Not Allowed",
             411 => "Length Required",
             413 => "Content Too Large",
+            503 => "Service Unavailable",
             _ => "Error",
         }
     }
@@ -128,9 +131,12 @@ pub fn read_request(r: &mut impl Read) -> Result<Request, Response> {
     let (method, target) = (first.next().unwrap_or_default().to_string(), first.next().unwrap_or_default());
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut length = None;
+    let (mut upgrade, mut key) = (false, None);
     for l in lines {
         let Some((k, v)) = l.split_once(':') else { continue };
         match k.trim().to_ascii_lowercase().as_str() {
+            "upgrade" => upgrade = v.trim().eq_ignore_ascii_case("websocket"),
+            "sec-websocket-key" => key = Some(v.trim().chars().take(64).collect::<String>()),
             "content-length" => length = Some(v.trim().parse::<usize>().map_err(|_| Response::text(400, "bad Content-Length"))?),
             "transfer-encoding" => return Err(Response::text(411, "send a Content-Length; chunked bodies are not read")),
             _ => {}
@@ -142,7 +148,7 @@ pub fn read_request(r: &mut impl Read) -> Result<Request, Response> {
     }
     let mut body = vec![0u8; n];
     r.read_exact(&mut body).map_err(|_| Response::text(400, "the body ended early"))?;
-    Ok(Request { method, path: path.to_string(), query: query.to_string(), body })
+    Ok(Request { method, path: path.to_string(), query: query.to_string(), body, ws_key: if upgrade { key } else { None } })
 }
 
 /// The OSCQuery-style tree of every parameter and macro.
@@ -329,6 +335,52 @@ pub fn handle(server: &mut Server<WeaveTools>, req: &Request, osc_port: Option<u
     }
 }
 
+/// A request the window answers itself (a tool call or an MCP message on its own session), and
+/// where the answer goes.
+pub type AgentCall = (Request, std::sync::mpsc::Sender<Response>);
+
+/// What a window shares with the remote it serves.
+pub struct Window<'a> {
+    /// The latest copy of the window's document.
+    pub doc: &'a std::sync::Mutex<Document>,
+    /// Changes asked for, for the window to apply.
+    pub changes: &'a std::sync::mpsc::Sender<Command>,
+    /// Tool calls and MCP messages, for the window to answer on its session; `None` serves no
+    /// agent tools.
+    pub agent: Option<&'a std::sync::mpsc::Sender<AgentCall>>,
+    /// What WebSocket clients hear without asking (the window keeps it current).
+    pub status: &'a std::sync::Mutex<Value>,
+    /// Wakes the window, so a call is answered even while it is idle.
+    pub wake: &'a (dyn Fn() + Send + Sync),
+}
+
+/// How long a tool call waits for the window.
+const AGENT_WAIT: Duration = Duration::from_secs(20);
+
+/// Answers one request for a window: from the document, or through the window for agent tools.
+fn window_answer(w: &Window<'_>, req: &Request, osc_port: Option<u16>) -> Response {
+    let now = match w.doc.lock() {
+        Ok(d) => d.clone(),
+        Err(p) => p.into_inner().clone(),
+    };
+    if let Some((answer, cmd)) = handle_doc(&now, req, osc_port) {
+        if let Some(cmd) = cmd {
+            let _ = w.changes.send(cmd);
+            (w.wake)();
+        }
+        return answer;
+    }
+    let Some(agent) = w.agent else {
+        return Response::text(404, "agent tools are off: turn on Agent tools in the Remote panel (or use `weavecraft-cli serve`)");
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    if agent.send((req.clone(), tx)).is_err() {
+        return Response::text(503, "the window has closed");
+    }
+    (w.wake)();
+    rx.recv_timeout(AGENT_WAIT).unwrap_or_else(|_| Response::text(503, "the window did not answer in time"))
+}
+
 /// Serves the remote for a window that owns its own document: requests are answered from the
 /// latest copy of the document in `doc`, and the changes they ask for are sent on `changes` for
 /// the window to apply. Tools and JSON-RPC are left to `weavecraft-cli serve`.
@@ -339,14 +391,30 @@ pub fn serve_shared(
     osc: Option<&UdpSocket>,
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
+    let status = std::sync::Mutex::new(Value::Null);
+    serve_window(&Window { doc, changes, agent: None, status: &status, wake: &|| {} }, http, osc, stop)
+}
+
+/// Serves the remote for a window ([`Window`]): HTTP, OSC and WebSockets, with agent tools and
+/// MCP answered by the window on its own session (one undo history with its panels).
+pub fn serve_window(w: &Window<'_>, http: &TcpListener, osc: Option<&UdpSocket>, stop: &AtomicBool) -> std::io::Result<()> {
     http.set_nonblocking(true)?;
     if let Some(o) = osc {
         o.set_nonblocking(true)?;
     }
     let osc_port = osc.and_then(|o| o.local_addr().ok()).map(|a| a.port());
     let mut buf = vec![0u8; osc::MAX_PACKET];
+    let mut sockets: Vec<crate::ws::Socket> = Vec::new();
+    let mut last = (Value::Null, std::time::Instant::now());
     while !stop.load(Ordering::Relaxed) {
         let mut idle = true;
+        if !sockets.is_empty() {
+            let status = match w.status.lock() {
+                Ok(s) => s.clone(),
+                Err(p) => p.into_inner().clone(),
+            };
+            serve_sockets(&mut sockets, |req| window_answer(w, req, osc_port), &status, &mut last);
+        }
         match http.accept() {
             Ok((mut s, _)) => {
                 idle = false;
@@ -354,21 +422,17 @@ pub fn serve_shared(
                 let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
                 let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
                 let answer = match read_request(&mut s) {
-                    Ok(req) => {
-                        let now = match doc.lock() {
-                            Ok(d) => d.clone(),
-                            Err(p) => p.into_inner().clone(),
-                        };
-                        match handle_doc(&now, &req, osc_port) {
-                            Some((answer, cmd)) => {
-                                if let Some(cmd) = cmd {
-                                    let _ = changes.send(cmd);
-                                }
-                                answer
+                    Ok(req) if req.path == "/ws" && req.method == "GET" => match &req.ws_key {
+                        Some(key) if sockets.len() < crate::ws::MAX_SOCKETS => {
+                            if let Ok(ws) = crate::ws::upgrade(s, key) {
+                                sockets.push(ws);
                             }
-                            None => Response::text(404, "the app serves the document's controls; agent tools are on `weavecraft-cli serve`"),
+                            continue;
                         }
-                    }
+                        Some(_) => Response::text(503, "too many WebSocket connections"),
+                        None => Response::text(400, "open /ws as a WebSocket"),
+                    },
+                    Ok(req) => window_answer(w, &req, osc_port),
                     Err(r) => r,
                 };
                 let _ = s.write_all(&answer.to_bytes());
@@ -382,7 +446,8 @@ pub fn serve_shared(
                 idle = false;
                 for m in osc::decode(buf.get(..n).unwrap_or_default()).unwrap_or_default() {
                     if let Ok(cmd) = osc_command(&m) {
-                        let _ = changes.send(cmd);
+                        let _ = w.changes.send(cmd);
+                        (w.wake)();
                     }
                 }
             }
@@ -394,6 +459,44 @@ pub fn serve_shared(
     Ok(())
 }
 
+/// Passes an MCP client's messages (one JSON-RPC message a line on `input`) to the remote of an
+/// open window at `url` (`http://host:port`) and writes its answers to `output`: an agent drives
+/// the open window, on its undo history.
+pub fn bridge(url: &str, input: impl std::io::BufRead, mut output: impl Write) -> Result<(), String> {
+    let addr = url.trim().trim_start_matches("http://").trim_end_matches('/').to_string();
+    if addr.contains('/') || addr.is_empty() {
+        return Err(format!("{url}: give the remote's address as http://host:port"));
+    }
+    for line in input.lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (status, body) = post(&addr, "/mcp", line.as_bytes())?;
+        if status == 200 && !body.is_empty() {
+            writeln!(output, "{body}").map_err(|e| e.to_string())?;
+            output.flush().map_err(|e| e.to_string())?;
+        } else if status >= 400 {
+            return Err(format!("the window answered {status}: {body}"));
+        }
+    }
+    Ok(())
+}
+
+/// One HTTP POST to `addr` (`host:port`): the status and the body.
+pub fn post(addr: &str, path: &str, body: &[u8]) -> Result<(u16, String), String> {
+    let mut s = TcpStream::connect(addr).map_err(|e| format!("Cannot reach {addr}: {e}"))?;
+    let _ = s.set_read_timeout(Some(AGENT_WAIT + Duration::from_secs(5)));
+    let head = format!("POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).map_err(|e| e.to_string())?;
+    let mut reply = Vec::new();
+    s.take(MAX_BODY as u64 + MAX_HEAD as u64).read_to_end(&mut reply).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&reply);
+    let (head, body) = text.split_once("\r\n\r\n").ok_or("the answer has no head")?;
+    let status = head.split(' ').nth(1).and_then(|c| c.parse::<u16>().ok()).ok_or("the answer has no status")?;
+    Ok((status, body.to_string()))
+}
+
 /// Makes the server ready for tool calls, as an MCP client would.
 pub fn start(server: &mut Server<WeaveTools>) {
     let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": craft_mcp_server::PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "weavecraft-remote", "version": env!("CARGO_PKG_VERSION")}}});
@@ -401,15 +504,63 @@ pub fn start(server: &mut Server<WeaveTools>) {
     let _ = server.handle_line(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
 }
 
-fn connection(server: &mut Server<WeaveTools>, mut s: TcpStream, osc_port: Option<u16>) {
+/// Answers one connection; a request to open a WebSocket gives the open socket back.
+fn connection(server: &mut Server<WeaveTools>, mut s: TcpStream, osc_port: Option<u16>, sockets: usize) -> Option<crate::ws::Socket> {
     let _ = s.set_nonblocking(false);
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
     let answer = match read_request(&mut s) {
+        Ok(req) if req.path == "/ws" && req.method == "GET" => match &req.ws_key {
+            Some(key) if sockets < crate::ws::MAX_SOCKETS => return crate::ws::upgrade(s, key).ok(),
+            Some(_) => Response::text(503, "too many WebSocket connections"),
+            None => Response::text(400, "open /ws as a WebSocket"),
+        },
         Ok(req) => handle(server, &req, osc_port),
         Err(r) => r,
     };
     let _ = s.write_all(&answer.to_bytes());
+    None
+}
+
+/// What the WebSocket clients hear about a document without asking.
+pub fn status_event(doc: &Document) -> Value {
+    json!({"event": "status", "title": doc.title, "nodes": doc.graph.node_count(), "wires": doc.graph.edges().len(), "bpm": doc.transport.bpm})
+}
+
+/// Serves the open WebSockets: answers their messages through `answer`, tells every socket about
+/// an edit, and sends `status` when it changed or a second has passed. Drops closed sockets.
+pub fn serve_sockets(
+    sockets: &mut Vec<crate::ws::Socket>,
+    mut answer: impl FnMut(&Request) -> Response,
+    status: &Value,
+    last: &mut (Value, std::time::Instant),
+) {
+    let mut edited = false;
+    for s in sockets.iter_mut() {
+        for msg in s.poll() {
+            let reply = match crate::ws::request_of(&msg) {
+                Ok((id, req)) => {
+                    let r = answer(&req);
+                    edited |= r.status < 300 && req.path != "/mcp";
+                    crate::ws::answer_of(&id, &r)
+                }
+                Err(e) => json!({"status": 400, "result": e}).to_string(),
+            };
+            s.send(&reply);
+        }
+    }
+    if edited || *status != last.0 || last.1.elapsed() >= Duration::from_secs(1) {
+        let mut event = status.clone();
+        if edited {
+            event["edited"] = Value::Bool(true);
+        }
+        let text = event.to_string();
+        for s in sockets.iter_mut() {
+            s.send(&text);
+        }
+        *last = (status.clone(), std::time::Instant::now());
+    }
+    sockets.retain(|s| !s.is_closed());
 }
 
 /// Serves HTTP on `http` and OSC on `osc` until `stop` is set; one request or packet at a time.
@@ -421,12 +572,20 @@ pub fn serve(server: &mut Server<WeaveTools>, http: &TcpListener, osc: Option<&U
     let osc_port = osc.and_then(|o| o.local_addr().ok()).map(|a| a.port());
     let mut buf = vec![0u8; osc::MAX_PACKET];
     start(server);
+    let mut sockets: Vec<crate::ws::Socket> = Vec::new();
+    let mut last = (Value::Null, std::time::Instant::now());
     while !stop.load(Ordering::Relaxed) {
         let mut idle = true;
+        if !sockets.is_empty() {
+            let status = status_event(server.tools().session.document());
+            serve_sockets(&mut sockets, |req| handle(server, req, osc_port), &status, &mut last);
+        }
         match http.accept() {
             Ok((s, _)) => {
                 idle = false;
-                connection(server, s, osc_port);
+                if let Some(ws) = connection(server, s, osc_port, sockets.len()) {
+                    sockets.push(ws);
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(e) => eprintln!("remote control: {e}"),
@@ -469,11 +628,11 @@ mod tests {
     }
 
     fn post(path: &str, body: &str) -> Request {
-        Request { method: "POST".into(), path: path.into(), query: String::new(), body: body.as_bytes().to_vec() }
+        Request { method: "POST".into(), path: path.into(), query: String::new(), body: body.as_bytes().to_vec(), ws_key: None }
     }
 
     fn get(path: &str) -> Request {
-        Request { method: "GET".into(), path: path.into(), query: String::new(), body: Vec::new() }
+        Request { method: "GET".into(), path: path.into(), query: String::new(), body: Vec::new(), ws_key: None }
     }
 
     #[test]

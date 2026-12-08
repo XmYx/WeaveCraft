@@ -843,6 +843,186 @@ one sound per loudspeaker of an installation. A channel past the device's last i
 routing happens on the audio clock with no allocation. `weavecraft-cli live --outputs N` does the
 same without a window.
 
+### Clip Grid and tempo
+
+The **Clip Grid** panel shows every Clip Deck node as a layer: one row each, top to bottom in the
+order they sit in the node editor, its four clips as cells named after the node wired into each
+clip input. Click a cell to launch that clip; it starts on the deck's next beat or bar (the deck's
+**Starts on** setting) and the cell shows ▶ while it plays and … while it waits. The square at the
+row's start stops the layer. A layer composited through a **Blend** node (its `b` input) shows that
+node's blend mode, changeable from the grid. **Add layer** adds a Clip Deck. Every change is one
+undo step.
+
+Above the grid is the **tempo**: the BPM every beat-synced node and clip launch follows, and where
+it comes from.
+
+- **Follow MIDI clock** takes the tempo (and Start, which puts the beat back to 1) from MIDI clock
+  on the MIDI input port, from a DAW, a drum machine or another sequencer.
+- **Send MIDI clock** sends MIDI clock, 24 a beat, on the MIDI output port.
+- **Share with peers** keeps one tempo and beat with other WeaveCraft machines on the network: our
+  own small protocol over UDP broadcast (port 7720). Any peer may change the tempo and the others
+  follow; the beat is lined up from the machines' clocks, so keep them in time with the operating
+  system's network time.
+- **Keep** writes a followed tempo into the document.
+
+A followed tempo changes the running beat's speed, never its position: the engine's time moves so
+the beat stays continuous. Limits: the shared beat is as close as the machines' clocks are (a few
+milliseconds with network time); it is our own protocol, not compatible with other programs' tempo
+sharing; MIDI clock follows only the tempo and Start (not Song Position).
+
+### Editing while the graph runs
+
+Every edit while playing is swapped in between two audio blocks: nodes that stay keep their state
+(an oscillator its phase, a delay its buffer, a script its variables), new nodes are built on the
+window's thread before the swap, and what the edit took out is freed there too, so the audio clock
+only swaps the plan. **Devices** shows how many edits were swapped in and how long the last and the
+longest held the clock; while that is shorter than the latency, the sound never stops.
+
+### Multichannel wires and voices
+
+An audio wire can carry several channels. The channel nodes are in the Effects family of the
+library. **Channels Pack** puts up to eight mono signals on one
+wire, **Channels Unpack** takes eight channels back out (from a **First channel**), **Channels
+Mix** folds every channel into one, summed or averaged. A multichannel wire into **Audio Out**
+plays channel *n* on device channel *n* from the node's first channel. A mono node fed a
+multichannel wire hears its first channel.
+
+The **Poly Synth** plays up to sixteen voices (**Voices** sets how many; a new note takes the
+oldest when all are busy) and its **voices** output carries each voice on its own channel. The
+**Audio Expression** node runs once per channel of a multichannel input, each channel with its
+own registers and memory, so a per-voice filter or envelope is one node between the synth's voices
+and a Channels Mix.
+
+### Script
+
+The **Script** node (Control) runs a short program each tick: its inputs `a` to `d`, the time `t`,
+`beat`, `bpm` and `dt` in; four outputs `out1` to `out4` (`out` is `out1`).
+
+```text
+var n = 0              // keeps its value from tick to tick; "= 0" runs once
+n = n + 1
+if n >= 16 { n = 0 } else if n == 8 { out2 = 1 } else { out2 = 0 }
+var sum
+sum = 0
+repeat 4 { sum = sum + i }   // i counts 0, 1, 2, 3
+out1 = n
+```
+
+Expressions are those of the Expression node. A tick runs at most 20 000 statements and a
+`repeat` at most 1024 times, so a script cannot stall the clock; a mistake is named in the node's
+mark with where it is. Editing the script while it runs keeps the values of the variables it still
+has.
+
+### Listening nodes
+
+These are in the Spectral family of the library, beside Analyse and Pitch Detect, and run in any
+workspace.
+
+- **Bands**: the level of eight octave bands (63 Hz to 8 kHz), with a release time.
+- **Onset**: fires an event when a new sound starts (a hit, a note, a syllable), with its
+  strength; **Sensitivity** and the **Shortest gap** between onsets.
+- **Beat Tracker**: the tempo of what it hears, where in the beat it is (0 to 1), a trigger on each
+  beat and how sure it is; set the slowest, fastest and most likely tempo.
+
+With the **Level** follower, **Analyse** (spectrum and centroid) and **Pitch Detect** these cover
+spectrum bands, onsets, an envelope follower and beat. The beat tracker needs a few seconds of
+steady rhythm to lock on.
+
+### Record types
+
+Records (named properties on a Data wire) are built and checked by patching:
+
+- **Record Type** declares a type, one field a line: `name: text`, `speed: number = 1`,
+  `on: bool = 1`, `tags: list`, `child: record`. Any record through it comes out as that type:
+  fields converted where they can be, missing ones filled with their defaults, others left out;
+  **valid** says whether it already fitted and **problems** what was fixed.
+- **Set Field** sets one property at a dotted path (`light.colour.r`), making the records on the
+  way, to the number, the text, a record or list, or takes it out; chain them for any number of
+  properties and nested records.
+- **Make List** gathers up to four values (records, lists, numbers or text) into a list.
+
+### Paths
+
+**Path Curve** draws a path from a short text: `M x y` moves, `L x y` draws a line, `Q cx cy x y` a
+quadratic and `C c1x c1y c2x c2y x y` a cubic Bézier curve, `Z` closes; coordinates run from -1 to
+1. Selected, the Inspector shows the **path editor**: click empty space to add a line to there,
+drag a point to move it, right-click a corner to take it out; **Curve** bends the last line,
+**Close** closes or opens the path. **Path Boolean** combines two closed paths: union,
+intersection, a minus b, or exclusive or. A result with a hole or separate pieces travels as
+several rings, and **Draw Path** fills and strokes each ring.
+
+### Run Queue
+
+The **Run Queue** panel lines offline renders up: **Add open document** (as it is now) or **Add
+file**, each with its takes and length, then **Run**. The jobs render one after another in the
+background into the folder, as `<name>_001.wav` (and `.png` when the graph has a picture);
+**Cancel** stops between two audio blocks and drops the rest. **Re-run on save** renders a queued
+file again each time it is saved; **Free model memory** lets the AI models go after each job.
+`weavecraft-cli queue` is the same queue without a window.
+
+### Sync
+
+The **Sync** panel runs one graph on several machines. **Lead** on one (with **Other machines** to
+serve the network, port 7730 by default); **Follow** on the others with the leader's address. A
+follower gets the leader's document, then every edit as it is made (and the whole document after
+an undo or opening another), and plays and stops with it. Four times a second it asks for the
+leader's time and, measuring the round trip, moves its own time when it is more than half a frame
+off, so frame-locked outputs on every machine show the same frame; the panel shows the round trip,
+how far off it was and how often it moved. Limits: edits made on a follower are its own; there is
+no password, so lead for other machines only on a network you trust.
+
+### Agent tools and WebSocket
+
+With **Agent tools** on in the **Remote** panel (and a folder to read from and one to write to,
+for the file tools), an AI agent drives this window: the MCP tools (`add_node`, `connect`,
+`set_param`, `describe`, …) answer at `/mcp` (JSON-RPC) and `/tool/<name>`, on the window's own
+document and undo history, so each change shows at once and undoes like a panel's.
+`weavecraft-cli mcp --automation-read-root R --automation-write-root W --connect
+http://127.0.0.1:7700` connects an MCP client on standard input and output to it.
+
+`ws://…/ws` is a WebSocket on the same server (and on `weavecraft-cli serve`): send
+`{"id": 1, "command": {…}}`, `{"id": 2, "tool": "add_node", "args": {…}}` or a JSON-RPC message
+and get `{"id": …, "status": …, "result": …}` back; without asking it streams `status` events
+(title, nodes, wires, playing, time, tempo, run-queue progress, and `edited` after a change).
+
+### Merge
+
+`.weave` files are indented JSON with nodes in id order and wires in one order, so a document saved
+twice reads the same line by line. The **Merge** panel joins two versions changed from a common
+base node by node and wire by wire: name the **Base**, **Ours** and **Theirs** files, **Merge**,
+read the conflicts (ours is kept there) and **Open result**. **Set up git** (or `weavecraft-cli
+merge-setup`) makes a working copy use this merge for `.weave` files by itself.
+
+### Packages and permissions
+
+A package's `package.json` may declare what its nodes reach beyond the graph, `"permissions":
+["network", "files", "devices"]`, and other packages it needs at exact versions,
+`"dependencies": {"Drums": "=1.2.0"}`. Packages hold graphs only, no code, so a package can do
+exactly what its node types do: **Check Package** reads every node inside and refuses a package
+whose nodes reach something it does not declare (an OSC or WebSocket node needs `network`, a movie
+or LUT file `files`, MIDI or live input `devices`) or whose dependencies are not installed at their
+versions; then it lists what it reaches, and **Install Package** needs **Allow what it reaches**
+ticked. Each installed package shows its permissions as switches; a component whose package is not
+allowed what its nodes need is not inserted.
+
+### Export and embedding
+
+The **Export** panel (and `weavecraft-cli export embed|device|web <file> <folder>`) takes the
+document to other hosts:
+
+- **Embed Kit**: the document, `params.json` (every parameter with its range) and how to run it
+  inside another program: the `weavecraft-runtime` crate from Rust, or `weavecraft-cli host
+  <file>` from any language. `host` reads one JSON request a line on its standard input
+  (`{"render": 512}`, `{"set": {"node", "param", "value"}}`, `{"params": true}`) and answers a
+  line each (the samples as base64 of little-endian floats).
+- **Device Bundle**: the document with its media, `run.sh` and a systemd user unit, for a small
+  Linux machine that runs the show headless (`weavecraft-cli live`).
+- **Web Page**: a page with no script that plays a rendered loop (its sound and its last picture).
+
+Limits: no plug-in export (VST3, CLAP, AU) and no C library interface: both need a C interface,
+which needs `unsafe` code this workspace does not allow. The web page plays a rendering; the graph
+does not run in the browser.
+
 ## The Spectral workspace
 
 ![The Spectral workspace: the Spectral Clean-up template playing into the Spectrogram](images/weavecraft-spectral-dark.png)

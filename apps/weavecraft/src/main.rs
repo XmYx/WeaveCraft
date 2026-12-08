@@ -16,12 +16,14 @@ mod bridge;
 mod capture_panel;
 mod channels;
 mod clip;
+mod clip_grid;
 mod context_menu;
 mod cue_list;
 mod curve_editor;
 mod debugger;
 mod dialogs;
 mod dock;
+mod export_ui;
 mod foley_panels;
 #[cfg(test)]
 mod foley_ui_tests;
@@ -49,10 +51,14 @@ mod hands_tests;
 mod keys_ui_tests;
 mod learn;
 mod library;
+#[cfg(test)]
+mod live_core_ui_tests;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
 mod network_ui;
+mod machine_sync;
+mod merge_ui;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
@@ -70,12 +76,14 @@ mod panels;
 mod param_modes;
 #[cfg(test)]
 mod parity_ui_tests;
+mod path_editor;
 mod perform;
 mod poly_view;
 mod radial;
 mod remote_host;
 #[cfg(test)]
 mod render_ui_tests;
+mod run_queue;
 mod shortcut_overlay;
 mod sound_library;
 mod spectral;
@@ -91,6 +99,7 @@ mod store;
 mod subgraph_ui;
 #[cfg(test)]
 mod subgraph_ui_tests;
+mod tempo_sync;
 mod theme;
 mod timeline;
 mod toolbar;

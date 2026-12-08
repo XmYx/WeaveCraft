@@ -26,6 +26,8 @@ pub enum Value {
     None,
     /// One block of mono audio samples.
     Audio(Vec<f32>),
+    /// One block of several audio channels (voices, a surround bed) on an audio wire.
+    Multi(Multi),
     /// One control value.
     Control(f64),
     /// Triggers and other timestamped events.
@@ -49,7 +51,7 @@ impl Value {
     pub fn kind(&self) -> Option<DataKind> {
         Some(match self {
             Value::None => return None,
-            Value::Audio(_) => DataKind::Audio,
+            Value::Audio(_) | Value::Multi(_) => DataKind::Audio,
             Value::Control(_) => DataKind::Control,
             Value::Events(_) => DataKind::Events,
             Value::Midi(_) => DataKind::Midi,
@@ -70,9 +72,38 @@ impl Value {
         }
     }
 
+    /// The mono block; a multichannel block gives its first channel (fold it with Channels Mix
+    /// to hear every channel in a mono node).
     pub fn audio(&self) -> Option<&[f32]> {
         match self {
             Value::Audio(v) => Some(v),
+            Value::Multi(m) => Some(m.channel(0)),
+            _ => None,
+        }
+    }
+
+    /// The multichannel block, if this is one.
+    pub fn multi(&self) -> Option<&Multi> {
+        match self {
+            Value::Multi(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// How many audio channels the value holds (1 for mono audio, 0 for anything else).
+    pub fn channels(&self) -> usize {
+        match self {
+            Value::Audio(_) => 1,
+            Value::Multi(m) => m.channels,
+            _ => 0,
+        }
+    }
+
+    /// Channel `c` of an audio value (mono audio has only channel 0).
+    pub fn channel(&self, c: usize) -> Option<&[f32]> {
+        match self {
+            Value::Audio(v) if c == 0 => Some(v),
+            Value::Multi(m) if c < m.channels => Some(m.channel(c)),
             _ => None,
         }
     }
@@ -142,6 +173,7 @@ impl Value {
         let v = match self {
             Value::Control(v) => *v,
             Value::Audio(a) if !a.is_empty() => (a.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / a.len() as f64).sqrt(),
+            Value::Multi(m) if !m.samples.is_empty() => (m.samples.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / m.samples.len() as f64).sqrt(),
             Value::Events(e) => e.len() as f64,
             Value::Midi(n) => n.len() as f64,
             Value::Texture(t) => {
@@ -161,6 +193,7 @@ impl Value {
         match self {
             Value::Control(v) => !v.is_finite(),
             Value::Audio(a) => a.iter().any(|s| !s.is_finite()),
+            Value::Multi(m) => m.samples.iter().any(|s| !s.is_finite()),
             _ => false,
         }
     }
@@ -173,6 +206,10 @@ impl Value {
                 let peak = v.iter().fold(0.0f32, |m, s| m.max(s.abs()));
                 format!("audio: {} samples, peak {peak:.3}", v.len())
             }
+            Value::Multi(m) => {
+                let peak = m.samples.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+                format!("audio: {} channels of {} samples, peak {peak:.3}", m.channels, m.frames())
+            }
             Value::Control(v) => format!("{v:.4}"),
             Value::Events(v) => format!("{} events", v.len()),
             Value::Midi(v) => format!("{} notes", v.len()),
@@ -183,6 +220,44 @@ impl Value {
             Value::Spectrum(s) => format!("spectrum: {} bins", s.mags.len()),
             Value::Data(s) => s.chars().take(80).collect(),
         }
+    }
+}
+
+/// The most channels one multichannel audio value holds.
+pub const MAX_CHANNELS: usize = 64;
+
+/// Several channels of one audio block, one channel after another (`channels` runs of
+/// [`Multi::frames`] samples).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Multi {
+    pub channels: usize,
+    pub samples: Vec<f32>,
+}
+
+impl Multi {
+    /// Samples in each channel.
+    pub fn frames(&self) -> usize {
+        self.samples.len().checked_div(self.channels).unwrap_or(0)
+    }
+
+    /// Channel `c` (empty past the last).
+    pub fn channel(&self, c: usize) -> &[f32] {
+        let n = self.frames();
+        self.samples.get(c * n..(c + 1) * n).unwrap_or(&[])
+    }
+
+    /// Channel `c`, to write (empty past the last).
+    pub fn channel_mut(&mut self, c: usize) -> &mut [f32] {
+        let n = self.frames();
+        self.samples.get_mut(c * n..(c + 1) * n).unwrap_or(&mut [])
+    }
+
+    /// Makes it `channels` (at most [`MAX_CHANNELS`]) of `frames` silent samples, keeping its
+    /// allocation when it is big enough.
+    pub fn reset(&mut self, channels: usize, frames: usize) {
+        self.channels = channels.min(MAX_CHANNELS);
+        self.samples.clear();
+        self.samples.resize(self.channels * frames, 0.0);
     }
 }
 

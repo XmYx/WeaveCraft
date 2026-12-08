@@ -4,6 +4,7 @@
 use weavecraft_core::{Clock, DataKind as K, Workspace};
 
 use crate::expr::{ExprError, Program};
+use crate::script_lang::Script;
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, audio_out, ctl, finite, input, pv, set};
 
 /// What a control expression can read: its four inputs, the transport time in seconds and in
@@ -59,9 +60,87 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("b", "B", 0.0, -1.0e6, 1.0e6)
         .t("expr", "Expression", AUDIO_DEFAULT, true),
     );
+    v.push(
+        NodeDef::new(
+            "control.script",
+            "Script",
+            Place { family: Family::Control, workspace: Workspace::Live, clock: Clock::Control },
+            "Runs a typed script each tick: variables that keep their values, if and else, repeat loops, four inputs and four outputs.",
+            script,
+        )
+        .i("a", K::Control)
+        .i("b", K::Control)
+        .i("c", K::Control)
+        .i("d", K::Control)
+        .o("out1", K::Control)
+        .o("out2", K::Control)
+        .o("out3", K::Control)
+        .o("out4", K::Control)
+        .p("a", "A", 0.0, -1.0e6, 1.0e6)
+        .p("b", "B", 0.0, -1.0e6, 1.0e6)
+        .p("c", "C", 0.0, -1.0e6, 1.0e6)
+        .p("d", "D", 0.0, -1.0e6, 1.0e6)
+        .t("script", "Script", SCRIPT_DEFAULT, true),
+    );
+}
+
+/// The Script node: a compiled [`Script`] and, when the typed one did not compile, why.
+struct ScriptNode {
+    script: Script,
+    problem: Option<String>,
+}
+
+fn script(_: &Setup) -> Box<dyn Processor> {
+    let mut n = ScriptNode { script: empty_script(), problem: None };
+    n.load(SCRIPT_DEFAULT);
+    Box::new(n)
+}
+
+fn empty_script() -> Script {
+    Script::empty()
+}
+
+impl ScriptNode {
+    fn load(&mut self, src: &str) {
+        match Script::compile(src) {
+            Ok(mut s) => {
+                // an edited script keeps the values of the variables it still has
+                s.take_values(&self.script);
+                self.script = s;
+                self.problem = None;
+            }
+            Err(e) => {
+                self.script = empty_script();
+                self.problem = Some(format!("the script does not work: {e}"));
+            }
+        }
+    }
+}
+
+impl Processor for ScriptNode {
+    fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
+        let ins = [ctl(i, 0, pv(p, 0)), ctl(i, 1, pv(p, 1)), ctl(i, 2, pv(p, 2)), ctl(i, 3, pv(p, 3)), cx.time, beats(cx), cx.bpm, cx.dt];
+        self.script.run(&ins);
+        for k in 0..4 {
+            set(o, k, Value::Control(self.script.out(k)));
+        }
+    }
+
+    fn set_texts(&mut self, texts: &[String]) {
+        self.load(texts.first().map_or(SCRIPT_DEFAULT, String::as_str));
+    }
+
+    fn problem(&self) -> Option<String> {
+        if self.script.overran {
+            return Some(format!("the script stopped after {} steps in one tick; it keeps running from there", crate::script_lang::MAX_STEPS));
+        }
+        self.problem.clone()
+    }
 }
 
 const CONTROL_DEFAULT: &str = "a + b";
+const SCRIPT_DEFAULT: &str =
+    "// variables keep their values from tick to tick\nvar phase\nphase = fract(phase + dt * (a + 1))\nout1 = phase\nout2 = if(phase < 0.5, 1, 0)";
 const AUDIO_DEFAULT: &str = "x";
 
 /// A compiled expression and, when the typed one did not compile, why.
@@ -192,39 +271,69 @@ impl Patch {
     }
 }
 
-struct AudioExpr {
-    code: Patch,
+/// One channel's memory: its last output, its registers and its last four inputs.
+#[derive(Clone, Copy)]
+struct Chan {
     last: f64,
     state: [f64; STATES],
     history: [f64; 4],
 }
 
+const SILENT: Chan = Chan { last: 0.0, state: [0.0; STATES], history: [0.0; 4] };
+
+struct AudioExpr {
+    code: Patch,
+    /// One per channel heard so far (a multichannel input runs the patch once per channel).
+    chans: Vec<Chan>,
+}
+
 fn audio(_: &Setup) -> Box<dyn Processor> {
-    Box::new(AudioExpr { code: Patch::new(AUDIO_DEFAULT), last: 0.0, state: [0.0; STATES], history: [0.0; 4] })
+    Box::new(AudioExpr { code: Patch::new(AUDIO_DEFAULT), chans: vec![SILENT] })
+}
+
+/// What a block of the patch reads besides its input: (a, b, start time, sample rate, first beat,
+/// beats per sample).
+type BlockVars = (f64, f64, f64, f64, f64, f64);
+
+/// Runs the patch over one channel.
+fn run_channel(code: &Patch, ch: &mut Chan, src: Option<&[f32]>, out: &mut [f32], (a, b, time, sr, beat0, beat_step): BlockVars) {
+    let mut vars = [0.0f64; AUDIO_VARS.len()];
+    for (k, d) in out.iter_mut().enumerate() {
+        let x = src.and_then(|s| s.get(k)).map_or(0.0, |s| f64::from(*s));
+        let x = if x.is_finite() { x } else { 0.0 };
+        let t = time + k as f64 / sr;
+        vars[..STATE_AT].copy_from_slice(&[x, ch.last, t, sr, a, b, beat0 + k as f64 * beat_step]);
+        vars[STATE_AT..HISTORY_AT].copy_from_slice(&ch.state);
+        vars[HISTORY_AT..].copy_from_slice(&ch.history);
+        let y = code.run(&mut vars);
+        ch.state.copy_from_slice(&vars[STATE_AT..HISTORY_AT]);
+        ch.history = [x, ch.history[0], ch.history[1], ch.history[2]];
+        // Feedback through `y` stays bounded, so a runaway expression cannot blow up.
+        ch.last = if y.is_finite() { y.clamp(-64.0, 64.0) } else { 0.0 };
+        *d = finite(ch.last as f32);
+    }
 }
 
 impl Processor for AudioExpr {
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
-        let src = input(i, 0).audio();
         let (a, b) = (ctl(i, 1, pv(p, 0)), ctl(i, 2, pv(p, 1)));
         let sr = if cx.sample_rate.is_finite() && cx.sample_rate > 0.0 { cx.sample_rate } else { 48_000.0 };
-        let beat0 = beats(cx);
-        let beat_step = cx.bpm.clamp(1.0, 999.0) / 60.0 / sr;
+        let vars = (a, b, cx.time, sr, beats(cx), cx.bpm.clamp(1.0, 999.0) / 60.0 / sr);
+        // a multichannel input: the patch runs once per channel, each with its own memory
+        if let Some(m) = input(i, 0).multi() {
+            if self.chans.len() < m.channels {
+                self.chans.resize(m.channels, SILENT);
+            }
+            let Some(out) = crate::multi_out(o, 0, m.channels, cx.frames) else { return };
+            for (c, ch) in self.chans.iter_mut().enumerate().take(m.channels) {
+                run_channel(&self.code, ch, Some(m.channel(c)), out.channel_mut(c), vars);
+            }
+            return;
+        }
+        let src = input(i, 0).audio();
         let Some(buf) = audio_out(o, 0, cx.frames) else { return };
-        let mut vars = [0.0f64; AUDIO_VARS.len()];
-        for (k, d) in buf.iter_mut().enumerate() {
-            let x = src.and_then(|s| s.get(k)).map_or(0.0, |s| f64::from(*s));
-            let x = if x.is_finite() { x } else { 0.0 };
-            let t = cx.time + k as f64 / sr;
-            vars[..STATE_AT].copy_from_slice(&[x, self.last, t, sr, a, b, beat0 + k as f64 * beat_step]);
-            vars[STATE_AT..HISTORY_AT].copy_from_slice(&self.state);
-            vars[HISTORY_AT..].copy_from_slice(&self.history);
-            let y = self.code.run(&mut vars);
-            self.state.copy_from_slice(&vars[STATE_AT..HISTORY_AT]);
-            self.history = [x, self.history[0], self.history[1], self.history[2]];
-            // Feedback through `y` stays bounded, so a runaway expression cannot blow up.
-            self.last = if y.is_finite() { y.clamp(-64.0, 64.0) } else { 0.0 };
-            *d = finite(self.last as f32);
+        if let Some(ch) = self.chans.first_mut() {
+            run_channel(&self.code, ch, src, buf, vars);
         }
     }
 
@@ -313,6 +422,21 @@ mod tests {
         assert!(n.problem().is_some());
         n.set_texts(&texts("audio.expr", "s0 = x"));
         assert!(n.problem().is_some_and(|p| p.contains("output")));
+    }
+
+    #[test]
+    fn a_multichannel_input_runs_the_patch_per_channel_with_its_own_memory() {
+        let mut n = audio(&setup());
+        n.set_texts(&texts("audio.expr", "s0 = s0 + x; out = s0"));
+        let mut m = crate::Multi::default();
+        m.reset(2, 16);
+        m.channel_mut(0).fill(1.0);
+        let input = Value::Multi(m);
+        let mut o = vec![Value::None];
+        n.process(&Cx::at(0.0, 16.0 / 48_000.0, 16), &[0.0, 0.0], &[&input], &mut o);
+        assert_eq!(o[0].channels(), 2);
+        assert_eq!(o[0].channel(0).unwrap()[15], 16.0, "channel one counts its own input");
+        assert!(o[0].channel(1).unwrap().iter().all(|s| *s == 0.0), "channel two keeps its own registers");
     }
 
     #[test]

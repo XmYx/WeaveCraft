@@ -373,10 +373,15 @@ impl WeaveApp {
     /// changes nothing and says why in the status bar.
     pub fn apply(&mut self, cmd: Command) -> Option<Applied> {
         let label = cmd.label();
+        // while leading other machines, the edit goes to them too
+        let lead = self.ui.sync.leading().then(|| cmd.clone());
         match self.session.apply(cmd) {
             Ok(a) => {
                 self.status = tl!(label).to_string();
                 self.sync();
+                if let Some(c) = lead {
+                    crate::machine_sync::forward(self, &c);
+                }
                 Some(a)
             }
             Err(e) => {
@@ -387,7 +392,7 @@ impl WeaveApp {
     }
 
     /// Brings the engine up to date with the document.
-    fn sync(&mut self) {
+    pub(crate) fn sync(&mut self) {
         self.ui.remote.dirty = true;
         self.runner.update(self.session.document());
         self.audio_sync();
@@ -472,6 +477,9 @@ impl WeaveApp {
         self.check_audio();
         self.feed_cameras();
         crate::remote_host::tick(self);
+        crate::tempo_sync::tick(self);
+        crate::run_queue::tick(self);
+        crate::machine_sync::tick(self);
         // lazy evaluation keeps what the window shows running
         let shown: Vec<NodeId> = self.selected.into_iter().chain(self.session.document().extras.watchpoints.iter().map(|w| w.node)).collect();
         self.runner.set_views(shown);

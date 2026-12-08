@@ -17,6 +17,7 @@
 
 pub mod batch;
 pub mod carry;
+pub mod export;
 pub mod headless;
 pub mod models;
 pub mod package;

@@ -1,14 +1,16 @@
 //! The clock threads: the audio clock that runs the scheduler ahead of the device, and paced
 //! threads for clocks that tick at their own rate.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use weavecraft_graph::{Document, NodeId};
-use weavecraft_sched::Runner;
+use weavecraft_sched::tempo::TempoSettings;
+use weavecraft_sched::{Made, Retired, Runner};
 
 use crate::midi::{MidiRx, MidiTx};
 use crate::ring::{InputSide, OutputSide, Stats};
@@ -46,8 +48,15 @@ impl ClockConfig {
 }
 
 enum Msg {
-    /// A changed document: recompiled on the clock thread between two blocks.
-    Update(Box<Document>),
+    /// A changed document and the processors its new nodes need, built on the editing thread:
+    /// swapped in on the clock thread between two blocks.
+    Update(Box<Document>, Made),
+    /// Run at this tempo from now on (`None`: the document's), keeping the beat.
+    Retime(Option<f64>),
+    /// Move to this beat (a shared beat timeline).
+    Beat(f64),
+    /// Follow MIDI clock in, send MIDI clock out.
+    Tempo(TempoSettings),
     /// A parameter moved live (a fader, a knob): no recompile.
     Param(NodeId, String, f64),
     /// A new output ring, for a reopened output device.
@@ -62,10 +71,67 @@ enum Msg {
     Hands(Vec<weavecraft_nodes::Value>),
 }
 
+/// What an edit took out of the running graph, on its way back to the editing thread to be
+/// freed there rather than on the clock.
+type Graveyard = (Box<Document>, Retired);
+
+/// How edits land on the audio clock and where its beat is, for the window.
+#[derive(Debug, Default)]
+pub struct ClockInfo {
+    swaps: AtomicU64,
+    last_swap_us: AtomicU64,
+    max_swap_us: AtomicU64,
+    bpm_bits: AtomicU64,
+    beat_bits: AtomicU64,
+}
+
+/// A copy of [`ClockInfo`] for display.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClockInfoSnapshot {
+    /// Edits swapped in since the clock started.
+    pub swaps: u64,
+    /// How long the last swap held the clock, in microseconds.
+    pub last_swap_us: u64,
+    /// The longest swap so far.
+    pub max_swap_us: u64,
+    /// The tempo the clock runs at.
+    pub bpm: f64,
+    /// The beat it is on.
+    pub beat: f64,
+}
+
+impl ClockInfo {
+    pub fn snapshot(&self) -> ClockInfoSnapshot {
+        ClockInfoSnapshot {
+            swaps: self.swaps.load(Ordering::Relaxed),
+            last_swap_us: self.last_swap_us.load(Ordering::Relaxed),
+            max_swap_us: self.max_swap_us.load(Ordering::Relaxed),
+            bpm: f64::from_bits(self.bpm_bits.load(Ordering::Relaxed)),
+            beat: f64::from_bits(self.beat_bits.load(Ordering::Relaxed)),
+        }
+    }
+
+    fn swapped(&self, us: u64) {
+        self.swaps.fetch_add(1, Ordering::Relaxed);
+        self.last_swap_us.store(us, Ordering::Relaxed);
+        self.max_swap_us.fetch_max(us, Ordering::Relaxed);
+    }
+
+    fn beat(&self, bpm: f64, beat: f64) {
+        self.bpm_bits.store(bpm.to_bits(), Ordering::Relaxed);
+        self.beat_bits.store(beat.to_bits(), Ordering::Relaxed);
+    }
+}
+
 /// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
 /// device. Dropping it stops the thread and waits for it.
 pub struct AudioClock {
     tx: Option<mpsc::Sender<Msg>>,
+    /// What edits took out, sent back by the clock to be freed here.
+    graveyard: mpsc::Receiver<Graveyard>,
+    /// The nodes the clock runs (id and type), as of the last document handed to it.
+    running: Mutex<BTreeMap<NodeId, String>>,
+    info: Arc<ClockInfo>,
     stop: Arc<AtomicBool>,
     stats: Arc<Stats>,
     thread: Option<JoinHandle<()>>,
@@ -105,6 +171,9 @@ impl AudioClock {
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let mut runner = Runner::new(doc, config.block);
+        let running = Mutex::new(runner.running());
+        let (grave_tx, graveyard) = mpsc::channel();
+        let info = Arc::new(ClockInfo::default());
         runner.set_capture(false);
         runner.set_output_channels(config.channels);
         let sample_rate = runner.sample_rate();
@@ -120,6 +189,8 @@ impl AudioClock {
             midi_in: None,
             midi_out: None,
             midi: Vec::with_capacity(weavecraft_sched::MAX_MIDI),
+            graveyard: grave_tx,
+            info: info.clone(),
         };
         // Prefill on this thread, so the device's first callback finds sound waiting.
         while wants_block(&worker.out, &worker.config, &worker.stats) {
@@ -128,14 +199,52 @@ impl AudioClock {
         let flag = stop.clone();
         let thread =
             std::thread::Builder::new().name("weavecraft-audio-clock".into()).spawn(move || worker.run(&flag)).map_err(|e| RtError::Thread(e.to_string()))?;
-        let clock = AudioClock { tx: Some(tx), stop, stats: stats.clone(), thread: Some(thread), config, sample_rate, tap: tap_rx };
+        let clock = AudioClock { tx: Some(tx), graveyard, running, info, stop, stats: stats.clone(), thread: Some(thread), config, sample_rate, tap: tap_rx };
         Ok((clock, OutputSide { ring: out_rx, stats }, input_side))
     }
 
     /// Hands a changed document to the clock; its plan is swapped in at the next block boundary,
     /// keeping the state of nodes that stayed. Returns false when the clock has stopped.
+    ///
+    /// The processors the edit adds are built here, on the caller's thread, and what the edit
+    /// takes out comes back to be freed here too: the clock thread only swaps the plan.
     pub fn update(&self, doc: &Document) -> bool {
-        self.send(Msg::Update(Box::new(doc.clone())))
+        self.collect_garbage();
+        let made = match self.running.lock() {
+            Ok(mut running) => {
+                let made = weavecraft_sched::prebuild(doc, &running, 0);
+                *running = doc.graph.flattened().nodes.values().filter(|n| weavecraft_nodes::def(&n.kind).is_some()).map(|n| (n.id, n.kind.clone())).collect();
+                made
+            }
+            // a poisoned lock only means an earlier update panicked; build everything on the clock
+            Err(_) => Made::new(),
+        };
+        self.send(Msg::Update(Box::new(doc.clone()), made))
+    }
+
+    /// Frees what earlier edits took out of the running graph.
+    pub fn collect_garbage(&self) -> usize {
+        self.graveyard.try_iter().count()
+    }
+
+    /// How edits land on the clock and where its beat is.
+    pub fn info(&self) -> ClockInfoSnapshot {
+        self.info.snapshot()
+    }
+
+    /// Runs at `bpm` from now on (`None`: the document's tempo), keeping the beat continuous.
+    pub fn retime(&self, bpm: Option<f64>) -> bool {
+        self.send(Msg::Retime(bpm))
+    }
+
+    /// Moves the clock to `beat` (to line up with a shared beat timeline).
+    pub fn set_beat(&self, beat: f64) -> bool {
+        self.send(Msg::Beat(beat))
+    }
+
+    /// Follow MIDI clock on the input port, send MIDI clock on the output port.
+    pub fn set_tempo(&self, settings: TempoSettings) -> bool {
+        self.send(Msg::Tempo(settings))
     }
 
     /// Moves one parameter live, without a recompile.
@@ -268,6 +377,8 @@ struct Worker {
     midi_out: Option<MidiTx>,
     /// MIDI in or out of one block (reused, so it stops allocating once warm).
     midi: Vec<weavecraft_nodes::proto::midi::MidiMsg>,
+    graveyard: mpsc::Sender<Graveyard>,
+    info: Arc<ClockInfo>,
 }
 
 impl Worker {
@@ -298,7 +409,16 @@ impl Worker {
 
     fn apply(&mut self, msg: Msg) {
         match msg {
-            Msg::Update(doc) => self.runner.update(&doc),
+            Msg::Update(doc, mut made) => {
+                let started = Instant::now();
+                let retired = self.runner.update_with(&doc, &mut made);
+                self.info.swapped(started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64);
+                // freed by the window; if it has gone, freeing here is all that is left
+                let _ = self.graveyard.send((doc, retired));
+            }
+            Msg::Retime(bpm) => self.runner.retime(bpm),
+            Msg::Beat(beat) => self.runner.set_beat(beat),
+            Msg::Tempo(t) => self.runner.set_tempo_settings(t),
             Msg::Param(id, key, value) => self.runner.set_param_live(id, &key, value),
             Msg::Output(ring) => self.out = ring,
             Msg::Input(ring) => self.input = Some(ring),
@@ -348,6 +468,7 @@ impl Worker {
             chunk.commit_all();
         }
         self.stats.block_done(load, peak);
+        self.info.beat(self.runner.bpm(), self.runner.beat());
     }
 
     /// Takes one block of input (silence when the device has not delivered one), hands it to
