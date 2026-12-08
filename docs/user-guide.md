@@ -104,7 +104,10 @@ bring a closed pane back where it was (a pane the workspace never showed joins t
 that takes tabs). **View ▸ Reset Panels** puts the current workspace back to its first
 arrangement.
 
-Limits: arrangements are not saved, so every launch starts from the first arrangements.
+Arrangements are kept between launches: a moment after a change, every workspace's arrangement
+is written to `panels.json` in the settings folder (and again when the window closes), and the
+next launch opens as the last one left off. A missing or damaged file, or a saved arrangement that
+lost its main view, starts that workspace from its first arrangement.
 
 ### Workspaces
 
@@ -263,9 +266,23 @@ file is refused with a message; it never crashes the app.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
-Limits: paths in the dialogs are typed; there is no file browser. The unsaved-changes question
-covers the document only. Splat scenes, the
-Spectral recording and clip edits are not part of the document (see each workspace).
+Every path field in the app has a **Browse…** button beside it that opens the system's file panel
+(an Open, Folder or Save panel as the field needs, starting beside the path already typed); the
+picked path fills the field. Typing or pasting a path still works.
+
+**What a document keeps beside itself.** Saving `song.weave` also writes `song.weave-data/` next
+to it with the parts of the workspaces that do not fit a graph: the Spectral recording and its
+layers (`spectral-recording.wav`, one WAV per layer and their names, mute and solo), the Notes
+clip with every note edit (`clip.json`, and `clip.wav` when the clip came from no file or its file
+is gone), and the Splat workspace's scene (each object as a `.ply` with every splat, hidden ones
+too, its hidden, locked and selected splats, object names and visibility, notes, cameras and the
+view, in `splat-scene.json`). Opening the document reads them back, and the status bar says what
+came back. A part with nothing in it writes nothing; the untouched sample splat scene is not
+kept. **Package Project…** carries the folder. Not kept: the edit histories, stems and rendered
+clip edits (run Separate or Render again), the open 4D clip and the Notes pane's other tracks.
+
+Limits: the unsaved-changes question covers the document only, not the kept parts; the whole
+splat scene is rewritten on every save, which takes a moment for a large scene.
 
 ### Undo and the history
 
@@ -322,6 +339,13 @@ field only when they listen everywhere; plain letters never do.
 where they listen. Type to search by name or by key ("alt+t"). **Every workspace and panel**
 lists them all, yours first. F1 or Escape closes it.
 
+The overlay is also the shortcut editor. **Change** beside a command waits for the next key you
+press (with its modifiers; Escape cancels) and gives it to the command, unless another key that
+can listen at the same time already has it: then the status bar names that one and nothing
+changes. A changed command gets **Reset**; **Reset All Keys** puts every command back on its own
+key. Your keys are kept in `shortcuts.json` in the settings folder; menus, tooltips and this list
+show them. The keys outside the command table (Space, Escape, the Menu key) cannot be changed.
+
 **Q** opens a radial menu around the pointer with the tools of the panel that has the keys.
 Hold Q, point at a slice and let go to run it; or tap Q and pick with the pointer, the arrow
 keys and Enter, or the slice's number (1 … 9, 0). A middle click (without dragging) opens it
@@ -355,7 +379,7 @@ Limits: there is no keyboard path to move a node (the align tools and Alt+Shift+
 line nodes up by keys), to remove one wire (a new wire into an input
 replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
 draw a spectrogram selection or to box-select splats. There is no
-shortcut editor (the keys are fixed), and the interface is in English only.
+way to translate the interface from the app (translations come with the suite's language packs).
 
 ## The Live workspace
 
@@ -473,7 +497,8 @@ node type for **Add to Graph** and the favourites entry.
 
 **Node Help** (the info button at the top) opens the selected node type's page in the Learn panel.
 
-The selected node: its name, type and clock, its description, a slider or a choice per parameter
+The selected node: its **Name** (type a new one and press Enter or leave the field to rename the
+node, one undo step; a subgraph is renamed in its own section), type and clock, its description, a slider or a choice per parameter
 (you hear a change at once; letting go is one undo step), text fields for text parameters, and
 **Outputs** with each output's current value and a checkbox to watch it. While the engine runs it
 also shows what the node costs per tick and any problem. The buttons beside the name are **Frame
@@ -504,9 +529,15 @@ The last ten minutes of the run are kept, and **Rewind** clears them.
 Without audio started in the Devices pane, the engine runs with the window and sound is drawn,
 not heard.
 
-Limits: Output shows one picture; there are no mapped or full-screen outputs yet. The engine runs
-forward only, so the Timeline shows the run and does not seek; there is no timeline of clips or
-of parameter lanes.
+**Seeking.** Click the ruler, or type a time in **Go to (s)** and press Enter, to move the run
+there. A later time runs the graph on to it at full speed; an earlier one starts the run over
+(as Rewind does) and runs it up to that time, because the engine runs forward only. A seek gives
+up after three seconds of work and says where it stopped (**Stopped seeking at …**), so a heavy
+graph never holds the window.
+
+Limits: a seek moves the window's run (pictures, controls and the lanes); sound already playing
+on an audio device carries on with its own clock, as it does after Rewind. There is no timeline
+of clips or of parameter lanes.
 
 ### Learn
 
@@ -698,6 +729,24 @@ undo step. Tab to a control and use the arrow keys (fine steps), **Page Up** and
 Menu key) to **Move Earlier**, **Move Later** or **Remove from Perform**. The controls are saved
 with the document; the Step Synth template comes with four.
 
+A control is a fader until you pick another **Style** from its right-click menu (one undo step;
+`set_perform_control` with the control's place and the whole control, for example
+`{"cmd": "set_perform_control", "index": 0, "control": {"source": "param", "node": 3, "key": "q", "style": "knob"}}`):
+
+| Style | Played by | Keys |
+| --- | --- | --- |
+| **Fader** | Drag across it; letting go is one undo step | Arrows, Page Up and Down, Home, End |
+| **Knob** | Drag up or down; letting go is one undo step | Arrows, Page Up and Down, Home, End |
+| **Button** | Held down, the target is at the top of its range; let go, at the bottom (one undo step) | Hold Space or Enter |
+| **Toggle** | A click flips the target between the bottom and the top of its range; each flip is one undo step | Space or Enter |
+| **Pad** | A square: left and right move the control's target, up and down a second one; letting go is one undo step | Arrows move one axis each |
+
+A pad's up-and-down target is chosen under **Pad Up and Down** in its right-click menu: select a
+node first to list its parameters; the macros are listed too (`"y": {"source": "param", "node": 3,
+"key": "cutoff"}` in the control). Until one is chosen the pad moves only across. When both
+targets are parameters of one node, a pad move is one undo step; across two nodes, or with a
+macro, it is one step per target.
+
 **Control App View** (the switch on the Perform strip, View ▸ Control App View, F11) turns the
 document into a small control app: the window shows only its Perform controls beside its
 output, with Play, Rewind and the switch to go back. The choice is saved with the document, so
@@ -712,9 +761,9 @@ large type, a sound as its level; `set_app_outputs`). **Export Launcher** (on th
 writes a launcher beside the saved document, `<name> control app.sh` (or `.cmd` on Windows), that
 opens it as a control app with one click.
 
-Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
-custom layouts yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not
-a separate program.
+Limits: one Perform panel per document, its controls in a grid in list order (no custom layouts
+yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not a separate
+program.
 
 ### Network video
 
@@ -808,7 +857,8 @@ readout under the pointer.
   **Play** (the layer alone), **Mute**, **Solo**, **Merge Back** (into the recording) and
   **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
   **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
-  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
+  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are saved with
+  the document (see [Files](#files)).
 - **Words**: type a **Transcript file** (SubRip `.srt` subtitles, or lines of
   `start<TAB>end<TAB>text` in seconds) and **Import Transcript**; a cue of several words shares
   its time among them by their length. **AI Transcribe** writes down what is said with word
@@ -839,15 +889,18 @@ readout under the pointer.
   writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
   `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.
 
-Playback opens its own output stream on the system's default output device, beside the graph's
-audio. Most systems mix the two; when the device can be opened only once, or there is no output
-device, the status bar says **Could not play:** and why, and nothing else changes. When the
+Playback opens its own output stream on the output device chosen for the graph in the Devices
+pane (the system's default when none is chosen), beside the graph's audio. Most systems mix the
+two; when the device can be opened only once (the graph's own stream may hold it), or there is
+no output device, the status bar says **Could not play** and why, and nothing else changes. When the
 device does not offer the sound's sample rate, it plays at one the device offers, resampled.
 
-Limits: the recording stops at two minutes (**Recording stopped at two minutes**). It lives only
-while the app runs and is not saved with the document; export it to keep it. Playback uses the
-default output device, not the one chosen for the graph. Playback was checked by tests of the
-feeding logic (buffer, loop, position, resampling) and of opening a device, not by ear.
+The recording and its layers are saved with the document and come back when it opens (see
+[Files](#files)); a recording that came back stays stopped until it is cleared.
+
+Limits: the recording stops at two minutes (**Recording stopped at two minutes**). Playback was
+checked by tests of the feeding logic (buffer, loop, position, resampling) and of opening a
+device, not by ear.
 
 ### Modules
 
@@ -906,7 +959,7 @@ module's result on the selection (what Apply would put in) as a WAV file.
 **Save Preset** and **Delete Preset** keep settings per module (in the app's settings folder).
 Alt+1 … Alt+9 load the first nine presets; Alt+Shift+1 … 9 (or Shift-click) load and apply.
 
-Limits: the preview plays on the default output device (see [Spectrogram](#spectrogram)).
+The preview plays on the graph's output device (see [Spectrogram](#spectrogram)).
 
 ### Loudness
 
@@ -977,8 +1030,10 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   guide (dynamic time warping on the sound itself, as tight as **Tightness**, protected stretches
   kept), and Play Edit and Export Edit use the result.
 
-Limits: note edits are not part of the document or its undo history. Playback uses the default
-output device (see [Spectrogram](#spectrogram)).
+The clip and its note edits are saved with the document (see [Files](#files)); playback uses the
+graph's output device (see [Spectrogram](#spectrogram)).
+
+Limits: note edits have their own undo list (Undo note edit), not the document's.
 
 ### Layers
 
@@ -991,8 +1046,8 @@ The clip's stems as lanes under one spectrogram of the source, each with **Mute*
   background.
 
 Every preset separates by signal processing. Only the Song preset has an AI model in this build,
-**AI Stem Separation**, which is research-only and in practice cannot be enabled yet (see
-[AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
+**AI Stem Separation**, which is research-only and used only after its licence is accepted and it
+is downloaded (see [AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
 models that are not in the catalogue, so they always use signal processing.
 
 **Play Mix** plays the stems' mix with mute and solo; changing mute or solo while it plays
@@ -1001,7 +1056,8 @@ alone. A playhead runs across the source spectrogram. **Mix file** and **Export 
 (with mute and solo) as a WAV file; **Stems folder** and **Export Stems** write each stem into the
 folder (made when missing) as `vocals.wav`, `drums.wav` and so on.
 
-Limits: playback uses the default output device (see [Spectrogram](#spectrogram)).
+Playback uses the graph's output device (see [Spectrogram](#spectrogram)). Stems are not saved
+with the document: run Separate again after opening it.
 
 ### Editing for a host
 
@@ -1016,13 +1072,15 @@ loopback address when it is up. **Send Back** (in the Spectrogram bar, or **File
 Host**) writes the edited sound (to `--result`, or beside the file) and tells the host. Only
 `127.0.0.1` addresses are meant for `--notify`.
 
-### More clip tools on the command line
+### The clip tools on the command line
 
-These run only through `weavecraft-cli spectral` (see [The command line](#the-command-line)):
-`diagnose` (finds problems and proposes a chain of fixes), `declip`, `inpaint` (fills a gap),
-`align` (fits a dub's timing to a guide), `double` (a doubled voice), `eq-match` (matches a
-reference's spectrum), `loudness` (to a target) and `transcript`. `transcript` needs a speech
-model, and none is in this build, so it always reports that.
+`weavecraft-cli spectral` (see [The command line](#the-command-line)) runs the same tools as the
+panels, for scripts and batches: `diagnose` (the Repair Assistant's **Diagnose**), `declip`
+(**De-clip** in Modules), `inpaint` (**Spectral Repair**, Fill from around), `align` (**Align to
+Guide** in Notes), `double` (**Make Double** in Notes), `eq-match` (**EQ Match** in Modules),
+`loudness` (**Loudness Normalise** and **Loudness Optimise**) and `transcript` (**AI Transcribe**
+in the Spectrogram's words strip). The transcript needs a speech model and none is in this
+build's catalogue, so in the app and on the command line it says so instead of writing words.
 
 ## The Track workspace
 
@@ -1409,8 +1467,8 @@ The panel beside the view, in sections:
 
 Limits: without a graphics card the viewer draws with the processor reference renderer, at most
 720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.
-While the view turns, view-dependent colour is kept from where it last rested. The scene and its edits are not saved with the document; export
-the scene to keep them.
+While the view turns, view-dependent colour is kept from where it last rested. The scene is saved with the document (see [Files](#files)); its
+edit history is not.
 
 ### Capture
 
@@ -1855,8 +1913,8 @@ follow an object through a shot by itself (wire tracked points to follow one).
   use (non-commercial, research-only, use-based or custom terms). They are listed with their
   licence label, link and key restrictions, and download only after you accept that licence for
   that model in the app; the acceptance is recorded with who, when and the licence version
-  (`model-licences.json` in the settings folder). 0.2.0 has no place in the app to accept one
-  yet, so restricted models stay off (see AI Stem Separation below). The command line and the MCP server never
+  (`model-licences.json` in the settings folder). Accept it in **File ▸ AI Models…** (see
+  below). The command line and the MCP server never
   accept a licence for you.
 - Models whose host requires an account are not offered.
 - Every file is pinned by URL and SHA-256, checked after the download and again before each load.
@@ -1872,7 +1930,18 @@ When a document uses models that are not ready on this machine, the **Models Nee
 size or why it cannot run (**no model folder**, **licence not accepted**, **no engine in this
 build**, **not offered: …**), its licence and its source. **Nothing is downloaded until you say
 so.** **Download (… MB)** fetches the missing files in the background and records your agreement;
-**Cancel** stops it (a later download resumes); **Not Now** closes the window.
+**Cancel** stops it (a later download resumes); **Not Now** closes the window. When a model waits
+for its licence, **AI Models…** opens the window below.
+
+### AI Models
+
+**File ▸ AI Models…** lists every model in the catalogue with its status (ready, not downloaded
+and its size, licence not accepted, no model folder, no engine in this build, or why it is not
+offered), its licence and its source. A restricted model also shows its key restrictions and a
+link to read its licence. Tick **I have read this licence and accept it for this model** and
+press **Accept Licence** to record the acceptance (who and when, in `model-licences.json` in the
+settings folder); **Withdraw** takes it back. **Download (… MB)** fetches one model in the
+background with **Cancel**; nothing is downloaded unasked.
 
 ### On the command line
 
@@ -1898,10 +1967,10 @@ the model as **research use only**: it is a restricted model, listed with its li
 it downloads only after you accept that licence for this model. Nothing is bundled. Without it,
 separation uses signal processing.
 
-Limits: this build has no place in the app to accept a restricted licence. The messages that say
-"accept it in AI Models" point to a window that is not there yet, and `models get sep-song4
---agree` refuses. So AI Stem Separation cannot be enabled in 0.2.0, and the Song preset always
-separates by signal processing.
+To use it, open **File ▸ AI Models…**, read its licence, tick **I have read this licence and
+accept it for this model**, press **Accept Licence**, then **Download**. After that the command
+line's `models get sep-song4 --agree` downloads it too; the command line still never accepts the
+licence itself.
 
 ### AI in the Spectral tools
 
@@ -2536,22 +2605,24 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Files and the window**
 
-- Dialogs take typed paths; there is no file browser.
-- Panel arrangements are not saved between launches. There is no shortcut editor, and the
-  interface is in English only.
-- The **Perform** pane has horizontal faders only. There are no mapped outputs and no clip timeline;
-  the Timeline does not seek. The node editor selects one node at a time and cannot rename a node.
+- The interface is in English only; translations come with the suite's language packs.
+- There is no timeline of clips or of parameter lanes. Seeking reruns the graph up to the time
+  asked (at most three seconds of work per seek); sound already playing on a device keeps its
+  own clock. The Perform panel lays its controls out in a grid, with no custom layouts.
+- The edit histories (the document's, the Splat workspace's, the note edits') are not saved.
 
 **Engine and nodes**
 
-- Texture, geometry and the Splat View draw on the processor; there is no shader node.
+- Texture and geometry nodes run on the processor; only the Shader node and the Splat View (with
+  a graphics card) use the graphics card.
 - The Movie File node reads ProRes and Motion JPEG in QuickTime and MP4 files; H.264, HEVC and
   other codecs are not read. Movie pictures are taken as video-range BT.709 (or the matrix the
   frame names) with the sRGB curve, not colour-managed.
 - Camera raw frames are developed plainly: demosaiced, balanced to the camera's recorded white
   and put through its colour matrix, with no tone curve, lens correction or noise reduction, and
   slowly (a frame is developed when the playhead reaches it). A picture larger than a texture
-  (4096 a side) is reduced. No node reads a splat file into the graph.
+  (4096 a side) is reduced. No node reads a splat file into the graph yet: the scene is opened in
+  the Splat workspace (and saved with the document).
 
 **Live input**
 
@@ -2566,13 +2637,10 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Spectral**
 
-- Spectral playback (recording, selection, module preview, clip, rendered edits, mix and stems)
-  uses the system's default output device, not the graph's; it was verified by tests of the
-  feeding logic and device opening, not by ear.
-- The recording stops at two minutes and is not saved with the document (export it to keep it);
-  clip and note edits are not in the document.
-- Repair, inpainting, alignment, doubling, spectrum matching and the transcript are command-line
-  only, and the transcript always fails for want of a speech model.
+- Spectral playback was verified by tests of the feeding logic and device opening, not by ear.
+- The recording stops at two minutes. Stems and rendered clip edits are not saved with the
+  document; run Separate or Render again.
+- The transcript always fails for want of a speech model.
 
 **Track**
 
@@ -2581,22 +2649,18 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Foley**
 
-- Four sound models; Foley by example (`foley match`, `foley fit`) is command-line only.
+- Nine sound models and two physics sources; the material and object editors are not built.
 
 **Splat**
 
 - Saved trained splats carry one colour per splat; the trainer does not learn view-dependent
   colour.
-- The splat scene and its edits are not saved with the document; export them.
-- 4D splat clips are command-line only.
+- The open 4D clip is not saved with the document; save it as a `.4dgs` file.
 
 **AI**
 
 - Five models: depth, two segmentation models, one unconditional 256 × 256 image model (cats, no
   text prompt) and AI Stem Separation.
-- There is no place in the app to accept a restricted licence, so **AI Stem Separation**
-  (research use only) cannot be enabled in this build, although messages refer to an "AI
-  Models" window.
 - Dialogue isolation, inpainting, drum and dialogue separation and the transcript have no model
   in the catalogue and use signal processing (the transcript has none, so it fails).
 
