@@ -84,8 +84,9 @@ From top to bottom:
 - **Command Search** (Ctrl+K): a small window that finds any command, node type, template,
   workspace or pane by name. Type to filter, Up and Down to move, Enter to run, Escape to close.
 - **The dock** of the current workspace (see below).
-- **The status bar**: on the left the last message (what a command did, or why it was refused);
-  on the right the theme, the engine state (**Engine running … s** with its load, or **Engine
+- **The status bar**: on the left the last message (what a command did, or why it was refused).
+  A message longer than its room slides sideways after a moment, then starts again; hover over
+  it to hold it still and read all of it in a tip. On the right the theme, the engine state (**Engine running … s** with its load, or **Engine
   stopped**), the sample rate, frame rate and BPM, and **Edited** or **Saved**.
 
 The app starts in the theme and mode chosen in any ArtCraft app; without one it uses

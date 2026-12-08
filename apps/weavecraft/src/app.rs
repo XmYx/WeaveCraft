@@ -788,7 +788,8 @@ impl WeaveApp {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         let pal = self.theme.palette(self.light);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&self.status).color(pal.weak));
+            // the figures at the right take their room first; the status has what is left and
+            // slides when it is longer, so the two never overlap
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let t = self.session.document().transport;
                 let dirty = if self.session.is_dirty() { tl!("Edited").to_string() } else { tl!("Saved").to_string() };
@@ -804,6 +805,8 @@ impl WeaveApp {
                 };
                 let text = format!("{} · {}{} · {} Hz · {} fps · {} BPM · {}", self.theme.name, engine, load, t.sample_rate, t.frame_rate, t.bpm, dirty);
                 ui.label(egui::RichText::new(text).color(pal.weak));
+                ui.add_space(12.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| crate::marquee::show(ui, &self.status, pal.weak));
             });
         });
     }

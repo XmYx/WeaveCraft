@@ -52,6 +52,7 @@ mod library;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
+mod marquee;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
