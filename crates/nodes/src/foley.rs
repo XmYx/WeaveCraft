@@ -822,4 +822,16 @@ mod tests {
         assert!(rms(&water_at(1.0)) > rms(&water_at(0.05)) * 1.5);
         assert!(water_at(1.0).iter().all(|x| x.is_finite() && x.abs() <= 1.0));
     }
+
+    #[test]
+    fn a_foley_patch_has_at_least_130_sound_modules_to_choose_from() {
+        // The node search of the Foley graph offers every family. The sound modules are the nodes
+        // on the audio clock (sources, effects, Foley models, spectral tools) and the control-rate
+        // modules that drive them (envelopes, LFOs, logic, maths, events, MIDI, data).
+        let driving = [Family::Control, Family::Events, Family::Midi, Family::Data];
+        let audio = crate::registry().iter().filter(|d| d.clock == Clock::Audio).count();
+        let control = crate::registry().iter().filter(|d| d.clock == Clock::Control && driving.contains(&d.family)).count();
+        assert!(audio + control >= 130, "{audio} audio and {control} control modules");
+        assert!(audio >= 90, "{audio} audio modules");
+    }
 }

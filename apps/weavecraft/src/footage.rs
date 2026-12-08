@@ -103,11 +103,11 @@ pub struct Solve {
 impl Solve {
     pub fn of(app: &WeaveApp) -> Solve {
         let node = app.session.document().graph.nodes().find(|n| n.kind == "track.solve").map(|n| n.id);
-        let model = node.and_then(|id| match app.runner.output(id, 12) {
+        let model = node.and_then(|id| match app.runner.output(id, weavecraft_nodes::track_solve::OUT_COLMAP) {
             Some(Value::Data(s)) => Some(s.to_string()),
             _ => None,
         });
-        let error = node.and_then(|id| app.runner.output(id, 11).and_then(Value::control));
+        let error = node.and_then(|id| app.runner.output(id, weavecraft_nodes::track_solve::OUT_ERROR).and_then(Value::control));
         Solve { node, model, error }
     }
 
@@ -163,6 +163,8 @@ pub struct TrackUi {
     pub curves: crate::track_curves::CurvesUi,
     /// The sensor width the exports express focal lengths against.
     pub sensor_mm: f64,
+    /// The chain editor's fields.
+    pub chain: crate::track_chain_ui::ChainUi,
 }
 
 impl Default for TrackUi {
@@ -187,6 +189,7 @@ impl Default for TrackUi {
             handle: 0,
             curves: crate::track_curves::CurvesUi::default(),
             sensor_mm: 36.0,
+            chain: crate::track_chain_ui::ChainUi::default(),
         }
     }
 }
@@ -301,8 +304,11 @@ fn header(app: &mut WeaveApp, ui: &mut Ui, all: &[Layer], solve: &Solve) {
             ui.set_min_width(360.0);
             ui.label(tl!("A .mov or .mp4 movie (ProRes or Motion JPEG), a folder of numbered pictures, or a name with #### for the number."));
             let l = ui.label(tl!("Footage")).id;
-            ui.add(egui::TextEdit::singleline(&mut app.ui.track.footage_path).hint_text(tl!("Path to the footage")).desired_width(f32::INFINITY))
-                .labelled_by(l);
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 80.0).max(60.0);
+                ui.add(egui::TextEdit::singleline(&mut app.ui.track.footage_path).hint_text(tl!("Path to the footage")).desired_width(w)).labelled_by(l);
+                crate::browse::button(ui, "track-footage", crate::browse::Pick::Open, &mut app.ui.track.footage_path);
+            });
             if ui.add_enabled(!app.ui.track.footage_path.trim().is_empty(), egui::Button::new(tl!("Open Footage"))).clicked() {
                 open = true;
                 ui.close();

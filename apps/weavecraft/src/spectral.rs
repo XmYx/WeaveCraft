@@ -69,8 +69,19 @@ pub struct Playback {
     origin: f64,
     /// What the sound was made from, so a change to it plays the new sound from the same place.
     key: String,
-    /// The output device by id or name; `None` is the system default.
+    /// An output device by id or name that overrides the graph's (tests and scripts); `None`
+    /// plays on [`Playback::graph_device`].
     pub device: Option<String>,
+    /// The output device the document chose for the graph (the Devices pane), set by the panes
+    /// before they play; `None` is the system default.
+    pub graph_device: Option<String>,
+}
+
+/// The output device a document's graph plays on, as [`Playback::graph_device`] takes it: an
+/// empty setting is the system default.
+pub fn graph_output(d: &weavecraft_graph::DeviceSettings) -> Option<String> {
+    let id = d.audio_output.trim();
+    (!id.is_empty()).then(|| id.to_string())
 }
 
 impl Playback {
@@ -86,8 +97,19 @@ impl Playback {
         let start = if from.is_finite() { ((from.max(0.0) * f64::from(rate)) as usize).min(len) } else { 0 };
         let start = if start >= len { 0 } else { start };
         let opts = weavecraft_rt_io::PlayOptions { looping, start };
-        let player = weavecraft_rt_io::Player::open(self.device.as_deref(), Arc::from(samples), 1, rate, opts)
-            .map_err(|e| tlf!("Could not play: {error}", error = e.to_string()))?;
+        let device = self.device.as_deref().or(self.graph_device.as_deref());
+        let on_graph_device = self.device.is_none() && device.is_some();
+        let player = weavecraft_rt_io::Player::open(device, Arc::from(samples), 1, rate, opts).map_err(|e| {
+            if on_graph_device {
+                tlf!(
+                    "Could not play on the graph's output device {device} (the graph's own stream may hold it): {error}",
+                    device = device.unwrap_or_default(),
+                    error = e.to_string()
+                )
+            } else {
+                tlf!("Could not play: {error}", error = e.to_string())
+            }
+        })?;
         self.player = Some(player);
         self.what = Some(what);
         self.origin = if origin.is_finite() { origin } else { 0.0 };
@@ -983,6 +1005,117 @@ impl SpectralView {
     }
 }
 
+/// The version of the recording kept beside a document; a newer one is refused.
+const KEPT_VERSION: u32 = 1;
+/// The kept recording's description file (written last, so it names only audio already written).
+const KEPT_RECORDING: &str = "spectral-recording.json";
+/// The kept recording's audio, a 32-bit float WAV.
+const KEPT_AUDIO: &str = "spectral-recording.wav";
+/// The largest kept description read, in bytes.
+const MAX_KEPT_JSON: u64 = 1 << 20;
+
+/// The file layer `i` is kept in.
+fn kept_layer_file(i: usize) -> String {
+    format!("spectral-layer-{i:02}.wav")
+}
+
+/// One layer as kept beside a document: its lane state; its audio is in [`kept_layer_file`].
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct KeptLayer {
+    name: String,
+    #[serde(default)]
+    mute: bool,
+    #[serde(default)]
+    solo: bool,
+}
+
+/// The recording as kept beside a document.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct KeptRecording {
+    version: u32,
+    sample_rate: u32,
+    #[serde(default)]
+    layers: Vec<KeptLayer>,
+}
+
+/// Reads a small JSON file kept beside a document: `None` when it is not there, an error when
+/// it is too large or not what it should be.
+pub(crate) fn read_kept_json<T: serde::de::DeserializeOwned>(path: &Path, max: u64) -> Result<Option<T>, String> {
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    if !meta.is_file() || meta.len() > max {
+        return Err(tlf!("{file} is not a file WeaveCraft kept", file = path.display()));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Removes a file kept beside a document when it is there.
+pub(crate) fn remove_kept(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+impl SpectralView {
+    /// Keeps the recording and its layers (lane state and audio, losslessly) in `dir` beside the
+    /// document. With no recording, removes what an earlier save kept and makes no folder.
+    pub fn save_kept(&self, dir: &Path) -> Result<(), String> {
+        let keep = self.layers.len().min(MAX_LAYERS);
+        if self.clip.is_empty() {
+            if dir.is_dir() {
+                remove_kept(&dir.join(KEPT_RECORDING))?;
+                remove_kept(&dir.join(KEPT_AUDIO))?;
+                for i in 0..MAX_LAYERS {
+                    remove_kept(&dir.join(kept_layer_file(i)))?;
+                }
+            }
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        crate::bridge::save(&dir.join(KEPT_AUDIO), &self.clip, self.sample_rate)?;
+        let mut layers = Vec::with_capacity(keep);
+        for (i, l) in self.layers.iter().take(keep).enumerate() {
+            crate::bridge::save(&dir.join(kept_layer_file(i)), &l.samples, self.sample_rate)?;
+            layers.push(KeptLayer { name: l.name.clone(), mute: l.mute, solo: l.solo });
+        }
+        write_json(&dir.join(KEPT_RECORDING), &KeptRecording { version: KEPT_VERSION, sample_rate: self.sample_rate, layers })?;
+        for i in keep..MAX_LAYERS {
+            remove_kept(&dir.join(kept_layer_file(i)))?;
+        }
+        Ok(())
+    }
+
+    /// Puts back the recording and its layers kept in `dir`: false when nothing is kept there.
+    /// The recording is held to [`MAX_SECS`] and recording stays stopped until it is cleared,
+    /// as for an opened file. An unreadable kept file is an error and leaves the view as it was.
+    pub fn load_kept(&mut self, dir: &Path) -> Result<bool, String> {
+        let Some(kept) = read_kept_json::<KeptRecording>(&dir.join(KEPT_RECORDING), MAX_KEPT_JSON)? else { return Ok(false) };
+        if kept.version == 0 || kept.version > KEPT_VERSION {
+            return Err(tlf!("{file} was kept by a newer WeaveCraft", file = dir.join(KEPT_RECORDING).display()));
+        }
+        let audio = crate::bridge::load(&dir.join(KEPT_AUDIO), MAX_SECS)?;
+        let rate = audio.sample_rate.clamp(8_000, 768_000);
+        let len = audio.samples.len().min((MAX_SECS * f64::from(rate)) as usize);
+        let mut layers = Vec::new();
+        for (i, l) in kept.layers.iter().take(MAX_LAYERS).enumerate() {
+            let mut samples = crate::bridge::load(&dir.join(kept_layer_file(i)), MAX_SECS)?.samples;
+            samples.resize(len, 0.0);
+            let name = weavecraft_core::clean_name(&l.name);
+            let name = if name.trim().is_empty() { tlf!("Layer {number}", number = i + 1) } else { name };
+            layers.push(Layer { name, samples, mute: l.mute, solo: l.solo });
+        }
+        self.load(audio.samples, rate);
+        self.layers = layers;
+        Ok(true)
+    }
+}
+
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = std::fs::read(path).ok()?;
     match serde_json::from_slice(&bytes) {
@@ -1256,5 +1389,51 @@ mod tests {
         assert_eq!(ramp(1.0, &pal), pal.text);
         assert_eq!(ramp(0.55, &pal), pal.accent);
         assert_eq!(ramp(f32::NAN, &pal), pal.sunken);
+    }
+
+    fn kept_dir(tag: &str) -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        std::env::temp_dir().join(format!("weavecraft-kept-{tag}-{}-{n}", std::process::id()))
+    }
+
+    #[test]
+    fn a_kept_recording_comes_back_with_its_layers_and_nothing_kept_reads_as_nothing() {
+        let dir = kept_dir("spectral");
+        let mut v = SpectralView::new();
+        assert!(!v.load_kept(&dir).unwrap(), "a missing folder holds nothing");
+        v.save_kept(&dir).unwrap();
+        assert!(!dir.exists(), "nothing to keep makes no folder");
+        v.ingest(&sine(440.0, 1.5, 48_000), 48_000);
+        let len = v.clip().len();
+        v.layers.push(Layer { name: "Lifted".into(), samples: sine(880.0, 1.5, 48_000), mute: true, solo: false });
+        v.save_kept(&dir).unwrap();
+        let mut w = SpectralView::new();
+        assert!(w.load_kept(&dir).unwrap());
+        assert_eq!(w.clip().len(), len);
+        assert_eq!(w.sample_rate, v.sample_rate);
+        assert_eq!(w.layers.len(), v.layers.len());
+        assert!(w.layers[0].mute && w.layers[0].name == v.layers[0].name);
+        assert_eq!(w.layers[0].samples.len(), len);
+        assert!(w.clip().iter().zip(v.clip()).all(|(a, b)| (a - b).abs() < 1e-6), "kept losslessly");
+        v.clear();
+        v.save_kept(&dir).unwrap();
+        assert!(!SpectralView::new().load_kept(&dir).unwrap(), "an emptied recording removes what was kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_corrupt_kept_recording_is_an_error_and_leaves_the_view_alone() {
+        let dir = kept_dir("spectral-bad");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut v = SpectralView::new();
+        v.ingest(&sine(440.0, 0.5, 48_000), 48_000);
+        let len = v.clip().len();
+        std::fs::write(dir.join(KEPT_RECORDING), b"{\"version\": 1, \"sample_rate\": -3").unwrap();
+        assert!(v.load_kept(&dir).is_err());
+        std::fs::write(dir.join(KEPT_RECORDING), br#"{"version":1,"sample_rate":48000,"layers":[]}"#).unwrap();
+        std::fs::write(dir.join(KEPT_AUDIO), b"RIFF not really a wave").unwrap();
+        assert!(v.load_kept(&dir).is_err());
+        assert_eq!(v.clip().len(), len);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

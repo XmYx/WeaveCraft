@@ -15,6 +15,8 @@
 //!   held until the next one arrives (docs/SPEC.md §2.2).
 //! - [`document`]: which models a document needs and which of them are missing, so the app can
 //!   offer one consented download for all of them.
+//! - [`remote`]: models behind a web API: a local image server, and optional cloud models that
+//!   share one endpoint and one key held in memory only.
 //!
 //! A missing model, a refused licence or a failed run is an error state on the lane (and so on
 //! the node), never a quiet fallback (docs/SPEC.md §8).
@@ -29,6 +31,7 @@ pub mod error;
 pub mod fake;
 pub mod licence;
 pub mod media;
+pub mod remote;
 pub mod runtime;
 pub mod store;
 

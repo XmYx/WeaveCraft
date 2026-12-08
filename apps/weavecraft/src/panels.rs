@@ -177,9 +177,18 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
         }
         None => ui.label(egui::RichText::new(tl!("Unknown node type: it does nothing in this version.")).color(pal.weak)),
     };
+    let mut cmds = Vec::new();
+    // a subgraph names itself in its own section below
+    if node.subgraph.is_none() && !crate::subgraph_ui::is_subgraph_kind(&node.kind) {
+        ui.horizontal(|ui| {
+            let label = ui.label(tl!("Name"));
+            if let Some(name) = crate::subgraph_ui::text_field(ui, ("weavecraft-node-name", id.0), &node.name, label.id) {
+                cmds.push(Command::RenameNode { id, name });
+            }
+        });
+    }
     crate::subgraph_ui::inspector(app, ui, id);
     ui.add_space(6.0);
-    let mut cmds = Vec::new();
     let mut learn: Option<String> = None;
     let mut learn_osc: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -262,6 +271,12 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
                 }
             } else if resp.has_focus() || resp.changed() {
                 ui.data_mut(|d| d.insert_temp(mem, buf));
+            }
+        }
+        if node.kind == crate::path_editor::KIND {
+            let current = node.texts.get("path").cloned().unwrap_or_else(|| weavecraft_nodes::paths::DEFAULT_PATH.to_string());
+            if let Some(text) = crate::path_editor::show(ui, id, &current, &pal) {
+                cmds.push(Command::SetText { id, key: "path".into(), value: Some(text) });
             }
         }
         if !node.outputs.is_empty() {

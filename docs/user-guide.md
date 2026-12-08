@@ -105,7 +105,10 @@ bring a closed pane back where it was (a pane the workspace never showed joins t
 that takes tabs). **View ▸ Reset Panels** puts the current workspace back to its first
 arrangement.
 
-Limits: arrangements are not saved, so every launch starts from the first arrangements.
+Arrangements are kept between launches: a moment after a change, every workspace's arrangement
+is written to `panels.json` in the settings folder (and again when the window closes), and the
+next launch opens as the last one left off. A missing or damaged file, or a saved arrangement that
+lost its main view, starts that workspace from its first arrangement.
 
 ### Workspaces
 
@@ -264,9 +267,23 @@ file is refused with a message; it never crashes the app.
 - **Package Project…** writes one `.zip` with the document and every media file it lists, for
   another machine. Missing media are named in the status bar.
 
-Limits: paths in the dialogs are typed; there is no file browser. The unsaved-changes question
-covers the document only. Splat scenes, the
-Spectral recording and clip edits are not part of the document (see each workspace).
+Every path field in the app has a **Browse…** button beside it that opens the system's file panel
+(an Open, Folder or Save panel as the field needs, starting beside the path already typed); the
+picked path fills the field. Typing or pasting a path still works.
+
+**What a document keeps beside itself.** Saving `song.weave` also writes `song.weave-data/` next
+to it with the parts of the workspaces that do not fit a graph: the Spectral recording and its
+layers (`spectral-recording.wav`, one WAV per layer and their names, mute and solo), the Notes
+clip with every note edit (`clip.json`, and `clip.wav` when the clip came from no file or its file
+is gone), and the Splat workspace's scene (each object as a `.ply` with every splat, hidden ones
+too, its hidden, locked and selected splats, object names and visibility, notes, cameras and the
+view, in `splat-scene.json`). Opening the document reads them back, and the status bar says what
+came back. A part with nothing in it writes nothing; the untouched sample splat scene is not
+kept. **Package Project…** carries the folder. Not kept: the edit histories, stems and rendered
+clip edits (run Separate or Render again), the open 4D clip and the Notes pane's other tracks.
+
+Limits: the unsaved-changes question covers the document only, not the kept parts; the whole
+splat scene is rewritten on every save, which takes a moment for a large scene.
 
 ### Undo and the history
 
@@ -323,6 +340,13 @@ field only when they listen everywhere; plain letters never do.
 where they listen. Type to search by name or by key ("alt+t"). **Every workspace and panel**
 lists them all, yours first. F1 or Escape closes it.
 
+The overlay is also the shortcut editor. **Change** beside a command waits for the next key you
+press (with its modifiers; Escape cancels) and gives it to the command, unless another key that
+can listen at the same time already has it: then the status bar names that one and nothing
+changes. A changed command gets **Reset**; **Reset All Keys** puts every command back on its own
+key. Your keys are kept in `shortcuts.json` in the settings folder; menus, tooltips and this list
+show them. The keys outside the command table (Space, Escape, the Menu key) cannot be changed.
+
 **Q** opens a radial menu around the pointer with the tools of the panel that has the keys.
 Hold Q, point at a slice and let go to run it; or tap Q and pick with the pointer, the arrow
 keys and Enter, or the slice's number (1 … 9, 0). A middle click (without dragging) opens it
@@ -356,7 +380,7 @@ Limits: there is no keyboard path to move a node (the align tools and Alt+Shift+
 line nodes up by keys), to remove one wire (a new wire into an input
 replaces the old one, and **Disconnect All Wires** takes every wire off the selected node), to
 draw a spectrogram selection or to box-select splats. There is no
-shortcut editor (the keys are fixed), and the interface is in English only.
+way to translate the interface from the app (translations come with the suite's language packs).
 
 ## The Live workspace
 
@@ -474,7 +498,8 @@ node type for **Add to Graph** and the favourites entry.
 
 **Node Help** (the info button at the top) opens the selected node type's page in the Learn panel.
 
-The selected node: its name, type and clock, its description, a slider or a choice per parameter
+The selected node: its **Name** (type a new one and press Enter or leave the field to rename the
+node, one undo step; a subgraph is renamed in its own section), type and clock, its description, a slider or a choice per parameter
 (you hear a change at once; letting go is one undo step), text fields for text parameters, and
 **Outputs** with each output's current value and a checkbox to watch it. While the engine runs it
 also shows what the node costs per tick and any problem. The buttons beside the name are **Frame
@@ -505,9 +530,15 @@ The last ten minutes of the run are kept, and **Rewind** clears them.
 Without audio started in the Devices pane, the engine runs with the window and sound is drawn,
 not heard.
 
-Limits: Output shows one picture; there are no mapped or full-screen outputs yet. The engine runs
-forward only, so the Timeline shows the run and does not seek; there is no timeline of clips or
-of parameter lanes.
+**Seeking.** Click the ruler, or type a time in **Go to (s)** and press Enter, to move the run
+there. A later time runs the graph on to it at full speed; an earlier one starts the run over
+(as Rewind does) and runs it up to that time, because the engine runs forward only. A seek gives
+up after three seconds of work and says where it stopped (**Stopped seeking at …**), so a heavy
+graph never holds the window.
+
+Limits: a seek moves the window's run (pictures, controls and the lanes); sound already playing
+on an audio device carries on with its own clock, as it does after Rewind. There is no timeline
+of clips or of parameter lanes.
 
 ### Learn
 
@@ -699,6 +730,24 @@ undo step. Tab to a control and use the arrow keys (fine steps), **Page Up** and
 Menu key) to **Move Earlier**, **Move Later** or **Remove from Perform**. The controls are saved
 with the document; the Step Synth template comes with four.
 
+A control is a fader until you pick another **Style** from its right-click menu (one undo step;
+`set_perform_control` with the control's place and the whole control, for example
+`{"cmd": "set_perform_control", "index": 0, "control": {"source": "param", "node": 3, "key": "q", "style": "knob"}}`):
+
+| Style | Played by | Keys |
+| --- | --- | --- |
+| **Fader** | Drag across it; letting go is one undo step | Arrows, Page Up and Down, Home, End |
+| **Knob** | Drag up or down; letting go is one undo step | Arrows, Page Up and Down, Home, End |
+| **Button** | Held down, the target is at the top of its range; let go, at the bottom (one undo step) | Hold Space or Enter |
+| **Toggle** | A click flips the target between the bottom and the top of its range; each flip is one undo step | Space or Enter |
+| **Pad** | A square: left and right move the control's target, up and down a second one; letting go is one undo step | Arrows move one axis each |
+
+A pad's up-and-down target is chosen under **Pad Up and Down** in its right-click menu: select a
+node first to list its parameters; the macros are listed too (`"y": {"source": "param", "node": 3,
+"key": "cutoff"}` in the control). Until one is chosen the pad moves only across. When both
+targets are parameters of one node, a pad move is one undo step; across two nodes, or with a
+macro, it is one step per target.
+
 **Control App View** (the switch on the Perform strip, View ▸ Control App View, F11) turns the
 document into a small control app: the window shows only its Perform controls beside its
 output, with Play, Rewind and the switch to go back. The choice is saved with the document, so
@@ -713,9 +762,9 @@ large type, a sound as its level; `set_app_outputs`). **Export Launcher** (on th
 writes a launcher beside the saved document, `<name> control app.sh` (or `.cmd` on Windows), that
 opens it as a control app with one click.
 
-Limits: one Perform panel per document, of horizontal faders only (no buttons, pads, XY pads or
-custom layouts yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not
-a separate program.
+Limits: one Perform panel per document, its controls in a grid in list order (no custom layouts
+yet); the control app runs in WeaveCraft (the launcher opens WeaveCraft), it is not a separate
+program.
 
 ### Network video
 
@@ -731,6 +780,53 @@ Limits: Motion JPEG is not a broadcast format: there is no audio, timing or alph
 stream. NDI is not offered, because its SDK and runtime are proprietary and the project only
 links openly licensed code; SMPTE ST 2110, shared GPU textures between programs and capture-card
 outputs are not offered yet.
+
+**Video Stream In** is the other end: fill in **Address** with an `http://host:port/path` that
+serves Motion JPEG (a network camera, an encoder, a media server, or another WeaveCraft's Video
+Stream Out at `/`) or a single JPEG still (asked again **Stills per second** times a second). A
+thread of its own connects, reads and decodes, so the show never waits on the network; the node
+outputs the newest picture, whether it is connected, and how many frames came. A dropped
+connection comes back by itself, the last picture holding meanwhile, and the error mark says what
+went wrong. Only plain `http://` is read; RTSP, SRT, WebRTC and HTTPS sources are not yet.
+
+### Colour spaces
+
+The **Colour Space** node converts a texture between two colour spaces of an OpenColorIO config
+file (`config.ocio`), the open colour-management format studio pipelines share. Fill in
+**Colour config**, **From colour space** and **To colour space**: a space's name, one of its
+aliases or a role (`scene_linear`, `color_timing`, …). The config's colour spaces, display colour
+spaces and first view transform are read with Matrix, Exponent, Exponent with Linear, Log, Log
+Affine, Log Camera, CDL, Range, Group, ColorSpace and File transforms, forwards and inverse; file
+transforms read `.cube` (1D and 3D) and `.spi1d` tables on the config's search path, and never
+outside its folder. A transform the reader does not know, an inverse 3D table or a misspelt name
+is named in the node's error mark (with the spaces the config has), never passed through
+silently. **Amount** blends with the input. The **Colour LUT** node grades through a single
+`.cube` table.
+
+### 3D scene files
+
+The **Scene File** node reads glTF (`.gltf`, `.glb`), FBX, Alembic (`.abc`) and USD (`.usda`,
+`.usdc`) scenes: every mesh, placed by the file's node hierarchy (USD Xform ops, turned Y-up and
+into metres from the stage's up axis and units). **Points from** gives the mesh **Vertices**, or
+**Faces**: **Points on faces** points scattered over the triangles in proportion to their area, so
+a sparse mesh still reads as a surface. Points take the vertex colours, else the material's base
+colour (USD display colour). The points feed the geometry and splat nodes like any others. Limits:
+the first time sample only (no animation or skinning), no textures, and USDZ packages and HDF5
+Alembic files are not read.
+
+### Movies with alpha for many layers
+
+**Movie File** plays Hap movies (Hap, Hap Alpha, Hap Q and Hap Q Alpha in `.mov`): every frame
+stands alone and keeps its alpha, so a show can layer many clips and jump anywhere at once. Turn
+other movies into Hap in a batch from the command line:
+
+```sh
+weavecraft-cli transcode intro.mov loop-*.mov --to hap-alpha --dir show/clips
+```
+
+Each movie becomes `<name>.<kind>.mov` (`hap`, `hap-alpha`, `hap-q` or `hap-q-alpha`), written
+whole or not at all, with one JSON line per movie. Limits: frames are decoded on the processor,
+not on the graphics card, and Hap R and Hap HDR frames are not read.
 ### Pixel mapping
 
 The **Pixel Map Out** node sends its picture to lighting: LED walls, strips and colour lamps on
@@ -751,11 +847,37 @@ universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
 - `at x y w h`: the part of the picture the group covers, as fractions of it.
 - `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
   for strips wired back and forth.
+- `gdtf FILE` (and `mode N` or `mode NAME`): take each fixture's channels from a GDTF fixture file
+  (the open fixture-type format lighting makers publish) instead of `order`: the mode's footprint
+  sets how many channels a fixture takes, and its red, green, blue and white channels get the
+  colour (white the part the three share) while a dimmer channel is sent at full. `mode` picks the
+  DMX mode by its number from 1 or its name (without spaces); the first mode is the default. For
+  example `universe 1 strip 12 gdtf /show/wash.gdtf mode 2`. Paths with spaces cannot be written.
+- `mvr FILE` on a line of its own: every patched fixture of an MVR scene file (the open format
+  lighting desks and visualisers exchange rigs in) becomes one fixture at its DMX address, with
+  the channel layout of its GDTF mode (the GDTF files inside the scene), taking its colour from
+  the point of the picture where it hangs seen from above (stage left on the left, upstage at the
+  top). A fixture whose type the scene does not hold is skipped and named.
 
 **Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
 and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
 error mark. The node reports how many fixtures and universes it fills and how many packets it has
-sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
+sent. Limits: a GDTF fixture with several colour cells (an LED bar) is mapped as one pixel, with
+the first cell's channels.
+
+**USB DMX.** **DMX Out**'s **Protocol** can be **USB DMX widget**: its **Send to** is then the
+widget's serial device (`/dev/ttyUSB0`, `COM3`), and each packet goes out as the widget's "send
+DMX" message (the widely used USB DMX "Pro" style protocol: start byte, label 6, length, the levels,
+end byte), at the same packet rate. Widgets that need the computer to time each DMX break
+themselves (the simplest FTDI cables) are not supported. It was checked against a file standing in
+for the widget, not a physical one.
+
+**RDM discovery.** The **RDM Discover** node (Data) asks the Art-Net nodes on a **Universe** for
+their table of RDM devices (ArtTodRequest) every **Ask every (s)** seconds and lists the devices
+that answer by their RDM unique ids (`7FF0:00000002`, one per line), with a count. Type an Art-Net
+node's address, or a broadcast address (`2.255.255.255`), into **Ask**; nodes answer to port 6454
+of this computer, so set **Listen on** to `0.0.0.0:6454` on a lighting network. It lists devices;
+it does not read or change their settings.
 
 ### Devices
 
@@ -770,6 +892,186 @@ multichannel show: front and rear speakers, a click track for the drummer on its
 one sound per loudspeaker of an installation. A channel past the device's last is silent. The
 routing happens on the audio clock with no allocation. `weavecraft-cli live --outputs N` does the
 same without a window.
+
+### Clip Grid and tempo
+
+The **Clip Grid** panel shows every Clip Deck node as a layer: one row each, top to bottom in the
+order they sit in the node editor, its four clips as cells named after the node wired into each
+clip input. Click a cell to launch that clip; it starts on the deck's next beat or bar (the deck's
+**Starts on** setting) and the cell shows ▶ while it plays and … while it waits. The square at the
+row's start stops the layer. A layer composited through a **Blend** node (its `b` input) shows that
+node's blend mode, changeable from the grid. **Add layer** adds a Clip Deck. Every change is one
+undo step.
+
+Above the grid is the **tempo**: the BPM every beat-synced node and clip launch follows, and where
+it comes from.
+
+- **Follow MIDI clock** takes the tempo (and Start, which puts the beat back to 1) from MIDI clock
+  on the MIDI input port, from a DAW, a drum machine or another sequencer.
+- **Send MIDI clock** sends MIDI clock, 24 a beat, on the MIDI output port.
+- **Share with peers** keeps one tempo and beat with other WeaveCraft machines on the network: our
+  own small protocol over UDP broadcast (port 7720). Any peer may change the tempo and the others
+  follow; the beat is lined up from the machines' clocks, so keep them in time with the operating
+  system's network time.
+- **Keep** writes a followed tempo into the document.
+
+A followed tempo changes the running beat's speed, never its position: the engine's time moves so
+the beat stays continuous. Limits: the shared beat is as close as the machines' clocks are (a few
+milliseconds with network time); it is our own protocol, not compatible with other programs' tempo
+sharing; MIDI clock follows only the tempo and Start (not Song Position).
+
+### Editing while the graph runs
+
+Every edit while playing is swapped in between two audio blocks: nodes that stay keep their state
+(an oscillator its phase, a delay its buffer, a script its variables), new nodes are built on the
+window's thread before the swap, and what the edit took out is freed there too, so the audio clock
+only swaps the plan. **Devices** shows how many edits were swapped in and how long the last and the
+longest held the clock; while that is shorter than the latency, the sound never stops.
+
+### Multichannel wires and voices
+
+An audio wire can carry several channels. The channel nodes are in the Effects family of the
+library. **Channels Pack** puts up to eight mono signals on one
+wire, **Channels Unpack** takes eight channels back out (from a **First channel**), **Channels
+Mix** folds every channel into one, summed or averaged. A multichannel wire into **Audio Out**
+plays channel *n* on device channel *n* from the node's first channel. A mono node fed a
+multichannel wire hears its first channel.
+
+The **Poly Synth** plays up to sixteen voices (**Voices** sets how many; a new note takes the
+oldest when all are busy) and its **voices** output carries each voice on its own channel. The
+**Audio Expression** node runs once per channel of a multichannel input, each channel with its
+own registers and memory, so a per-voice filter or envelope is one node between the synth's voices
+and a Channels Mix.
+
+### Script
+
+The **Script** node (Control) runs a short program each tick: its inputs `a` to `d`, the time `t`,
+`beat`, `bpm` and `dt` in; four outputs `out1` to `out4` (`out` is `out1`).
+
+```text
+var n = 0              // keeps its value from tick to tick; "= 0" runs once
+n = n + 1
+if n >= 16 { n = 0 } else if n == 8 { out2 = 1 } else { out2 = 0 }
+var sum
+sum = 0
+repeat 4 { sum = sum + i }   // i counts 0, 1, 2, 3
+out1 = n
+```
+
+Expressions are those of the Expression node. A tick runs at most 20 000 statements and a
+`repeat` at most 1024 times, so a script cannot stall the clock; a mistake is named in the node's
+mark with where it is. Editing the script while it runs keeps the values of the variables it still
+has.
+
+### Listening nodes
+
+These are in the Spectral family of the library, beside Analyse and Pitch Detect, and run in any
+workspace.
+
+- **Bands**: the level of eight octave bands (63 Hz to 8 kHz), with a release time.
+- **Onset**: fires an event when a new sound starts (a hit, a note, a syllable), with its
+  strength; **Sensitivity** and the **Shortest gap** between onsets.
+- **Beat Tracker**: the tempo of what it hears, where in the beat it is (0 to 1), a trigger on each
+  beat and how sure it is; set the slowest, fastest and most likely tempo.
+
+With the **Level** follower, **Analyse** (spectrum and centroid) and **Pitch Detect** these cover
+spectrum bands, onsets, an envelope follower and beat. The beat tracker needs a few seconds of
+steady rhythm to lock on.
+
+### Record types
+
+Records (named properties on a Data wire) are built and checked by patching:
+
+- **Record Type** declares a type, one field a line: `name: text`, `speed: number = 1`,
+  `on: bool = 1`, `tags: list`, `child: record`. Any record through it comes out as that type:
+  fields converted where they can be, missing ones filled with their defaults, others left out;
+  **valid** says whether it already fitted and **problems** what was fixed.
+- **Set Field** sets one property at a dotted path (`light.colour.r`), making the records on the
+  way, to the number, the text, a record or list, or takes it out; chain them for any number of
+  properties and nested records.
+- **Make List** gathers up to four values (records, lists, numbers or text) into a list.
+
+### Paths
+
+**Path Curve** draws a path from a short text: `M x y` moves, `L x y` draws a line, `Q cx cy x y` a
+quadratic and `C c1x c1y c2x c2y x y` a cubic Bézier curve, `Z` closes; coordinates run from -1 to
+1. Selected, the Inspector shows the **path editor**: click empty space to add a line to there,
+drag a point to move it, right-click a corner to take it out; **Curve** bends the last line,
+**Close** closes or opens the path. **Path Boolean** combines two closed paths: union,
+intersection, a minus b, or exclusive or. A result with a hole or separate pieces travels as
+several rings, and **Draw Path** fills and strokes each ring.
+
+### Run Queue
+
+The **Run Queue** panel lines offline renders up: **Add open document** (as it is now) or **Add
+file**, each with its takes and length, then **Run**. The jobs render one after another in the
+background into the folder, as `<name>_001.wav` (and `.png` when the graph has a picture);
+**Cancel** stops between two audio blocks and drops the rest. **Re-run on save** renders a queued
+file again each time it is saved; **Free model memory** lets the AI models go after each job.
+`weavecraft-cli queue` is the same queue without a window.
+
+### Sync
+
+The **Sync** panel runs one graph on several machines. **Lead** on one (with **Other machines** to
+serve the network, port 7730 by default); **Follow** on the others with the leader's address. A
+follower gets the leader's document, then every edit as it is made (and the whole document after
+an undo or opening another), and plays and stops with it. Four times a second it asks for the
+leader's time and, measuring the round trip, moves its own time when it is more than half a frame
+off, so frame-locked outputs on every machine show the same frame; the panel shows the round trip,
+how far off it was and how often it moved. Limits: edits made on a follower are its own; there is
+no password, so lead for other machines only on a network you trust.
+
+### Agent tools and WebSocket
+
+With **Agent tools** on in the **Remote** panel (and a folder to read from and one to write to,
+for the file tools), an AI agent drives this window: the MCP tools (`add_node`, `connect`,
+`set_param`, `describe`, …) answer at `/mcp` (JSON-RPC) and `/tool/<name>`, on the window's own
+document and undo history, so each change shows at once and undoes like a panel's.
+`weavecraft-cli mcp --automation-read-root R --automation-write-root W --connect
+http://127.0.0.1:7700` connects an MCP client on standard input and output to it.
+
+`ws://…/ws` is a WebSocket on the same server (and on `weavecraft-cli serve`): send
+`{"id": 1, "command": {…}}`, `{"id": 2, "tool": "add_node", "args": {…}}` or a JSON-RPC message
+and get `{"id": …, "status": …, "result": …}` back; without asking it streams `status` events
+(title, nodes, wires, playing, time, tempo, run-queue progress, and `edited` after a change).
+
+### Merge
+
+`.weave` files are indented JSON with nodes in id order and wires in one order, so a document saved
+twice reads the same line by line. The **Merge** panel joins two versions changed from a common
+base node by node and wire by wire: name the **Base**, **Ours** and **Theirs** files, **Merge**,
+read the conflicts (ours is kept there) and **Open result**. **Set up git** (or `weavecraft-cli
+merge-setup`) makes a working copy use this merge for `.weave` files by itself.
+
+### Packages and permissions
+
+A package's `package.json` may declare what its nodes reach beyond the graph, `"permissions":
+["network", "files", "devices"]`, and other packages it needs at exact versions,
+`"dependencies": {"Drums": "=1.2.0"}`. Packages hold graphs only, no code, so a package can do
+exactly what its node types do: **Check Package** reads every node inside and refuses a package
+whose nodes reach something it does not declare (an OSC or WebSocket node needs `network`, a movie
+or LUT file `files`, MIDI or live input `devices`) or whose dependencies are not installed at their
+versions; then it lists what it reaches, and **Install Package** needs **Allow what it reaches**
+ticked. Each installed package shows its permissions as switches; a component whose package is not
+allowed what its nodes need is not inserted.
+
+### Export and embedding
+
+The **Export** panel (and `weavecraft-cli export embed|device|web <file> <folder>`) takes the
+document to other hosts:
+
+- **Embed Kit**: the document, `params.json` (every parameter with its range) and how to run it
+  inside another program: the `weavecraft-runtime` crate from Rust, or `weavecraft-cli host
+  <file>` from any language. `host` reads one JSON request a line on its standard input
+  (`{"render": 512}`, `{"set": {"node", "param", "value"}}`, `{"params": true}`) and answers a
+  line each (the samples as base64 of little-endian floats).
+- **Device Bundle**: the document with its media, `run.sh` and a systemd user unit, for a small
+  Linux machine that runs the show headless (`weavecraft-cli live`).
+- **Web Page**: a page with no script that plays a rendered loop (its sound and its last picture).
+
+Limits: no plug-in export (VST3, CLAP, AU) and no C library interface: both need a C interface,
+which needs `unsafe` code this workspace does not allow. The web page plays a rendering; the graph
+does not run in the browser.
 
 ## The Spectral workspace
 
@@ -809,7 +1111,8 @@ readout under the pointer.
   **Play** (the layer alone), **Mute**, **Solo**, **Merge Back** (into the recording) and
   **Delete**. The recording and its layers sum exactly to what was recorded; **Play Recording**,
   **Export Recording** and Send Back use the mix as mute and solo say. **Undo Edit** (in Modules)
-  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are not saved.
+  takes back a cut, copy, merge or delete. A recording keeps up to 32 layers; they are saved with
+  the document (see [Files](#files)).
 - **Words**: type a **Transcript file** (SubRip `.srt` subtitles, or lines of
   `start<TAB>end<TAB>text` in seconds) and **Import Transcript**; a cue of several words shares
   its time among them by their length. **AI Transcribe** writes down what is said with word
@@ -840,19 +1143,22 @@ readout under the pointer.
   writes it as 32-bit float WAV at the recording's sample rate. A path without an extension gets
   `.wav`; an empty path is refused with a message; a failed write leaves an older file whole.
 
-Playback opens its own output stream on the system's default output device, beside the graph's
-audio. Most systems mix the two; when the device can be opened only once, or there is no output
-device, the status bar says **Could not play:** and why, and nothing else changes. When the
+Playback opens its own output stream on the output device chosen for the graph in the Devices
+pane (the system's default when none is chosen), beside the graph's audio. Most systems mix the
+two; when the device can be opened only once (the graph's own stream may hold it), or there is
+no output device, the status bar says **Could not play** and why, and nothing else changes. When the
 device does not offer the sound's sample rate, it plays at one the device offers, resampled.
 
-Limits: the recording stops at two minutes (**Recording stopped at two minutes**). It lives only
-while the app runs and is not saved with the document; export it to keep it. Playback uses the
-default output device, not the one chosen for the graph. Playback was checked by tests of the
-feeding logic (buffer, loop, position, resampling) and of opening a device, not by ear.
+The recording and its layers are saved with the document and come back when it opens (see
+[Files](#files)); a recording that came back stays stopped until it is cleared.
+
+Limits: the recording stops at two minutes (**Recording stopped at two minutes**). Playback was
+checked by tests of the feeding logic (buffer, loop, position, resampling) and of opening a
+device, not by ear.
 
 ### Modules
 
-Edit modules for the spectrogram selection, listed in four groups:
+Edit modules for the spectrogram selection, listed in five groups (more than fifty modules):
 
 | Group | Module | Does |
 |---|---|---|
@@ -860,11 +1166,25 @@ Edit modules for the spectrogram selection, listed in four groups:
 | Edit | Loudness Normalise | Sets the selection's integrated loudness (Target, LUFS), held back so the true peak stays under the True-peak ceiling |
 | Edit | Loudness Optimise | Brings the selection to the Target loudness and limits only the peaks that would pass the True-peak ceiling |
 | Edit | Shorten Silence and Breaths | Cuts long silences, and optionally breaths, down to a short pause with a crossfade |
+| Edit | Fade In, Fade Out | Fades the selection up from or down to silence (Linear, Equal power or S-curve) |
+| Edit | Peak Normalise | Sets the selection's highest peak to a level |
+| Edit | Reverse | Plays the selection backwards |
+| Edit | Phase Rotate | Turns the phase of every frequency by one angle: a lopsided waveform gets more headroom and sounds the same |
 | Repair | De-clip | Rebuilds the tops of clipped waves from the audio on either side |
-| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Turn down** lowers it by the set amount |
+| Repair | Spectral Repair | Repairs the selected time and frequency box: **Fill from around** rebuilds it from the sound around it (the best-matching passage, or prediction across a short gap; AI reconstruction when a model is installed), **Rebuild (learned)** rebuilds it as Learned Rebuild does, **Turn down** lowers it by the set amount |
+| Repair | Learned Rebuild | Rebuilds a long missing or damaged stretch (up to 8 s) with a model learned from up to 4 s of sound on each side: a dictionary of spectral shapes, each carried across the gap by a prediction learned on either side, with phases found so the edges join. Nothing is downloaded; an installed AI inpainting model takes over when there is one |
+| Repair | DC Offset, De-rumble | Take out an offset and slow drift, or rumble below a frequency, with no phase shift |
+| Repair | De-wind, De-rustle | Turn down low gusts of wind, or short high bursts of clothing rustle, where they rise above the selection's usual level |
+| Repair | De-hiss | Turns down steady hiss above a frequency, measured from the selection's quietest moments |
+| Repair | De-crackle | Finds the many small clicks of crackle and rebuilds the samples under them |
+| Repair | De-tone | Notches steady tones that stand out from the sound around them (whistles, buzz, feedback) |
+| Repair | Room Tone Fill | Replaces the selection with the room's background, learned from the quietest moments within 15 s around it |
+
 | Repair | Dialogue Isolate | Keeps the voice and turns the background down; **Listen to removed** plays the background |
 | Repair | De-click, De-hum, Denoise, Noise Suppression, De-ess, De-reverb | The suite's shared restoration effects, run over the selection |
 | Repair | De-plosive, Mouth De-click, Breath Control, Spectral Gate | The voice and spectral repair nodes, run over the selection |
+| Tone and dynamics | Leveller | Rides the level toward a Target, by at most Most change, at a Speed |
+| Tone and dynamics | Parametric EQ, Three-band EQ, Graphic EQ (10, 20, 30 bands), Notch Filter, Filter, Spectral Filter, Speech Enhance, Vocal Enhancer, Compressor, Expander and Gate, Limiter, Maximiser, Dynamics, Multiband Compressor, Mastering, Dither, Polarity Invert | The suite's shared tone and dynamics effects, run over the selection |
 | Match | EQ Match | Gives the selection the reference's tonal balance (Amount) |
 | Match | Ambience Match | Adds the reference's room tone where the selection's background is quieter |
 | Voice and pitch | Pitch Shift, Voice Pitch, Voice Formant | The shared pitch effects, run over the selection |
@@ -907,7 +1227,7 @@ module's result on the selection (what Apply would put in) as a WAV file.
 **Save Preset** and **Delete Preset** keep settings per module (in the app's settings folder).
 Alt+1 … Alt+9 load the first nine presets; Alt+Shift+1 … 9 (or Shift-click) load and apply.
 
-Limits: the preview plays on the default output device (see [Spectrogram](#spectrogram)).
+The preview plays on the graph's output device (see [Spectrogram](#spectrogram)).
 
 ### Loudness
 
@@ -978,8 +1298,10 @@ then **Detect notes** (it runs in the background; **Cancel** stops it).
   guide (dynamic time warping on the sound itself, as tight as **Tightness**, protected stretches
   kept), and Play Edit and Export Edit use the result.
 
-Limits: note edits are not part of the document or its undo history. Playback uses the default
-output device (see [Spectrogram](#spectrogram)).
+The clip and its note edits are saved with the document (see [Files](#files)); playback uses the
+graph's output device (see [Spectrogram](#spectrogram)).
+
+Limits: note edits have their own undo list (Undo note edit), not the document's.
 
 ### Layers
 
@@ -992,8 +1314,8 @@ The clip's stems as lanes under one spectrogram of the source, each with **Mute*
   background.
 
 Every preset separates by signal processing. Only the Song preset has an AI model in this build,
-**AI Stem Separation**, which is research-only and in practice cannot be enabled yet (see
-[AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
+**AI Stem Separation**, which is research-only and used only after its licence is accepted and it
+is downloaded (see [AI Stem Separation](#ai-stem-separation-research-only)). The drum and dialogue presets name
 models that are not in the catalogue, so they always use signal processing.
 
 **Play Mix** plays the stems' mix with mute and solo; changing mute or solo while it plays
@@ -1002,7 +1324,8 @@ alone. A playhead runs across the source spectrogram. **Mix file** and **Export 
 (with mute and solo) as a WAV file; **Stems folder** and **Export Stems** write each stem into the
 folder (made when missing) as `vocals.wav`, `drums.wav` and so on.
 
-Limits: playback uses the default output device (see [Spectrogram](#spectrogram)).
+Playback uses the graph's output device (see [Spectrogram](#spectrogram)). Stems are not saved
+with the document: run Separate again after opening it.
 
 ### Editing for a host
 
@@ -1017,13 +1340,15 @@ loopback address when it is up. **Send Back** (in the Spectrogram bar, or **File
 Host**) writes the edited sound (to `--result`, or beside the file) and tells the host. Only
 `127.0.0.1` addresses are meant for `--notify`.
 
-### More clip tools on the command line
+### The clip tools on the command line
 
-These run only through `weavecraft-cli spectral` (see [The command line](#the-command-line)):
-`diagnose` (finds problems and proposes a chain of fixes), `declip`, `inpaint` (fills a gap),
-`align` (fits a dub's timing to a guide), `double` (a doubled voice), `eq-match` (matches a
-reference's spectrum), `loudness` (to a target) and `transcript`. `transcript` needs a speech
-model, and none is in this build, so it always reports that.
+`weavecraft-cli spectral` (see [The command line](#the-command-line)) runs the same tools as the
+panels, for scripts and batches: `diagnose` (the Repair Assistant's **Diagnose**), `declip`
+(**De-clip** in Modules), `inpaint` (**Spectral Repair**, Fill from around), `align` (**Align to
+Guide** in Notes), `double` (**Make Double** in Notes), `eq-match` (**EQ Match** in Modules),
+`loudness` (**Loudness Normalise** and **Loudness Optimise**) and `transcript` (**AI Transcribe**
+in the Spectrogram's words strip). The transcript needs a speech model and none is in this
+build's catalogue, so in the app and on the command line it says so instead of writing words.
 
 ## The Track workspace
 
@@ -1157,6 +1482,40 @@ camera, the solve finds the object's motion against it: **object_x/y/z** and **o
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
 
+**360° footage.** Set the Camera Solve's **Footage** to **360° (equirectangular)** and track the
+equirectangular frames as they are. The solve sees each frame as the six faces of a cube (90°
+cameras sharing one centre, held together by their known turns), so tracks on every side of the
+camera count; it plays back one camera per frame (the cube's front face, looking at the middle
+of the picture) and draws the solved points on the equirectangular frame. Dense depth, the lens
+choice and the object solve work on flat footage only; the node says when it left them out.
+
+**A second camera.** Track a second camera's footage with its own tracker and wire the tracks
+into the Camera Solve's `witness` input and its picture into `witness_in`; frame *n* of it must be
+the same instant as frame *n* of the main shot. **Second camera** says what it is: a **Witness
+camera** filming the same moments from elsewhere (its own lens, solved with the main camera
+through the points both see), a camera **Fixed to the main camera** (bolted on: one offset,
+found by the solve and held for every frame, so frames it sees too little of still get a pose),
+or the other eye of a **Stereo pair (measured baseline)** (fixed side by side **Stereo baseline
+(units)** apart, which also puts the solve in those units). The two trackers number their tracks
+on their own; the solve matches a few frames of both cameras by their features and joins the
+tracks on matched points, and says so when none matched. Feed it the two halves of a stereo
+frame through **Stereo Split**.
+
+**Articulated objects.** An **Articulated Solve** node fits a chain of jointed parts (an arm, a
+door on its hinges, a crane) to tracks on the parts, every frame, in the solved camera: wire the
+tracks into `tracks`, the footage into `in`, and the Camera Solve's **x, y, z, pan, tilt, roll**
+and **fov** into the same inputs (without them the camera stands at the origin). Build the chain
+in the Tracks panel's **Articulated Chain** section: give a joint a **Name**, a **Parent** (or
+the root, which moves freely), its **Place in the parent** and how it **Turns** (**Fixed**,
+**Ball**, or **Hinge** about an **Axis** **From (°)** **To (°)**), and press **Add Joint**; then
+pick a track in the footage, choose the joint it sits **On joint** and its place on that part,
+and press **Tie Track**. Each change is one undo step, and the chain is fitted again on the next
+frame: the bones and the marker misses are drawn over the footage, and the panel shows the fit's
+error and the joint angles as you edit. The node gives out the root's position, the first six
+joint angles in degrees and the whole posture as data. The chain is its **Chain** text, one line
+each (`joint <name> parent <name or -> at <x> <y> <z> fixed|ball|hinge <ax> <ay> <az> <from>
+<to>` and `marker <track> on <joint> at <x> <y> <z>`).
+
 ### Export Shot
 
 **Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
@@ -1168,7 +1527,11 @@ back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's 
 Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
 (from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
 focal lengths are given against. The camera presets wait for the solve; the others say what they
-need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+need. **FBX camera and points** (binary FBX: the camera keyed per frame with its focal length,
+the points as a mesh), **Alembic camera and points** (the animated camera and a point cloud),
+**Maya camera (.ma)** (a keyed camera to open or import) and **After Effects camera (script)** (a
+script that builds a comp the size of the footage with the keyed camera) cover the other 3D and
+compositing apps. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
 
 ### Handles on the footage
 
@@ -1215,8 +1578,10 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
-a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
+movie; other movie codecs are named in the status bar and not opened. Blender's Alembic import
+reads the camera's focal length once, so a zoom comes in at its first frame's focal length there
+(the file keys it on every frame); the Maya and After Effects files are checked by their structure,
+not yet in those apps.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -1410,8 +1775,8 @@ The panel beside the view, in sections:
 
 Limits: without a graphics card the viewer draws with the processor reference renderer, at most
 720 pixels on the long side and thinned to 200,000 splats, so it is not smooth on large scenes.
-While the view turns, view-dependent colour is kept from where it last rested. The scene and its edits are not saved with the document; export
-the scene to keep them.
+While the view turns, view-dependent colour is kept from where it last rested. The scene is saved with the document (see [Files](#files)); its
+edit history is not.
 
 ### Capture
 
@@ -1588,7 +1953,9 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
-| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
+| Video Stream In | Pictures from the network: a Motion JPEG stream or a JPEG still over HTTP, read and decoded on its own thread; reconnects by itself, the last picture holding (see [Network video](#network-video)) |
+| Colour Space | Converts between two colour spaces of an OpenColorIO config (see [Colour spaces](#colour-spaces)) |
+| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes, Motion JPEG or Hap (Hap, Hap Alpha, Hap Q, Hap Q Alpha; alpha kept), at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
 | Footage Chain | Plays the document's footage chain (the Track footage bin's clips in order, each from its in to its out frame) at a frame rate against the transport or a time input; loop, hold or end; outputs the chain frame, which entry and which frame of its clip, the clip's camera, a `cut` that is 1 on the first frame of each new shot, and the chain's length; a clip that cannot be read, or a picture size that changes within one camera, is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
@@ -1714,7 +2081,7 @@ so in its mark). Instance sizes each copy by its point's `scale`
 attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
 point's attributes and a `copy` attribute naming the point.
 
-### Splat (9 nodes)
+### Splat (10 nodes)
 
 | Node | Does |
 |---|---|
@@ -1727,9 +2094,7 @@ point's attributes and a `copy` attribute naming the point.
 | Remove Floaters | Drops faint, oversized and far-away splats |
 | Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
 | 4D Splat Clip | Plays a 4D splat clip (.4dgs) as splats with the transport or a time input: loop, once or ping-pong, any speed, from an offset |
-
-Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
-View.
+| Splat File | Reads a `.ply`, `.compressed.ply`, `.spz` or `.glb` splat file as splats (and their **count**), and again when the file changes on disk; a missing or damaged file marks the node and gives no splats |
 
 ### Spectral (8 nodes)
 
@@ -1754,8 +2119,8 @@ View.
 | Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again. Its `cut` input (from a Footage Chain) starts it over at a new shot, with new point numbers |
 | Plane Tracker | Follows a flat region through perspective motion; regions wired to Front are ignored, so planes can be layered |
 | Mesh Warp Tracker | Follows a bending or stretching surface (cloth, skin, paper) with a mesh of vertices |
-| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it |
-| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them |
+| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it. With **Find faces (AI)** on, AI Face Tracking boxes the face for you and boxes it again when the region followed strays from it; without that model it says so and follows the box drawn by hand |
+| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them; with AI Faces' **surface** wired to its **surface** input, the mesh is the face's own surface (478 points) placed by the solved pose |
 | Corner Pin | Puts an image onto four tracked corners over the frame |
 | Track Overlay | Draws tracks over a frame |
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
@@ -1801,16 +2166,24 @@ View.
 | Node | Does |
 |---|---|
 | WebSocket | Talks to a `ws://` server: sends its text and number inputs, gives the latest message, a number read from it and whether it is connected (see [MIDI and OSC](#midi-and-osc)) |
+| Key-Value Store | Talks to a key-value server that speaks RESP: reads a key every so often, writes a key, publishes to a channel or follows one, and gives the latest text and a number from it (see [MIDI and OSC](#midi-and-osc)) |
+| Serial Port | Reads lines of text from a serial device and gives the latest line and a number from it; writes its text or number input as a line when it changes (see [MIDI and OSC](#midi-and-osc)) |
+| Microcontroller Board | Talks to a board running Firmata over a serial device: analog inputs 0 to 3 as controls (0 to 1), one PWM pin and one digital pin driven from controls (see [MIDI and OSC](#midi-and-osc)) |
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
-| DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| DMX Out | Sends DMX levels over Art-Net, E1.31 (sACN) or a USB DMX widget: a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| RDM Discover | Lists the RDM devices behind Art-Net nodes on a universe by their unique ids (see [Pixel mapping](#pixel-mapping)) |
+| Stage Tracking Out | Sends points as tracked positions over PosiStageNet (tracker 1 is the first point), for media and lighting servers to follow (see [MIDI and OSC](#midi-and-osc)) |
+| Stage Tracking In | Receives tracked positions over PosiStageNet as points, in tracker order (see [MIDI and OSC](#midi-and-osc)) |
 | Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
+| Laser Out | Draws its points as one path on a network laser projector over the ILDA Digital Network (IDN, UDP port 7255), at a set scan rate, with the beam off on the way back to the start (see [MIDI and OSC](#midi-and-osc)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
-### AI (3 nodes)
+### AI (7 nodes)
 
-**AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
+**AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image**, **AI Cloud
+Text** and **AI Faces**; see [AI](#ai).
 
 ## AI
 
@@ -1831,10 +2204,28 @@ not accepted or a failed job is the node's problem mark, never a quiet fallback.
 | AI Depth | AI Depth | How near each pixel is, as a grey picture | **Detail (px)**, **Show** (Near is bright or Near is dark), **At most every (s)** |
 | AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
 | AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
+| AI Faces | AI Face Tracking | The faces in a picture or a live camera, each followed as a layer: **faces** has one track point per face (its id stays with the face), **landmarks** the followed face's six head landmarks (ids 0-5, ready for the Head Tracker), **surface** its 478 points, and **count**, **x**, **y**, **size** and **roll** as control values | **Faces to find**, **Face to follow**, **At most every (s)** |
 
-Limits: the only image model makes 256 × 256 pictures of cats with no text prompt; the **Text**
-node's text is not read by any AI node yet. AI Select works on single pictures; it does not
-follow an object through a shot by itself (wire tracked points to follow one).
+Limits: the only built-in image model makes 256 × 256 pictures of cats with no text prompt (for
+text prompts use **AI Image Server** below). AI Select works on single pictures; it does not follow
+an object through a shot by itself (wire tracked points to follow one).
+
+**Text prompts through an image server.** **AI Image Server** makes a picture from a text prompt
+with an image server you run yourself, on this computer by default: type the server's port (`8080`
+means this computer) or address, and a prompt (or wire a **Text** node into **prompt**). It speaks
+the widely used JSON API for image generation (`POST /v1/images/generations`, the picture returned
+as base64), which many local model servers offer. **Width**, **Height** and **Seed** go with the
+request; **Model name on the server** is sent when filled in. A new prompt or setting asks once;
+the picture is held until the next answer, and **busy** is 1 while a request is out. The server's
+own model and its licence are yours to choose: WeaveCraft downloads nothing for this node.
+
+**Cloud models (optional).** **AI Cloud Image** (a picture from a prompt) and **AI Cloud Text** (an
+answer to a prompt, with optional **Instructions**, as text on a Data wire) use a hosted model
+service through the same JSON API. They share **one** endpoint and **one** key, entered under
+**Cloud models** in the **Devices** pane (**Use cloud key**) or set with `WEAVECRAFT_CLOUD_URL` and
+`WEAVECRAFT_CLOUD_KEY`. The key stays in memory: it is never saved in a document or a settings file
+and never shown again; **Forget cloud key** drops it. The endpoint must be `https://`. Until a key
+is set the nodes do nothing and say so; the network switch turns them off with everything else.
 
 ### The model catalogue
 
@@ -1845,6 +2236,7 @@ follow an object through a shot by itself (wire tracked points to follow one).
 | `select` | AI Select | Segmentation | Apache-2.0 | 375 MB |
 | `image-cats` | AI Image (cats) | Image generation | Apache-2.0 | 455 MB |
 | `sep-song4` | AI Stem Separation | Audio and music | research only · LicenseRef-Unclear-Weights | 85 MB |
+| `faces` | AI Face Tracking | Video | Apache-2.0 | 4 MB |
 
 [models.md](models.md) has each model's source, pinned revision, SHA-256 and paper.
 
@@ -1856,8 +2248,8 @@ follow an object through a shot by itself (wire tracked points to follow one).
   use (non-commercial, research-only, use-based or custom terms). They are listed with their
   licence label, link and key restrictions, and download only after you accept that licence for
   that model in the app; the acceptance is recorded with who, when and the licence version
-  (`model-licences.json` in the settings folder). 0.2.0 has no place in the app to accept one
-  yet, so restricted models stay off (see AI Stem Separation below). The command line and the MCP server never
+  (`model-licences.json` in the settings folder). Accept it in **File ▸ AI Models…** (see
+  below). The command line and the MCP server never
   accept a licence for you.
 - Models whose host requires an account are not offered.
 - Every file is pinned by URL and SHA-256, checked after the download and again before each load.
@@ -1873,7 +2265,18 @@ When a document uses models that are not ready on this machine, the **Models Nee
 size or why it cannot run (**no model folder**, **licence not accepted**, **no engine in this
 build**, **not offered: …**), its licence and its source. **Nothing is downloaded until you say
 so.** **Download (… MB)** fetches the missing files in the background and records your agreement;
-**Cancel** stops it (a later download resumes); **Not Now** closes the window.
+**Cancel** stops it (a later download resumes); **Not Now** closes the window. When a model waits
+for its licence, **AI Models…** opens the window below.
+
+### AI Models
+
+**File ▸ AI Models…** lists every model in the catalogue with its status (ready, not downloaded
+and its size, licence not accepted, no model folder, no engine in this build, or why it is not
+offered), its licence and its source. A restricted model also shows its key restrictions and a
+link to read its licence. Tick **I have read this licence and accept it for this model** and
+press **Accept Licence** to record the acceptance (who and when, in `model-licences.json` in the
+settings folder); **Withdraw** takes it back. **Download (… MB)** fetches one model in the
+background with **Cancel**; nothing is downloaded unasked.
 
 ### On the command line
 
@@ -1899,10 +2302,10 @@ the model as **research use only**: it is a restricted model, listed with its li
 it downloads only after you accept that licence for this model. Nothing is bundled. Without it,
 separation uses signal processing.
 
-Limits: this build has no place in the app to accept a restricted licence. The messages that say
-"accept it in AI Models" point to a window that is not there yet, and `models get sep-song4
---agree` refuses. So AI Stem Separation cannot be enabled in 0.2.0, and the Song preset always
-separates by signal processing.
+To use it, open **File ▸ AI Models…**, read its licence, tick **I have read this licence and
+accept it for this model**, press **Accept Licence**, then **Download**. After that the command
+line's `models get sep-song4 --agree` downloads it too; the command line still never accepts the
+licence itself.
 
 ### AI in the Spectral tools
 
@@ -2154,6 +2557,23 @@ filled in; a bare port number (`9000`) means the loopback interface of this comp
 another machine is reached only when its address is typed in (`192.168.1.20:9000`). A node that
 cannot open its socket or send says why on its error mark.
 
+The **Laser Out** node (Data) draws its points on a laser projector that speaks the ILDA Digital
+Network: connect a shape, a text outline or any points, type the projector's address, and the
+points are scanned in order as one path at **Points per second** (the beam is off for **Blanked
+points between passes** on the return to the start). Each point keeps its colour and alpha; **Size**
+and **Brightness** scale the whole drawing. The node sends only the samples due since its last tick,
+so the projector always holds the next stretch of the path, and closes the channel (the projector
+blanks) when its input empties. It was checked against the published IDN-Hello and IDN-Stream
+layouts on the loopback interface, not on a physical projector.
+
+**Stage Tracking Out** and **Stage Tracking In** (Data) speak PosiStageNet, the open protocol stage
+trackers, media servers and lighting desks share performers' positions with. Out sends its points
+as trackers (tracker 1 is the first point, up to 40) at **Packets per second**, with an info
+packet naming the system and each tracker once a second; **Metres per unit** scales them. In gives
+the trackers it hears as points, scaled by **Units per metre**, and how many. PSN's usual address
+is the multicast group `236.10.10.10:56565`: type that into Out, and `0.0.0.0:56565` into In to
+join the group. Limits: speed, orientation and target positions are not sent or read.
+
 From outside, `weavecraft-cli serve` lets other programs play and build the graph: an HTTP server
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
@@ -2162,6 +2582,18 @@ runs any agent tool (`POST /tool/add_node`, `POST /tool/render` with `{"seconds"
 `take_01.wav`, `take_02.wav`, … one per stretch between markers, the first from the start), and OSC on port 7701 sets parameters (`/node/3/freq 440`) and moves macros
 (`/macro/Energy 0.5`) and channels (`/channel/Energy 0.8 2`, the last number a glide in seconds).
 Each change is one undo step.
+
+**Host scripts.** The `hosts/` folder of the source has scripts that drive `weavecraft-cli serve`
+from other programs (each folder's header says how to install it). **Blender** (`hosts/blender`,
+an add-on: Sequencer > Add > WeaveCraft Sound, or `blender -b --python` for batch use) renders the
+patch to the scene's length, or one file per stretch between timeline markers, and lays the files
+into the Video Sequencer at their frames. **Godot** (`hosts/godot`, the `WeaveCraftRemote` class)
+renders to a length or to markers and hands back `AudioStreamWAV` streams for an
+`AudioStreamPlayer`, and sets parameters while the game runs. **REAPER** (`hosts/reaper`, a Lua
+ReaScript) renders to the time selection, or one file per project marker inside it, and inserts
+them on the selected track. Start the server with the folder the sounds go to as its
+`--automation-write-root`; the scripts ask for that folder. The Blender and Godot scripts were run
+against the server (Blender 5.0, Godot 4.7); the REAPER script has not been run yet.
 
 **Remote control from the app.** The **Remote** panel (Live lower tabs) serves the open document
 the same way from the window itself: tick **Serve remote control**. A browser on this machine opens
@@ -2183,7 +2615,30 @@ sends its text input and its number input as messages when they change, and give
 message it received, a number read from it (the first number in the text, or a JSON field such as
 `sensor.level`) and whether it is connected. A bare port connects to this computer. All its
 network work runs on its own thread, so a slow server never stalls the graph; messages over 1 MB
-close the connection. There is no Redis, serial port or microcontroller node. `weavecraft-cli projector <address> power
+close the connection.
+
+The **Key-Value Store** node (Data) talks to a key-value server that speaks RESP (the protocol of
+Redis-compatible servers): by its **Mode** it reads a key every **Read every (s)** seconds, writes
+its input to a key when the input changes, publishes its input to a channel, or follows a channel
+and gives each message as it comes. It gives the latest text, a number read from it (the first
+number, or a JSON field) and whether it is connected; a bare port connects to this computer
+(RESP's usual port is 6379). Its network work runs on its own thread, and replies over 1 MB are
+refused. There is no password or TLS (use a server on this computer or a trusted network).
+
+The **Serial Port** node (Data) reads a serial device: a microcontroller or sensor that prints lines
+of text over USB. Type the device (`/dev/ttyUSB0` or `/dev/ttyACM0` on Linux,
+`/dev/cu.usbmodem…` on macOS, `COM3` on Windows) and pick the **Speed**; it gives the latest
+line, a number from it and whether the device is open, and writes its text or number input as a
+line when it changes. On Linux and macOS the port is set to raw mode with the system's `stty`
+tool, on Windows with `mode`. The **Microcontroller Board** node talks to a board running
+Firmata, the open protocol many boards ship as an example sketch (57 600 bits per second by
+default): it asks for analog inputs 0 to 3 and gives them as controls from 0 to 1, sets **PWM pin**
+to PWM and drives it from its **pwm** input, and sets **Digital pin** to an output that is high
+while its **digital** input is 0.5 or more. Both read and write on their own threads, so a device
+that stalls or is unplugged shows its reason on the node and never holds up the graph. They were
+checked against a file standing in for the device, not against a physical board.
+
+`weavecraft-cli projector <address> power
 on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
 
 MIDI keyboards and controllers come in through **MIDI In** and go out through **MIDI Out**, and a
@@ -2322,7 +2777,11 @@ Spectral workspace still works on a mono or stereo clip.
 `weavecraft-cli` command line turns off all network access: the OSC, DMX, touch and WebSocket nodes
 close their sockets and say why on their error marks, `serve` and `projector` refuse to start, the
 editor bridge stays quiet and models do not download. Loopback counts too, so no socket opens at
-all. Limits: there is no switch in the app's settings yet, and WeaveCraft has no cloud-model nodes.
+all. In the app the same switch is **Network access** in the **Devices** pane (under **Network**):
+untick it and every network node closes its socket at once, the remote control, image servers and
+cloud models refuse, and models do not download; tick it to turn the network back on (a node opens
+its socket again when its address is next edited). The switch belongs to the running app, not to a
+document.
 
 ### Playing a patch inside a game
 
@@ -2547,22 +3006,23 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Files and the window**
 
-- Dialogs take typed paths; there is no file browser.
-- Panel arrangements are not saved between launches. There is no shortcut editor, and the
-  interface is in English only.
-- The **Perform** pane has horizontal faders only. There are no mapped outputs and no clip timeline;
-  the Timeline does not seek. The node editor selects one node at a time and cannot rename a node.
+- The interface is in English only; translations come with the suite's language packs.
+- There is no timeline of clips or of parameter lanes. Seeking reruns the graph up to the time
+  asked (at most three seconds of work per seek); sound already playing on a device keeps its
+  own clock. The Perform panel lays its controls out in a grid, with no custom layouts.
+- The edit histories (the document's, the Splat workspace's, the note edits') are not saved.
 
 **Engine and nodes**
 
-- Texture, geometry and the Splat View draw on the processor; there is no shader node.
+- Texture and geometry nodes run on the processor; only the Shader node and the Splat View (with
+  a graphics card) use the graphics card.
 - The Movie File node reads ProRes and Motion JPEG in QuickTime and MP4 files; H.264, HEVC and
   other codecs are not read. Movie pictures are taken as video-range BT.709 (or the matrix the
   frame names) with the sRGB curve, not colour-managed.
 - Camera raw frames are developed plainly: demosaiced, balanced to the camera's recorded white
   and put through its colour matrix, with no tone curve, lens correction or noise reduction, and
   slowly (a frame is developed when the playhead reaches it). A picture larger than a texture
-  (4096 a side) is reduced. No node reads a splat file into the graph.
+  (4096 a side) is reduced.
 
 **Live input**
 
@@ -2577,13 +3037,10 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Spectral**
 
-- Spectral playback (recording, selection, module preview, clip, rendered edits, mix and stems)
-  uses the system's default output device, not the graph's; it was verified by tests of the
-  feeding logic and device opening, not by ear.
-- The recording stops at two minutes and is not saved with the document (export it to keep it);
-  clip and note edits are not in the document.
-- Repair, inpainting, alignment, doubling, spectrum matching and the transcript are command-line
-  only, and the transcript always fails for want of a speech model.
+- Spectral playback was verified by tests of the feeding logic and device opening, not by ear.
+- The recording stops at two minutes. Stems and rendered clip edits are not saved with the
+  document; run Separate or Render again.
+- The transcript always fails for want of a speech model.
 
 **Track**
 
@@ -2592,22 +3049,18 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **Foley**
 
-- Four sound models; Foley by example (`foley match`, `foley fit`) is command-line only.
+- Nine sound models and two physics sources; the material and object editors are not built.
 
 **Splat**
 
 - Saved trained splats carry one colour per splat; the trainer does not learn view-dependent
   colour.
-- The splat scene and its edits are not saved with the document; export them.
-- 4D splat clips are command-line only.
+- The open 4D clip is not saved with the document; save it as a `.4dgs` file.
 
 **AI**
 
 - Five models: depth, two segmentation models, one unconditional 256 × 256 image model (cats, no
   text prompt) and AI Stem Separation.
-- There is no place in the app to accept a restricted licence, so **AI Stem Separation**
-  (research use only) cannot be enabled in this build, although messages refer to an "AI
-  Models" window.
 - Dialogue isolation, inpainting, drum and dialogue separation and the transcript have no model
   in the catalogue and use signal processing (the transcript has none, so it fails).
 

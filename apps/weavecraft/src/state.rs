@@ -84,6 +84,8 @@ pub enum Dialog {
     Render,
     Package,
     Models,
+    /// Every model in the catalogue: licences to accept, downloads one by one.
+    AiModels,
     /// Where to save a document that has no file yet, or a copy of one that has.
     SaveAs,
     /// The document has unsaved changes and something is about to replace it or close the window.
@@ -173,6 +175,8 @@ pub struct UiState {
     pub models_told: bool,
     /// The running model download, and the flag that cancels it.
     pub models_job: Option<Job<Vec<&'static str>>>,
+    /// The AI Models window.
+    pub ai_models: crate::ai_models::AiModelsUi,
     pub models_cancel: Arc<AtomicBool>,
     /// Command Search and the node search.
     pub palette: crate::palette::Palette,
@@ -216,6 +220,16 @@ pub struct UiState {
     pub osc_learn: crate::osc_learn::OscLearn,
     /// A panel a panel body asked to bring up; shown before the dock draws next.
     pub pending_pane: Option<crate::dock::Pane>,
+    /// The tempo in force and where it comes from (Clip Grid).
+    pub tempo: crate::tempo_sync::TempoUi,
+    /// The Run Queue panel and its running batch.
+    pub run_queue: crate::run_queue::QueueUi,
+    /// The Sync panel: leading or following other machines.
+    pub sync: crate::machine_sync::SyncUi,
+    /// The Merge panel.
+    pub merge: crate::merge_ui::MergeUi,
+    /// The Export panel.
+    pub export: crate::export_ui::ExportUi,
 }
 
 impl UiState {

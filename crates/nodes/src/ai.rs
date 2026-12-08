@@ -18,7 +18,7 @@ use crate::value::Image;
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, input, pv, set};
 
 /// How long an offline render waits for one result.
-const OFFLINE_WAIT: Duration = Duration::from_secs(600);
+pub(crate) const OFFLINE_WAIT: Duration = Duration::from_secs(600);
 
 fn place() -> Place {
     Place { family: Family::Ai, workspace: Workspace::Live, clock: Clock::Ai }
@@ -76,7 +76,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 }
 
 /// The `model` choice every AI node starts with.
-fn model_param(kind: &str) -> crate::ParamDef {
+pub(crate) fn model_param(kind: &str) -> crate::ParamDef {
     let choices = models(kind);
     crate::ParamDef { key: "model".into(), label: "Model".into(), default: 0.0, min: 0.0, max: choices.len().saturating_sub(1) as f64, choices, log: false }
 }
@@ -106,6 +106,14 @@ pub(crate) fn picture(img: &Image) -> Option<Arc<Picture>> {
     Picture::new(img.width, img.height, img.px.clone()).ok().map(Arc::new)
 }
 
+/// A texture as a job's picture in sRGB-coded values, for models trained on camera pictures as
+/// they are stored (textures are linear light).
+pub(crate) fn picture_srgb(img: &Image) -> Option<Arc<Picture>> {
+    let px =
+        img.px.iter().map(|p| [crate::value::linear_to_srgb(p[0]), crate::value::linear_to_srgb(p[1]), crate::value::linear_to_srgb(p[2]), p[3]]).collect();
+    Picture::new(img.width, img.height, px).ok().map(Arc::new)
+}
+
 /// A field as a grey texture, stretched to 0..1, optionally inverted.
 pub(crate) fn field_image(f: &Field, invert: bool) -> Image {
     let n = f.normalised();
@@ -126,16 +134,26 @@ pub(crate) struct Job {
     sent_at: f64,
     shown: u64,
     problem: Option<String>,
+    /// The one model a node without a `model` choice uses.
+    fixed: Option<&'static ModelCard>,
 }
 
 impl Job {
     pub(crate) fn new(kind: &'static str) -> Job {
-        Job { kind, lane: None, sent: None, sent_at: f64::NEG_INFINITY, shown: 0, problem: None }
+        Job { kind, lane: None, sent: None, sent_at: f64::NEG_INFINITY, shown: 0, problem: None, fixed: None }
+    }
+
+    /// A job that always runs `card`, for a node with no `model` choice.
+    pub(crate) fn for_card(kind: &'static str, card: &'static ModelCard) -> Job {
+        Job { fixed: Some(card), ..Job::new(kind) }
     }
 
     /// The lane for the model `choice` names, made (or remade, after the choice changed) on demand.
     fn lane(&mut self, choice: f64) -> Option<&Lane> {
-        let card: &'static ModelCard = card::for_node_choice(self.kind, Some(choice))?;
+        let card: &'static ModelCard = match self.fixed {
+            Some(card) => card,
+            None => card::for_node_choice(self.kind, Some(choice))?,
+        };
         if self.lane.as_ref().is_none_or(|l| l.card().id != card.id) {
             self.lane = Some(runtime().lane(card));
             self.sent = None;
@@ -181,6 +199,46 @@ impl Job {
 
     pub(crate) fn problem(&self) -> Option<String> {
         self.problem.clone()
+    }
+
+    /// Submits `request` stamped `at` as it is, with no throttle or repeat check, for a node that
+    /// numbers its own requests (a tracker sends each frame pair once). `false` when no model can
+    /// run this node type.
+    pub(crate) fn send(&mut self, choice: f64, request: Request, at: f64) -> bool {
+        match self.lane(choice) {
+            Some(lane) => {
+                lane.submit(request, at);
+                true
+            }
+            None => {
+                self.problem = Some("no model can run this node".into());
+                false
+            }
+        }
+    }
+
+    /// Waits up to `wait` for the lane to finish what it was sent, then returns its latest frame
+    /// (whatever its stamp) and refreshes the problem from the lane.
+    pub(crate) fn settle(&mut self, wait: Duration) -> Option<Arc<weavecraft_ai::Frame>> {
+        let lane = self.lane.as_ref()?;
+        let frame = if wait.is_zero() { lane.latest() } else { lane.wait(wait) };
+        self.problem = match lane.state() {
+            LaneState::Failed(e) => Some(e.to_string()),
+            _ => None,
+        };
+        frame
+    }
+
+    /// Whether the lane is still loading or running a job.
+    pub(crate) fn busy(&self) -> bool {
+        self.lane.as_ref().is_some_and(|l| matches!(l.state(), LaneState::Waiting | LaneState::Running { .. }))
+    }
+    /// Waits for the job's result, for tests of the nodes that use it.
+    #[cfg(test)]
+    pub(crate) fn wait(&self) {
+        if let Some(lane) = &self.lane {
+            lane.wait(Duration::from_secs(20));
+        }
     }
 }
 

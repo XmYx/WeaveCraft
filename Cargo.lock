@@ -1830,7 +1830,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -2355,6 +2355,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-dialogs"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "block2 0.6.2",
+ "craft-appkit",
+ "craft-atomic",
+ "craft-host",
+ "craft-i18n",
+ "craft-platform",
+ "futures-lite",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rfd",
+ "zbus",
+]
+
+[[package]]
 name = "craft-docpath"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -2533,6 +2554,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-mesh"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "craft-zip",
+ "miniz_oxide 0.9.1",
+ "serde_json",
+]
+
+[[package]]
 name = "craft-metadata"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -2639,6 +2670,14 @@ dependencies = [
  "toml_edit",
  "web-sys",
  "web-time",
+]
+
+[[package]]
+name = "craft-snappy"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2862,11 +2901,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-usd"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "half",
+ "lz4_flex",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-video"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
 dependencies = [
  "craft-media",
+ "craft-snappy",
  "thiserror 2.0.21",
 ]
 
@@ -6468,6 +6518,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lz4_flex"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
+
+[[package]]
 name = "macerator"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8002,7 +8058,7 @@ dependencies = [
  "combine",
  "downcast-rs 2.0.2",
  "dyn-clone",
- "hashbrown 0.17.1",
+ "hashbrown 0.13.2",
  "hi_sparse_bitset 0.10.1",
  "indexmap",
  "inventory",
@@ -8765,6 +8821,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "percent-encoding",
+ "pollster 0.4.0",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -10793,6 +10850,7 @@ dependencies = [
  "craft-atomic",
  "craft-audio",
  "craft-behavior",
+ "craft-dialogs",
  "craft-fonts-build",
  "craft-host",
  "craft-i18n",
@@ -10836,6 +10894,7 @@ dependencies = [
 name = "weavecraft-ai"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "craft-ai",
  "craft-ai-core",
@@ -10847,6 +10906,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq 3.5.2",
  "weavecraft-core",
  "weavecraft-graph",
 ]
@@ -10899,6 +10959,7 @@ dependencies = [
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-rt-io",
+ "weavecraft-runtime",
  "weavecraft-sched",
  "weavecraft-sfm",
  "weavecraft-spectral",
@@ -10975,6 +11036,7 @@ dependencies = [
  "craft-png",
  "serde_json",
  "socket2",
+ "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
@@ -11014,14 +11076,19 @@ name = "weavecraft-nodes"
 version = "0.2.0"
 dependencies = [
  "allocation-counter",
+ "base64 0.22.1",
  "craft-audio-dsp",
  "craft-develop",
  "craft-font-catalog",
  "craft-image-codecs",
  "craft-media",
+ "craft-mesh",
  "craft-png",
  "craft-raw",
+ "craft-usd",
  "craft-video",
+ "craft-xml",
+ "craft-zip",
  "log",
  "nalgebra",
  "proptest",
@@ -11031,7 +11098,9 @@ dependencies = [
  "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-graph",
+ "weavecraft-sfm",
  "weavecraft-spectral",
+ "weavecraft-splat-format",
  "weavecraft-splat-gpu",
  "weavecraft-splat4d",
  "weavecraft-vision",
@@ -11059,6 +11128,7 @@ dependencies = [
 name = "weavecraft-runtime"
 version = "0.2.0"
 dependencies = [
+ "serde_json",
  "thiserror 2.0.21",
  "weavecraft-core",
  "weavecraft-format",

@@ -1,14 +1,16 @@
 //! The clock threads: the audio clock that runs the scheduler ahead of the device, and paced
 //! threads for clocks that tick at their own rate.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use weavecraft_graph::{Document, NodeId};
-use weavecraft_sched::Runner;
+use weavecraft_sched::tempo::TempoSettings;
+use weavecraft_sched::{Made, Retired, Runner};
 
 use crate::midi::{MidiRx, MidiTx};
 use crate::ring::{InputSide, OutputSide, Stats};
@@ -46,8 +48,15 @@ impl ClockConfig {
 }
 
 enum Msg {
-    /// A changed document: recompiled on the clock thread between two blocks.
-    Update(Box<Document>),
+    /// A changed document and the processors its new nodes need, built on the editing thread:
+    /// swapped in on the clock thread between two blocks.
+    Update(Box<Document>, Made),
+    /// Run at this tempo from now on (`None`: the document's), keeping the beat.
+    Retime(Option<f64>),
+    /// Move to this beat (a shared beat timeline).
+    Beat(f64),
+    /// Follow MIDI clock in, send MIDI clock out.
+    Tempo(TempoSettings),
     /// A parameter moved live (a fader, a knob): no recompile.
     Param(NodeId, String, f64),
     /// A new output ring, for a reopened output device.
@@ -62,10 +71,67 @@ enum Msg {
     Hands(Vec<weavecraft_nodes::Value>),
 }
 
+/// What an edit took out of the running graph, on its way back to the editing thread to be
+/// freed there rather than on the clock.
+type Graveyard = (Box<Document>, Retired);
+
+/// How edits land on the audio clock and where its beat is, for the window.
+#[derive(Debug, Default)]
+pub struct ClockInfo {
+    swaps: AtomicU64,
+    last_swap_us: AtomicU64,
+    max_swap_us: AtomicU64,
+    bpm_bits: AtomicU64,
+    beat_bits: AtomicU64,
+}
+
+/// A copy of [`ClockInfo`] for display.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClockInfoSnapshot {
+    /// Edits swapped in since the clock started.
+    pub swaps: u64,
+    /// How long the last swap held the clock, in microseconds.
+    pub last_swap_us: u64,
+    /// The longest swap so far.
+    pub max_swap_us: u64,
+    /// The tempo the clock runs at.
+    pub bpm: f64,
+    /// The beat it is on.
+    pub beat: f64,
+}
+
+impl ClockInfo {
+    pub fn snapshot(&self) -> ClockInfoSnapshot {
+        ClockInfoSnapshot {
+            swaps: self.swaps.load(Ordering::Relaxed),
+            last_swap_us: self.last_swap_us.load(Ordering::Relaxed),
+            max_swap_us: self.max_swap_us.load(Ordering::Relaxed),
+            bpm: f64::from_bits(self.bpm_bits.load(Ordering::Relaxed)),
+            beat: f64::from_bits(self.beat_bits.load(Ordering::Relaxed)),
+        }
+    }
+
+    fn swapped(&self, us: u64) {
+        self.swaps.fetch_add(1, Ordering::Relaxed);
+        self.last_swap_us.store(us, Ordering::Relaxed);
+        self.max_swap_us.fetch_max(us, Ordering::Relaxed);
+    }
+
+    fn beat(&self, bpm: f64, beat: f64) {
+        self.bpm_bits.store(bpm.to_bits(), Ordering::Relaxed);
+        self.beat_bits.store(beat.to_bits(), Ordering::Relaxed);
+    }
+}
+
 /// The audio clock: a thread that owns the scheduler and keeps the output ring ahead of the
 /// device. Dropping it stops the thread and waits for it.
 pub struct AudioClock {
     tx: Option<mpsc::Sender<Msg>>,
+    /// What edits took out, sent back by the clock to be freed here.
+    graveyard: mpsc::Receiver<Graveyard>,
+    /// The nodes the clock runs (id and type), as of the last document handed to it.
+    running: Mutex<BTreeMap<NodeId, String>>,
+    info: Arc<ClockInfo>,
     stop: Arc<AtomicBool>,
     stats: Arc<Stats>,
     thread: Option<JoinHandle<()>>,
@@ -88,11 +154,9 @@ impl AudioClock {
     pub fn spawn(doc: &Document, config: ClockConfig) -> Result<(AudioClock, OutputSide, Option<InputSide>), RtError> {
         let config = config.sanitized();
         let stats = Arc::new(Stats::default());
-        let out_len = config.block * config.channels * config.latency_blocks;
-        let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_len);
+        let (out_tx, out_rx) = rtrb::RingBuffer::<f32>::new(out_capacity(&config));
         let (input_side, input_ring, tap) = if config.input_channels > 0 {
-            // Room for the latency plus two blocks, so a device callback larger than a block fits.
-            let in_len = config.block * config.input_channels * (config.latency_blocks + 2);
+            let in_len = in_capacity(&config);
             let (p, c) = rtrb::RingBuffer::<f32>::new(in_len);
             // Half a second (at 48 kHz) for the window, which reads once a frame.
             let (tp, tc) = rtrb::RingBuffer::<f32>::new(24_000 * config.input_channels);
@@ -107,6 +171,9 @@ impl AudioClock {
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let mut runner = Runner::new(doc, config.block);
+        let running = Mutex::new(runner.running());
+        let (grave_tx, graveyard) = mpsc::channel();
+        let info = Arc::new(ClockInfo::default());
         runner.set_capture(false);
         runner.set_output_channels(config.channels);
         let sample_rate = runner.sample_rate();
@@ -122,22 +189,62 @@ impl AudioClock {
             midi_in: None,
             midi_out: None,
             midi: Vec::with_capacity(weavecraft_sched::MAX_MIDI),
+            graveyard: grave_tx,
+            info: info.clone(),
         };
         // Prefill on this thread, so the device's first callback finds sound waiting.
-        while worker.out.slots() >= config.block * config.channels {
+        while wants_block(&worker.out, &worker.config, &worker.stats) {
             worker.step();
         }
         let flag = stop.clone();
         let thread =
             std::thread::Builder::new().name("weavecraft-audio-clock".into()).spawn(move || worker.run(&flag)).map_err(|e| RtError::Thread(e.to_string()))?;
-        let clock = AudioClock { tx: Some(tx), stop, stats: stats.clone(), thread: Some(thread), config, sample_rate, tap: tap_rx };
+        let clock = AudioClock { tx: Some(tx), graveyard, running, info, stop, stats: stats.clone(), thread: Some(thread), config, sample_rate, tap: tap_rx };
         Ok((clock, OutputSide { ring: out_rx, stats }, input_side))
     }
 
     /// Hands a changed document to the clock; its plan is swapped in at the next block boundary,
     /// keeping the state of nodes that stayed. Returns false when the clock has stopped.
+    ///
+    /// The processors the edit adds are built here, on the caller's thread, and what the edit
+    /// takes out comes back to be freed here too: the clock thread only swaps the plan.
     pub fn update(&self, doc: &Document) -> bool {
-        self.send(Msg::Update(Box::new(doc.clone())))
+        self.collect_garbage();
+        let made = match self.running.lock() {
+            Ok(mut running) => {
+                let made = weavecraft_sched::prebuild(doc, &running, 0);
+                *running = doc.graph.flattened().nodes.values().filter(|n| weavecraft_nodes::def(&n.kind).is_some()).map(|n| (n.id, n.kind.clone())).collect();
+                made
+            }
+            // a poisoned lock only means an earlier update panicked; build everything on the clock
+            Err(_) => Made::new(),
+        };
+        self.send(Msg::Update(Box::new(doc.clone()), made))
+    }
+
+    /// Frees what earlier edits took out of the running graph.
+    pub fn collect_garbage(&self) -> usize {
+        self.graveyard.try_iter().count()
+    }
+
+    /// How edits land on the clock and where its beat is.
+    pub fn info(&self) -> ClockInfoSnapshot {
+        self.info.snapshot()
+    }
+
+    /// Runs at `bpm` from now on (`None`: the document's tempo), keeping the beat continuous.
+    pub fn retime(&self, bpm: Option<f64>) -> bool {
+        self.send(Msg::Retime(bpm))
+    }
+
+    /// Moves the clock to `beat` (to line up with a shared beat timeline).
+    pub fn set_beat(&self, beat: f64) -> bool {
+        self.send(Msg::Beat(beat))
+    }
+
+    /// Follow MIDI clock on the input port, send MIDI clock on the output port.
+    pub fn set_tempo(&self, settings: TempoSettings) -> bool {
+        self.send(Msg::Tempo(settings))
     }
 
     /// Moves one parameter live, without a recompile.
@@ -182,17 +289,17 @@ impl AudioClock {
     }
 
     /// Frames the output ring holds ahead of the device: the latency this host adds on top of
-    /// the device's own buffer.
+    /// the device's own buffer. It grows to the device's buffer plus a block once the device
+    /// has asked for more than the configured latency in one callback.
     pub fn latency_frames(&self) -> usize {
-        self.config.block * self.config.latency_blocks
+        target_samples(&self.config, self.stats.output_request()) / self.config.channels.max(1)
     }
 
     /// A fresh output side for a reopened output device (the old device's side is dropped
     /// with its stream). The graph keeps running and keeps its state: the show goes on where it
     /// was. `None` when the clock has stopped.
     pub fn reattach_output(&self) -> Option<OutputSide> {
-        let len = self.config.block * self.config.channels * self.config.latency_blocks;
-        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        let (p, c) = rtrb::RingBuffer::<f32>::new(out_capacity(&self.config));
         self.send(Msg::Output(p)).then(|| OutputSide { ring: c, stats: self.stats.clone() })
     }
 
@@ -202,8 +309,7 @@ impl AudioClock {
         if self.config.input_channels == 0 {
             return None;
         }
-        let len = self.config.block * self.config.input_channels * (self.config.latency_blocks + 2);
-        let (p, c) = rtrb::RingBuffer::<f32>::new(len);
+        let (p, c) = rtrb::RingBuffer::<f32>::new(in_capacity(&self.config));
         self.send(Msg::Input(c)).then(|| InputSide { ring: p, stats: self.stats.clone() })
     }
 
@@ -228,6 +334,36 @@ impl Drop for AudioClock {
     }
 }
 
+/// The output ring's size: room for the most latency a device can ask for
+/// ([`MAX_LATENCY_BLOCKS`] blocks, and at least 4096 frames for devices whose own buffer is
+/// large), of which the clock keeps [`target_samples`] queued.
+fn out_capacity(config: &ClockConfig) -> usize {
+    (config.block * MAX_LATENCY_BLOCKS).max(4096 + config.block) * config.channels
+}
+
+/// The input ring's size: the output's room plus two blocks, so a device that delivers its
+/// buffer in one burst while the clock runs ahead never overflows it.
+fn in_capacity(config: &ClockConfig) -> usize {
+    ((config.block * MAX_LATENCY_BLOCKS).max(4096 + config.block) + 2 * config.block) * config.input_channels
+}
+
+/// Samples the clock keeps queued for the output device: the configured latency, or the
+/// largest device buffer seen plus one block when the device asks for more at once (so every
+/// callback finds a whole buffer waiting), rounded up to whole blocks and held to the ring.
+fn target_samples(config: &ClockConfig, device_request: usize) -> usize {
+    let block = config.block * config.channels;
+    let configured = block * config.latency_blocks;
+    let device = if device_request > 0 { device_request.div_ceil(block.max(1)) * block + block } else { 0 };
+    configured.max(device).min(out_capacity(config))
+}
+
+/// Whether the output ring `out` has less than the target queued and room for one more block.
+fn wants_block(out: &rtrb::Producer<f32>, config: &ClockConfig, stats: &Stats) -> bool {
+    let need = config.block * config.channels;
+    let queued = out.buffer().capacity().saturating_sub(out.slots());
+    out.slots() >= need && queued + need <= target_samples(config, stats.output_request()).max(need)
+}
+
 struct Worker {
     runner: Runner,
     out: rtrb::Producer<f32>,
@@ -241,11 +377,12 @@ struct Worker {
     midi_out: Option<MidiTx>,
     /// MIDI in or out of one block (reused, so it stops allocating once warm).
     midi: Vec<weavecraft_nodes::proto::midi::MidiMsg>,
+    graveyard: mpsc::Sender<Graveyard>,
+    info: Arc<ClockInfo>,
 }
 
 impl Worker {
     fn run(mut self, stop: &AtomicBool) {
-        let need = self.config.block * self.config.channels;
         let block_time = Duration::from_secs_f64(self.config.block as f64 / f64::from(self.runner.sample_rate().max(1)));
         // Wake at least four times a block, so the ring is refilled well before the device needs it.
         let nap = (block_time / 4).max(Duration::from_micros(100));
@@ -258,7 +395,7 @@ impl Worker {
                     Err(mpsc::TryRecvError::Disconnected) => return,
                 }
             }
-            if self.out.slots() >= need {
+            if wants_block(&self.out, &self.config, &self.stats) {
                 self.step();
             } else {
                 match self.rx.recv_timeout(nap) {
@@ -272,7 +409,16 @@ impl Worker {
 
     fn apply(&mut self, msg: Msg) {
         match msg {
-            Msg::Update(doc) => self.runner.update(&doc),
+            Msg::Update(doc, mut made) => {
+                let started = Instant::now();
+                let retired = self.runner.update_with(&doc, &mut made);
+                self.info.swapped(started.elapsed().as_micros().min(u128::from(u64::MAX)) as u64);
+                // freed by the window; if it has gone, freeing here is all that is left
+                let _ = self.graveyard.send((doc, retired));
+            }
+            Msg::Retime(bpm) => self.runner.retime(bpm),
+            Msg::Beat(beat) => self.runner.set_beat(beat),
+            Msg::Tempo(t) => self.runner.set_tempo_settings(t),
             Msg::Param(id, key, value) => self.runner.set_param_live(id, &key, value),
             Msg::Output(ring) => self.out = ring,
             Msg::Input(ring) => self.input = Some(ring),
@@ -322,6 +468,7 @@ impl Worker {
             chunk.commit_all();
         }
         self.stats.block_done(load, peak);
+        self.info.beat(self.runner.bpm(), self.runner.beat());
     }
 
     /// Takes one block of input (silence when the device has not delivered one), hands it to

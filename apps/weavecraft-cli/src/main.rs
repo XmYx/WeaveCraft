@@ -32,7 +32,7 @@
 //! weavecraft-cli footage <file.weave> list|add|remove|move|camera|chain …
 //!                                                 the Track footage bin and chain (`footage help`)
 //! weavecraft-cli marker <id> <out.png>            write printable marker `id` (0..31) for the Marker Finder
-//! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
+//! weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave | --connect http://host:port]
 //!                                                 serve the MCP tools on stdio; file tools stay
 //!                                                 inside the two folders
 //! weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P]
@@ -114,6 +114,9 @@ const USAGE: &str = "usage:
   weavecraft-cli info <file.weave>
   weavecraft-cli extract <render.png|wav> <out.weave>
   weavecraft-cli merge <base.weave> <ours.weave> <theirs.weave> [--out file.weave]
+  weavecraft-cli merge-setup [repo]               set a git working copy up to merge .weave files with `merge`
+  weavecraft-cli host <file.weave>                 the engine for a host in any language (JSON lines on stdin/stdout)
+  weavecraft-cli export embed|device|web <file.weave> <folder> [--seconds S]
   weavecraft-cli variations <file.weave> --dir D [--count N] [--seconds S] [--seed N] [--spread X] [--name N] [--plain]
                             [--category C --subcategory S] [--creator C] [--source S] [--peak P]
   weavecraft-cli package <file.weave> <out.zip>
@@ -125,7 +128,7 @@ const USAGE: &str = "usage:
   weavecraft-cli track <file.weave>... [--seconds S] [--max-bad N] [--strict] [--report out.json] [--exr out.exr] [--stmap out.exr]
   weavecraft-cli footage <file.weave> list|add|remove|move|camera|chain …   (footage help)
   weavecraft-cli marker <id> <out.png>
-  weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave]
+  weavecraft-cli mcp --automation-read-root R --automation-write-root W [file.weave | --connect http://host:port]
   weavecraft-cli serve --automation-read-root R --automation-write-root W [file.weave] [--port P] [--osc-port P]
                             [--stop-file F] [--out file.weave] [--lan] [--announce]
   weavecraft-cli projector <host[:port]> power on|off|status | input <code> | name | errors
@@ -139,6 +142,8 @@ const USAGE: &str = "usage:
   weavecraft-cli cameras [--modes]
   weavecraft-cli live <file.weave> [--seconds S] [--output DEV] [--input DEV] [--inputs N] [--outputs N] [--buffer N] [--latency-blocks N] [--midi-in PORT] [--midi-out PORT]
   weavecraft-cli live-bench [--block N] [--seconds S]
+  weavecraft-cli transcode <movie>... --to hap|hap-alpha|hap-q|hap-q-alpha [--dir D]
+                            (each movie becomes <name>.<kind>.mov beside it or in D)
   weavecraft-cli models [file.weave]
   weavecraft-cli models get <id> --agree
   weavecraft-cli models remove <id>
@@ -169,6 +174,8 @@ fn main() -> ExitCode {
     // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
     let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
     if batch {
+        // the documents' AI trackers need the engines and the model folder like any other run
+        start_ai();
         return match track(&args) {
             Ok(code) => ExitCode::from(code),
             Err(e) => {
@@ -213,6 +220,8 @@ fn track(args: &[String]) -> Result<u8, String> {
     if (opts.exr.is_some() || opts.stmap.is_some()) && files.len() > 1 {
         return Err("--exr and --stmap write one file: give one document".into());
     }
+    // a headless tracking run waits for each AI tracker's result, as an offline render does
+    weavecraft_ai::runtime().set_offline(true);
     let mut worst = batch::EXIT_OK;
     let mut reports = Vec::new();
     for f in &files {
@@ -344,6 +353,36 @@ fn run(args: &[String]) -> Result<u8, String> {
             println!("{}", json!({"out": out.display().to_string(), "nodes": m.doc.graph.node_count(), "conflicts": m.conflicts}));
             Ok(if m.conflicts.is_empty() { 0 } else { 1 })
         }
+        Some("host") => {
+            // the engine for a host in any language: JSON lines on stdin and stdout
+            let mut player = weavecraft_runtime::Player::open(&path(1)?).map_err(|e| e.to_string())?;
+            weavecraft_runtime::host::serve(&mut player, std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())?;
+            Ok(0)
+        }
+        Some("export") => {
+            // embed kit, device bundle or web page for a document
+            let kind = args.get(1).cloned().unwrap_or_default();
+            let doc = weavecraft_format::load(&path(2)?).map_err(|e| e.to_string())?;
+            let out = path(3)?;
+            let base = path(2)?.parent().map(Path::to_path_buf).unwrap_or_default();
+            let seconds = flag(args, "--seconds").and_then(|v| v.parse::<f64>().ok()).unwrap_or(8.0);
+            let written = match kind.as_str() {
+                "embed" => weavecraft_media::export::embed_kit(&doc, &out)?,
+                "device" => weavecraft_media::export::device_bundle(&doc, &base, &out)?,
+                "web" => weavecraft_media::export::web_page(&doc, &out, seconds)?,
+                _ => return Err("export takes embed, device or web".into()),
+            };
+            println!("{}", json!({"written": written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()}));
+            Ok(0)
+        }
+        Some("merge-setup") => {
+            // `.gitattributes` and the driver in `.git/config`, so git merges .weave files node by node
+            let repo = args.get(1).map_or_else(|| PathBuf::from("."), PathBuf::from);
+            let exe = std::env::current_exe().map_or_else(|_| "weavecraft-cli".to_string(), |p| p.display().to_string());
+            let written = weavecraft_format::merge::install_driver(&repo, &format!("{exe} merge %O %A %B"))?;
+            println!("{}", json!({"written": written.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()}));
+            Ok(0)
+        }
         Some("extract") => {
             let bytes = std::fs::read(path(1)?).map_err(|e| e.to_string())?;
             let doc = weavecraft_media::carry::extract_document(&bytes).map_err(|e| e.to_string())?;
@@ -435,6 +474,10 @@ fn run(args: &[String]) -> Result<u8, String> {
                 return Err("mcp needs --automation-read-root <folder> and --automation-write-root <folder>; file tools stay inside them".into());
             };
             let roots = weavecraft_mcp::Roots::new(Path::new(&read), Path::new(&write))?;
+            // an open window's agent tools: this process only passes the messages on
+            if let Some(url) = flag(args, "--connect") {
+                return weavecraft_mcp::remote::bridge(&url, std::io::stdin().lock(), std::io::stdout().lock()).map(|()| 0);
+            }
             // The document is the one argument that is neither a flag nor a flag's value.
             let mut file = None;
             let mut rest = args.iter().skip(1);
@@ -484,6 +527,7 @@ fn run(args: &[String]) -> Result<u8, String> {
         }
         Some("live") => live::run(&path(1)?, args),
         Some("live-bench") => live::bench(args),
+        Some("transcode") => transcode(&args[1..]),
         Some("models") => models(&args[1..]).map(|()| 0),
         Some("foley") => foley(&args[1..]).map(|()| 0),
         Some("spectral") => match args.get(1).map(String::as_str) {
@@ -833,4 +877,38 @@ fn lens(args: &[String]) -> Result<u8, String> {
     let all: Vec<_> = c.all.iter().map(|k| json!({"name": k.name, "rms": k.rms, "score": k.score, "lens": lens(&k.lens)})).collect();
     println!("{}", json!({"best": c.best.name, "lens": lens(&c.best.lens), "rms": c.best.rms, "pairs": pairs.len(), "candidates": all}));
     Ok(0)
+}
+
+/// `transcode`: every named movie to a Hap movie; reports each and fails if any failed.
+fn transcode(args: &[String]) -> Result<u8, String> {
+    use weavecraft_nodes::movie::{HapKind, transcode_to_hap};
+    let to = flag(args, "--to").ok_or("transcode needs --to hap|hap-alpha|hap-q|hap-q-alpha")?;
+    let kind = HapKind::ALL.into_iter().find(|k| k.key() == to).ok_or_else(|| format!("`{to}` is not one of hap, hap-alpha, hap-q, hap-q-alpha"))?;
+    let dir = flag(args, "--dir").map(PathBuf::from);
+    let mut skip = false;
+    let files: Vec<PathBuf> = args
+        .iter()
+        .filter(|a| {
+            let take = !skip && !a.starts_with("--");
+            skip = a.as_str() == "--to" || a.as_str() == "--dir";
+            take
+        })
+        .map(PathBuf::from)
+        .collect();
+    if files.is_empty() {
+        return Err("transcode needs at least one movie".into());
+    }
+    let mut failed = 0u8;
+    for src in &files {
+        let name = format!("{}.{}.mov", src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "movie".into()), kind.key());
+        let dst = dir.as_ref().map_or_else(|| src.with_file_name(&name), |d| d.join(&name));
+        match transcode_to_hap(src, &dst, kind, &mut |_, _| true) {
+            Ok(n) => println!("{}", json!({"from": src.display().to_string(), "to": dst.display().to_string(), "frames": n})),
+            Err(e) => {
+                eprintln!("weavecraft-cli: {}: {e}", src.display());
+                failed = 1;
+            }
+        }
+    }
+    Ok(failed)
 }

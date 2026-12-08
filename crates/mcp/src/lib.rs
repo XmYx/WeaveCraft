@@ -18,8 +18,12 @@ pub mod dnssd;
 pub mod remote;
 pub mod remote_page;
 mod splat_tools;
+pub mod sync_net;
+pub mod tempo_net;
+pub mod ws;
 
-use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
+pub use craft_mcp_server::Server;
+use craft_mcp_server::{Effect, Info, Tools, object, string, text_result, tool};
 use serde_json::{Value, json};
 use weavecraft_engine::{Applied, Command, Session};
 use weavecraft_graph::{Document, Edge, NodeId, Socket};

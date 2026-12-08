@@ -258,6 +258,10 @@ impl WeaveApp {
     /// Advances the window's runner by `dt` seconds, feeding it the live input that arrived, and
     /// sends what its MIDI Out nodes made while audio is off.
     pub(crate) fn advance_runner(&mut self, dt: f64) {
+        // what edits took out of the audio clock's graph is freed here, not on its thread
+        if let Some(live) = &self.audio.live {
+            live.clock.collect_garbage();
+        }
         self.step_runner(dt);
         self.flush_midi_out();
     }
@@ -747,6 +751,7 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
     cameras_section(app, ui);
     crate::hands::devices_section(app, ui);
     midi_section(app, ui);
+    crate::network_ui::section(app, ui);
 }
 
 /// A port choice: **None** or one of `ports`; a saved port that is not plugged in says so.
@@ -865,6 +870,21 @@ fn audio_readout(app: &mut WeaveApp, ui: &mut Ui) {
         meter(ui, tl!("Input").to_string(), s.peak_in);
     }
     meter(ui, tl!("Output").to_string(), s.peak_out);
+    let info = live.clock.info();
+    if info.swaps > 0 {
+        let budget_us = live.latency_ms() * 1000.0;
+        let colour = if info.max_swap_us as f64 > budget_us { pal.warn } else { pal.weak };
+        ui.label(
+            egui::RichText::new(tlf!(
+                "Edits while playing: {swaps} swapped in, the last held the clock {last} µs (longest {max} µs); new nodes are built off the clock",
+                swaps = info.swaps,
+                last = info.last_swap_us,
+                max = info.max_swap_us
+            ))
+            .color(colour),
+        )
+        .on_hover_text(tl!("Each edit is swapped in between two audio blocks; while the swap is shorter than the latency the sound never stops"));
+    }
     ui.ctx().request_repaint_after(Duration::from_millis(100));
 }
 

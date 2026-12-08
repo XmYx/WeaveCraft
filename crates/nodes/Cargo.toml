@@ -14,6 +14,7 @@ workspace = true
 weavecraft-core = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-vision = { workspace = true }
+weavecraft-sfm = { workspace = true }
 nalgebra = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-spectral = { workspace = true }
@@ -26,14 +27,21 @@ craft-image-codecs = { workspace = true }
 craft-media = { workspace = true }
 craft-video = { workspace = true }
 weavecraft-splat4d = { workspace = true }
+weavecraft-splat-format = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 craft-font-catalog = { workspace = true }
+craft-mesh = { workspace = true }
+craft-usd = { workspace = true }
 skrifa = { workspace = true }
+# GDTF fixture files and MVR scenes: a zip holding XML
+craft-zip = { workspace = true }
+craft-xml = { workspace = true }
 
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so the audio-clock test needs no `unsafe`.
 allocation-counter = { workspace = true }
 proptest = { workspace = true }
 craft-png = { workspace = true }
+base64 = "0.22"
 weavecraft-ai = { workspace = true, features = ["fake"] }

@@ -157,3 +157,40 @@ fn export_shot_offers_every_preset_and_says_what_is_missing() {
     h.run();
     assert!(h.state().status.contains("Save the document first"), "{}", h.state().status);
 }
+
+#[test]
+fn a_chain_is_built_and_a_track_tied_to_it_by_keyboard_as_undoable_steps() {
+    let mut h = solve_page();
+    h.state_mut().add_node("track.chain");
+    let node = h.state().selected.unwrap();
+    h.run();
+    let chain = |h: &Harness<'static, WeaveApp>| h.state().session.document().graph.node(node).and_then(|n| n.texts.get("chain").cloned()).unwrap_or_default();
+    // a hinge on the root, about Y from -45° to 60°
+    {
+        let t = &mut h.state_mut().ui.track.chain;
+        t.name = "arm".into();
+        t.at = [0.5, 0.0, 0.0];
+        t.limits = [-45.0, 60.0];
+    }
+    h.run();
+    let b = h.get_by_label("Add Joint");
+    b.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(chain(&h).contains("joint arm parent - at 0.5 0 0 hinge 0 1 0 -45 60"), "{}", chain(&h));
+    assert!(h.query_all_by_label_contains("Joint arm on the root").next().is_some(), "the joint is listed");
+    // the picked track is tied to a point on it
+    h.state_mut().ui.track.pick = Some(4);
+    h.state_mut().ui.track.chain.marker_at = [0.2, 0.0, 0.0];
+    h.run();
+    let b = h.get_by_label("Tie Track 4");
+    b.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(chain(&h).contains("marker 4 on arm at 0.2 0 0"), "{}", chain(&h));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert!(!chain(&h).contains("marker") && chain(&h).contains("joint arm"), "one undo step unties the track: {}", chain(&h));
+}

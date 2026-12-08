@@ -18,6 +18,7 @@ use weavecraft_core::{Clock, DataKind, Workspace};
 use weavecraft_graph::{NodeSpec, Port};
 
 mod ai;
+mod ai_remote;
 pub mod analysis;
 mod audio;
 pub mod chain;
@@ -33,49 +34,66 @@ pub mod fiducial;
 mod foley;
 pub mod footage;
 mod fx;
+pub mod gdtf;
 mod gensound;
 mod geometry;
 pub mod hands;
 pub mod icons;
+mod kv;
+mod laser;
 pub mod lens;
 mod lens_map;
+pub mod listen;
 pub mod live;
 pub mod lut;
 pub mod mapping;
 pub mod matte;
 pub mod midi_io;
 pub mod movie;
+pub mod multi;
+pub mod mvr;
 mod net;
 mod noise;
+pub mod ocio;
 mod ops_audio;
 mod ops_geometry;
 mod ops_shader;
 mod ops_texture;
 mod ops_value;
 pub mod panorama;
+pub mod paths;
 mod patterns;
 mod perform;
 mod physics;
 pub mod pixelmap;
 pub mod proto;
+mod psn;
 pub mod raw;
+mod rdm;
+pub mod record_types;
 pub mod records;
 pub mod scene3d;
+pub mod scene_import;
 mod script;
+pub mod script_lang;
 pub mod sensors;
 mod separation;
 pub mod sequence;
+mod serial;
 pub mod shapes;
 pub mod solve_report;
 mod spectral;
 pub mod spectral_models;
 mod splat;
+mod splat_file;
 mod splatfx;
+pub mod stream_in;
 pub mod stream_out;
 mod testsignal;
 pub mod text;
 mod texture;
 mod track;
+pub mod track_chain;
 pub mod track_fix;
 mod track_head;
 mod track_klt;
@@ -83,6 +101,7 @@ mod track_plane;
 mod track_plate;
 pub mod track_roto;
 pub mod track_solve;
+pub mod track_witness;
 mod trackaid;
 pub mod trackerr;
 pub mod value;
@@ -91,7 +110,7 @@ mod voice;
 pub mod websocket;
 
 pub use splat::{OrbitView, render_orbit};
-pub use value::{Attr, Event, Image, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
+pub use value::{Attr, Event, Image, Multi, NONE, Note, Points, Spectrum, Splat, Splats, TrackPoint, Tracks, Value, clean_attr_name};
 
 /// What a processor knows about the tick it runs in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,12 +444,15 @@ pub fn registry() -> &'static [NodeDef] {
         let mut v = Vec::new();
         audio::defs(&mut v);
         ops_audio::defs(&mut v);
+        multi::defs(&mut v);
+        listen::defs(&mut v);
         control::defs(&mut v);
         ops_value::defs(&mut v);
         script::defs(&mut v);
         curve::defs(&mut v);
         perform::defs(&mut v);
         lut::defs(&mut v);
+        ocio::defs(&mut v);
         mapping::defs(&mut v);
         scene3d::defs(&mut v);
         cross::defs(&mut v);
@@ -466,6 +488,7 @@ pub fn registry() -> &'static [NodeDef] {
         track_roto::defs(&mut v);
         track_plate::defs(&mut v);
         track_head::defs(&mut v);
+        track_chain::defs(&mut v);
         physics::defs(&mut v);
         foley::defs(&mut v);
         live::defs(&mut v);
@@ -473,14 +496,24 @@ pub fn registry() -> &'static [NodeDef] {
         midi_io::defs(&mut v);
         net::defs(&mut v);
         stream_out::defs(&mut v);
+        stream_in::defs(&mut v);
         pixelmap::defs(&mut v);
+        laser::defs(&mut v);
+        rdm::defs(&mut v);
+        psn::defs(&mut v);
         websocket::defs(&mut v);
+        kv::defs(&mut v);
+        serial::defs(&mut v);
         voice::defs(&mut v);
         shapes::defs(&mut v);
+        paths::defs(&mut v);
         records::defs(&mut v);
+        record_types::defs(&mut v);
         splatfx::defs(&mut v);
         clip4d::defs(&mut v);
+        splat_file::defs(&mut v);
         ai::defs(&mut v);
+        ai_remote::defs(&mut v);
         fx::defs(&mut v);
         v
     })
@@ -524,6 +557,22 @@ pub(crate) fn audio_out(out: &mut [Value], i: usize, frames: usize) -> Option<&m
             v.clear();
             v.resize(frames, 0.0);
             Some(v.as_mut_slice())
+        }
+        _ => None,
+    }
+}
+
+/// Output `i` as a multichannel block of `channels` × `frames` silent samples, reusing its
+/// allocation.
+pub(crate) fn multi_out(out: &mut [Value], i: usize, channels: usize, frames: usize) -> Option<&mut Multi> {
+    let slot = out.get_mut(i)?;
+    if !matches!(slot, Value::Multi(_)) {
+        *slot = Value::Multi(Multi::default());
+    }
+    match slot {
+        Value::Multi(m) => {
+            m.reset(channels, frames);
+            Some(m)
         }
         _ => None,
     }

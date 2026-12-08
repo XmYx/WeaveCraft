@@ -233,3 +233,65 @@ mod tests {
         assert!(m.conflicts.is_empty() && m.doc.graph.node(b).is_none());
     }
 }
+
+/// The name the merge driver goes by in git's configuration.
+pub const DRIVER: &str = "weavecraft";
+
+/// Sets a git working copy at `repo` up to merge `.weave` files with this merge: a
+/// `.gitattributes` line, and the driver in the repository's own configuration (`.git/config`)
+/// running `command` (for example `weavecraft-cli merge %O %A %B`). What is already there is
+/// kept; returns the files written.
+pub fn install_driver(repo: &std::path::Path, command: &str) -> Result<Vec<std::path::PathBuf>, String> {
+    let git = repo.join(".git");
+    if !git.is_dir() {
+        return Err(format!("{} is not the top of a git working copy (no .git folder)", repo.display()));
+    }
+    let mut written = Vec::new();
+    let attributes = repo.join(".gitattributes");
+    let line = format!("*.weave merge={DRIVER}");
+    let old = std::fs::read_to_string(&attributes).unwrap_or_default();
+    if !old.lines().any(|l| l.trim() == line) {
+        let mut new = old.clone();
+        if !new.is_empty() && !new.ends_with('\n') {
+            new.push('\n');
+        }
+        new.push_str(&line);
+        new.push('\n');
+        craft_atomic::atomic_write(&attributes, new.as_bytes()).map_err(|e| format!("{}: {e}", attributes.display()))?;
+        written.push(attributes);
+    }
+    let config = git.join("config");
+    let old = std::fs::read_to_string(&config).map_err(|e| format!("{}: {e}", config.display()))?;
+    let section = format!("[merge \"{DRIVER}\"]");
+    if !old.contains(&section) {
+        let mut new = old;
+        if !new.ends_with('\n') {
+            new.push('\n');
+        }
+        // git reads the driver's command line as given; quotes inside would break it
+        let command = command.replace(['"', '\n', '\r'], "");
+        new.push_str(&format!("{section}\n\tname = WeaveCraft document merge\n\tdriver = {command}\n"));
+        craft_atomic::atomic_write(&config, new.as_bytes()).map_err(|e| format!("{}: {e}", config.display()))?;
+        written.push(config);
+    }
+    Ok(written)
+}
+
+#[cfg(test)]
+mod driver_tests {
+    use super::*;
+
+    #[test]
+    fn the_driver_is_set_up_once() {
+        let repo = std::env::temp_dir().join(format!("weavecraft-merge-setup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        assert!(install_driver(&repo, "x").is_err(), "not a git working copy");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+        assert_eq!(install_driver(&repo, "weavecraft-cli merge %O %A %B").unwrap().len(), 2);
+        assert!(install_driver(&repo, "weavecraft-cli merge %O %A %B").unwrap().is_empty(), "nothing twice");
+        let config = std::fs::read_to_string(repo.join(".git/config")).unwrap();
+        assert!(config.contains("driver = weavecraft-cli merge %O %A %B") && config.contains("bare = false"));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+}

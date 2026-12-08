@@ -99,6 +99,16 @@ impl Models {
         weavecraft_spectral::inpaint::inpaint(x, sample_rate, gap, m.as_mut().map(|b| b.as_mut() as &mut dyn AudioModel), cancel)
     }
 
+    /// `x` with the samples in `gap` rebuilt by a learned model: the installed one when it runs
+    /// here, otherwise one learned from the audio around the gap
+    /// ([`weavecraft_spectral::learned`]).
+    pub fn rebuild(&self, x: &[f32], sample_rate: u32, gap: (usize, usize), cancel: &dyn Fn() -> bool) -> Result<Vec<f32>, String> {
+        if self.ready("audio-inpaint").is_some() {
+            return self.inpaint(x, sample_rate, gap, cancel);
+        }
+        weavecraft_spectral::learned::rebuild(x, sample_rate, gap, cancel)
+    }
+
     /// The transcript of `x`. There is no signal-processing transcript, so without a model this
     /// says why.
     pub fn transcribe(&self, x: &[f32], sample_rate: u32, cancel: &dyn Fn() -> bool) -> Result<Transcript, String> {

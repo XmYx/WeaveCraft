@@ -355,6 +355,39 @@ pub struct PerformControl {
     /// The name shown on the control; empty shows the parameter's or macro's own name.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+    /// How the control is drawn and played; a fader unless set.
+    #[serde(default, skip_serializing_if = "PerformStyle::is_fader")]
+    pub style: PerformStyle,
+    /// What a [`PerformStyle::Pad`] moves up and down (its `source` moves left and right).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<PerformSource>,
+}
+
+/// How a Perform control is drawn and played.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PerformStyle {
+    /// A horizontal fader.
+    #[default]
+    Fader,
+    /// A rotary knob.
+    Knob,
+    /// A momentary button: held down it is at the top of the range, let go at the bottom.
+    Button,
+    /// A latching button: each press flips it between the bottom and the top of the range.
+    Toggle,
+    /// A square pad that moves two targets, `source` left and right and `y` up and down.
+    Pad,
+}
+
+impl PerformStyle {
+    /// Every style, in menu order.
+    pub const ALL: [PerformStyle; 5] = [PerformStyle::Fader, PerformStyle::Knob, PerformStyle::Button, PerformStyle::Toggle, PerformStyle::Pad];
+
+    /// Whether this is the default style.
+    pub fn is_fader(&self) -> bool {
+        *self == PerformStyle::Fader
+    }
 }
 
 impl PerformControl {
@@ -365,6 +398,17 @@ impl PerformControl {
             PerformSource::Param { key, .. } => *key = clean_name(key),
             PerformSource::Macro { name } => *name = clean_name(name),
         }
+        self.y = self.y.take().and_then(|y| {
+            let y = match y {
+                PerformSource::Param { node, key } => PerformSource::Param { node, key: clean_name(&key) },
+                PerformSource::Macro { name } => PerformSource::Macro { name: clean_name(&name) },
+            };
+            let named = match &y {
+                PerformSource::Param { key, .. } => !key.is_empty(),
+                PerformSource::Macro { name } => !name.is_empty(),
+            };
+            named.then_some(y)
+        });
         self
     }
 
@@ -964,9 +1008,18 @@ mod tests {
 
     #[test]
     fn perform_controls_are_bounded_named_and_unique() {
-        let p = |key: &str| PerformControl { source: PerformSource::Param { node: NodeId(1), key: key.into() }, label: "Big\n".into() };
-        let mut perform =
-            vec![p("freq\u{0}"), p("freq"), p(""), PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new() }];
+        let p = |key: &str| PerformControl {
+            source: PerformSource::Param { node: NodeId(1), key: key.into() },
+            label: "Big\n".into(),
+            style: PerformStyle::Fader,
+            y: None,
+        };
+        let mut perform = vec![
+            p("freq\u{0}"),
+            p("freq"),
+            p(""),
+            PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new(), style: PerformStyle::Knob, y: None },
+        ];
         perform.extend((0..500).map(|i| p(&format!("k{i}"))));
         let e = Extras { perform, ..Extras::default() }.sanitized();
         assert_eq!(e.perform.len(), MAX_PERFORM);

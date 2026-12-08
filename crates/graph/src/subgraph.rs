@@ -246,6 +246,24 @@ impl Graph {
         self.edges.len().saturating_add(self.subgraphs().map(|s| s.graph.total_edges()).fold(0, usize::saturating_add))
     }
 
+    /// The same graph with every level's wires in one order (by output, then input), so a file
+    /// saved twice with the same wires reads the same line by line: what a merge in version
+    /// control needs.
+    pub fn canonical(&self) -> Graph {
+        let mut g = self.clone();
+        g.sort_wires();
+        g
+    }
+
+    fn sort_wires(&mut self) {
+        self.edges.sort();
+        for n in self.nodes.values_mut() {
+            if let Some(sub) = n.subgraph.as_mut() {
+                sub.graph.sort_wires();
+            }
+        }
+    }
+
     /// How many subgraphs deep this graph goes (0 without subgraphs).
     pub fn depth(&self) -> usize {
         self.subgraphs().map(|s| s.graph.depth().saturating_add(1)).max().unwrap_or(0)

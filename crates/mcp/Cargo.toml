@@ -29,4 +29,5 @@ craft-mcp-server = { workspace = true }
 
 [dev-dependencies]
 craft-png = { workspace = true }
+weavecraft-ai = { workspace = true }
 

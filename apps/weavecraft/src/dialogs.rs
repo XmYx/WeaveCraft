@@ -8,6 +8,7 @@ use egui::{Context, Ui};
 use weavecraft_media::{carry, models, package, render, sequence};
 
 use crate::app::WeaveApp;
+use crate::browse::Pick;
 use crate::state::{Dialog, Job};
 
 /// The most bytes read from a dropped or opened file.
@@ -64,6 +65,9 @@ impl WeaveApp {
                 self.graph = crate::graph_view::GraphView::default();
                 self.selected = None;
                 self.status = msg;
+                if let Some(p) = self.session.path().map(std::path::Path::to_path_buf) {
+                    self.after_open(&p);
+                }
                 self.ui.models_told = false;
                 self.check_models();
             }
@@ -177,7 +181,7 @@ fn render_body(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Length (s)")).id;
         ui.add(egui::DragValue::new(&mut r.seconds).range(0.1..=sequence::MAX_SECONDS).speed(0.1)).labelled_by(l);
     });
-    path_field(ui, tl!("Sound file"), &mut r.wav, tl!("Where to write the .wav"));
+    path_field(ui, tl!("Sound file"), &mut r.wav, tl!("Where to write the .wav"), Pick::Save);
     let name = |f: Option<sequence::PictureFormat>| match f {
         None => tl!("Last frame (PNG)"),
         Some(f) => tl!(f.label()),
@@ -195,7 +199,7 @@ fn render_body(app: &mut WeaveApp, ui: &mut Ui) {
         ui.label(tl!("Every frame is computed, however long it takes, so nothing is dropped; numbered files go next to the name given."));
     }
     let hint = if r.format == Some(sequence::PictureFormat::ProRes) { tl!("Where to write the .mov") } else { tl!("Where to write the pictures") };
-    path_field(ui, tl!("Picture file"), &mut r.png, hint);
+    path_field(ui, tl!("Picture file"), &mut r.png, hint, Pick::Save);
     ui.checkbox(&mut r.embed, tl!("Keep the graph inside the files"));
     let busy = r.job.is_some();
     ui.horizontal(|ui| {
@@ -235,7 +239,7 @@ fn render_body(app: &mut WeaveApp, ui: &mut Ui) {
     if r.record_path.is_empty() {
         r.record_path = home().join("weavecraft-recording").display().to_string();
     }
-    path_field(ui, tl!("Recording file"), &mut r.record_path, tl!("Where to write the recording"));
+    path_field(ui, tl!("Recording file"), &mut r.record_path, tl!("Where to write the recording"), Pick::Save);
     let label = if recording { tl!("Stop Recording") } else { tl!("Start Recording") };
     if ui.button(label).clicked() {
         toggle_record(app);
@@ -261,10 +265,11 @@ pub fn poll_models(app: &mut WeaveApp, ctx: &Context) {
     }
 }
 
-fn path_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
+fn path_field(ui: &mut Ui, label: &str, value: &mut String, hint: &str, pick: Pick) {
     ui.horizontal(|ui| {
         let l = ui.label(label).id;
         ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(320.0)).labelled_by(l);
+        crate::browse::button(ui, label, pick, value);
     });
 }
 
@@ -288,6 +293,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
         Dialog::Render => tl!("Render to Files"),
         Dialog::Package => tl!("Package Project"),
         Dialog::Models => tl!("Models Needed"),
+        Dialog::AiModels => tl!("AI Models"),
         Dialog::SaveAs => tl!("Save As"),
         Dialog::Unsaved => tl!("Unsaved Changes"),
     };
@@ -303,7 +309,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
         .show(ctx, |ui| match dialog {
             Dialog::Open => {
                 ui.label(tl!("A .weave file, a rendered .png or .wav that carries its graph, or a package .zip. You can also drop the file on the window."));
-                path_field(ui, tl!("File"), &mut app.ui.open_path, tl!("Path to a file"));
+                path_field(ui, tl!("File"), &mut app.ui.open_path, tl!("Path to a file"), Pick::Open);
                 if ui.button(tl!("Open")).clicked() {
                     let p = PathBuf::from(app.ui.open_path.trim());
                     app.ui.dialog = Dialog::None;
@@ -318,10 +324,15 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     app.ui.package_path = home().join("weavecraft-project.zip").display().to_string();
                 }
                 ui.label(tl!("The document and every media file it lists, in one zip for another machine."));
-                path_field(ui, tl!("Package file"), &mut app.ui.package_path, tl!("Where to write the .zip"));
+                path_field(ui, tl!("Package file"), &mut app.ui.package_path, tl!("Where to write the .zip"), Pick::Save);
                 if ui.button(tl!("Package")).clicked() {
                     let base = app.session.path().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
-                    app.status = match package::package(app.session.document(), &base, Path::new(app.ui.package_path.trim())) {
+                    app.status = match package::package_with(
+                        app.session.document(),
+                        &base,
+                        Path::new(app.ui.package_path.trim()),
+                        app.session.path().map(package::kept_folder).as_deref(),
+                    ) {
                         Ok(r) if r.missing.is_empty() => tlf!("Packaged {files} files", files = r.files),
                         Ok(r) => tlf!("Packaged {files} files; missing media: {names}", files = r.files, names = r.missing.join(", ")),
                         Err(e) => tlf!("Not packaged: {error}", error = e),
@@ -380,12 +391,22 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                         } else if ui.button(tl!("Not Now")).clicked() {
                             dialog = Dialog::None;
                         }
+                        if missing.iter().any(|n| matches!(n.status, weavecraft_ai::ModelStatus::NeedsLicence))
+                            && ui.button(tl!("AI Models…")).on_hover_text(tl!("Read and accept a restricted model's licence")).clicked()
+                        {
+                            dialog = Dialog::AiModels;
+                        }
                     });
+                }
+            }
+            Dialog::AiModels => {
+                if crate::ai_models::body(app, ui) {
+                    dialog = Dialog::None;
                 }
             }
             Dialog::SaveAs => {
                 ui.label(tl!("The document is written to this file, which becomes its file. A name without an extension gets .weave."));
-                path_field(ui, tl!("Document file"), &mut app.ui.save_path, tl!("Where to write the .weave"));
+                path_field(ui, tl!("Document file"), &mut app.ui.save_path, tl!("Where to write the .weave"), Pick::Save);
                 let typed = app.ui.save_path.trim().to_string();
                 let target = PathBuf::from(&typed);
                 let target = if !typed.is_empty() && target.extension().is_none() { target.with_extension("weave") } else { target };

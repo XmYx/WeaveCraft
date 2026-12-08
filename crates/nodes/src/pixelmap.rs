@@ -12,7 +12,10 @@
 //! `universe` (default 1, or the line before's next free channel when left out), `channel` (the
 //! first DMX channel, 1..512), `grid W×H` or `strip N` (fixtures, default one), `at x y w h` (the
 //! part of the picture, fractions, default the whole), `order rgb|grb|bgr|rgbw` and `snake`
-//! (every other row reversed). A group that does not fit in its universe carries on at channel
+//! (every other row reversed). `gdtf FILE` takes each fixture's channel layout from a GDTF fixture
+//! file instead of `order` (`mode N` or `mode NAME` picks its DMX mode, the first by default; a
+//! file path or mode name with spaces cannot be written): its footprint, its red, green, blue and
+//! white channels and a dimmer channel, which is sent at full. A group that does not fit in its universe carries on at channel
 //! 1 of the next one, without splitting a fixture. The patch is held to [`MAX_UNIVERSES`]
 //! universes and [`MAX_FIXTURES`] fixtures; a line that cannot be read is skipped and named in
 //! the node's problem.
@@ -60,11 +63,17 @@ pub enum Order {
     Bgr,
     /// Red, green, blue and a white channel taking the part the three share.
     Rgbw,
+    /// A fixture's own layout, from a GDTF file.
+    Custom(crate::gdtf::Layout),
 }
 
 impl Order {
     fn width(self) -> usize {
-        if self == Order::Rgbw { 4 } else { 3 }
+        match self {
+            Order::Rgbw => 4,
+            Order::Custom(l) => l.width.clamp(1, dmx::SLOTS),
+            _ => 3,
+        }
     }
 }
 
@@ -93,8 +102,20 @@ fn num<T: std::str::FromStr>(w: Option<&&str>) -> Option<T> {
     w.and_then(|s| s.parse::<T>().ok())
 }
 
-/// Reads a patch. Never fails: unreadable lines are listed in [`Patch::skipped`].
+/// Reads a patch, loading the GDTF and MVR files it names from disk. Never fails: unreadable
+/// lines are listed in [`Patch::skipped`].
 pub fn parse(text: &str) -> Patch {
+    parse_with(text, &mut |path| crate::gdtf::read_file(std::path::Path::new(path)), &mut |path| crate::mvr::read_file(std::path::Path::new(path)))
+}
+
+/// Reads a patch, with `load` reading the GDTF files it names (each file once) and `scene` the
+/// MVR files.
+pub fn parse_with(
+    text: &str,
+    load: &mut dyn FnMut(&str) -> Result<crate::gdtf::FixtureType, String>,
+    scene: &mut dyn FnMut(&str) -> Result<Vec<crate::mvr::Placed>, String>,
+) -> Patch {
+    let mut loaded: Vec<(String, Result<crate::gdtf::FixtureType, String>)> = Vec::new();
     let mut p = Patch::default();
     let mut fixtures = 0usize;
     // where the next group starts when its line names no universe or channel
@@ -105,8 +126,37 @@ pub fn parse(text: &str) -> Patch {
             continue;
         }
         let words: Vec<&str> = line.split_whitespace().take(32).collect();
+        if words.first().is_some_and(|w| w.eq_ignore_ascii_case("mvr")) {
+            // a whole scene: one group per patched fixture, at its place seen from above
+            match words.get(1).map(|f| scene(f)) {
+                Some(Ok(placed)) => {
+                    for f in placed {
+                        match f.layout {
+                            Ok(l) if fixtures < MAX_FIXTURES => {
+                                fixtures += 1;
+                                p.groups.push(Group {
+                                    universe: f.universe,
+                                    channel: f.channel,
+                                    across: 1,
+                                    rows: 1,
+                                    at: [f.u.clamp(0.0, 1.0), f.v.clamp(0.0, 1.0), 0.0, 0.0],
+                                    order: Order::Custom(l),
+                                    snake: false,
+                                });
+                            }
+                            Ok(_) => p.skipped.push(format!("line {}: {}: more than {MAX_FIXTURES} fixtures", n + 1, f.name)),
+                            Err(e) => p.skipped.push(format!("line {}: {}: {e}", n + 1, f.name)),
+                        }
+                    }
+                }
+                Some(Err(e)) => p.skipped.push(format!("line {}: {e}", n + 1)),
+                None => p.skipped.push(format!("line {}: mvr takes a scene file", n + 1)),
+            }
+            continue;
+        }
         let mut g = Group { universe: next_u, channel: next_c, across: 1, rows: 1, at: [0.0, 0.0, 1.0, 1.0], order: Order::Rgb, snake: false };
         let mut bad: Option<String> = None;
+        let (mut gdtf, mut mode): (Option<&str>, &str) = (None, "");
         let mut k = 0;
         while k < words.len() && bad.is_none() {
             let w = words[k].to_ascii_lowercase();
@@ -194,11 +244,50 @@ pub fn parse(text: &str) -> Patch {
                     g.snake = true;
                     1
                 }
+                "gdtf" => match arg {
+                    Some(f) => {
+                        gdtf = Some(f);
+                        2
+                    }
+                    None => {
+                        bad = Some("gdtf takes a fixture file".into());
+                        1
+                    }
+                },
+                "mode" => match arg {
+                    Some(m) => {
+                        mode = m;
+                        2
+                    }
+                    None => {
+                        bad = Some("mode takes a number or a name".into());
+                        1
+                    }
+                },
                 other => {
                     bad = Some(format!("`{other}` is not a patch word"));
                     1
                 }
             };
+        }
+        if bad.is_none()
+            && let Some(file) = gdtf
+        {
+            if loaded.len() < 16 && !loaded.iter().any(|(f, _)| f == file) {
+                loaded.push((file.to_string(), load(file)));
+            }
+            let layout = match loaded.iter().find(|(f, _)| f == file).map(|(_, r)| r) {
+                Some(Ok(ft)) => match ft.mode(mode) {
+                    Some(m) => m.layout(),
+                    None => Err(format!("{file} has no mode `{mode}`")),
+                },
+                Some(Err(e)) => Err(e.clone()),
+                None => Err("too many fixture files in one patch".into()),
+            };
+            match layout {
+                Ok(l) => g.order = Order::Custom(l),
+                Err(e) => bad = Some(e),
+            }
         }
         let count_here = g.across.saturating_mul(g.rows);
         if bad.is_none() && fixtures.saturating_add(count_here) > MAX_FIXTURES {
@@ -253,15 +342,26 @@ pub fn render(patch: &Patch, brightness: f32, mut pick: impl FnMut(f32, f32) -> 
                 let uu = g.at[0] + g.at[2] * (x as f32 + 0.5) / g.across.max(1) as f32;
                 let vv = g.at[1] + g.at[3] * (r as f32 + 0.5) / g.rows.max(1) as f32;
                 let rgb = pick(uu, vv).map(|v| if v.is_finite() { v * brightness } else { 0.0 });
-                let levels: [f32; 4] = match g.order {
-                    Order::Rgb => [rgb[0], rgb[1], rgb[2], 0.0],
-                    Order::Grb => [rgb[1], rgb[0], rgb[2], 0.0],
-                    Order::Bgr => [rgb[2], rgb[1], rgb[0], 0.0],
-                    Order::Rgbw => {
-                        let white = rgb[0].min(rgb[1]).min(rgb[2]).max(0.0);
-                        [rgb[0] - white, rgb[1] - white, rgb[2] - white, white]
+                let white = rgb[0].min(rgb[1]).min(rgb[2]).max(0.0);
+                // (offset in the fixture, level) for each channel it takes
+                let mut levels: [(usize, f32); 5] = [(usize::MAX, 0.0); 5];
+                match g.order {
+                    Order::Rgb => levels[..3].copy_from_slice(&[(0, rgb[0]), (1, rgb[1]), (2, rgb[2])]),
+                    Order::Grb => levels[..3].copy_from_slice(&[(0, rgb[1]), (1, rgb[0]), (2, rgb[2])]),
+                    Order::Bgr => levels[..3].copy_from_slice(&[(0, rgb[2]), (1, rgb[1]), (2, rgb[0])]),
+                    Order::Rgbw => levels[..4].copy_from_slice(&[(0, rgb[0] - white), (1, rgb[1] - white), (2, rgb[2] - white), (3, white)]),
+                    Order::Custom(l) => {
+                        // with a white channel, white takes the part the three share
+                        let w = if l.white.is_some() { white } else { 0.0 };
+                        for (k, (at, v)) in
+                            [(l.red, rgb[0] - w), (l.green, rgb[1] - w), (l.blue, rgb[2] - w), (l.white, w), (l.dimmer, 1.0)].into_iter().enumerate()
+                        {
+                            if let Some(at) = at {
+                                levels[k] = (at, v);
+                            }
+                        }
                     }
-                };
+                }
                 if c + w > dmx::SLOTS {
                     u = u.saturating_add(1);
                     c = 0;
@@ -275,9 +375,11 @@ pub fn render(patch: &Patch, brightness: f32, mut pick: impl FnMut(f32, f32) -> 
                     None => return written,
                 };
                 if let Some(f) = frames.get_mut(at) {
-                    for (j, l) in levels.iter().take(w).enumerate() {
-                        if let Some(s) = f.1.get_mut(c + j) {
-                            *s = dmx::level(*l);
+                    for (j, l) in levels {
+                        if j < w
+                            && let Some(s) = f.1.get_mut(c + j)
+                        {
+                            *s = dmx::level(l);
                         }
                     }
                     f.2 = f.2.max(c + w);
@@ -425,6 +527,48 @@ mod tests {
         // the strip carries on where the grid ended: 128 fixtures × 3 from channel 4 fill universe
         // 2 and spill into 3
         assert!(p.groups[1].universe >= 2);
+    }
+
+    #[test]
+    fn a_gdtf_fixture_sets_the_footprint_and_where_each_colour_goes() {
+        let mut loads = 0;
+        let mut load = |path: &str| {
+            loads += 1;
+            if path == "wash.gdtf" { crate::gdtf::read_bytes(&crate::gdtf::tests::gdtf_bytes()) } else { Err(format!("{path}: no such file")) }
+        };
+        let text = "strip 2 gdtf wash.gdtf\nstrip 1 gdtf wash.gdtf mode 2\nstrip 1 gdtf wash.gdtf mode 7\nstrip 1 gdtf gone.gdtf";
+        let p = parse_with(text, &mut load, &mut |_| Err("none".into()));
+        assert_eq!(loads, 2, "each file is read once");
+        assert_eq!(p.groups.len(), 2);
+        assert_eq!(p.skipped.len(), 2, "{:?}", p.skipped);
+        assert!(p.skipped[1].contains("gone.gdtf"));
+        let mut frames = Vec::new();
+        // pure red: the dimmer at full, red on, green and blue off; the 3-channel mode follows at 17
+        assert_eq!(render(&p, 1.0, |_, _| [1.0, 0.0, 0.0], &mut frames), 3);
+        let f = &frames[0].1;
+        assert_eq!(f[..8], [255, 0, 0, 0, 255, 0, 0, 0]);
+        assert_eq!(f[8..16], [255, 0, 0, 0, 255, 0, 0, 0]);
+        assert_eq!(f[16..19], [255, 0, 0]);
+        assert_eq!(frames[0].2, 19);
+        // white light goes to the white channel
+        render(&p, 1.0, |_, _| [1.0, 1.0, 1.0], &mut frames);
+        assert_eq!(frames[0].1[4..8], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn an_mvr_scene_patches_each_fixture_at_its_place() {
+        let p = parse_with("mvr rig.mvr\nmvr gone.mvr", &mut |_| Err("unused".into()), &mut |path| {
+            if path == "rig.mvr" { crate::mvr::read_bytes(&crate::mvr::tests::mvr_bytes()) } else { Err(format!("{path}: no such file")) }
+        });
+        assert_eq!(p.groups.len(), 2, "{:?}", p.skipped);
+        assert_eq!(p.skipped.len(), 2, "the fixture with no type, and the missing scene: {:?}", p.skipped);
+        // the left fixture sees red, the right one blue
+        let mut frames = Vec::new();
+        render(&p, 1.0, |u, _| if u < 0.5 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] }, &mut frames);
+        let u1 = frames.iter().find(|f| f.0 == 1).unwrap();
+        assert_eq!(u1.1[..8], [255, 0, 0, 0, 255, 0, 0, 0]);
+        let u2 = frames.iter().find(|f| f.0 == 2).unwrap();
+        assert_eq!(u2.1[10..13], [0, 0, 255]);
     }
 
     #[test]

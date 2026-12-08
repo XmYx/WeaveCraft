@@ -1,11 +1,11 @@
 //! Reading and running a publisher's TFLite graph as it is, for models that are published only
-//! in that form (the hand tracking bundle).
+//! in that form (the hand and face tracking bundles).
 //!
 //! The file is the model: [`Graph::read`] takes the flatbuffer's tensors, constants and operators
 //! and [`Graph::run`] executes them over Burn tensors, so nothing is converted or hosted by us.
 //! Only the operations the listed models use are known (convolution, depthwise convolution,
-//! PReLU, add, 2×2 max pooling, channel padding, bilinear resize, reshape, concatenation, mean
-//! over the picture, fully connected, logistic); a file with anything else is refused, never
+//! PReLU, ReLU, add, 2×2 max pooling, channel padding, bilinear resize, reshape, concatenation,
+//! mean over the picture, fully connected, logistic); a file with anything else is refused, never
 //! half-run. Constants stored as 16-bit floats are read as 32-bit.
 //!
 //! The reader treats the file as hostile: every offset is checked against the file's length,
@@ -182,17 +182,61 @@ enum Act {
 
 #[derive(Clone, Debug)]
 enum Step {
-    Conv { x: usize, weight: Tensor<4>, bias: Tensor<1>, stride: usize, same: bool, groups: usize, act: Act },
-    Add { a: usize, b: usize },
-    Prelu { x: usize, alpha: Tensor<4> },
-    MaxPool2 { x: usize },
-    PadChannels { x: usize, after: usize },
-    Resize { x: usize, size: [usize; 2] },
-    Rows { x: usize, shape: [usize; 3] },
-    Concat { a: usize, b: usize },
-    MeanMap { x: usize },
-    Dense { x: usize, weight: Tensor<2>, bias: Tensor<2> },
-    Logistic { x: usize },
+    Conv {
+        x: usize,
+        weight: Tensor<4>,
+        bias: Tensor<1>,
+        stride: usize,
+        same: bool,
+        groups: usize,
+        act: Act,
+    },
+    Add {
+        a: usize,
+        b: usize,
+    },
+    Prelu {
+        x: usize,
+        alpha: Tensor<4>,
+    },
+    Relu {
+        x: usize,
+    },
+    MaxPool2 {
+        x: usize,
+    },
+    PadChannels {
+        x: usize,
+        after: usize,
+    },
+    Resize {
+        x: usize,
+        size: [usize; 2],
+    },
+    Rows {
+        x: usize,
+        shape: [usize; 3],
+    },
+    /// A map reshaped into one row of `n` values per picture.
+    Flatten {
+        x: usize,
+        n: usize,
+    },
+    Concat {
+        a: usize,
+        b: usize,
+    },
+    MeanMap {
+        x: usize,
+    },
+    Dense {
+        x: usize,
+        weight: Tensor<2>,
+        bias: Tensor<2>,
+    },
+    Logistic {
+        x: usize,
+    },
 }
 
 /// A graph ready to run.
@@ -376,11 +420,14 @@ impl Graph {
                         _ => return Err(bad("a resize this engine does not run")),
                     }
                 }
-                // RESHAPE of a map into rows
-                22 => {
-                    let shape = <[usize; 3]>::try_from(shape_of(out)).map_err(|_| bad("a reshape this engine does not run"))?;
-                    Step::Rows { x: source(0)?, shape }
-                }
+                // RESHAPE of a map into rows, or into one row per picture
+                22 => match shape_of(out).as_slice() {
+                    [a, b, c] => Step::Rows { x: source(0)?, shape: [*a, *b, *c] },
+                    [_, n] if *n > 0 => Step::Flatten { x: source(0)?, n: *n },
+                    _ => return Err(bad("a reshape this engine does not run")),
+                },
+                // RELU
+                19 => Step::Relu { x: source(0)? },
                 // CONCATENATION of rows
                 2 => {
                     if opt.map_or(0, |o| o.int(0, 0)) != 1 || ins.len() != 2 {
@@ -491,6 +538,7 @@ impl Graph {
                     }
                     Val::Map(x.reshape([b, c, h / 2, 2, w / 2, 2]).max_dim(5).max_dim(3).reshape([b, c, h / 2, w / 2]))
                 }
+                Step::Relu { x } => Val::Map(relu(map(&vals, *x)?)),
                 Step::PadChannels { x, after } => Val::Map(pad(map(&vals, *x)?, 1, 0, *after)),
                 Step::Resize { x, size } => Val::Map(crate::nn::resize(map(&vals, *x)?, *size, false)),
                 Step::Rows { x, shape } => {
@@ -501,6 +549,14 @@ impl Graph {
                     }
                     // back to the file's channels-last order before the rows are cut
                     Val::Rows(x.permute([0, 2, 3, 1]).reshape([b, shape[1], shape[2]]))
+                }
+                Step::Flatten { x, n } => {
+                    let x = map(&vals, *x)?;
+                    let [b, c, h, w] = x.dims();
+                    if c * h * w != *n {
+                        return Err(wrong());
+                    }
+                    Val::Flat(x.permute([0, 2, 3, 1]).reshape([b, *n]))
                 }
                 Step::Concat { a, b } => match (vals.get(*a), vals.get(*b)) {
                     (Some(Some(Val::Rows(a))), Some(Some(Val::Rows(b)))) if a.dims()[2] == b.dims()[2] => Val::Rows(Tensor::cat(vec![a.clone(), b.clone()], 1)),
@@ -517,6 +573,7 @@ impl Graph {
                 },
                 Step::Logistic { x } => match vals.get(*x) {
                     Some(Some(Val::Flat(x))) => Val::Flat(sigmoid(x.clone())),
+                    Some(Some(Val::Map(x))) => Val::Map(sigmoid(x.clone())),
                     _ => return Err(wrong()),
                 },
             };
@@ -630,6 +687,12 @@ pub(crate) mod tests {
         // a bilinear resize with half-pixel centres keeps a flat picture flat
         let got = run(vec![(Step::Resize { x: 0, size: [4, 4] }, 1)], 1);
         assert!(got.chunks(3).all(|p| (p[2] - 1.0).abs() < 1.0e-5), "{got:?}");
+        // ReLU zeroes the negatives; a map flattened in channels-last order, then the logistic
+        let got = run(vec![(Step::Relu { x: 0 }, 1)], 1);
+        assert!(got.iter().all(|v| *v >= 0.0) && got.contains(&8.0), "{got:?}");
+        let got = run(vec![(Step::Logistic { x: 0 }, 1), (Step::Flatten { x: 1, n: 12 }, 2)], 2);
+        assert!(close(&got[..3], &[sig(-2.0), sig(0.5), sig(1.0)]), "{got:?}");
+        assert!(graph(vec![(Step::Flatten { x: 0, n: 5 }, 1)], [2, 2], 1).run(x.clone()).is_err(), "a flatten to the wrong length is refused");
         // a step that reads a value that is not there is an error, not a panic
         assert!(graph(vec![(Step::Add { a: 0, b: 5 }, 1)], [2, 2], 1).run(x.clone()).is_err());
     }

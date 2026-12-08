@@ -150,6 +150,30 @@ fn the_clock_keeps_the_device_fed_with_sound() {
 }
 
 #[test]
+fn a_device_buffer_larger_than_the_latency_is_kept_fed() {
+    // Before the clock learned the device's buffer size, a device asking for 1024 frames a
+    // callback found only the configured two blocks queued and ran dry on every callback.
+    let (doc, _) = tone();
+    let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
+    let frames = 1024;
+    let mut buf = vec![0.0f32; frames * clock.config().channels];
+    let period = Duration::from_secs_f64(frames as f64 / f64::from(clock.sample_rate()));
+    for _ in 0..4 {
+        side.fill(&mut buf);
+        std::thread::sleep(period);
+    }
+    let warm = clock.stats().snapshot().xruns;
+    let callbacks = 24;
+    for _ in 0..callbacks {
+        side.fill(&mut buf);
+        std::thread::sleep(period);
+    }
+    let dry = clock.stats().snapshot().xruns - warm;
+    assert!(dry * 4 < callbacks, "{dry} of {callbacks} callbacks ran dry once the buffer size was known");
+    assert!(clock.latency_frames() >= frames, "the reported latency covers the device's buffer");
+}
+
+#[test]
 fn an_edit_is_swapped_in_without_stopping_the_clock() {
     let (doc, silent) = tone();
     let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
@@ -163,6 +187,25 @@ fn an_edit_is_swapped_in_without_stopping_the_clock() {
     });
     assert!(went_quiet, "the graph without an output is silent");
     assert!(clock.running(), "the swap did not stop the clock");
+}
+
+#[test]
+fn an_edit_swaps_in_prebuilt_and_hands_its_leftovers_back() {
+    let (doc, _) = tone();
+    let (clock, mut side, _) = AudioClock::spawn(&doc, ClockConfig::default()).unwrap();
+    assert!(play_until(&mut side, 5.0, |b| b.iter().any(|s| s.abs() > 0.1)));
+    let mut edited = doc.clone();
+    add(&mut edited, "audio.noise", &[]);
+    assert!(clock.update(&edited));
+    let mut freed = 0;
+    let swapped = play_until(&mut side, 5.0, |_| {
+        freed += clock.collect_garbage();
+        clock.info().swaps >= 1 && freed >= 1
+    });
+    assert!(swapped, "the edit was swapped in and the old document came back to be freed");
+    // the oscillator kept running through the edit
+    assert!(play_until(&mut side, 5.0, |b| b.iter().any(|s| s.abs() > 0.1)));
+    assert!(clock.info().max_swap_us >= clock.info().last_swap_us);
 }
 
 #[test]

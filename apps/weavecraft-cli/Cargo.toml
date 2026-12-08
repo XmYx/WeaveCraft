@@ -29,6 +29,7 @@ weavecraft-ai = { workspace = true }
 weavecraft-ai-burn = { workspace = true }
 weavecraft-foley-match = { workspace = true }
 weavecraft-spectral = { workspace = true }
+weavecraft-runtime = { workspace = true }
 craft-audio = { workspace = true, features = ["decode-native"] }
 craft-atomic = { workspace = true }
 craft-image-codecs = { workspace = true }

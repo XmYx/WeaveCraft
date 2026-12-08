@@ -150,7 +150,7 @@ pub enum GraphError {
 /// A subgraph node holds a graph of its own (see [`subgraph`]). Node ids are unique across the
 /// whole document, subgraphs included, so every method that names a node finds it at any depth;
 /// [`Graph::nodes`] and [`Graph::edges`] list one level only.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Graph {
     nodes: BTreeMap<NodeId, Node>,
     edges: Vec<Edge>,
@@ -160,6 +160,20 @@ pub struct Graph {
     /// by [`Graph::sanitized`]; never saved.
     #[serde(skip)]
     subs: BTreeSet<NodeId>,
+}
+
+/// Two graphs are equal when they hold the same nodes and the same wires: the order wires were
+/// made in does not matter (a saved file lists them in one order).
+impl PartialEq for Graph {
+    fn eq(&self, other: &Self) -> bool {
+        if self.nodes != other.nodes || self.next_id != other.next_id || self.edges.len() != other.edges.len() {
+            return false;
+        }
+        let (mut a, mut b) = (self.edges.clone(), other.edges.clone());
+        a.sort();
+        b.sort();
+        a == b
+    }
 }
 
 /// What [`Graph::remove_node`] took out, for undo.

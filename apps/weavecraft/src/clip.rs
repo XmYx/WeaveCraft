@@ -5,7 +5,7 @@
 //! Note corrections and edits keep their own undo list here until clips join the document and
 //! its command history (docs/ROADMAP.md); each [`Op`] returns its inverse, so undo is exact.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -126,6 +126,8 @@ pub struct ClipState {
     pub mix_path: String,
     /// The folder the stems are written into.
     pub stems_dir: String,
+    /// The file the clip was opened from; `None` for the demo clip or a recorded take.
+    source: Option<PathBuf>,
 }
 
 impl ClipState {
@@ -150,6 +152,7 @@ impl ClipState {
             edit_path: String::new(),
             mix_path: String::new(),
             stems_dir: String::new(),
+            source: None,
         };
         if let Some(p) = path {
             s.open(p);
@@ -163,6 +166,7 @@ impl ClipState {
             Ok(c) => {
                 self.message = tlf!("Opened {file}", file = c.name);
                 self.set_clip(c);
+                self.source = Some(path.to_path_buf());
             }
             Err(e) => self.message = tlf!("Could not open {file}: {error}", file = path.display(), error = e),
         }
@@ -178,6 +182,7 @@ impl ClipState {
         self.redo.clear();
         self.stems = None;
         self.rendered = None;
+        self.source = None;
     }
 
     pub fn busy(&self) -> Option<&str> {
@@ -423,6 +428,185 @@ impl ClipState {
     }
 }
 
+/// The version of the clip kept beside a document; a newer one is refused.
+const KEPT_VERSION: u32 = 1;
+/// The kept clip's description and note edits (written last).
+const KEPT_CLIP: &str = "clip.json";
+/// The clip's audio, kept only when it was not opened from a file (the demo clip, a take).
+const KEPT_AUDIO: &str = "clip.wav";
+/// The largest kept description read, in bytes (a ten-minute clip's pitch track fits).
+const MAX_KEPT_JSON: u64 = 256 << 20;
+/// The most sibilant stretches one kept note keeps.
+const MAX_SIBILANTS: usize = 4096;
+
+/// The clip and its edits as kept beside a document.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct KeptClip {
+    version: u32,
+    /// The file the clip was opened from; the audio is in [`KEPT_AUDIO`] when there is none.
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    name: String,
+    /// The clip's length in samples, to tell a changed source file.
+    #[serde(default)]
+    samples: usize,
+    #[serde(default)]
+    notes: Option<Notes>,
+    #[serde(default)]
+    selected: Option<u32>,
+    #[serde(default)]
+    preset: Option<Preset>,
+    #[serde(default)]
+    strength: Option<f32>,
+    #[serde(default)]
+    original: bool,
+    #[serde(default)]
+    edit_path: String,
+    #[serde(default)]
+    mix_path: String,
+    #[serde(default)]
+    stems_dir: String,
+}
+
+/// Kept notes held to what the clip can hold: a pitch track that fits the clip, notes inside it
+/// in order without overlaps or repeated ids, and every number in its range. `None` when the
+/// track does not belong to the clip.
+fn kept_notes(mut n: Notes, clip: &Clip) -> Option<Notes> {
+    let rate = clip.sample_rate;
+    let hop = weavecraft_spectral::pyin::hop_for(rate).max(1);
+    let t = &mut n.track;
+    let frames = t.f0.len();
+    if frames > clip.samples.len() / hop + 2 || t.voicing.len() != frames || t.rms.len() != frames || t.zcr.len() != frames {
+        return None;
+    }
+    t.sample_rate = rate;
+    t.hop = hop;
+    for v in t.f0.iter_mut().chain(t.voicing.iter_mut()).chain(t.rms.iter_mut()).chain(t.zcr.iter_mut()) {
+        if !v.is_finite() || *v < 0.0 {
+            *v = 0.0;
+        }
+    }
+    let fin = |v: f64, lo: f64, hi: f64| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
+    n.notes.truncate(weavecraft_spectral::notes::MAX_NOTES);
+    n.notes.sort_by_key(|x| x.start);
+    let mut ids = std::collections::HashSet::new();
+    let mut end = 0usize;
+    n.notes.retain(|x| {
+        let ok = x.start < x.end && x.end <= frames && x.start >= end && ids.insert(x.id);
+        if ok {
+            end = x.end;
+        }
+        ok
+    });
+    for x in &mut n.notes {
+        x.pitch = fin(x.pitch, -24.0, 160.0);
+        x.drift = fin(x.drift, 0.0, 48.0);
+        x.vibrato_rate = fin(x.vibrato_rate, 0.0, 50.0);
+        x.vibrato_depth = fin(x.vibrato_depth, 0.0, 24.0);
+        x.level = if x.level.is_finite() { x.level.clamp(-200.0, 24.0) } else { -200.0 };
+        x.partial = x.partial.clamp(-16, 16);
+        x.edit = x.edit.sanitized();
+        x.sibilants.truncate(MAX_SIBILANTS);
+        x.sibilants.retain(|(s, e)| s < e && *e <= frames);
+    }
+    let top = n.notes.iter().map(|x| x.id).max().unwrap_or(0);
+    n.next_id = n.next_id.max(top.saturating_add(1)).max(1);
+    Some(n)
+}
+
+impl ClipState {
+    /// Keeps the clip and its note edits in `dir` beside the document: the file it was opened
+    /// from (or its audio, losslessly, when it came from no file) and the notes with every edit
+    /// and correction, the stem settings and the export paths. Stems and the rendered edit are
+    /// made again from these. With no clip, removes what an earlier save kept and makes no folder.
+    pub fn save_kept(&self, dir: &Path) -> Result<(), String> {
+        let Some(clip) = &self.clip else {
+            if dir.is_dir() {
+                crate::spectral::remove_kept(&dir.join(KEPT_CLIP))?;
+                crate::spectral::remove_kept(&dir.join(KEPT_AUDIO))?;
+            }
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let source = self.source.as_ref().filter(|p| p.is_file());
+        if source.is_none() {
+            crate::bridge::save(&dir.join(KEPT_AUDIO), &clip.samples, clip.sample_rate)?;
+        }
+        let kept = KeptClip {
+            version: KEPT_VERSION,
+            source: source.map(|p| p.display().to_string()),
+            name: clip.name.clone(),
+            samples: clip.samples.len(),
+            notes: self.notes.clone(),
+            selected: self.selected,
+            preset: Some(self.preset),
+            strength: Some(self.strength),
+            original: self.original,
+            edit_path: self.edit_path.clone(),
+            mix_path: self.mix_path.clone(),
+            stems_dir: self.stems_dir.clone(),
+        };
+        let bytes = serde_json::to_vec(&kept).map_err(|e| e.to_string())?;
+        let path = dir.join(KEPT_CLIP);
+        craft_atomic::atomic_write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if source.is_some() {
+            crate::spectral::remove_kept(&dir.join(KEPT_AUDIO))?;
+        }
+        Ok(())
+    }
+
+    /// Puts back the clip and its edits kept in `dir`: false when nothing is kept there. The clip
+    /// is read again from its file when that file is unchanged in length, otherwise from the kept
+    /// audio; an unreadable kept file is an error and leaves the clip as it was.
+    pub fn load_kept(&mut self, dir: &Path) -> Result<bool, String> {
+        let Some(kept) = crate::spectral::read_kept_json::<KeptClip>(&dir.join(KEPT_CLIP), MAX_KEPT_JSON)? else { return Ok(false) };
+        if kept.version == 0 || kept.version > KEPT_VERSION {
+            return Err(tlf!("{file} was kept by a newer WeaveCraft", file = dir.join(KEPT_CLIP).display()));
+        }
+        let source = kept.source.as_deref().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 4096).map(PathBuf::from);
+        let from_file = source.as_ref().and_then(|p| Clip::open(p).ok()).filter(|c| c.samples.len() == kept.samples);
+        let (clip, from) = match from_file {
+            Some(c) => (c, source),
+            None => {
+                let audio = dir.join(KEPT_AUDIO);
+                if !audio.is_file() {
+                    let file = source.map_or_else(|| audio.display().to_string(), |p| p.display().to_string());
+                    return Err(tlf!("The kept clip's audio could not be read again from {file}", file = file));
+                }
+                let loaded = crate::bridge::load(&audio, weavecraft_spectral::MAX_SECONDS)?;
+                let sr = weavecraft_spectral::rate(loaded.sample_rate);
+                let name = weavecraft_core::clean_name(&kept.name);
+                let name = if name.trim().is_empty() { tl!("Clip").to_string() } else { name };
+                (Clip { name, sample_rate: sr, samples: Arc::new(weavecraft_spectral::clip(&loaded.samples, sr)) }, None)
+            }
+        };
+        let notes = kept.notes.and_then(|n| kept_notes(n, &clip));
+        self.set_clip(clip);
+        self.source = from;
+        if let Some(p) = &self.source {
+            self.path = p.display().to_string();
+        }
+        self.selected = kept
+            .selected
+            .filter(|id| notes.as_ref().is_some_and(|n| n.get(*id).is_some()))
+            .or_else(|| notes.as_ref().and_then(|n| n.notes.first().map(|x| x.id)));
+        self.notes = notes;
+        if let Some(p) = kept.preset {
+            self.preset = p;
+        }
+        if let Some(k) = kept.strength.filter(|k| k.is_finite()) {
+            self.strength = k.clamp(0.0, 1.0);
+        }
+        self.original = kept.original;
+        let path = |s: String| if s.len() <= 4096 && !s.chars().any(char::is_control) { s } else { String::new() };
+        self.edit_path = path(kept.edit_path);
+        self.mix_path = path(kept.mix_path);
+        self.stems_dir = path(kept.stems_dir);
+        Ok(true)
+    }
+}
+
 /// The words for how stems were made: the model's "AI …" name, or signal processing.
 fn method_name(method: &str) -> String {
     weavecraft_ai::card::card(method).map_or_else(|| tl!("signal processing").to_string(), |c| tl!(c.label).to_string())
@@ -511,5 +695,46 @@ mod tests {
         let s = ClipState::new(Some(Path::new("/nonexistent/clip.wav")));
         assert!(s.clip.is_none());
         assert!(!s.message.is_empty());
+    }
+
+    fn kept_dir(tag: &str) -> std::path::PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        std::env::temp_dir().join(format!("weavecraft-kept-{tag}-{}-{n}", std::process::id()))
+    }
+
+    #[test]
+    fn a_kept_clip_comes_back_with_its_note_edits() {
+        let dir = kept_dir("clip");
+        let mut s = ClipState::new(None);
+        assert!(!s.load_kept(&dir).unwrap(), "a missing folder holds nothing");
+        s.save_kept(&dir).unwrap();
+        assert!(!dir.exists(), "no clip makes no folder");
+        s.set_clip(Clip::demo());
+        s.detect();
+        wait(&mut s);
+        let id = s.notes.as_ref().unwrap().notes[0].id;
+        s.apply(Op::SetActive { id, active: false });
+        s.apply(Op::SetEdit { id, edit: weavecraft_spectral::notes::Edit { gain: -12.0, ..Default::default() } });
+        s.save_kept(&dir).unwrap();
+        let mut t = ClipState::new(None);
+        assert!(t.load_kept(&dir).unwrap());
+        assert_eq!(t.clip.as_ref().unwrap().samples.len(), s.clip.as_ref().unwrap().samples.len());
+        assert_eq!(t.notes.as_ref().unwrap().notes.len(), s.notes.as_ref().unwrap().notes.len());
+        let back = t.notes.as_ref().unwrap().get(id).unwrap();
+        assert!(!back.active && back.edit.gain < 0.0, "the edits are kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_corrupt_kept_clip_is_an_error_not_a_crash() {
+        let dir = kept_dir("clip-bad");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(KEPT_CLIP), b"{\"version\": 1, \"notes\": [").unwrap();
+        let mut s = ClipState::new(None);
+        assert!(s.load_kept(&dir).is_err());
+        std::fs::write(dir.join(KEPT_CLIP), br#"{"version":1,"source":"/nonexistent/clip.wav","samples":5}"#).unwrap();
+        assert!(s.load_kept(&dir).is_err(), "no audio to read the clip from");
+        assert!(s.clip.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

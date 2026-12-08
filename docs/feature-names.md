@@ -71,6 +71,14 @@ suite and are checked there.
 | Cue List (Go, Back, Follow, Save State as Cue) | Numbered cues that recall snapshots and channel presets over fades | Generic show-control terms |
 | Fade (snapshot recall) | A recall that glides each parameter to its new value | Generic |
 | Remote (panel), web remote, Serve remote control, Announce | The document served for remote control from the app, a browser page that plays it, and its network announcement | Generic words |
+| Clip Grid (panel), layer, Add layer | Every Clip Deck as a row of clips to launch on the beat, with its blend mode | Generic words |
+| Tempo, Follow MIDI clock, Send MIDI clock, Share with peers, Keep | The running tempo and where it comes from | Generic words; MIDI clock is the MIDI standard's term |
+| Run Queue (panel), Re-run on save, Free model memory | Offline renders run one after another in the background | Generic words |
+| Sync (panel), Lead, Follow | One graph across several machines | Generic words |
+| Merge (panel), Set up git | A three-way merge of documents for version control | Generic words; git is the tool's own name |
+| Export (panel), Embed Kit, Device Bundle, Web Page | The document taken to other hosts | Generic words |
+| Agent tools | MCP tool calls answered on the open window's session | Generic words |
+| Path editor | Draws the path of a Path Curve node in the Inspector | Generic words |
 | Run queue | Offline renders one after another, with cancel and re-run on save | Generic words |
 | Panorama View | A flat view looked out of a 360° picture (node) | Generic words |
 | Stereo Split, Stereo Join | Stereo frames split into eyes and joined (nodes) | Generic words |
@@ -79,6 +87,9 @@ suite and are checked there.
 | Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
 | Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
+| Key-Value Store | A node that talks to a key-value server over RESP | Generic words (checked 2026-12-08) |
+| Serial Port | A node that reads and writes a serial device | Generic technical words (checked 2026-12-08) |
+| Microcontroller Board | A node that talks to a board running Firmata | Generic words; Firmata is an open protocol's name (checked 2026-12-08) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
@@ -113,6 +124,9 @@ suite and are checked there.
 | Hand Zone | A region or string in the camera picture that fires when a hand enters or crosses it (node) | Generic words |
 | AI Hands | The tracked hands as a signal (node) | "AI …" label; generic word |
 | AI Hand Tracking | The local model that finds hands and their 21 points in the camera picture | "AI …" label; generic words |
+| AI Faces | The faces found in a picture as tracked layers, head landmarks and surface points (node) | "AI …" label; generic word |
+| AI Face Tracking | The local model that finds faces and their 478 points in a picture | "AI …" label; generic words |
+| Find faces (AI) | The Face Tracker's switch that boxes the face with AI Face Tracking | Generic words; "AI" marked |
 | Wake, Sleep, Aim, Pinch tap, Grab and move, Wire, Snip, Pull apart, Push together, Copy off, Throw away, Grab and turn, Fader, Steer the pad, Pen, Stretch a string, Grip the world, Part the curtain, Swipe, Wipe, Push and pull, Rewind circle | Hand gesture names | Plain descriptions of the motion; reviewed 2026-12-07 |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
@@ -126,6 +140,11 @@ suite and are checked there.
 | Pitch Shift | Module: the shared pitch shifter | Generic technical term |
 | EQ Match | Module: match a reference's tonal balance | Generic technical term; see the note below |
 | Ambience Match | Module: match a reference's room tone | Generic words |
+| Learned Rebuild, Rebuild (learned) | Module and Spectral Repair mode: rebuild a long gap with a model learned from the clip | Generic words |
+| Fade In, Fade Out, Peak Normalise, Reverse, Phase Rotate, DC Offset | Modules: edits | Generic technical terms |
+| De-rumble, De-wind, De-hiss, De-crackle, De-rustle, De-tone | Modules: restoration | Generic audio-editing terms |
+| Room Tone Fill, Leveller | Modules: fill with room tone, ride the level | Generic words |
+| Three-band EQ, Graphic EQ, Spectral Filter, Maximiser, Polarity Invert | Module names for shared effects | Generic technical terms |
 | Only the selected frequencies | Switch: limit a module to the selection's band | Generic words |
 | Batch | Run a repair over many files | Generic word |
 | Open File, Channel, Add Marker, Write File | Wide files in the Spectrogram | Generic words |
@@ -151,8 +170,12 @@ suite and are checked there.
 | Tracker jumps, Solve error | The error list's two sources | Generic words |
 | Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
 | Point edits, Keep traced shapes | Moved roto shape points | Generic words |
+| FBX camera and points, Alembic camera and points, Maya camera (.ma), After Effects camera (script) | Export Shot presets | Generic words; FBX, Alembic, Maya and After Effects named as file formats and target apps only |
 | Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
 | Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
+| Footage: 360° (equirectangular) | Camera Solve on 360° footage | Generic words; equirectangular is the projection's name |
+| Second camera: Witness camera, Fixed to the main camera, Stereo pair (measured baseline) | A second camera solved with the main one | Generic words |
+| Articulated Solve, Articulated Chain, Add Joint, Tie Track | Jointed objects fitted to tracks, and their chain editor | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
@@ -165,6 +188,7 @@ suite and are checked there.
 | Import Cameras | Camera poses from a COLMAP text model | Generic words |
 | 4D Clip, Open 4D Clip, Build from Frame Folder, Play Clip, Delete in Range, Hide in Range, Move in Range, Set In Here, Set Out Here, Set Speed, Simplify, Compare Over Time, Save 4D Clip, Save and Add to Graph | 4D splat clip editing | Generic words |
 | 4D Splat Clip, 4D Clip Audio | 4D clip playback nodes | Generic words |
+| Splat File | Node that reads a splat file into the graph | Generic words |
 | Web form: One HTML file, Page and level files, Zip of page and level files | Web viewer export forms | Generic words |
 | Draw on the graphics card, Transparency (Sorted, Stochastic, Automatic), Anti-aliased splats, Graphics card budget | Splat View graphics-card drawing | Generic words |
 | Box Select, Lasso Select, Polygon Select, Brush Select, Sphere Select, Colour Select, Close Polygon | Splat selection kinds | Generic words |
@@ -213,6 +237,8 @@ suite and are checked there.
 | Export Recording, Export Selection, Export Result, Export Edit, Export Mix, Export Stems (fields Export to, Result file, Edit file, Mix file, Stems folder) | Spectral workspace WAV exports | Generic words |
 | Fulldome Master | Equirectangular to dome fisheye | Generic words; "fulldome" and "dome master" are the field's common terms (checked 2026-12-07) |
 | Video Stream Out | Motion JPEG over HTTP from a texture | Generic words (checked 2026-12-07) |
+| Video Stream In | Motion JPEG or JPEG stills over HTTP into a texture | Generic words (checked 2026-12-08) |
+| Colour Space | Converts between colour spaces of an OpenColorIO config | Generic term; OpenColorIO is the open format's own name, used only to name the file format (checked 2026-12-08) |
 | Pixel Map Out, Fixture patch | Pixel mapping to DMX over many universes | Generic words; "pixel mapping" is the field's common term (checked 2026-12-07) |
 | MIDI In, MIDI Out | Nodes that read and send MIDI on the ports chosen in the Devices pane | Open protocol name |
 | MIDI input, MIDI output, Start MIDI, Stop MIDI | The Devices pane's MIDI section | Open protocol name; generic words |
@@ -223,6 +249,9 @@ suite and are checked there.
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
+| RDM Discover, USB DMX widget | A node that lists RDM devices through Art-Net; DMX Out's USB protocol choice | Open protocol names; generic words (checked 2026-12-08) |
+| Stage Tracking Out, Stage Tracking In | Nodes that send and receive PosiStageNet positions | Generic words (checked 2026-12-08) |
+| Laser Out | A node that draws points on a network laser projector (ILDA Digital Network) | Generic words; open protocol name (checked 2026-12-08) |
 | Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
 | De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
 | Creature Voice | A voice effect rack node | Generic words |
@@ -258,7 +287,11 @@ suite and are checked there.
 | AI Select (fast) | The smaller segmentation model | "AI …" label; generic words |
 | AI Image | A picture from a local diffusion model | "AI …" label; generic word |
 | AI Image (cats) | The one image model in the catalogue | "AI …" label; generic words |
+| AI Image Server | A node that asks a local image server for a picture from a text prompt | "AI …" label; generic words (checked 2026-12-08) |
+| AI Cloud Image, AI Cloud Text | Nodes that use a hosted model service with the one cloud key | "AI …" label; generic words (checked 2026-12-08) |
+| Network access, Cloud models, Use cloud key, Forget cloud key | The network switch and the cloud key in the Devices pane | Generic words (checked 2026-12-08) |
 | AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
+| AI Motion, AI motion (Auto Track switch) | Optical flow between frames with a local model, seeding the feature tracker | "AI …" label; generic word |
 
 ## Notes
 

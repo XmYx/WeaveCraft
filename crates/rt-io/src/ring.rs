@@ -28,6 +28,8 @@ pub struct Stats {
     peak_in: AtomicU32,
     /// Set by a device error callback; the device manager reopens the device.
     lost: AtomicBool,
+    /// The largest output callback seen, in samples: the clock keeps at least this much queued.
+    out_request: AtomicU32,
 }
 
 /// A copy of [`Stats`] for display.
@@ -80,6 +82,11 @@ impl Stats {
         self.peak_out.store(peak_out.to_bits(), Ordering::Relaxed);
     }
 
+    /// The largest output device buffer seen so far, in samples (all channels).
+    pub fn output_request(&self) -> usize {
+        self.out_request.load(Ordering::Relaxed) as usize
+    }
+
     pub(crate) fn input_peak(&self, peak: f32) {
         self.peak_in.store(peak.to_bits(), Ordering::Relaxed);
     }
@@ -103,6 +110,8 @@ impl OutputSide {
     /// silence and counts as an xrun. Never allocates, locks or waits.
     pub fn fill(&mut self, out: &mut [f32]) {
         self.stats.callbacks.fetch_add(1, Ordering::Relaxed);
+        // the device's buffer size, so the clock can queue enough ahead of the next callback
+        self.stats.out_request.fetch_max(u32::try_from(out.len()).unwrap_or(u32::MAX), Ordering::Relaxed);
         let n = out.len().min(self.ring.slots());
         let mut copied = 0;
         if let Ok(chunk) = self.ring.read_chunk(n) {
