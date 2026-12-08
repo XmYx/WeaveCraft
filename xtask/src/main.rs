@@ -74,7 +74,6 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu", "weavecraft-splat-format"]),
     (
         "weavecraft-nodes",
-        "weavecraft-sfm",
         &[
             "weavecraft-core",
             "weavecraft-graph",
