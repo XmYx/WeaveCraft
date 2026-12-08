@@ -68,7 +68,7 @@ pub fn pack(faces: &[Found]) -> Vec<f32> {
 /// Reads [`pack`]'s numbers back; a face with a number that is not finite is left out.
 pub fn unpack(numbers: &[f32]) -> Vec<Found> {
     let mut out = Vec::new();
-    for chunk in numbers.get(1..).unwrap_or_default().chunks_exact(PACKED).take(MAX_FACES) {
+    for chunk in numbers.get(1..).unwrap_or_default().as_chunks::<PACKED>().0.iter().take(MAX_FACES) {
         if chunk.iter().any(|v| !v.is_finite()) {
             continue;
         }

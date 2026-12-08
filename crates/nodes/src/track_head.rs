@@ -128,11 +128,13 @@ impl Processor for Head {
 /// points (x, y and depth in picture pixels). A face with a number that is not finite, or short
 /// of points, is left out.
 pub(crate) fn read_faces(numbers: &[f32]) -> Vec<(f32, Vec<[f32; 3]>)> {
-    let per = 1 + 3 * FACE_POINTS;
+    const PER: usize = 1 + 3 * FACE_POINTS;
     numbers
         .get(1..)
         .unwrap_or_default()
-        .chunks_exact(per)
+        .as_chunks::<PER>()
+        .0
+        .iter()
         .take(MAX_FACES as usize)
         .filter(|c| c.iter().all(|v| v.is_finite()))
         .map(|c| (c.first().copied().unwrap_or(0.0).clamp(0.0, 1.0), c.get(1..).unwrap_or_default().as_chunks::<3>().0.to_vec()))
