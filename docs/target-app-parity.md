@@ -13,19 +13,19 @@ files or assets.
 | | Value | Kind |
 |---|---|---|
 | In-scope feature rows | 185 | counted |
-| Done / exceeds / partial / missing | 135 / 0 / 36 / 14 | counted |
+| Done / exceeds / partial / missing | 163 / 0 / 16 / 6 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **82.7 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **78.6 %** | counted |
-| Size-weighted parity over all rows, no area weights | 75.8 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **92.4 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **90.4 %** | counted |
+| Size-weighted parity over all rows, no area weights | 89.0 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 80 | 45 | 0 | 24 | 11 | 0 | 71 % | 62 % |
-| Spectral | 25 (25 %) | 30 | 27 | 0 | 2 | 1 | 0 | 93 % | 85 % |
-| Track | 20 (20 %) | 27 | 20 | 0 | 7 | 0 | 0 | 87 % | 84 % |
+| Live | 30 (30 %) | 80 | 63 | 0 | 14 | 3 | 0 | 88 % | 83 % |
+| Spectral | 25 (25 %) | 30 | 29 | 0 | 0 | 1 | 0 | 97 % | 92 % |
+| Track | 20 (20 %) | 27 | 27 | 0 | 0 | 0 | 0 | 100 % | 100 % |
 | Splat | 15 (15 %) | 31 | 29 | 0 | 0 | 2 | 0 | 94 % | 90 % |
-| Foley | 10 (10 %) | 17 | 14 | 0 | 3 | 0 | 0 | 91 % | 85 % |
+| Foley | 10 (10 %) | 17 | 15 | 0 | 2 | 0 | 0 | 94 % | 89 % |
 <!-- parity:end -->
 
 Scored by `cargo xtask parity` (`--write` refreshes the block above). Status: `D` done, `X`
