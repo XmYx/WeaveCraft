@@ -156,7 +156,7 @@ pub const GESTURES: [Gesture; 25] = [
         id: Id::Aim,
         name: "Aim",
         pose: "Index finger out",
-        does: "Moves the hand cursor.",
+        does: "Aims the hand cursor: near a port it snaps to it. A hand in any pose moves its cursor.",
         tier: Tier::Free,
         plays: false,
         hold: 0.0,

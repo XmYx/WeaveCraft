@@ -57,8 +57,8 @@ fn hold(h: &mut Harness<'static, WeaveApp>, hands: &[Hand], frames: usize) {
     }
 }
 
-/// Moves the right hand from `from` to `to` slowly (so the cursor follows one to one), then
-/// lets it settle; `other` hands stay as they are.
+/// Moves the right hand from `from` to `to` slowly, then lets it settle; `other` hands stay as
+/// they are.
 fn glide(h: &mut Harness<'static, WeaveApp>, shape: Shape, from: Pos2, to: Pos2, other: &[Hand]) {
     let steps = ((to - from).length() / 8.0).ceil().max(1.0) as usize;
     for i in 1..=steps {
@@ -72,14 +72,52 @@ fn glide(h: &mut Harness<'static, WeaveApp>, shape: Shape, from: Pos2, to: Pos2,
     hold(h, &hands, 20);
 }
 
+/// Hands on, with the Models window that asks for the hand model put away as Not Now does.
+fn hands_on(h: &mut Harness<'static, WeaveApp>) {
+    h.state_mut().set_hands(true);
+    h.state_mut().ui.dialog = crate::state::Dialog::None;
+}
+
 /// Hands on and awake, the right hand pointing at `at`.
 fn awake_at(h: &mut Harness<'static, WeaveApp>, at: Pos2) {
-    h.state_mut().set_hands(true);
+    hands_on(h);
     h.step();
     h.step();
     hold(h, &[hand(Shape::Open, Side::Right, at)], 50);
     assert!(h.state().hands.reader.awake, "an open palm held for 0.6 s wakes the hands");
     hold(h, &[hand(Shape::Point, Side::Right, at)], 12);
+}
+
+/// A drawn hand whose cursor is exactly at `cursor` on the hands' stage (the default work box,
+/// mirrored), for places at the stage's very edges.
+fn hand_on(stage: egui::Rect, shape: Shape, side: Side, cursor: Pos2) -> Hand {
+    let at = (cursor - stage.min) / stage.size();
+    hand(shape, side, pos2(at.x * SCREEN[0], at.y * SCREEN[1]))
+}
+
+/// Carries one hand from `from` to `to` at an easy pace and lets it settle; `other` hands stay
+/// as they are.
+fn carry(h: &mut Harness<'static, WeaveApp>, shape: Shape, side: Side, from: Pos2, to: Pos2, other: &[Hand]) {
+    let stage = h.state().hands.seen().screen;
+    let steps = ((to - from).length() / 24.0).ceil().max(1.0) as usize;
+    for i in 1..=steps {
+        let p = from + (to - from) * (i as f32 / steps as f32);
+        let mut hands = vec![hand_on(stage, shape, side, p)];
+        hands.extend_from_slice(other);
+        frame(h, hands);
+    }
+    let mut hands = vec![hand_on(stage, shape, side, to)];
+    hands.extend_from_slice(other);
+    hold(h, &hands, 15);
+}
+
+/// Every hand in the work box has its cursor at one of `places`, and every place has a cursor.
+fn cursors_are_at(h: &Harness<'static, WeaveApp>, places: &[Pos2], why: &str) {
+    let cursors: Vec<Pos2> = h.state().hands.shown.iter().filter(|s| s.in_box).map(|s| s.cursor).collect();
+    assert_eq!(cursors.len(), places.len(), "{why}: {cursors:?} for {places:?}");
+    for place in places {
+        assert!(cursors.iter().any(|c| (*c - *place).length() < 4.0), "{why}: no cursor at {place:?}, they are at {cursors:?}");
+    }
 }
 
 fn cursor(h: &Harness<'static, WeaveApp>) -> Pos2 {
@@ -93,7 +131,7 @@ fn one_node(h: &mut Harness<'static, WeaveApp>) -> (weavecraft_graph::NodeId, Po
     let Some(weavecraft_engine::Applied::Node(id)) = h.state_mut().apply(weavecraft_engine::Command::AddNode { node: spec }) else { panic!("no node") };
     h.step();
     h.state_mut().graph.centre_on([86.0, 20.0]);
-    h.state_mut().set_hands(true);
+    hands_on(h);
     h.step();
     h.step();
     let seen = h.state().hands.seen();
@@ -115,6 +153,16 @@ fn hands_turn_on_by_key_say_what_is_missing_and_turn_off_leaving_the_view_as_it_
     assert!(h.state().hands.on);
     assert!(h.state().graph.zoom > zoom, "the editor is drawn larger for hand targets");
     assert!(h.state().status.contains("no hand model"), "nothing pretends a camera is being read: {}", h.state().status);
+    // the request for the model comes by itself, names it, and Not Now puts it away by keyboard
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::Models);
+    assert!(h.query_all_by_label_contains("AI Hand Tracking (").next().is_some(), "the Models window lists the hand model");
+    let later = h.get_by_label("Not Now");
+    later.focus();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::None);
+    assert!(h.state().hands.on, "saying not now leaves the mode on");
     assert!(h.query_all_by_label_contains("no tracker").next().is_some(), "the strip says so too");
     assert!(h.query_all_by_label("Hold to play").next().is_some() && h.query_all_by_label("Hold to rewind").next().is_some());
     // Show lock by key, and the strip says it
@@ -260,4 +308,119 @@ fn the_devices_pane_has_the_hands_row_and_its_choices_are_the_documents() {
     h.run();
     assert!(h.state().hands.on);
     assert!(h.query_all_by_label_contains("no hand model").next().is_some());
+}
+
+#[test]
+fn each_hand_reaches_every_part_of_the_window_in_every_pose_open_palms_included() {
+    let mut h = harness(Cli::default());
+    awake_at(&mut h, pos2(SCREEN[0] * 0.5, SCREEN[1] * 0.5));
+    // the hands' stage is everything the app draws on: the whole window (the test window keeps
+    // a few points of margin round the app)
+    let stage = h.state().hands.seen().screen;
+    assert!(stage.width() > SCREEN[0] - 20.0 && stage.height() > SCREEN[1] - 20.0, "{stage:?}");
+    let (l, r, top, bot, mid) = (stage.left(), stage.right(), stage.top(), stage.bottom(), stage.center());
+    let open = |side: Side, at: Pos2| hand_on(stage, Shape::Open, side, at);
+
+    // two open palms: one stays put while the other visits the stage's corners, the middles of
+    // its edges and its centre; then they swap. The waiting palm is low while the other is in
+    // the upper rows and high while it is on the bottom row, so they are never both raised
+    // (which would be the Show lock gesture) and never in the same place.
+    let (low, high) = (pos2(mid.x, bot), pos2(mid.x, top));
+    let upper = [pos2(mid.x, top), pos2(r, top), pos2(r, mid.y), mid, pos2(l, mid.y), pos2(l, bot)];
+    let bottom = [pos2(mid.x, bot), pos2(r, bot)];
+    let mut at = [mid, low];
+    let mut sides = [Side::Right, Side::Left];
+    hold(&mut h, &[open(sides[0], at[0]), open(sides[1], at[1])], 20);
+    cursors_are_at(&h, &at, "two open palms, each with its own cursor");
+    carry(&mut h, Shape::Open, sides[0], at[0], pos2(l, top), &[open(sides[1], at[1])]);
+    at[0] = pos2(l, top);
+    cursors_are_at(&h, &at, "an open palm carried to the top left corner");
+    for round in 0..2 {
+        for to in upper {
+            carry(&mut h, Shape::Open, sides[0], at[0], to, &[open(sides[1], at[1])]);
+            at[0] = to;
+            cursors_are_at(&h, &at, "an open palm carried along the upper rows");
+        }
+        carry(&mut h, Shape::Open, sides[1], at[1], high, &[open(sides[0], at[0])]);
+        at[1] = high;
+        cursors_are_at(&h, &at, "the waiting palm raised");
+        for to in bottom {
+            carry(&mut h, Shape::Open, sides[0], at[0], to, &[open(sides[1], at[1])]);
+            at[0] = to;
+            cursors_are_at(&h, &at, "an open palm carried along the bottom row");
+        }
+        if round == 0 {
+            // the other hand's turn: it goes to the top left corner, and this one waits low
+            carry(&mut h, Shape::Open, sides[1], at[1], pos2(l, top), &[open(sides[0], at[0])]);
+            at[1] = pos2(l, top);
+            carry(&mut h, Shape::Open, sides[0], at[0], low, &[open(sides[1], at[1])]);
+            at[0] = low;
+            at.swap(0, 1);
+            sides.swap(0, 1);
+            cursors_are_at(&h, &at, "the hands swapped their parts");
+        }
+    }
+    assert!(h.state().hands.reader.awake, "moving open palms about does not send the hands to sleep");
+
+    // one hand alone, in the other poses, round the four corners (the hand that left is
+    // forgotten after a moment)
+    let mut here = at[1];
+    let side = sides[1];
+    hold(&mut h, &[open(side, here)], 40);
+    for shape in [Shape::Point, Shape::Relaxed, Shape::Fist] {
+        hold(&mut h, &[hand_on(stage, shape, side, here)], 20);
+        cursors_are_at(&h, &[here], "the pose changed and the hand stayed");
+        for to in [pos2(l, bot), pos2(l, top), pos2(r, top), pos2(r, bot)] {
+            carry(&mut h, shape, side, here, to, &[]);
+            here = to;
+            cursors_are_at(&h, &[here], &format!("a hand in the pose {shape:?} carried to a corner"));
+        }
+    }
+}
+
+#[test]
+fn switching_hands_on_gives_them_the_first_camera_and_keeps_a_choice_already_made() {
+    use weavecraft_graph::CameraSetting;
+    use weavecraft_rt_io::CameraInfo;
+    // names no machine has: the test never opens a real camera
+    let listed = || {
+        vec![
+            CameraInfo { id: "weavecraft-test-camera-a".into(), name: "First".into() },
+            CameraInfo { id: "weavecraft-test-camera-b".into(), name: "Second".into() },
+        ]
+    };
+
+    // nothing picked: source 1 becomes the hands camera, on the first camera listed
+    let mut h = harness(Cli::default());
+    h.state_mut().video.cameras = listed();
+    assert_eq!((h.state().hands_setting().source, h.state().device_settings().cameras.len()), (0, 0));
+    h.state_mut().set_hands(true);
+    h.step();
+    let d = h.state().device_settings();
+    assert_eq!(d.hands.source, 1);
+    assert_eq!(d.camera(1).map(|c| c.camera.as_str()), Some("weavecraft-test-camera-a"));
+    assert!(!h.state().playing, "reading hands does not start the patch");
+    // and with a hands camera the document needs the hand model, so the Models window lists it
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::Models);
+    assert!(h.state().missing_models().iter().any(|n| n.card.id == "hands"));
+
+    // a document that already has a camera on source 3: hands read that one, as it was picked
+    let mut h = harness(Cli::default());
+    h.state_mut().video.cameras = listed();
+    let mut d = h.state().device_settings();
+    d.cameras.push(CameraSetting { source: 3, camera: "weavecraft-test-camera-b".into(), ..Default::default() });
+    h.state_mut().set_devices(d);
+    h.state_mut().set_hands(true);
+    h.step();
+    let d = h.state().device_settings();
+    assert_eq!(d.hands.source, 3);
+    assert_eq!(d.cameras.len(), 1, "no other source was given a camera: {:?}", d.cameras);
+    assert_eq!(d.camera(3).map(|c| c.camera.as_str()), Some("weavecraft-test-camera-b"));
+
+    // no camera at all: the mode is on, says so, and still asks for the model
+    let mut h = harness(Cli::default());
+    h.state_mut().set_hands(true);
+    h.step();
+    assert!(h.state().hands.on && h.state().device_settings().cameras.is_empty());
+    assert_eq!(h.state().ui.dialog, crate::state::Dialog::Models);
 }

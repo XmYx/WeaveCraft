@@ -84,8 +84,9 @@ From top to bottom:
 - **Command Search** (Ctrl+K): a small window that finds any command, node type, template,
   workspace or pane by name. Type to filter, Up and Down to move, Enter to run, Escape to close.
 - **The dock** of the current workspace (see below).
-- **The status bar**: on the left the last message (what a command did, or why it was refused);
-  on the right the theme, the engine state (**Engine running … s** with its load, or **Engine
+- **The status bar**: on the left the last message (what a command did, or why it was refused).
+  A message longer than its room slides sideways after a moment, then starts again; hover over
+  it to hold it still and read all of it in a tip. On the right the theme, the engine state (**Engine running … s** with its load, or **Engine
   stopped**), the sample rate, frame rate and BPM, and **Edited** or **Saved**.
 
 The app starts in the theme and mode chosen in any ArtCraft app; without one it uses
@@ -1919,11 +1920,19 @@ command the app already has, so the keyboard and the mouse keep working, History
 and one undo takes it back.
 
 Hands are read by **AI Hand Tracking**, a local model (8 MB, Apache-2.0; see [AI](#ai) and
-[models.md](models.md)). Like every model it is downloaded once, after you agree: with a hands
-camera picked in the Devices pane, **File ▸ Check Models…** offers it, and so does the **Check
-Models…** button in the Devices pane's Hands part. Until it is there, turning Hands on says so in
-the status bar, in the strip and in the Devices pane, and no hands are read. Nothing leaves the
-computer: the camera picture goes to the model on this machine and nowhere else.
+[models.md](models.md)). Like every model it is downloaded once, after you agree: when Hands is
+turned on and the model is not there, the **Models Needed** window opens by itself with its
+size, licence and source and a **Download** button (**Not Now** puts it away; **File ▸ Check
+Models…** and the **Check Models…** button in the Devices pane's Hands part open it again). Until
+the model is there, the status bar, the strip and the Devices pane say so, and no hands are read.
+Nothing leaves the computer: the camera picture goes to the model on this machine and nowhere
+else.
+
+Turning Hands on also finds a camera when none is picked for hands: the hands camera becomes the
+first live video source that has a camera (Source 1 when none has), a source with no camera takes
+the first camera the computer lists, and that camera is started. The choices are saved with the
+document and can be changed in the Devices pane. Starting the hands camera does not start the
+patch.
 
 ### Turning it on
 
@@ -1940,10 +1949,11 @@ in the work box, or when the back of a hand is shown for a second.
 
 ### The cursor
 
-Each hand has a cursor. It moves with the hand's motion, not its position, like a mouse: a slow
-hand moves it one to one across the work box and a fast hand moves it farther. An open hand lifts
-it, so to reach farther open the hand, bring it back, close it and carry on. Near a port the
-cursor snaps to it. Moving the real mouse takes the pointer back for a second.
+Each hand has a cursor, and it is where the hand is: the work box is laid over the whole window,
+so a hand at a corner of the box has its cursor at that corner of the window, whatever its pose
+(an open palm moves the cursor like a pointing finger does). A hand a little past an edge of the
+box keeps its cursor on that edge. Near a port the cursor snaps to it. Moving the real mouse takes
+the pointer back for a second.
 
 A pinch is the mouse button: whatever a mouse can click or drag, a pinch can (nodes, wires,
 Perform controls, the Morph Pad, buttons, menus).
@@ -1956,7 +1966,7 @@ Perform controls, the Morph Pad, buttons, menus).
 | Sleep | Hands down for 3 s, or the back of the hand for 1 s | Hands sleep | Free |
 | Show lock | Both palms up toward the camera, held 1.5 s | Switches Edit and Show lock (also Ctrl+Shift+K) | Guarded |
 | Clutch | The other hand's open palm, low at the side; or Space held; or a pedal | Allows edits in Show lock | Free |
-| Aim | Index finger out | Moves the cursor | Free |
+| Aim | Index finger out | Aims the cursor: near a port it snaps to it (a hand in any pose moves its cursor) | Free |
 | Pinch tap | Thumb to index and apart | Clicks | Free |
 | Grab and move | Pinch a node and drag | Move Node on release | Edit |
 | Wire | Pinch an output, drag to an input | Connect; on empty canvas, the list of nodes that fit | Edit |
@@ -2071,7 +2081,8 @@ default) and the output buffer. A smaller buffer lowers it and raises the risk o
 
 The **Cameras** part of the Devices pane works on one of eight live video **Source**s at a time:
 pick a **Camera** (or **None**) and its **Size, rate and format** (or **Fastest**), then **Start
-camera**. While it runs it shows the mode and the counts of frames, dropped and unreadable frames.
+camera**. With no camera picked, **Start camera** takes the first one the computer lists and the
+document keeps it. While it runs it shows the mode and the counts of frames, dropped and unreadable frames.
 A **Live Camera In** node shows the source its **Source** parameter names. Webcams and USB (UVC)
 cameras work through the platform's camera interface (Video4Linux, Media Foundation,
 AVFoundation), in MJPEG, YUYV, NV12, grey, RGB or BGR.
