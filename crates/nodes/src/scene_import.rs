@@ -344,9 +344,14 @@ pub fn read_usd(bytes: &[u8]) -> Result<Imported, String> {
 
 fn usd_mesh(layer: &Layer, prim: usize, world: &Mat4, out: &mut Imported) {
     let points = nums(layer, prim, "points").unwrap_or_default();
-    let pos: Vec<[f32; 3]> = points.chunks_exact(3).map(|p| finite3(craft_mesh::transform_point(world, [p[0], p[1], p[2]]))).collect();
-    let colours: Vec<[f32; 4]> =
-        nums(layer, prim, "primvars:displayColor").unwrap_or_default().chunks_exact(3).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32, 1.0]).collect();
+    let pos: Vec<[f32; 3]> = points.as_chunks::<3>().0.iter().map(|p| finite3(craft_mesh::transform_point(world, *p))).collect();
+    let colours: Vec<[f32; 4]> = nums(layer, prim, "primvars:displayColor")
+        .unwrap_or_default()
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| [c[0] as f32, c[1] as f32, c[2] as f32, 1.0])
+        .collect();
     let interp = layer.prims.get(prim).and_then(|p| p.props.get("primvars:displayColor")).and_then(|p| p.interpolation.clone());
     let per_vertex = colours.len() == pos.len() && !matches!(interp.as_deref(), Some("constant" | "uniform" | "faceVarying"));
     let constant = colours.first().copied().unwrap_or([1.0; 4]);
