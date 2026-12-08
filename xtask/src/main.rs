@@ -74,6 +74,7 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("weavecraft-capture", &["weavecraft-core", "weavecraft-vision", "weavecraft-sfm", "weavecraft-splat-gpu", "weavecraft-splat-format"]),
     (
         "weavecraft-nodes",
+        "weavecraft-sfm",
         &[
             "weavecraft-core",
             "weavecraft-graph",
@@ -99,6 +100,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat-format",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
         ],
     ),
     (
@@ -113,6 +115,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
         ],
     ),
     (
@@ -127,6 +130,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
             "weavecraft-sched",
         ],
     ),
@@ -143,6 +147,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
             "weavecraft-sched",
         ],
     ),
@@ -158,6 +163,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
             "weavecraft-sched",
         ],
     ),
@@ -173,6 +179,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
         ],
     ),
     (
@@ -187,6 +194,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
             "weavecraft-sched",
         ],
     ),
@@ -202,6 +210,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-splat4d",
             "weavecraft-vision",
             "weavecraft-nodes",
+            "weavecraft-sfm",
             "weavecraft-sched",
             "weavecraft-media",
             "weavecraft-engine",
