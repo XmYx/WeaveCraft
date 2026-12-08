@@ -213,6 +213,8 @@ fn track(args: &[String]) -> Result<u8, String> {
     if (opts.exr.is_some() || opts.stmap.is_some()) && files.len() > 1 {
         return Err("--exr and --stmap write one file: give one document".into());
     }
+    // a headless tracking run waits for each AI tracker's result, as an offline render does
+    weavecraft_ai::runtime().set_offline(true);
     let mut worst = batch::EXIT_OK;
     let mut reports = Vec::new();
     for f in &files {
