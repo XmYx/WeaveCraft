@@ -106,6 +106,14 @@ pub(crate) fn picture(img: &Image) -> Option<Arc<Picture>> {
     Picture::new(img.width, img.height, img.px.clone()).ok().map(Arc::new)
 }
 
+/// A texture as a job's picture in sRGB-coded values, for models trained on camera pictures as
+/// they are stored (textures are linear light).
+pub(crate) fn picture_srgb(img: &Image) -> Option<Arc<Picture>> {
+    let px =
+        img.px.iter().map(|p| [crate::value::linear_to_srgb(p[0]), crate::value::linear_to_srgb(p[1]), crate::value::linear_to_srgb(p[2]), p[3]]).collect();
+    Picture::new(img.width, img.height, px).ok().map(Arc::new)
+}
+
 /// A field as a grey texture, stretched to 0..1, optionally inverted.
 pub(crate) fn field_image(f: &Field, invert: bool) -> Image {
     let n = f.normalised();

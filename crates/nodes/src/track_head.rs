@@ -12,7 +12,7 @@ use weavecraft_core::{Clock, DataKind as K, Workspace};
 use weavecraft_vision::camera::{Intrinsics, Pose};
 use weavecraft_vision::face::{Face, HeadMesh, HeadTracker, LANDMARKS, head_pose, surface_in_camera};
 
-use crate::ai::{Job, fingerprint, model_param, picture};
+use crate::ai::{Job, fingerprint, model_param, picture_srgb};
 use crate::vis::{pixels, tracks};
 use crate::{Cx, Family, NodeDef, Place, Points, Processor, Setup, Value, input, pv, set};
 
@@ -213,7 +213,7 @@ impl Processor for AiFaces {
             let mut sent = false;
             self.job.submit(cx, choice, key, every, || {
                 sent = true;
-                Some(Request::new().with(Input::Picture(picture(tex)?)).ok()?.param("faces", want))
+                Some(Request::new().with(Input::Picture(picture_srgb(tex)?)).ok()?.param("faces", want))
             });
             if sent {
                 self.size = Some((tex.width, tex.height));
