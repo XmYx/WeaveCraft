@@ -2179,7 +2179,7 @@ point's attributes and a `copy` attribute naming the point.
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
-### AI (6 nodes)
+### AI (7 nodes)
 
 **AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image**, **AI Cloud
 Text** and **AI Faces**; see [AI](#ai).
