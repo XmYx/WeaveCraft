@@ -169,6 +169,8 @@ fn main() -> ExitCode {
     // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
     let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
     if batch {
+        // the documents' AI trackers need the engines and the model folder like any other run
+        start_ai();
         return match track(&args) {
             Ok(code) => ExitCode::from(code),
             Err(e) => {

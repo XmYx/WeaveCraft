@@ -11,7 +11,7 @@ use weavecraft_vision::geom::{apply_h, homography_dlt};
 use weavecraft_vision::mesh::{MeshParams, MeshTracker};
 use weavecraft_vision::planar::{PlanarParams, PlanarTracker, in_quad};
 
-use crate::ai::{Job, fingerprint, picture};
+use crate::ai::{Job, fingerprint, picture_srgb};
 use crate::track_head::{face_box, read_faces};
 use crate::vis::{Fresh, deadline, pixels, tracks, work_gray};
 use crate::{Cx, Family, Image, NodeDef, Place, Processor, Setup, Value, count, input, pv, set};
@@ -249,7 +249,7 @@ impl Face {
     /// Sends the picture to AI Face Tracking and keeps the box of the first face in its newest
     /// result.
     fn find(&mut self, cx: &Cx, img: &Image) {
-        self.job.submit(cx, 0.0, fingerprint(img), 0.0, || Some(Request::new().with(Input::Picture(picture(img)?)).ok()?.param("faces", 1.0)));
+        self.job.submit(cx, 0.0, fingerprint(img), 0.0, || Some(Request::new().with(Input::Picture(picture_srgb(img)?)).ok()?.param("faces", 1.0)));
         if let Some(frame) = self.job.take()
             && let Some(numbers) = frame.output.vector()
             && let Some((_, points)) = read_faces(numbers).into_iter().next()
