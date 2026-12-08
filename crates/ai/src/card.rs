@@ -379,9 +379,48 @@ pub const HAND_TRACKING: ModelCard = ModelCard {
     memory_mb: 120,
 };
 
+/// Optical flow between two frames (NeuFlow v2: a light CNN backbone, global matching at 1/16
+/// scale, iterative refinement at 1/8 and a learned upsampler). Auto Track uses it to seed KLT.
+pub const MOTION: ModelCard = ModelCard {
+    id: "motion-flow",
+    label: "AI Motion",
+    capability: "video.flow",
+    family: Family::Video,
+    licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
+    terms: Terms::Open,
+    restrictions: "",
+    source: "https://huggingface.co/Study-is-happy/neuflow-v2/tree/79ae2f4589456d4d369aaef4955c7db5918c3436",
+    paper: "Z. Zhang et al., NeuFlow v2: High-Efficiency Optical Flow Estimation on Edge Devices, 2024 (arXiv:2408.10161)",
+    credit: "NeuFlow v2, by Zhiyong Zhang, Aniket Gupta, Huaizu Jiang and Hanumant Singh (Northeastern University), Apache-2.0",
+    files: &[ModelFile {
+        name: "model.safetensors",
+        url: "https://huggingface.co/Study-is-happy/neuflow-v2/resolve/79ae2f4589456d4d369aaef4955c7db5918c3436/model.safetensors",
+        sha256: "db63964dc403b3ddac1ed3283ab001e36232ac0c8b73b450be722bb398347e4c",
+        bytes: 36_155_296,
+    }],
+    engine: "burn",
+    nodes: &["track.auto"],
+    memory_mb: 600,
+};
+
+/// Node types whose model is optional: the model runs only while the named switch parameter is
+/// on (at least 0.5; off when the document does not set it), so a document with the switch off
+/// needs no download.
+pub const OPTIONAL_MODELS: &[(&str, &str)] = &[("track.auto", "ai")];
+
+/// Whether a node of type `kind` with these parameters uses its model: always for an AI node,
+/// and for a node in [`OPTIONAL_MODELS`] only while its switch is on.
+pub fn model_wanted(kind: &str, params: &std::collections::BTreeMap<String, f64>) -> bool {
+    match OPTIONAL_MODELS.iter().find(|(k, _)| *k == kind) {
+        Some((_, switch)) => params.get(*switch).is_some_and(|v| v.is_finite() && *v >= 0.5),
+        None => true,
+    }
+}
+
 /// Every card, offered or not; [`offered`] filters.
 pub fn catalog() -> &'static [ModelCard] {
-    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS, HAND_TRACKING];
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS, HAND_TRACKING, MOTION];
     CARDS
 }
 

@@ -18,7 +18,7 @@ use crate::value::Image;
 use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, input, pv, set};
 
 /// How long an offline render waits for one result.
-const OFFLINE_WAIT: Duration = Duration::from_secs(600);
+pub(crate) const OFFLINE_WAIT: Duration = Duration::from_secs(600);
 
 fn place() -> Place {
     Place { family: Family::Ai, workspace: Workspace::Live, clock: Clock::Ai }
@@ -76,7 +76,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
 }
 
 /// The `model` choice every AI node starts with.
-fn model_param(kind: &str) -> crate::ParamDef {
+pub(crate) fn model_param(kind: &str) -> crate::ParamDef {
     let choices = models(kind);
     crate::ParamDef { key: "model".into(), label: "Model".into(), default: 0.0, min: 0.0, max: choices.len().saturating_sub(1) as f64, choices, log: false }
 }
@@ -181,6 +181,39 @@ impl Job {
 
     pub(crate) fn problem(&self) -> Option<String> {
         self.problem.clone()
+    }
+
+    /// Submits `request` stamped `at` as it is, with no throttle or repeat check, for a node that
+    /// numbers its own requests (a tracker sends each frame pair once). `false` when no model can
+    /// run this node type.
+    pub(crate) fn send(&mut self, choice: f64, request: Request, at: f64) -> bool {
+        match self.lane(choice) {
+            Some(lane) => {
+                lane.submit(request, at);
+                true
+            }
+            None => {
+                self.problem = Some("no model can run this node".into());
+                false
+            }
+        }
+    }
+
+    /// Waits up to `wait` for the lane to finish what it was sent, then returns its latest frame
+    /// (whatever its stamp) and refreshes the problem from the lane.
+    pub(crate) fn settle(&mut self, wait: Duration) -> Option<Arc<weavecraft_ai::Frame>> {
+        let lane = self.lane.as_ref()?;
+        let frame = if wait.is_zero() { lane.latest() } else { lane.wait(wait) };
+        self.problem = match lane.state() {
+            LaneState::Failed(e) => Some(e.to_string()),
+            _ => None,
+        };
+        frame
+    }
+
+    /// Whether the lane is still loading or running a job.
+    pub(crate) fn busy(&self) -> bool {
+        self.lane.as_ref().is_some_and(|l| matches!(l.state(), LaneState::Waiting | LaneState::Running { .. }))
     }
 }
 

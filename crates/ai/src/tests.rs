@@ -127,3 +127,25 @@ fn a_document_lists_its_missing_models_once() {
     assert_eq!(document::download_bytes(&missing), 0, "nothing to download until an engine can run it");
     assert!(document::missing(&Document::new("empty"), runtime()).is_empty());
 }
+
+#[test]
+fn an_optional_model_is_needed_only_while_its_switch_is_on() {
+    let mut doc = Document::new("track");
+    let spec = |params: Vec<(&str, f64)>| NodeSpec {
+        kind: "track.auto".into(),
+        name: "Auto Track".into(),
+        clock: Clock::Render,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        params: params.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        pos: [0.0, 0.0],
+    };
+    // Off by default and when switched off: a tracker that never asks for a model needs no download.
+    doc.graph.add_node(spec(vec![])).unwrap();
+    doc.graph.add_node(spec(vec![("ai", 0.0)])).unwrap();
+    assert!(document::needs(&doc, runtime()).is_empty());
+    doc.graph.add_node(spec(vec![("ai", 1.0)])).unwrap();
+    let needs = document::needs(&doc, runtime());
+    assert_eq!(needs.len(), 1);
+    assert_eq!(needs[0].card.id, crate::card::MOTION.id);
+}
