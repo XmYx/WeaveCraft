@@ -61,6 +61,7 @@ mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
 mod machine_sync;
+mod marquee;
 mod merge_ui;
 mod network_ui;
 mod node_search;

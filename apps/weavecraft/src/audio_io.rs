@@ -333,24 +333,44 @@ impl WeaveApp {
         }
     }
 
-    /// Starts the camera the document picks for source `k` (0-based).
+    /// Starts the camera of source `k` (0-based) and the engine, so its nodes show it.
     pub fn start_camera(&mut self, k: usize) {
+        if self.open_camera(k) {
+            self.playing = true;
+        }
+    }
+
+    /// Opens the camera the document picks for source `k` (0-based); a source with no camera
+    /// picked takes the first camera this machine lists, and the document keeps that choice.
+    /// Says in the status bar what happened; true when the camera is running.
+    pub(crate) fn open_camera(&mut self, k: usize) -> bool {
         self.watch_devices();
-        let d = self.device_settings();
-        let Some(src) = self.video.sources.get_mut(k) else { return };
+        let source = k as u8 + 1;
+        let mut d = self.device_settings();
+        if d.camera(source).is_none()
+            && let Some(first) = self.video.cameras.first()
+        {
+            d.cameras.push(CameraSetting { source, camera: first.id.clone(), ..Default::default() });
+            self.set_devices(d);
+            d = self.device_settings();
+        }
+        let Some(src) = self.video.sources.get_mut(k) else { return false };
         src.feed = None;
         src.waiting = false;
-        let Some(c) = d.camera(k as u8 + 1) else {
-            self.status = tl!("Pick a camera first").to_string();
-            return;
+        let Some(c) = d.camera(source) else {
+            self.status = tl!("Pick a camera first: no connected camera was found to use instead").to_string();
+            return false;
         };
         match CameraFeed::open(&c.camera, saved_mode(c)) {
             Ok(feed) => {
                 self.status = tlf!("Camera on: {camera}, {mode}", camera = feed.name().to_string(), mode = mode_label(&feed.mode()));
                 src.feed = Some(feed);
-                self.playing = true;
+                true
             }
-            Err(e) => self.status = tlf!("The camera could not start: {error}", error = e),
+            Err(e) => {
+                self.status = tlf!("The camera could not start: {error}", error = e);
+                false
+            }
         }
     }
 

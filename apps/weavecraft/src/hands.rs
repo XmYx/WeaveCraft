@@ -8,9 +8,9 @@
 //! tracked hands are handed to the AI Hands and Hand Zone nodes, so a hand is tracked once even
 //! when it steers and plays at the same time.
 //!
-//! The cursor is relative, like a mouse: it moves with the hand's motion inside a small work box,
-//! faster when the hand is fast, and an open hand lifts it (move back, close, carry on). Moving
-//! the real mouse takes the pointer back for a second.
+//! The cursor is where the hand is: the palm's place in the work box, laid over the whole window,
+//! in every pose (an open palm moves it like any other). Moving the real mouse takes the pointer
+//! back for a second.
 //!
 //! Detections come from a [`HandDetector`] on a worker thread, fed with the frames of the live
 //! video source picked in the Devices pane. The detector is AI Hand Tracking on the shared model
@@ -26,7 +26,7 @@ use weavecraft_ai::{Input, Lane, LaneState, Output, Picture, Request};
 use weavecraft_engine::Command;
 use weavecraft_graph::{Edge, HandsProfile, HandsSetting, NodeId};
 use weavecraft_nodes::Image;
-use weavecraft_vision::hands::{Hand, HandDetector, HandTracker, Shape, Side, Tracked, joint};
+use weavecraft_vision::hands::{Hand, HandDetector, HandTracker, Side, Tracked, joint};
 use weavecraft_vision::image::Rgba;
 
 use crate::actions::Action;
@@ -105,16 +105,6 @@ impl Worker {
     }
 }
 
-/// A hand's cursor, moved by the hand's motion.
-#[derive(Clone, Copy, Debug)]
-struct Pointer {
-    id: u32,
-    cursor: Pos2,
-    /// Where the palm was in the work box.
-    last: [f32; 2],
-    engaged: bool,
-}
-
 /// A hand as it is drawn: its tracked points in the camera view as shown, and its cursor.
 #[derive(Clone, Copy, Debug)]
 pub struct Shown {
@@ -164,8 +154,10 @@ pub struct Hands {
     fed: Option<(Vec<Hand>, [f32; 2])>,
     /// The camera picture's size.
     picture: [f32; 2],
-    pointers: Vec<Pointer>,
     pub shown: Vec<Shown>,
+    /// Hands was switched on before this machine's cameras were listed: the first one listed
+    /// becomes the hands camera.
+    want_camera: bool,
     /// Pointer events for egui's next frame.
     events: Vec<Event>,
     pressed: bool,
@@ -200,8 +192,8 @@ impl Default for Hands {
             seen: Scene::default(),
             fed: None,
             picture: [1280.0, 720.0],
-            pointers: Vec::new(),
             shown: Vec::new(),
+            want_camera: false,
             events: Vec::new(),
             pressed: false,
             mouse_at: None,
@@ -341,10 +333,8 @@ impl Hands {
         }
         match weavecraft_ai::runtime().status(&HAND_TRACKING).error(&HAND_TRACKING) {
             Some(e) => {
-                self.problem = Some(tlf!(
-                    "AI Hand Tracking has no hand model here yet ({reason}). Pick the hands camera in the Devices pane; Check Models… in the File menu then offers the download.",
-                    reason = e
-                ));
+                self.problem =
+                    Some(tlf!("AI Hand Tracking has no hand model here yet ({reason}). Check Models… in the File menu offers the download.", reason = e));
             }
             None if setting.source == 0 => self.problem = Some(tl!("Pick the camera source hands are read from in the Devices pane.").to_string()),
             None => match Worker::spawn(detector()) {
@@ -384,12 +374,24 @@ impl WeaveApp {
             return;
         }
         self.hands.on = on;
+        self.hands.want_camera = false;
+        // a camera first, then the detector; what the camera step said is kept for the status
+        let before = std::mem::take(&mut self.status);
+        let camera = on && self.give_hands_a_camera();
+        let camera_said = std::mem::replace(&mut self.status, before);
         let setting = self.hands_setting();
         self.hands.ensure_worker(&setting);
         if on {
             self.graph.zoom_by(NODE_SCALE);
+            let no_model = weavecraft_ai::runtime().status(&HAND_TRACKING).error(&HAND_TRACKING).is_some();
+            if no_model && self.ui.dialog == crate::state::Dialog::None {
+                // the request for the model comes to the user; nothing is fetched before a yes
+                self.ui.dialog = crate::state::Dialog::Models;
+            }
             self.status = match &self.hands.problem {
                 Some(p) => tlf!("Hands on. {problem}", problem = p.clone()),
+                None if !camera && camera_said.is_empty() => tl!("Hands on, with no camera yet: connect one, or pick one in the Devices pane").to_string(),
+                None if !camera => tlf!("Hands on. {problem}", problem = camera_said),
                 None => tl!("Hands on: hold an open palm to the camera to wake them").to_string(),
             };
         } else {
@@ -404,7 +406,6 @@ impl WeaveApp {
             }
             self.end_turn(false);
             self.hands.tracker.clear();
-            self.hands.pointers.clear();
             self.hands.shown.clear();
             self.hands.scene = Scene::default();
             self.hands.seen = Scene::default();
@@ -413,6 +414,35 @@ impl WeaveApp {
             self.feed_hand_nodes(&[]);
             self.graph.zoom_by(1.0 / NODE_SCALE);
             self.status = tl!("Hands off").to_string();
+        }
+    }
+
+    /// Gives Hands a camera to read when the document has not picked one: the hands source
+    /// becomes the first live video source that has a camera (source 1 when none has), a source
+    /// with no camera takes the first camera this machine lists, and that camera is started. The
+    /// document keeps the choices (one undo step). True when a camera is running or waited for.
+    fn give_hands_a_camera(&mut self) -> bool {
+        let mut d = self.device_settings();
+        if d.hands.source == 0 {
+            d.hands.source = d.cameras.iter().map(|c| c.source).filter(|s| *s >= 1).min().unwrap_or(1);
+            self.set_devices(d);
+            d = self.device_settings();
+        }
+        let source = d.hands.source;
+        let Some(k) = usize::from(source).checked_sub(1) else { return false };
+        if d.camera(source).is_none() && self.video.cameras.is_empty() {
+            // the cameras are not listed yet: the first one that is becomes the hands camera
+            // (tests list their own cameras and never wait for this machine's)
+            self.hands.want_camera = !cfg!(test);
+            if self.hands.want_camera {
+                self.watch_devices();
+            }
+            return false;
+        }
+        match self.video.sources.get(k) {
+            Some(src) if src.feed.is_some() || src.waiting => true,
+            Some(_) => self.open_camera(k),
+            None => false,
         }
     }
 
@@ -635,6 +665,13 @@ fn in_work_box(v: [f32; 2], b: [f32; 4]) -> [f32; 2] {
     [(v[0] - b[0]) / (b[2] - b[0]).max(0.05), (v[1] - b[1]) / (b[3] - b[1]).max(0.05)]
 }
 
+/// A hand's cursor: its palm's place in the work box, laid over the whole window. A hand past an
+/// edge of the box keeps its cursor on that edge of the window.
+fn cursor_at(screen: Rect, at: [f32; 2]) -> Pos2 {
+    let within = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
+    pos2(screen.left() + within(at[0]) * screen.width(), screen.top() + within(at[1]) * screen.height())
+}
+
 /// The clutch pedal: a MIDI controller held down. Also learns the pedal when asked.
 fn pedal(app: &mut WeaveApp, setting: &HandsSetting) {
     let moved: Vec<(u8, u8, u8)> = app.audio.midi.controllers().collect();
@@ -668,9 +705,18 @@ pub fn frame(app: &mut WeaveApp, ctx: &Context, screen: Rect) {
     let t = ctx.input(|i| i.time);
     let dt = (t - app.hands.now).clamp(0.0, 0.1) as f32;
     app.hands.now = t;
+    if app.hands.want_camera && !app.video.cameras.is_empty() {
+        app.hands.want_camera = false;
+        app.give_hands_a_camera();
+    }
     let setting = app.hands_setting();
     app.hands.ensure_worker(&setting);
     pedal(app, &setting);
+    // the camera is read while the app is otherwise still, so a hand can always wake it
+    let fed = usize::from(setting.source).checked_sub(1).and_then(|k| app.video.sources.get(k)).is_some_and(|s| s.feed.is_some());
+    if fed && app.hands.worker.is_some() {
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
 
     // what the panels drew last frame is what the hands reach this frame
     let mut seen = std::mem::take(&mut app.hands.scene);
@@ -724,31 +770,13 @@ pub fn frame(app: &mut WeaveApp, ctx: &Context, screen: Rect) {
     let mut inputs: Vec<HandIn> = Vec::new();
     let mut shown: Vec<Shown> = Vec::new();
     let mut editing_taken = false;
-    app.hands.pointers.retain(|p| tracked.iter().any(|h| h.id == p.id));
     for h in &tracked {
         let palm = view(h.features.palm, size, setting.mirror);
         let at = in_work_box(palm, setting.work_box);
         let in_box = (-0.08..=1.08).contains(&at[0]) && (-0.08..=1.08).contains(&at[1]);
         let speed = vec2(flip * h.velocity[0] / size[0].max(1.0) / bw, h.velocity[1] / size[1].max(1.0) / bh);
-        let engaged = !matches!(h.shape, Shape::Open | Shape::Relaxed);
-        let cursor = match app.hands.pointers.iter_mut().find(|p| p.id == h.id) {
-            Some(p) => {
-                if engaged && p.engaged && h.unseen <= 0.0 {
-                    // a slow hand moves the cursor one to one across the box; a fast one farther
-                    let gain = (1.0 + 1.2 * (speed.length() - 0.5).max(0.0)).min(3.0);
-                    let by = vec2((at[0] - p.last[0]) * screen.width(), (at[1] - p.last[1]) * screen.height()) * gain;
-                    p.cursor = (p.cursor + by).clamp(screen.min, screen.max);
-                }
-                p.last = at;
-                p.engaged = engaged;
-                p.cursor
-            }
-            None => {
-                let cursor = (screen.min + vec2(at[0] * screen.width(), at[1] * screen.height())).clamp(screen.min, screen.max);
-                app.hands.pointers.push(Pointer { id: h.id, cursor, last: at, engaged });
-                cursor
-            }
-        };
+        // the cursor is where the hand is, whatever its pose: the work box is the whole window
+        let cursor = cursor_at(screen, at);
         let editing = h.hand.side == editing_side && !editing_taken;
         editing_taken |= editing;
         let tip = view(h.hand.at(joint::INDEX_TIP), size, setting.mirror);
@@ -966,5 +994,9 @@ mod tests {
         assert!((at[0] - 0.5).abs() < 1e-6 && (at[1] - 0.5).abs() < 1e-6);
         let s = Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0));
         assert_eq!(stage(s, [0.25, 1.0]), pos2(400.0, 0.0));
+        // the box's corners are the window's, and a hand past an edge stays on it
+        assert_eq!((cursor_at(s, [0.0, 0.0]), cursor_at(s, [1.0, 1.0])), (s.min, s.max));
+        assert_eq!(cursor_at(s, [1.3, -0.2]), pos2(1600.0, 0.0));
+        assert!(s.contains(cursor_at(s, [f32::NAN, f32::INFINITY])));
     }
 }

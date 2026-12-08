@@ -507,7 +507,7 @@ impl Default for HandsSetting {
             left_handed: false,
             skeleton: true,
             profile: HandsProfile::TwoHands,
-            work_box: [0.1, 0.4, 0.9, 0.98],
+            work_box: [0.1, 0.4, 0.9, 0.9],
             near: 0.22,
             far: 0.08,
             pedal: None,
