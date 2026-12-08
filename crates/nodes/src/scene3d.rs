@@ -29,12 +29,14 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "geometry.gltf",
             "Scene File",
             place(),
-            "Reads the points of every mesh in a glTF scene (.gltf or .glb), placed by its node transforms.",
+            "Reads the meshes of a glTF, FBX, Alembic or USD scene, placed by its node transforms, as their vertices or as points scattered over their faces, coloured by vertex or material colour.",
             gltf_node,
         )
         .o("points", K::Geometry)
         .plog("scale", "Scale", 1.0, 0.0001, 10_000.0)
-        .t("file", "Scene file (.gltf, .glb)", "", false),
+        .c("points_from", "Points from", 0, &["Vertices", "Faces"])
+        .plog("surface_points", "Points on faces", 20_000.0, 1.0, MAX_POINTS as f64)
+        .t("file", "Scene file (.gltf, .glb, .fbx, .abc, .usd, .usda, .usdc)", "", false),
     );
     v.push(
         NodeDef::new(
@@ -393,50 +395,69 @@ fn split_glb(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), String> {
 }
 
 struct Gltf {
-    points: Option<Arc<Points>>,
-    scaled: Option<(f64, Arc<Points>)>,
+    scene: Option<Arc<crate::scene_import::Imported>>,
+    /// The points made for (scale, from faces, count).
+    made: Option<((f64, bool, usize), Arc<Points>)>,
     problem: Option<String>,
 }
 
 fn gltf_node(_: &Setup) -> Box<dyn Processor> {
-    Box::new(Gltf { points: None, scaled: None, problem: None })
+    Box::new(Gltf { scene: None, made: None, problem: None })
+}
+
+/// Reads a scene file for the Scene File node: every format through the shared readers, and
+/// glTF files they refuse through the points-only reader above.
+pub fn read_scene_file(path: &str) -> Result<crate::scene_import::Imported, String> {
+    let len = std::fs::metadata(path).map_err(|e| format!("cannot read {path}: {e}"))?.len();
+    if len > MAX_FILE {
+        return Err(format!("{path} is larger than {} MB", MAX_FILE >> 20));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let dir = Path::new(path).parent().unwrap_or(Path::new("."));
+    match crate::scene_import::read(Path::new(path), &bytes, dir) {
+        Ok(s) => Ok(s),
+        Err(e) if crate::scene_import::format_of(Path::new(path), &bytes) == Some(crate::scene_import::Format::Gltf) => read_gltf(&bytes, dir)
+            .map(|vertices| crate::scene_import::Imported { vertices, tris: Vec::new(), warnings: vec![format!("faces not read: {e}")] })
+            .map_err(|_| e),
+        Err(e) => Err(e),
+    }
 }
 
 impl Processor for Gltf {
     fn process(&mut self, _: &Cx, p: &[f64], _: &[&Value], o: &mut [Value]) {
         let scale = pv(p, 0);
-        let Some(pts) = &self.points else {
+        let faces = pv(p, 1) >= 0.5;
+        let n = count(pv(p, 2), MAX_POINTS);
+        let Some(scene) = &self.scene else {
             set(o, 0, Value::None);
             return;
         };
-        if self.scaled.as_ref().is_none_or(|(s, _)| *s != scale) {
-            let mut q = (**pts).clone();
+        let key = (scale, faces, n);
+        if self.made.as_ref().is_none_or(|(k, _)| *k != key) {
+            let mut q = if faces { scene.surface(n, 1) } else { scene.vertices.clone() };
             for v in &mut q.pos {
                 *v = v.map(|x| x * scale as f32);
             }
-            self.scaled = Some((scale, Arc::new(q)));
+            self.made = Some((key, Arc::new(q)));
         }
-        if let Some((_, q)) = &self.scaled {
+        if let Some((_, q)) = &self.made {
             set(o, 0, Value::Geometry(q.clone()));
         }
     }
 
     fn set_texts(&mut self, texts: &[String]) {
         let path = texts.first().map(|s| s.trim()).unwrap_or_default();
-        self.scaled = None;
-        (self.points, self.problem) = if path.is_empty() {
+        self.made = None;
+        (self.scene, self.problem) = if path.is_empty() {
             (None, None)
         } else {
-            let read = || -> Result<Points, String> {
-                let len = std::fs::metadata(path).map_err(|e| format!("cannot read {path}: {e}"))?.len();
-                if len > MAX_FILE {
-                    return Err(format!("{path} is larger than {} MB", MAX_FILE >> 20));
+            match read_scene_file(path) {
+                Ok(s) => {
+                    // a glTF read by the points-only reader says why its faces are missing; the
+                    // shared readers' notes are not problems
+                    let note = s.warnings.iter().find(|w| w.starts_with("faces not read")).cloned();
+                    (Some(Arc::new(s)), note)
                 }
-                let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
-                read_gltf(&bytes, Path::new(path).parent().unwrap_or(Path::new(".")))
-            };
-            match read() {
-                Ok(p) => (Some(Arc::new(p)), None),
                 Err(e) => (None, Some(e)),
             }
         };

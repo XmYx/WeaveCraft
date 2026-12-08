@@ -105,9 +105,11 @@ pub fn run(file: &Path, args: &[String]) -> Result<u8, String> {
         let left = (seconds - started.elapsed().as_secs_f64()).max(0.0);
         std::thread::sleep(Duration::from_secs_f64(left.min(1.0)));
         let s = clock.stats().snapshot();
+        // the clock queues more once the device shows its buffer is larger than the latency
+        let latency_ms = (clock.latency_frames() as f64 + f64::from(device_frames)) * 1000.0 / f64::from(rate.max(1));
         println!(
             "{}",
-            json!({"t": started.elapsed().as_secs_f64(), "xruns": s.xruns, "overruns": s.overruns, "late_blocks": s.late_blocks, "load": s.load, "peak_in": s.peak_in, "peak_out": s.peak_out, "lost": s.lost,
+            json!({"t": started.elapsed().as_secs_f64(), "latency_ms": latency_ms, "xruns": s.xruns, "overruns": s.overruns, "late_blocks": s.late_blocks, "load": s.load, "peak_in": s.peak_in, "peak_out": s.peak_out, "lost": s.lost,
                 "midi_in": midi_in.as_ref().map(|m| m.stats().messages()), "midi_out": midi_out.as_ref().map(|m| m.stats().messages())})
         );
         if s.lost {

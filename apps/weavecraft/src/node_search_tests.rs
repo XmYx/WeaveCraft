@@ -260,7 +260,7 @@ fn video_stream_out_is_found_by_keys_and_is_off_until_given_an_address() {
     h.run();
     ready(&h);
     press_tab(&mut h);
-    type_keys(&mut h, "video stream");
+    type_keys(&mut h, "video stream out");
     h.key_press(Key::Enter);
     h.run();
     let id = h.state().session.document().graph.nodes().find(|n| n.kind == "texture.stream_out").map(|n| n.id).expect("Enter adds Video Stream Out");

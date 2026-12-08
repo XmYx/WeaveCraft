@@ -730,6 +730,53 @@ Limits: Motion JPEG is not a broadcast format: there is no audio, timing or alph
 stream. NDI is not offered, because its SDK and runtime are proprietary and the project only
 links openly licensed code; SMPTE ST 2110, shared GPU textures between programs and capture-card
 outputs are not offered yet.
+
+**Video Stream In** is the other end: fill in **Address** with an `http://host:port/path` that
+serves Motion JPEG (a network camera, an encoder, a media server, or another WeaveCraft's Video
+Stream Out at `/`) or a single JPEG still (asked again **Stills per second** times a second). A
+thread of its own connects, reads and decodes, so the show never waits on the network; the node
+outputs the newest picture, whether it is connected, and how many frames came. A dropped
+connection comes back by itself, the last picture holding meanwhile, and the error mark says what
+went wrong. Only plain `http://` is read; RTSP, SRT, WebRTC and HTTPS sources are not yet.
+
+### Colour spaces
+
+The **Colour Space** node converts a texture between two colour spaces of an OpenColorIO config
+file (`config.ocio`), the open colour-management format studio pipelines share. Fill in
+**Colour config**, **From colour space** and **To colour space**: a space's name, one of its
+aliases or a role (`scene_linear`, `color_timing`, …). The config's colour spaces, display colour
+spaces and first view transform are read with Matrix, Exponent, Exponent with Linear, Log, Log
+Affine, Log Camera, CDL, Range, Group, ColorSpace and File transforms, forwards and inverse; file
+transforms read `.cube` (1D and 3D) and `.spi1d` tables on the config's search path, and never
+outside its folder. A transform the reader does not know, an inverse 3D table or a misspelt name
+is named in the node's error mark (with the spaces the config has), never passed through
+silently. **Amount** blends with the input. The **Colour LUT** node grades through a single
+`.cube` table.
+
+### 3D scene files
+
+The **Scene File** node reads glTF (`.gltf`, `.glb`), FBX, Alembic (`.abc`) and USD (`.usda`,
+`.usdc`) scenes: every mesh, placed by the file's node hierarchy (USD Xform ops, turned Y-up and
+into metres from the stage's up axis and units). **Points from** gives the mesh **Vertices**, or
+**Faces**: **Points on faces** points scattered over the triangles in proportion to their area, so
+a sparse mesh still reads as a surface. Points take the vertex colours, else the material's base
+colour (USD display colour). The points feed the geometry and splat nodes like any others. Limits:
+the first time sample only (no animation or skinning), no textures, and USDZ packages and HDF5
+Alembic files are not read.
+
+### Movies with alpha for many layers
+
+**Movie File** plays Hap movies (Hap, Hap Alpha, Hap Q and Hap Q Alpha in `.mov`): every frame
+stands alone and keeps its alpha, so a show can layer many clips and jump anywhere at once. Turn
+other movies into Hap in a batch from the command line:
+
+```sh
+weavecraft-cli transcode intro.mov loop-*.mov --to hap-alpha --dir show/clips
+```
+
+Each movie becomes `<name>.<kind>.mov` (`hap`, `hap-alpha`, `hap-q` or `hap-q-alpha`), written
+whole or not at all, with one JSON line per movie. Limits: frames are decoded on the processor,
+not on the graphics card, and Hap R and Hap HDR frames are not read.
 ### Pixel mapping
 
 The **Pixel Map Out** node sends its picture to lighting: LED walls, strips and colour lamps on
@@ -1601,7 +1648,9 @@ Devices pane (see [MIDI devices](#midi-devices)).
 | Panorama View | Looks out of a 360° equirectangular picture as a flat camera: yaw, pitch, roll and field of view (Track workspace) |
 | Stereo Split | Splits a side-by-side or over-and-under stereo frame into its left and right eyes |
 | Stereo Join | Joins left and right eyes side by side, over and under, or as a red and cyan anaglyph to check depth |
-| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes or Motion JPEG, at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
+| Video Stream In | Pictures from the network: a Motion JPEG stream or a JPEG still over HTTP, read and decoded on its own thread; reconnects by itself, the last picture holding (see [Network video](#network-video)) |
+| Colour Space | Converts between two colour spaces of an OpenColorIO config (see [Colour spaces](#colour-spaces)) |
+| Movie File | Plays a QuickTime or MP4 movie whose video is ProRes, Motion JPEG or Hap (Hap, Hap Alpha, Hap Q, Hap Q Alpha; alpha kept), at the movie's own frame rate against the transport or a time input; loop, hold or end; four cue points (seconds) and **Play from** jumps to one and plays on from it (back to **The clock** follows the transport again); outputs the frame number and the length; decodes only the frame on screen; another codec is named in the node's problem (Track workspace) |
 | Footage Chain | Plays the document's footage chain (the Track footage bin's clips in order, each from its in to its out frame) at a frame rate against the transport or a time input; loop, hold or end; outputs the chain frame, which entry and which frame of its clip, the clip's camera, a `cut` that is 1 on the first frame of each new shot, and the chain's length; a clip that cannot be read, or a picture size that changes within one camera, is named in the node's problem (Track workspace) |
 | Image Sequence | Plays numbered picture files (a folder, or `shot_####.png`) at their own frame rate against the transport or a time input; loop, hold or end; decodes only the frame on screen. Camera raw frames (`.dng`, as a camera's raw video folder holds, and the camera makers' still formats) are developed to a linear picture, turned upright |
 | Clip Deck | Four clips on one layer: a launch (its Clip parameter, a Perform control, a link or the launch input) starts on the next beat or bar at the document's tempo and comes in over a number of beats with a **Transition** (mix, wipe across, wipe down, dissolve, through black or iris, with edge softness, as the Crossfader); a follow action (**Then** after **After (bars)**: stop, play again, next, previous, first, last, any other or any clip, among the clips wired in) launches the next clip by itself; decks stacked through Blend are layers with blend modes |
