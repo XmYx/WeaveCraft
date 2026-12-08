@@ -1201,7 +1201,11 @@ back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's 
 Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
 (from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
 focal lengths are given against. The camera presets wait for the solve; the others say what they
-need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+need. **FBX camera and points** (binary FBX: the camera keyed per frame with its focal length,
+the points as a mesh), **Alembic camera and points** (the animated camera and a point cloud),
+**Maya camera (.ma)** (a keyed camera to open or import) and **After Effects camera (script)** (a
+script that builds a comp the size of the footage with the keyed camera) cover the other 3D and
+compositing apps. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
 
 ### Handles on the footage
 
@@ -1248,8 +1252,10 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
-a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
+movie; other movie codecs are named in the status bar and not opened. Blender's Alembic import
+reads the camera's focal length once, so a zoom comes in at its first frame's focal length there
+(the file keys it on every frame); the Maya and After Effects files are checked by their structure,
+not yet in those apps.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a

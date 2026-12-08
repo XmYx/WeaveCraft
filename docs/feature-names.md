@@ -151,6 +151,7 @@ suite and are checked there.
 | Tracker jumps, Solve error | The error list's two sources | Generic words |
 | Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
 | Point edits, Keep traced shapes | Moved roto shape points | Generic words |
+| FBX camera and points, Alembic camera and points, Maya camera (.ma), After Effects camera (script) | Export Shot presets | Generic words; FBX, Alembic, Maya and After Effects named as file formats and target apps only |
 | Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
 | Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
 | Footage: 360° (equirectangular) | Camera Solve on 360° footage | Generic words; equirectangular is the projection's name |
