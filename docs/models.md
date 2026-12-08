@@ -28,6 +28,7 @@ licence. Gated models (an account is required) are not offered. In the app every
 | `sep-song4` | AI Stem Separation | `audio.separate` | Hybrid Transformer source separation, four sources (vocals, drums, bass, other) | LicenseRef-Unclear-Weights (**research only**: the code is MIT, but the weights' licence is unclear because their training data included research-only sets; [licence note](https://github.com/adefossez/demucs/blob/829d21890023800713e5dd231c67e43ecc06069b/README.md#license)) | 85 MB | Burn | [HTDemucs @ cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003) | `d9fa14133cfcc034a6758923bb3a8ca9f8dfd0b582134643bbf83f72c17576dd` |
 | `hands` | AI Hand Tracking | `video.hands` | MediaPipe Hand Landmarker, full (palm detector 192 × 192 and hand landmark network 224 × 224, 21 points per hand, 16-bit float weights) | Apache-2.0 | 8 MB | Burn, from the publisher's TFLite bundle | [MediaPipe-HandLandmarker-Full @ 74806d5](https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/tree/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b) | `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 | `motion-flow` | AI Motion | `video.flow` | NeuFlow v2 (optical flow between two frames: CNN backbone, global matching at 1/16, refinement at 1/8, learned 8× upsampling); seeds Auto Track when its AI motion switch is on | Apache-2.0 | 37 MB | Burn | [neuflow-v2 @ 79ae2f4](https://huggingface.co/Study-is-happy/neuflow-v2/tree/79ae2f4589456d4d369aaef4955c7db5918c3436) | `db63964dc403b3ddac1ed3283ab001e36232ac0c8b73b450be722bb398347e4c` |
+| `faces` | AI Face Tracking | `video.faces` | MediaPipe Face Landmarker (face detector 128 × 128 and face landmark network 256 × 256, 478 points per face, 16-bit float weights; the bundle's expression network is not used) | Apache-2.0 | 4 MB | Burn, from the publisher's TFLite bundle | [MediaPipe-FaceLandmarker @ cfb66f4](https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/tree/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1) | `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` |
 
 Not in the catalogue yet: Depth Anything V2 base and large (CC-BY-NC-4.0) and the Stable
 Diffusion family (OpenRAIL licences) can now be listed as restricted models, once their
@@ -60,6 +61,15 @@ which this engine does not read.
   shift) are the ones published with the model. Checked against a separate numpy reading of the same
   file: both graphs agree on a fixed pattern, and on a photograph of a hand the landmark graph puts
   the thumb tip, the little finger's tip and the wrist within a few pixels of where they are.
+
+- `faces`: V. Bazarevsky et al., *BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs*,
+  2019 (arXiv:1907.05047); Y. Kartynnik et al., *Real-time Facial Surface Geometry from Monocular
+  Video on Mobile GPUs*, CV4ARVR workshop at CVPR 2019 (arXiv:1907.06724). Read by the same TFLite
+  reader as `hands`; the anchor grid (16 × 16 × 2 and 8 × 8 × 6), the box scale, the crop (1.5 times
+  the face, turned level by the eye line) and the detector's −1..1 input range are the ones
+  published with the model. Checked against a separate numpy reading of the same file: both graphs
+  agree on a fixed pattern, and on a public-domain NASA portrait the detector and the landmark
+  network put the nose tip, chin, eye corners and mouth corners where they are.
 
 - `sep-song4`: S. Rouard, F. Massa and A. Défossez, *Hybrid Transformers for Music Source
   Separation*, ICASSP 2023 (arXiv:2211.08553); A. Défossez, *Hybrid Spectrogram and Waveform Source

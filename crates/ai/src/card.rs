@@ -404,6 +404,31 @@ pub const MOTION: ModelCard = ModelCard {
     memory_mb: 600,
 };
 
+/// Face tracking for the AI Faces node and the Face Tracker's automatic box: a face detector and
+/// a face landmark network (478 points) in one bundle (TFLite, read as it is).
+pub const FACE_TRACKING: ModelCard = ModelCard {
+    id: "faces",
+    label: "AI Face Tracking",
+    capability: "video.faces",
+    family: Family::Video,
+    licence: "Apache-2.0",
+    licence_url: "https://www.apache.org/licenses/LICENSE-2.0",
+    terms: Terms::Open,
+    restrictions: "",
+    source: "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/tree/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
+    paper: "V. Bazarevsky et al., BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs, 2019 (arXiv:1907.05047); Y. Kartynnik et al., Real-time Facial Surface Geometry from Monocular Video on Mobile GPUs, 2019 (arXiv:1907.06724)",
+    credit: "MediaPipe Face Landmarker, by Google, Apache-2.0",
+    files: &[ModelFile {
+        name: "face_landmarker.task",
+        url: "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1/face_landmarker.task",
+        sha256: "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+        bytes: 3_758_596,
+    }],
+    engine: "burn",
+    nodes: &["track.ai_faces"],
+    memory_mb: 120,
+};
+
 /// Node types whose model is optional: the model runs only while the named switch parameter is
 /// on (at least 0.5; off when the document does not set it), so a document with the switch off
 /// needs no download.
@@ -420,7 +445,7 @@ pub fn model_wanted(kind: &str, params: &std::collections::BTreeMap<String, f64>
 
 /// Every card, offered or not; [`offered`] filters.
 pub fn catalog() -> &'static [ModelCard] {
-    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS, HAND_TRACKING, MOTION];
+    static CARDS: &[ModelCard] = &[DEPTH_SMALL, SELECT_FAST, SELECT, IMAGE_CATS, SONG_STEMS, HAND_TRACKING, MOTION, FACE_TRACKING];
     CARDS
 }
 

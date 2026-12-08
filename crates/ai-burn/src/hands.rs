@@ -92,7 +92,7 @@ pub struct Roi {
 }
 
 impl Roi {
-    fn sound(&self, w: f32, h: f32) -> bool {
+    pub(crate) fn sound(&self, w: f32, h: f32) -> bool {
         let all = [self.cx, self.cy, self.size, self.rot];
         all.iter().all(|v| v.is_finite())
             && self.size >= 8.0
@@ -102,7 +102,7 @@ impl Roi {
     }
 
     /// The picture point of a place in the square, 0..1 across and down.
-    fn at(&self, u: f32, v: f32) -> [f32; 2] {
+    pub(crate) fn at(&self, u: f32, v: f32) -> [f32; 2] {
         let (s, c) = self.rot.sin_cos();
         [self.cx + self.size * ((u - 0.5) * c - (v - 0.5) * s), self.cy + self.size * ((u - 0.5) * s + (v - 0.5) * c)]
     }
