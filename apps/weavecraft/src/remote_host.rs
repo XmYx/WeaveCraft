@@ -259,8 +259,10 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             ui.checkbox(&mut app.ui.remote.lan, tl!("Other devices")).on_hover_text(tl!("Take requests from other machines on the network, not only this one"));
             ui.add_enabled(app.ui.remote.lan, egui::Checkbox::new(&mut app.ui.remote.announce, tl!("Announce")))
                 .on_hover_text(tl!("Make the remote discoverable on the local network (DNS-SD)"));
-            ui.add(egui::DragValue::new(&mut app.ui.remote.port).range(1024..=65535).prefix(format!("{} ", tl!("HTTP port"))));
-            ui.add(egui::DragValue::new(&mut app.ui.remote.osc_port).range(1024..=65535).prefix(format!("{} ", tl!("OSC port"))));
+            ui.add(egui::DragValue::new(&mut app.ui.remote.port).range(1024..=65535).clamp_existing_to_range(false).prefix(format!("{} ", tl!("HTTP port"))));
+            ui.add(
+                egui::DragValue::new(&mut app.ui.remote.osc_port).range(1024..=65535).clamp_existing_to_range(false).prefix(format!("{} ", tl!("OSC port"))),
+            );
         });
     });
     ui.add_enabled_ui(!on, |ui| {

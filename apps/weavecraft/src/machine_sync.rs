@@ -177,7 +177,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     ui.add_enabled_ui(!leading && !following, |ui| {
         ui.horizontal_wrapped(|ui| {
             let s = &mut app.ui.sync;
-            ui.add(egui::DragValue::new(&mut s.port).range(1024..=65535).prefix(format!("{} ", tl!("Port"))));
+            ui.add(egui::DragValue::new(&mut s.port).range(1024..=65535).clamp_existing_to_range(false).prefix(format!("{} ", tl!("Port"))));
             ui.checkbox(&mut s.lan, tl!("Other machines")).on_hover_text(tl!("Lead for the network, not only this machine"));
             let l = ui.label(tl!("Leader"));
             ui.add(egui::TextEdit::singleline(&mut s.address).desired_width(160.0).hint_text("192.168.1.20:7730")).labelled_by(l.id);
