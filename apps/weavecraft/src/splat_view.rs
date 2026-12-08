@@ -451,6 +451,273 @@ impl SplatUi {
     }
 }
 
+// --- the scene kept with the document ---
+
+/// The scene's description in the document's data folder.
+const KEPT_JSON: &str = "splat-scene.json";
+/// What every splat and flag file of the kept scene starts with.
+const KEPT_PREFIX: &str = "splat-scene-";
+/// The version of [`KEPT_JSON`] written.
+const KEPT_VERSION: u32 = 1;
+/// The largest scene description read.
+const MAX_KEPT_JSON: u64 = 64 << 20;
+/// The most splats a kept scene brings back, over all its objects.
+const MAX_KEPT_SPLATS: usize = 1 << 25;
+/// The largest splat file of a kept scene read.
+const MAX_KEPT_FILE: u64 = 4 << 30;
+/// The longest note kept.
+const MAX_NOTE_CHARS: usize = 4000;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptScene {
+    version: u32,
+    #[serde(default)]
+    objects: Vec<KeptObject>,
+    #[serde(default)]
+    annotations: Vec<weavecraft_splat::Annotation>,
+    #[serde(default)]
+    cameras: Vec<weavecraft_splat::CameraPose>,
+    #[serde(default)]
+    geo: Option<weavecraft_splat::GeoAnchor>,
+    #[serde(default)]
+    in_metres: bool,
+    #[serde(default)]
+    active: usize,
+    #[serde(default)]
+    view: Option<KeptView>,
+    /// The viewer's settings; kept loose, so settings this build cannot read are only skipped.
+    #[serde(default)]
+    settings: Option<serde_json::Value>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptObject {
+    name: String,
+    visible: bool,
+    /// How many splats the object holds (its splat and flag files must agree).
+    splats: usize,
+    #[serde(default)]
+    sh_degree: u8,
+    /// Its splats as PLY (every splat, hidden ones too), or none when it is empty.
+    #[serde(default)]
+    file: Option<String>,
+    /// One byte per splat: hidden, locked, selected.
+    #[serde(default)]
+    flags: Option<String>,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct KeptView {
+    orbit: f32,
+    tilt: f32,
+    target: [f32; 3],
+    distance: f32,
+    fov_deg: f32,
+}
+
+/// The built-in sample scene as it was loaded, with nothing changed.
+fn untouched_sample(scene: &weavecraft_splat::Scene) -> bool {
+    if !scene.annotations.is_empty() || !scene.cameras.is_empty() || scene.geo.is_some() || scene.in_metres || scene.objects.len() != 1 {
+        return false;
+    }
+    let sample = weavecraft_splat::demo::scene();
+    match (scene.objects.first(), sample.objects.first()) {
+        (Some(a), Some(b)) => **a == **b,
+        _ => false,
+    }
+}
+
+/// A file name the kept scene may refer to: one of its own, inside the folder.
+fn kept_name(name: &str) -> bool {
+    name.starts_with(KEPT_PREFIX)
+        && name.len() <= 128
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_')
+}
+
+/// Removes the kept scene's files from `dir`, except those named in `keep`.
+fn remove_kept_files(dir: &Path, keep: &[String]) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let ours = name.starts_with(KEPT_PREFIX) && (name.ends_with(".ply") || name.ends_with(".flags"));
+        if ours && !keep.iter().any(|k| k == name) {
+            // a file that will not go is only wasted space: the description no longer names it
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn finite3(v: [f32; 3]) -> [f32; 3] {
+    v.map(|x| if x.is_finite() { x } else { 0.0 })
+}
+
+impl SplatUi {
+    /// Keeps the working scene in the document's data folder `dir`: every object's splats as a
+    /// PLY file (hidden splats too), its hidden, locked and selected flags, and `splat-scene.json`
+    /// with the object names and visibility, notes, cameras, location, units, the active object,
+    /// the viewer's camera and settings. The edit history is not kept.
+    ///
+    /// With no scene, or the built-in sample scene unchanged, nothing is written and files an
+    /// earlier save left are removed; the folder is created only when something is written. The
+    /// description is written last and atomically, naming files of this save only, so a failed
+    /// save leaves the previous one whole.
+    pub fn save_kept(&self, dir: &Path) -> Result<(), String> {
+        let scene = &self.session.scene;
+        if scene.splat_count() == 0 || untouched_sample(scene) {
+            if dir.is_dir() {
+                let path = dir.join(KEPT_JSON);
+                if let Err(e) = std::fs::remove_file(&path)
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    return Err(format!("{}: {e}", path.display()));
+                }
+                remove_kept_files(dir, &[]);
+            }
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        // names unique to this save, so the previous description's files stay whole until it is replaced
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let mut written = Vec::new();
+        let mut objects = Vec::with_capacity(scene.objects.len());
+        for (i, o) in scene.objects.iter().enumerate() {
+            let (file, flags) = if o.is_empty() {
+                (None, None)
+            } else {
+                let file = format!("{KEPT_PREFIX}{stamp:x}-{i}.ply");
+                let flags = format!("{KEPT_PREFIX}{stamp:x}-{i}.flags");
+                let all = weavecraft_splat::Scene::from_cloud(&o.name, o.cloud.clone());
+                weavecraft_splat::export(&all, &dir.join(&file)).map_err(|e| format!("{}: {e}", dir.join(&file).display()))?;
+                written.push(file.clone());
+                let bytes: Vec<u8> = o.flags.iter().map(|f| f & (weavecraft_splat::HIDDEN | weavecraft_splat::LOCKED | weavecraft_splat::SELECTED)).collect();
+                craft_atomic::atomic_write(&dir.join(&flags), &bytes).map_err(|e| format!("{}: {e}", dir.join(&flags).display()))?;
+                written.push(flags.clone());
+                (Some(file), Some(flags))
+            };
+            objects.push(KeptObject { name: o.name.clone(), visible: o.visible, splats: o.len(), sh_degree: o.cloud.sh_degree, file, flags });
+        }
+        let v = self.view;
+        let kept = KeptScene {
+            version: KEPT_VERSION,
+            objects,
+            annotations: scene.annotations.clone(),
+            cameras: scene.cameras.clone(),
+            geo: scene.geo,
+            in_metres: scene.in_metres,
+            active: self.active,
+            view: Some(KeptView { orbit: v.orbit, tilt: v.tilt, target: v.target, distance: v.distance, fov_deg: v.fov_deg }),
+            settings: serde_json::to_value(&self.settings).ok(),
+        };
+        let json = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
+        let path = dir.join(KEPT_JSON);
+        craft_atomic::atomic_write(&path, &json).map_err(|e| format!("{}: {e}", path.display()))?;
+        remove_kept_files(dir, &written);
+        Ok(())
+    }
+
+    /// Brings back the scene [`SplatUi::save_kept`] kept in `dir`, replacing the working scene
+    /// (with an empty edit history). `Ok(false)` when nothing is kept there; an error, and the
+    /// working scene untouched, when the description or a file it names is damaged or too big.
+    pub fn load_kept(&mut self, dir: &Path) -> Result<bool, String> {
+        let path = dir.join(KEPT_JSON);
+        let len = match std::fs::metadata(&path) {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        if len > MAX_KEPT_JSON {
+            return Err(format!("{} is larger than {} MB", path.display(), MAX_KEPT_JSON >> 20));
+        }
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let kept: KeptScene = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if kept.version == 0 || kept.version > KEPT_VERSION {
+            return Err(format!("{}: version {} is not one this build reads", path.display(), kept.version));
+        }
+        if kept.objects.len() > weavecraft_splat::scene::MAX_OBJECTS {
+            return Err(format!("{}: too many objects", path.display()));
+        }
+        let mut scene = weavecraft_splat::Scene::default();
+        let mut total = 0usize;
+        for o in &kept.objects {
+            total = total.checked_add(o.splats).filter(|t| *t <= MAX_KEPT_SPLATS).ok_or_else(|| format!("{}: too many splats", path.display()))?;
+            let name = weavecraft_splat::scene::clean_name(&o.name);
+            let object = match (&o.file, &o.flags) {
+                (Some(file), Some(flags)) if o.splats > 0 => {
+                    if !kept_name(file) || !kept_name(flags) {
+                        return Err(format!("{}: a file name is not one of the scene's", path.display()));
+                    }
+                    let splat_path = dir.join(file);
+                    let size = std::fs::metadata(&splat_path).map_err(|e| format!("{}: {e}", splat_path.display()))?.len();
+                    if size > MAX_KEPT_FILE {
+                        return Err(format!("{} is larger than {} MB", splat_path.display(), MAX_KEPT_FILE >> 20));
+                    }
+                    let opened = weavecraft_splat::open(&splat_path).map_err(|e| format!("{}: {e}", splat_path.display()))?;
+                    let cloud = opened.objects.into_iter().next().map(|a| std::sync::Arc::try_unwrap(a).map_or_else(|a| a.cloud.clone(), |o| o.cloud));
+                    let cloud = cloud.ok_or_else(|| format!("{}: no splats", splat_path.display()))?;
+                    if cloud.len() != o.splats {
+                        return Err(format!("{}: {} splats where {} were kept", splat_path.display(), cloud.len(), o.splats));
+                    }
+                    let flag_path = dir.join(flags);
+                    let flag_len = std::fs::metadata(&flag_path).map_err(|e| format!("{}: {e}", flag_path.display()))?.len();
+                    if flag_len != o.splats as u64 {
+                        return Err(format!("{}: the flags do not match the splats", flag_path.display()));
+                    }
+                    let mask = weavecraft_splat::HIDDEN | weavecraft_splat::LOCKED | weavecraft_splat::SELECTED;
+                    let flags: Vec<u8> =
+                        std::fs::read(&flag_path).map_err(|e| format!("{}: {e}", flag_path.display()))?.into_iter().map(|f| f & mask).collect();
+                    if flags.len() != cloud.len() {
+                        return Err(format!("{}: the flags do not match the splats", flag_path.display()));
+                    }
+                    weavecraft_splat::Object { name, cloud, flags, visible: o.visible }
+                }
+                (None, None) if o.splats == 0 => {
+                    let mut object = weavecraft_splat::Object::new(name, weavecraft_splat::Cloud::new(o.sh_degree));
+                    object.visible = o.visible;
+                    object
+                }
+                _ => return Err(format!("{}: object {} names no splat file", path.display(), o.name)),
+            };
+            scene.add_object(object).map_err(|e| e.to_string())?;
+        }
+        if scene.objects.is_empty() {
+            return Ok(false);
+        }
+        scene.annotations = kept
+            .annotations
+            .into_iter()
+            .take(weavecraft_splat::scene::MAX_NOTES)
+            .map(|a| weavecraft_splat::Annotation { pos: finite3(a.pos), text: a.text.chars().take(MAX_NOTE_CHARS).collect() })
+            .collect();
+        scene.cameras = kept
+            .cameras
+            .into_iter()
+            .take(weavecraft_splat::scene::MAX_CAMERAS)
+            .map(|c| {
+                let rot = c.rot.map(|x| if x.is_finite() { x } else { 0.0 });
+                let n = rot.iter().map(|x| x * x).sum::<f32>().sqrt();
+                let rot = if n > 1e-12 && n.is_finite() { rot.map(|x| x / n) } else { [1.0, 0.0, 0.0, 0.0] };
+                let fov_deg = if c.fov_deg.is_finite() { c.fov_deg.clamp(1.0, 179.0) } else { 50.0 };
+                weavecraft_splat::CameraPose { name: weavecraft_splat::scene::clean_name(&c.name), pos: finite3(c.pos), rot, fov_deg }
+            })
+            .collect();
+        scene.geo = kept.geo.filter(|g| g.lat.is_finite() && g.lon.is_finite() && g.alt.is_finite() && g.lat.abs() <= 90.0 && g.lon.abs() <= 360.0);
+        scene.in_metres = kept.in_metres;
+        let count = scene.objects.len();
+        self.set_scene(scene);
+        if let Some(settings) = kept.settings.and_then(|v| serde_json::from_value::<ViewSettings>(v).ok()) {
+            self.settings = settings.sanitized();
+        }
+        if let Some(v) = kept.view {
+            self.view = OrbitView { orbit: v.orbit, tilt: v.tilt, target: v.target, distance: v.distance, fov_deg: v.fov_deg }.sanitized();
+        }
+        self.active = kept.active.min(count.saturating_sub(1));
+        self.revision += 1;
+        Ok(true)
+    }
+}
+
 /// An orbit drag of `d` pixels: a full turn is about 600 pixels.
 pub fn orbit_by(v: &mut OrbitView, d: egui::Vec2) {
     v.orbit -= d.x * 0.01;
@@ -802,6 +1069,7 @@ fn empty_state(app: &mut WeaveApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let label = ui.label(tl!("File path")).id;
             let edit = ui.add(egui::TextEdit::singleline(&mut app.splat.open_path).desired_width(360.0)).labelled_by(label);
+            crate::browse::button(ui, "splat-open", crate::browse::Pick::Open, &mut app.splat.open_path);
             let go = ui.add_enabled(!app.splat.open_path.trim().is_empty(), egui::Button::new(tl!("Open Splat File"))).clicked();
             if go || (edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !app.splat.open_path.trim().is_empty()) {
                 let path = std::path::PathBuf::from(app.splat.open_path.trim());
@@ -1312,6 +1580,7 @@ fn object_tools(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Add file")).id;
         ui.add(egui::TextEdit::singleline(&mut app.splat.add_path).hint_text(tl!("Another .ply, .compressed.ply, .spz or .glb")).desired_width(180.0))
             .labelled_by(l);
+        crate::browse::button(ui, "splat-add", crate::browse::Pick::Open, &mut app.splat.add_path);
         let path = app.splat.add_path.trim().to_string();
         if ui.add_enabled(!path.is_empty(), egui::Button::new(tl!("Add as Object"))).clicked() {
             let path = std::path::PathBuf::from(path);
@@ -1675,8 +1944,12 @@ fn cameras_section(app: &mut WeaveApp, ui: &mut Ui) {
         run(app, Command::RemoveCamera { index });
     }
     let l = ui.label(tl!("Camera model folder")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.splat.cameras_path).hint_text(tl!("A folder with cameras.txt and images.txt")).desired_width(f32::INFINITY))
-        .labelled_by(l);
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 80.0).max(60.0);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.cameras_path).hint_text(tl!("A folder with cameras.txt and images.txt")).desired_width(w))
+            .labelled_by(l);
+        crate::browse::button(ui, "splat-cameras", crate::browse::Pick::Folder, &mut app.splat.cameras_path);
+    });
     let folder = app.splat.cameras_path.trim().to_string();
     if ui
         .add_enabled(!folder.is_empty(), egui::Button::new(tl!("Import Cameras")))
@@ -1825,7 +2098,11 @@ fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
                 .color(pal.weak),
         );
         let l = ui.label(tl!("Clip file or frame folder")).id;
-        ui.add(egui::TextEdit::singleline(&mut app.splat.clip_path).desired_width(f32::INFINITY)).labelled_by(l);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 80.0).max(60.0);
+            ui.add(egui::TextEdit::singleline(&mut app.splat.clip_path).desired_width(w)).labelled_by(l);
+            crate::browse::button(ui, "splat-clip", crate::browse::Pick::Open, &mut app.splat.clip_path);
+        });
         ui.horizontal(|ui| {
             let l = ui.label(tl!("Frames per second")).id;
             ui.add(egui::DragValue::new(&mut app.splat.clip_fps).range(1.0..=240.0)).labelled_by(l);
@@ -1975,7 +2252,11 @@ fn clip_controls(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.separator();
     let l = ui.label(tl!("Save clip to")).id;
-    ui.add(egui::TextEdit::singleline(&mut c.save_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 80.0).max(60.0);
+        ui.add(egui::TextEdit::singleline(&mut c.save_path).desired_width(w)).labelled_by(l);
+        crate::browse::button(ui, "splat-clip-save", crate::browse::Pick::Save, &mut c.save_path);
+    });
     let mut save = false;
     let mut to_graph = false;
     let mut close = false;
@@ -2159,7 +2440,11 @@ fn render_section(app: &mut WeaveApp, ui: &mut Ui) {
             });
         }
         let l = ui.label(tl!("Render to")).id;
-        ui.add(egui::TextEdit::singleline(&mut r.path).desired_width(f32::INFINITY)).labelled_by(l);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 80.0).max(60.0);
+            ui.add(egui::TextEdit::singleline(&mut r.path).desired_width(w)).labelled_by(l);
+            crate::browse::button(ui, "splat-render", crate::browse::Pick::Save, &mut r.path);
+        });
     });
     let mut finished = None;
     if let Some(job) = &r.job {
@@ -2206,7 +2491,11 @@ fn render_section(app: &mut WeaveApp, ui: &mut Ui) {
 
 fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     let l = ui.label(tl!("Write to")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 80.0).max(60.0);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.export_path).desired_width(w)).labelled_by(l);
+        crate::browse::button(ui, "splat-export", crate::browse::Pick::Save, &mut app.splat.export_path);
+    });
     ui.checkbox(&mut app.splat.selected_only, tl!("Selected splats only"));
     ui.label(
         egui::RichText::new(tl!("The file name picks the format: .ply, .compressed.ply, .spz, or .glb (glTF for game engines)."))
@@ -2223,7 +2512,11 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.separator();
     let l = ui.label(tl!("Collision file")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.splat.collision_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 80.0).max(60.0);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.collision_path).desired_width(w)).labelled_by(l);
+        crate::browse::button(ui, "splat-collision", crate::browse::Pick::Save, &mut app.splat.collision_path);
+    });
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Cell size")).id;
         ui.add(egui::DragValue::new(&mut app.splat.cell).speed(0.01).range(0.01..=10.0)).labelled_by(l);
@@ -2244,7 +2537,11 @@ fn export_section(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.separator();
     let l = ui.label(tl!("Web page")).id;
-    ui.add(egui::TextEdit::singleline(&mut app.splat.web_path).desired_width(f32::INFINITY)).labelled_by(l);
+    ui.horizontal(|ui| {
+        let w = (ui.available_width() - 80.0).max(60.0);
+        ui.add(egui::TextEdit::singleline(&mut app.splat.web_path).desired_width(w)).labelled_by(l);
+        crate::browse::button(ui, "splat-web", crate::browse::Pick::Save, &mut app.splat.web_path);
+    });
     let before = app.splat.web_form;
     egui::ComboBox::from_label(tl!("Web form")).selected_text(tl!(app.splat.web_form.label())).show_ui(ui, |ui| {
         for f in WebForm::ALL {
@@ -2316,5 +2613,74 @@ mod tests {
         s.run(&Command::Select { object: 0, shape: Shape::All, mode: Mode::Replace }).unwrap();
         assert_eq!(s.session.scene.selected_count(), s.session.scene.splat_count());
         assert!(s.session.scene.objects[0].flag(0, SELECTED));
+    }
+
+    fn kept_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("weavecraft-kept-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("song.weave-data")
+    }
+
+    #[test]
+    fn a_kept_scene_comes_back_with_its_objects_flags_and_cameras() {
+        let dir = kept_dir("round");
+        let mut s = SplatUi::default();
+        let cloud = weavecraft_splat::demo::cloud(500);
+        let mut scene = weavecraft_splat::Scene::from_cloud("Left", cloud.clone());
+        let mut right = weavecraft_splat::Object::new("Right", cloud.select(&(0..120).collect::<Vec<_>>()));
+        right.visible = false;
+        right.set(3, weavecraft_splat::HIDDEN, true);
+        right.set(4, weavecraft_splat::LOCKED, true);
+        scene.add_object(right).unwrap();
+        scene.cameras.push(weavecraft_splat::CameraPose { name: "Shot".into(), pos: [1.0, 2.0, 3.0], rot: [1.0, 0.0, 0.0, 0.0], fov_deg: 40.0 });
+        s.set_scene(scene);
+        s.save_kept(&dir).unwrap();
+
+        let mut back = SplatUi::default();
+        assert!(back.load_kept(&dir).unwrap());
+        let (a, b) = (&s.session.scene, &back.session.scene);
+        assert_eq!(b.splat_count(), a.splat_count());
+        let names = |sc: &weavecraft_splat::Scene| sc.objects.iter().map(|o| (o.name.clone(), o.visible)).collect::<Vec<_>>();
+        assert_eq!(names(b), names(a));
+        assert_eq!(b.objects[1].count(weavecraft_splat::HIDDEN), a.objects[1].count(weavecraft_splat::HIDDEN));
+        assert_eq!(b.objects[1].count(weavecraft_splat::LOCKED), a.objects[1].count(weavecraft_splat::LOCKED));
+        assert_eq!(b.cameras.len(), a.cameras.len());
+
+        // a second save replaces the first save's files instead of piling them up
+        let files = |d: &std::path::Path| std::fs::read_dir(d).unwrap().count();
+        let before = files(&dir);
+        back.save_kept(&dir).unwrap();
+        assert_eq!(files(&dir), before);
+
+        // with no scene the kept files go and nothing comes back
+        SplatUi::default().save_kept(&dir).unwrap();
+        assert!(!SplatUi::default().load_kept(&dir).unwrap());
+        assert_eq!(files(&dir), 0);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn nothing_kept_is_not_an_error_and_a_damaged_description_is() {
+        let dir = kept_dir("missing");
+        let mut s = SplatUi::default();
+        assert!(!s.load_kept(&dir).unwrap());
+        // the untouched sample scene is not written, and no folder appears for it
+        s.load_sample();
+        s.save_kept(&dir).unwrap();
+        assert!(!dir.exists());
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(KEPT_JSON), b"{\"version\": 1, \"objects\": [ {\"name\": ").unwrap();
+        let splats = s.session.scene.splat_count();
+        assert!(s.load_kept(&dir).is_err());
+        assert_eq!(s.session.scene.splat_count(), splats, "a failed load leaves the working scene alone");
+        // a description that points outside the folder is refused
+        std::fs::write(
+            dir.join(KEPT_JSON),
+            br#"{"version": 1, "objects": [{"name": "x", "visible": true, "splats": 3, "file": "../../etc/passwd", "flags": "splat-scene-1.flags"}]}"#,
+        )
+        .unwrap();
+        assert!(s.load_kept(&dir).is_err());
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }

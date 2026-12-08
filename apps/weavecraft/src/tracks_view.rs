@@ -175,7 +175,7 @@ pub fn section(app: &mut WeaveApp, ui: &mut Ui) {
         let mut add = false;
         let (mut swap, mut remove, mut detect) = (None, None, None);
         ui.horizontal_wrapped(|ui| {
-            crate::spectral_ui::path_field(ui, tl!("Track file"), tl!("Path to an audio file"), &mut app.tracks.path);
+            crate::spectral_ui::path_field(ui, tl!("Track file"), tl!("Path to an audio file"), &mut app.tracks.path, crate::browse::Pick::Open);
             add = ui.button(tl!("Add Track")).clicked();
         });
         for (i, t) in app.tracks.items.iter().enumerate() {

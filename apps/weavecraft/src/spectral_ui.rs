@@ -178,9 +178,8 @@ pub fn play_button(ui: &mut Ui, label: &str, name: &str, playing: bool, why: Opt
 }
 
 /// A typed path, labelled for a screen reader, as the app's dialogs take paths.
-pub fn path_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String) {
-    let l = ui.label(label).id;
-    ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(180.0)).labelled_by(l);
+pub fn path_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String, pick: crate::browse::Pick) {
+    crate::browse::path_row(ui, label, hint, value, pick);
 }
 
 /// Starts `what` in the Spectrogram and Modules panes, or stops it when it is playing.
@@ -191,6 +190,7 @@ pub(crate) fn toggle(app: &mut WeaveApp, what: Sound) {
         return;
     }
     app.clip.playback.stop();
+    app.spectral.playback.graph_device = crate::spectral::graph_output(&app.session.document().extras.devices);
     app.status = match app.spectral.play(what) {
         Ok(()) => tl!("Playing").to_string(),
         Err(e) => e,
@@ -224,7 +224,7 @@ fn playback_strip(app: &mut WeaveApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(t).color(pal.text));
         }
         crate::toolbar::rule(ui);
-        path_field(ui, tl!("Export to"), tl!("Path of a WAV file"), &mut app.spectral.export_path);
+        path_field(ui, tl!("Export to"), tl!("Path of a WAV file"), &mut app.spectral.export_path, crate::browse::Pick::Save);
         if ui
             .add_enabled(has_audio, egui::Button::new(tl!("Export Recording")))
             .on_hover_text(tl!("Write the recording as a WAV file at its sample rate"))
@@ -681,6 +681,7 @@ pub fn time_text(t: f64, step: f64) -> String {
 /// Keeps the playback current (a changed preview plays from the same place) and the playhead on
 /// the heard position.
 fn advance_preview(app: &mut WeaveApp, ui: &Ui) {
+    app.spectral.playback.graph_device = crate::spectral::graph_output(&app.session.document().extras.devices);
     if let Err(e) = app.spectral.tick() {
         app.status = e;
     }
@@ -796,7 +797,7 @@ pub fn modules_panel(app: &mut WeaveApp, ui: &mut Ui) {
         }
     });
     ui.horizontal_wrapped(|ui| {
-        path_field(ui, tl!("Result file"), tl!("Path of a WAV file"), &mut app.spectral.result_path);
+        path_field(ui, tl!("Result file"), tl!("Path of a WAV file"), &mut app.spectral.result_path, crate::browse::Pick::Save);
         write = ui
             .add_enabled(has_selection, egui::Button::new(tl!("Export Result")))
             .on_hover_text(tl!("Write the module's result on the selection as a WAV file"))

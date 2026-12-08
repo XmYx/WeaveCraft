@@ -30,6 +30,7 @@ pub fn clip_bar(app: &mut WeaveApp, ui: &mut Ui) {
     if busy {
         ui.ctx().request_repaint();
     }
+    app.clip.playback.graph_device = crate::spectral::graph_output(&app.session.document().extras.devices);
     if let Err(e) = app.clip.tick() {
         app.clip.message = e;
     }
@@ -40,6 +41,7 @@ pub fn clip_bar(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Clip file")).id;
         let w = (ui.available_width() - 60.0).clamp(80.0, 240.0);
         ui.add(egui::TextEdit::singleline(&mut app.clip.path).hint_text(tl!("Path to an audio file")).desired_width(w)).labelled_by(l);
+        crate::browse::button(ui, "notes-clip", crate::browse::Pick::Open, &mut app.clip.path);
         if ui.button(tl!("Open clip")).clicked() && !app.clip.path.trim().is_empty() {
             let p = std::path::PathBuf::from(app.clip.path.trim());
             app.clip.open(&p);
@@ -151,6 +153,7 @@ pub fn toggle(app: &mut WeaveApp, what: Sound) {
         return;
     }
     app.spectral.playback.stop();
+    app.clip.playback.graph_device = crate::spectral::graph_output(&app.session.document().extras.devices);
     app.clip.message = match app.clip.play(what) {
         Ok(()) => tl!("Playing").to_string(),
         Err(e) => e,
@@ -188,7 +191,7 @@ pub(crate) fn listen_row(app: &mut WeaveApp, ui: &mut Ui) {
             ui.label(egui::RichText::new(format!("{t} {what}").trim_end().to_string()).color(pal.text));
         }
         crate::toolbar::rule(ui);
-        crate::spectral_ui::path_field(ui, tl!("Edit file"), tl!("Path of a WAV file"), &mut app.clip.edit_path);
+        crate::spectral_ui::path_field(ui, tl!("Edit file"), tl!("Path of a WAV file"), &mut app.clip.edit_path, crate::browse::Pick::Save);
         write = ui
             .add_enabled(rendered, egui::Button::new(tl!("Export Edit")))
             .on_hover_text(tl!("Write the clip with its rendered note edits as a WAV file"))
