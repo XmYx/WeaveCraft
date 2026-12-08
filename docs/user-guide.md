@@ -1771,7 +1771,7 @@ so in its mark). Instance sizes each copy by its point's `scale`
 attribute and turns it about Y by its `turn` attribute in turns, and gives the copies their
 point's attributes and a `copy` attribute naming the point.
 
-### Splat (9 nodes)
+### Splat (10 nodes)
 
 | Node | Does |
 |---|---|
@@ -1784,9 +1784,7 @@ point's attributes and a `copy` attribute naming the point.
 | Remove Floaters | Drops faint, oversized and far-away splats |
 | Render Splats | Draws splats through a perspective camera that can orbit; on the graphics card, falling back to the processor |
 | 4D Splat Clip | Plays a 4D splat clip (.4dgs) as splats with the transport or a time input: loop, once or ping-pong, any speed, from an offset |
-
-Limit: there is no node that loads a splat file into the graph; scenes are opened in the Splat
-View.
+| Splat File | Reads a `.ply`, `.compressed.ply`, `.spz` or `.glb` splat file as splats (and their **count**), and again when the file changes on disk; a missing or damaged file marks the node and gives no splats |
 
 ### Spectral (8 nodes)
 
@@ -2621,8 +2619,7 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 - Camera raw frames are developed plainly: demosaiced, balanced to the camera's recorded white
   and put through its colour matrix, with no tone curve, lens correction or noise reduction, and
   slowly (a frame is developed when the playhead reaches it). A picture larger than a texture
-  (4096 a side) is reduced. No node reads a splat file into the graph yet: the scene is opened in
-  the Splat workspace (and saved with the document).
+  (4096 a side) is reduced.
 
 **Live input**
 

@@ -26,6 +26,7 @@ craft-image-codecs = { workspace = true }
 craft-media = { workspace = true }
 craft-video = { workspace = true }
 weavecraft-splat4d = { workspace = true }
+weavecraft-splat-format = { workspace = true }
 craft-raw = { workspace = true }
 craft-develop = { workspace = true }
 craft-font-catalog = { workspace = true }

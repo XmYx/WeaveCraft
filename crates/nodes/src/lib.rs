@@ -70,6 +70,7 @@ pub mod solve_report;
 mod spectral;
 pub mod spectral_models;
 mod splat;
+mod splat_file;
 mod splatfx;
 pub mod stream_out;
 mod testsignal;
@@ -480,6 +481,7 @@ pub fn registry() -> &'static [NodeDef] {
         records::defs(&mut v);
         splatfx::defs(&mut v);
         clip4d::defs(&mut v);
+        splat_file::defs(&mut v);
         ai::defs(&mut v);
         fx::defs(&mut v);
         v

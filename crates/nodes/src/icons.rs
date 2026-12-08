@@ -108,6 +108,7 @@ const BY_KIND: &[(&str, &str)] = &[
     ("spectral.pitch", "sort_ascending"),
     ("splat.blob", "circle_filled"),
     ("splat.clip4d", "play"),
+    ("splat.file", "file"),
     ("splat.clean", "brush_cleaning"),
     ("splat.crop", "crop"),
     ("splat.cross", "blend"),

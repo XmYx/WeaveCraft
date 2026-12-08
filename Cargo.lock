@@ -11055,6 +11055,7 @@ dependencies = [
  "weavecraft-core",
  "weavecraft-graph",
  "weavecraft-spectral",
+ "weavecraft-splat-format",
  "weavecraft-splat-gpu",
  "weavecraft-splat4d",
  "weavecraft-vision",
