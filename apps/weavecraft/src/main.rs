@@ -60,9 +60,9 @@ mod live_core_ui_tests;
 mod live_panels;
 #[cfg(test)]
 mod live_ui_tests;
-mod network_ui;
 mod machine_sync;
 mod merge_ui;
+mod network_ui;
 mod node_search;
 #[cfg(test)]
 mod node_search_tests;
