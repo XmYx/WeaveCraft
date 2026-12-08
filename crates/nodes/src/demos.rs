@@ -131,6 +131,8 @@ fn build(t: &Template) -> Result<Document, GraphError> {
             let control = |node: NodeId, key: &str, label: &str| weavecraft_graph::PerformControl {
                 source: weavecraft_graph::PerformSource::Param { node, key: key.to_string() },
                 label: label.to_string(),
+                style: weavecraft_graph::extras::PerformStyle::Fader,
+                y: None,
             };
             b.doc.extras.perform = vec![
                 control(filter, "q", "Resonance"),

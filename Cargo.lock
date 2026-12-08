@@ -2355,6 +2355,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-dialogs"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
+dependencies = [
+ "block2 0.6.2",
+ "craft-appkit",
+ "craft-atomic",
+ "craft-host",
+ "craft-i18n",
+ "craft-platform",
+ "futures-lite",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "rfd",
+ "zbus",
+]
+
+[[package]]
 name = "craft-docpath"
 version = "0.1.0"
 source = "git+https://github.com/storytold/craft-libs?rev=092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a#092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a"
@@ -8800,6 +8821,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "percent-encoding",
+ "pollster 0.4.0",
  "raw-window-handle",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -10828,6 +10850,7 @@ dependencies = [
  "craft-atomic",
  "craft-audio",
  "craft-behavior",
+ "craft-dialogs",
  "craft-fonts-build",
  "craft-host",
  "craft-i18n",
@@ -11077,6 +11100,7 @@ dependencies = [
  "weavecraft-graph",
  "weavecraft-sfm",
  "weavecraft-spectral",
+ "weavecraft-splat-format",
  "weavecraft-splat-gpu",
  "weavecraft-splat4d",
  "weavecraft-vision",

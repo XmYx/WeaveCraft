@@ -265,7 +265,7 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui, id: NodeId) {
 
 /// A one-line text field whose text lives in egui's memory while it is typed in; the new text,
 /// when focus leaves it changed and not blank.
-fn text_field(ui: &mut Ui, key: impl egui::AsIdSalt, current: &str, label: egui::Id) -> Option<String> {
+pub(crate) fn text_field(ui: &mut Ui, key: impl egui::AsIdSalt, current: &str, label: egui::Id) -> Option<String> {
     let mem = ui.scope_id().with(key);
     let mut buf = ui.data_mut(|d| d.get_temp::<String>(mem)).unwrap_or_else(|| current.to_string());
     let resp = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(140.0)).labelled_by(label);

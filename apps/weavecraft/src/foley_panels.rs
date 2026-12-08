@@ -256,6 +256,7 @@ pub fn picture_panel(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Picture folder")).id;
         ui.add(egui::TextEdit::singleline(&mut app.ui.picture.add_path).hint_text(tl!("Folder of numbered pictures, or a movie")).desired_width(200.0))
             .labelled_by(l);
+        crate::browse::button(ui, "picture-folder", crate::browse::Pick::Folder, &mut app.ui.picture.add_path);
         if ui.button(tl!("Add Picture")).clicked() {
             let path = app.ui.picture.add_path.trim().to_string();
             let name =

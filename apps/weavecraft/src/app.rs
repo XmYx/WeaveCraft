@@ -138,12 +138,15 @@ impl WeaveApp {
                 spectral.ingest(&runner.take_probe(), runner.sample_rate());
             }
         }
+        // the user's own keys (none in screenshots and tests)
+        crate::keys::load(if isolated { None } else { crate::store::dir() }.as_deref());
         let backdrop = cli.backdrop;
         let (cli_app, cli_panel) = (cli.app, cli.panel);
         let mut app = WeaveApp {
             session,
             workspace,
-            docks: Docks::default(),
+            // screenshots and tests start from the first arrangements and never write them
+            docks: Docks::load(if isolated { None } else { crate::store::dir() }.as_deref()),
             light,
             theme,
             status,
@@ -175,6 +178,9 @@ impl WeaveApp {
             shot_done: Arc::new(AtomicBool::new(false)),
         };
         app.graph.backdrop = backdrop;
+        if let Some(p) = app.session.path().map(std::path::Path::to_path_buf) {
+            app.after_open(&p);
+        }
         if !isolated {
             app.ui.library.root = crate::store::dir().map(|d| d.join("library"));
         }
@@ -296,6 +302,7 @@ impl WeaveApp {
         match self.session.save(Some(&path)) {
             Ok(p) => {
                 self.status = tlf!("Saved {file}", file = p.display());
+                self.after_save(&p);
                 true
             }
             Err(e) => {
@@ -521,7 +528,11 @@ impl WeaveApp {
 
     pub fn save(&mut self) {
         self.status = match self.session.save(None) {
-            Ok(p) => tlf!("Saved {file}", file = p.display()),
+            Ok(p) => {
+                self.status = tlf!("Saved {file}", file = p.display());
+                self.after_save(&p);
+                return;
+            }
             Err(weavecraft_engine::EngineError::NoPath) => {
                 // a document with no file yet: ask where it goes
                 self.ask_save_as();
@@ -535,6 +546,10 @@ impl WeaveApp {
     /// shortcut (`actions.rs`) in the scope it listens in.
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if crate::radial::keys(self, ctx) {
+            return;
+        }
+        // the shortcut editor is waiting for a key: it takes the next one
+        if crate::shortcut_overlay::capture(self, ctx) {
             return;
         }
         self.window_shortcuts(ctx);
@@ -667,6 +682,10 @@ impl WeaveApp {
             ui.separator();
             for a in [Action::Render, Action::Record, Action::Package, Action::CheckModels] {
                 menu_entry(self, ui, a);
+            }
+            if ui.button(tl!("AI Models…")).on_hover_text(tl!("Every model: status, licences to accept, downloads")).clicked() {
+                self.ui.dialog = crate::state::Dialog::AiModels;
+                ui.close();
             }
             ui.separator();
             if ui.add_enabled(self.spectral.host.is_some(), egui::Button::new(tl!("Send Back to Host"))).clicked() {
@@ -859,5 +878,6 @@ impl eframe::App for WeaveApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         crate::framework::before_ui(ui.ctx(), frame);
         self.draw(ui);
+        crate::browse::pump(frame);
     }
 }

@@ -2,7 +2,9 @@
 //! `craft_ui::patterns::dock::DockArea`). Each workspace keeps its own arrangement: its main view
 //! in the middle (protected: it stays docked and open), the browser on the left, its own panel
 //! and the inspector on the right, and the timeline under the main view. Panels can be moved,
-//! tabbed, floated and closed; switching workspaces keeps each one's arrangement.
+//! tabbed, floated and closed; switching workspaces keeps each one's arrangement, and every
+//! arrangement is written to `panels.json` in the settings folder a moment after it changes, so
+//! the next launch opens as the last one left off.
 //!
 //! The graph, browser (node library), inspector, output, timeline (transport) and history run on
 //! the engine now; the Spectrogram records an audio node's output and draws it scrolling, with
@@ -12,7 +14,9 @@
 //! states that say what arrives there and in which roadmap phase (docs/ROADMAP.md).
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use craft_behavior::dock::{Layout, Node, Permissions, SplitSize};
 use craft_behavior::flow::Axis;
@@ -284,22 +288,110 @@ pub fn default_layout(ws: Workspace) -> Layout<Pane> {
 /// Every workspace's arrangement.
 pub struct Docks {
     by: BTreeMap<Workspace, Arc<Arrangement>>,
+    /// The file the arrangements are kept in between launches; `None` keeps them for this run
+    /// only (tests, screenshots).
+    file: Option<PathBuf>,
+    /// When an arrangement changed and has not been written yet.
+    dirty: Option<Instant>,
 }
 
 impl Default for Docks {
     fn default() -> Self {
-        Docks { by: Workspace::ALL.into_iter().map(|w| (w, Arc::new(Arrangement::new(default_layout(w))))).collect() }
+        Docks { by: Workspace::ALL.into_iter().map(|w| (w, Arc::new(Arrangement::new(default_layout(w))))).collect(), file: None, dirty: None }
     }
 }
 
+/// The file in the settings folder that keeps the arrangements.
+pub const LAYOUT_FILE: &str = "panels.json";
+/// The format of [`LAYOUT_FILE`]; a file of another version is set aside for the first arrangements.
+const LAYOUT_VERSION: u32 = 1;
+/// The largest arrangements file read.
+const MAX_LAYOUT_BYTES: u64 = 4 << 20;
+/// How long a change waits before it is written, so a drag writes once.
+const SAVE_AFTER: Duration = Duration::from_secs(1);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedDocks {
+    version: u32,
+    workspaces: BTreeMap<String, Arrangement>,
+}
+
 impl Docks {
+    /// The arrangements kept in `dir` (the settings folder) from the last launch; any workspace
+    /// whose saved arrangement is missing, unreadable or broken starts from its first one. Changes
+    /// are written back there.
+    pub fn load(dir: Option<&Path>) -> Docks {
+        let mut docks = Docks { file: dir.map(|d| d.join(LAYOUT_FILE)), ..Docks::default() };
+        let Some(file) = docks.file.clone() else { return docks };
+        let read = std::fs::metadata(&file).ok().filter(|m| m.len() <= MAX_LAYOUT_BYTES).and_then(|_| std::fs::read(&file).ok());
+        let Some(bytes) = read else { return docks };
+        match Self::restore(&bytes) {
+            Ok(by) => docks.by.extend(by),
+            Err(e) => log::warn!("{}: {e}; starting from the first panel arrangements", file.display()),
+        }
+        docks
+    }
+
+    /// The arrangements in a saved file, each checked and repaired against this build's panels.
+    fn restore(bytes: &[u8]) -> Result<BTreeMap<Workspace, Arc<Arrangement>>, String> {
+        let saved: SavedDocks = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if saved.version != LAYOUT_VERSION {
+            return Err(format!("arrangements of version {}", saved.version));
+        }
+        let mut by = BTreeMap::new();
+        for (id, mut a) in saved.workspaces {
+            let Some(ws) = Workspace::from_id(&id) else { continue };
+            let first = Arrangement::new(default_layout(ws));
+            a.reconcile(|_| true, |p| permissions(ws, *p), &first);
+            if a.validate().is_ok() && a.layout().contains(&main_view(ws)) {
+                by.insert(ws, Arc::new(a));
+            }
+        }
+        Ok(by)
+    }
+
+    /// The arrangements as the file keeps them.
+    fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let saved = SavedDocks { version: LAYOUT_VERSION, workspaces: self.by.iter().map(|(w, a)| (w.id().to_string(), (**a).clone())).collect() };
+        serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())
+    }
+
+    /// Writes the arrangements when one changed a moment ago, or at once with `now` (the window
+    /// closing). A failed write is logged and tried again on the next change.
+    pub fn flush(&mut self, now: bool) {
+        let (Some(file), Some(since)) = (&self.file, self.dirty) else { return };
+        if !now && since.elapsed() < SAVE_AFTER {
+            return;
+        }
+        self.dirty = None;
+        let written = self.to_bytes().and_then(|b| {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            craft_atomic::atomic_write(file, &b).map_err(|e| e.to_string())
+        });
+        if let Err(e) = written {
+            log::warn!("{}: {e}", file.display());
+        }
+    }
+
+    /// Whether a change waits to be written.
+    #[cfg(test)]
+    pub fn unsaved(&self) -> bool {
+        self.dirty.is_some()
+    }
+
     /// The arrangement shown for `ws` (the shared `Arc`, so an idle pass reads no spec).
     pub fn get(&self, ws: Workspace) -> Arc<Arrangement> {
         self.by.get(&ws).cloned().unwrap_or_else(|| Arc::new(Arrangement::new(default_layout(ws))))
     }
 
     fn put(&mut self, ws: Workspace, a: Arc<Arrangement>) {
-        self.by.insert(ws, a);
+        let same = self.by.get(&ws).is_some_and(|b| Arc::ptr_eq(b, &a) || **b == *a);
+        if !same {
+            self.by.insert(ws, a);
+            self.dirty.get_or_insert_with(Instant::now);
+        }
     }
 
     /// Puts one workspace back to its first arrangement.
@@ -439,6 +531,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         return;
     }
     app.docks.put(ws, shown);
+    app.docks.flush(false);
 }
 
 /// Inner margin of every panel body, so text never touches the panel edge.
@@ -516,5 +609,49 @@ mod tests {
         d.reset(Workspace::Track);
         assert!(d.get(Workspace::Track).layout().contains(&Pane::Footage));
         assert!(!d.get(Workspace::Live).layout().contains(&Pane::Footage));
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("weavecraft-docks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn arrangements_come_back_on_the_next_launch() {
+        let dir = scratch("roundtrip");
+        let mut d = Docks::load(Some(&dir));
+        assert!(!d.unsaved(), "loading writes nothing");
+        d.set_visible(Workspace::Live, Pane::Inspector, false).unwrap();
+        d.set_visible(Workspace::Live, Pane::Footage, true).unwrap();
+        assert!(d.unsaved());
+        d.flush(true);
+        assert!(!d.unsaved() && dir.join(LAYOUT_FILE).is_file());
+        let again = Docks::load(Some(&dir));
+        assert!(!again.shows(Workspace::Live, Pane::Inspector) && again.shows(Workspace::Live, Pane::Footage));
+        assert!(again.shows(Workspace::Spectral, main_view(Workspace::Spectral)), "untouched workspaces load too");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_broken_arrangements_file_opens_the_first_arrangements() {
+        let dir = scratch("broken");
+        std::fs::create_dir_all(&dir).unwrap();
+        for junk in [&b"{ not json"[..], br#"{"version":99,"workspaces":{}}"#, br#"{"version":1,"workspaces":{"live":{"layout":7}}}"#] {
+            std::fs::write(dir.join(LAYOUT_FILE), junk).unwrap();
+            let d = Docks::load(Some(&dir));
+            for ws in Workspace::ALL {
+                assert!(d.shows(ws, main_view(ws)) && d.get(ws).layout().validate().is_ok());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_a_settings_folder_nothing_is_written() {
+        let mut d = Docks::load(None);
+        d.set_visible(Workspace::Live, Pane::Inspector, false).unwrap();
+        d.flush(true);
+        assert!(!d.shows(Workspace::Live, Pane::Inspector));
     }
 }

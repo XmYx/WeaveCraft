@@ -51,9 +51,15 @@ pub fn kittest<State>() -> egui_kittest::HarnessBuilder<State> {
 
 /// Who WeaveCraft is to the framework: its id names its section of a suite theme
 /// (`apps.weavecraft`) and its name shows in the framework's dialogs.
-fn host() -> Arc<Host> {
+/// Its file service shows the system's file panels for the Browse… buttons (`browse.rs`).
+pub(crate) fn host() -> Arc<Host> {
     static HOST: OnceLock<Arc<Host>> = OnceLock::new();
-    HOST.get_or_init(|| Arc::new(Host::builder(AppInfo { id: crate::theme::APP_ID, name: "WeaveCraft", version: env!("CARGO_PKG_VERSION") }).build())).clone()
+    HOST.get_or_init(|| {
+        Arc::new(
+            Host::builder(AppInfo { id: crate::theme::APP_ID, name: "WeaveCraft", version: env!("CARGO_PKG_VERSION") }).files(crate::browse::service()).build(),
+        )
+    })
+    .clone()
 }
 
 impl WeaveApp {
@@ -76,6 +82,10 @@ impl WeaveApp {
 
     /// The framework's part of `App::logic`: the root window's close path.
     pub fn close_path(&mut self, ctx: &egui::Context) {
+        // the panel arrangements are written before the window can go
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.docks.flush(true);
+        }
         embed::logic(ctx, || if self.wants_to_hold_close() { CloseDecision::Hold } else { CloseDecision::Close });
     }
 }

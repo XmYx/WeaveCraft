@@ -17,6 +17,14 @@ pub const MAX_BYTES: u64 = 512 << 20;
 pub const MAX_FILES: usize = 100_000;
 /// The document's name inside a package.
 pub const PROJECT: &str = "project.weave";
+/// The folder beside the document that keeps what the app saves with it (the Spectral recording,
+/// the clip's edits, the splat scene): `song.weave` keeps `song.weave-data/`.
+pub const KEPT_EXTENSION: &str = "weave-data";
+
+/// The kept folder of the document at `doc`.
+pub fn kept_folder(doc: &Path) -> PathBuf {
+    doc.with_extension(KEPT_EXTENSION)
+}
 
 /// What a packaging run did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,6 +60,12 @@ fn files_of(dir: &Path) -> Result<Vec<PathBuf>, String> {
 /// Writes `out` (a `.zip`): the document, its media and a manifest. `base` is the folder relative
 /// media paths are relative to (the document's own folder).
 pub fn package(doc: &Document, base: &Path, out: &Path) -> Result<Report, String> {
+    package_with(doc, base, out, None)
+}
+
+/// [`package`], also carrying the files of the document's kept folder ([`kept_folder`]), so the
+/// unpacked `project.weave` opens with them.
+pub fn package_with(doc: &Document, base: &Path, out: &Path, kept: Option<&Path>) -> Result<Report, String> {
     let mut doc = doc.clone();
     let mut zip = Writer::new();
     let mut report = Report::default();
@@ -97,8 +111,25 @@ pub fn package(doc: &Document, base: &Path, out: &Path) -> Result<Report, String
             }
         };
     }
+    let mut kept_files = 0usize;
+    if let Some(kept) = kept.filter(|k| k.is_dir()) {
+        let inside = kept_folder(Path::new(PROJECT));
+        for f in files_of(kept)? {
+            let len = std::fs::metadata(&f).map_err(|e| format!("{}: {e}", f.display()))?.len();
+            report.bytes += len;
+            report.files += 1;
+            if report.bytes > MAX_BYTES || report.files > MAX_FILES {
+                return Err(format!("the media is larger than a package may be ({} MiB, {MAX_FILES} files)", MAX_BYTES >> 20));
+            }
+            let bytes = std::fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+            let name = safe(&f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            zip.add(&format!("{}/{name}", inside.display()), &bytes, Compression::Deflated).map_err(|e| e.to_string())?;
+            kept_files += 1;
+        }
+    }
     let project = weavecraft_format::to_bytes(&doc).map_err(|e| e.to_string())?;
     let manifest = json!({
+        "kept_files": kept_files,
         "format": "weavecraft-package",
         "version": 1,
         "title": doc.title,
@@ -193,6 +224,23 @@ mod tests {
         let hit = back.extras.media.iter().find(|m| m.name == "hit").unwrap();
         assert_eq!(std::fs::read(resolve(&b, &hit.path)).unwrap(), b"RIFFdata");
         assert!(b.join("manifest.json").is_file());
+        let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
+    }
+
+    #[test]
+    fn the_kept_folder_travels_with_the_package() {
+        let a = dir("kept-a");
+        let b = dir("kept-b");
+        let doc = project(&a);
+        let kept = kept_folder(&a.join("song.weave"));
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::write(kept.join("spectral-recording.wav"), b"RIFFkept").unwrap();
+        let zip = a.join("k.zip");
+        let with = package_with(&doc, &a, &zip, Some(&kept)).unwrap();
+        let without = package(&doc, &a, &a.join("n.zip")).unwrap();
+        assert!(with.files > without.files);
+        let proj = unpackage(&zip, &b).unwrap();
+        assert_eq!(std::fs::read(kept_folder(&proj).join("spectral-recording.wav")).unwrap(), b"RIFFkept");
         let _ = (std::fs::remove_dir_all(&a), std::fs::remove_dir_all(&b));
     }
 

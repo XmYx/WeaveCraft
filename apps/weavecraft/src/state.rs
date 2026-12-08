@@ -84,6 +84,8 @@ pub enum Dialog {
     Render,
     Package,
     Models,
+    /// Every model in the catalogue: licences to accept, downloads one by one.
+    AiModels,
     /// Where to save a document that has no file yet, or a copy of one that has.
     SaveAs,
     /// The document has unsaved changes and something is about to replace it or close the window.
@@ -173,6 +175,8 @@ pub struct UiState {
     pub models_told: bool,
     /// The running model download, and the flag that cancels it.
     pub models_job: Option<Job<Vec<&'static str>>>,
+    /// The AI Models window.
+    pub ai_models: crate::ai_models::AiModelsUi,
     pub models_cancel: Arc<AtomicBool>,
     /// Command Search and the node search.
     pub palette: crate::palette::Palette,

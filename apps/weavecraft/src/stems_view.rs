@@ -52,11 +52,11 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     });
     let (mut mix_out, mut stems_out) = (false, false);
     ui.horizontal_wrapped(|ui| {
-        crate::spectral_ui::path_field(ui, tl!("Mix file"), tl!("Path of a WAV file"), &mut app.clip.mix_path);
+        crate::spectral_ui::path_field(ui, tl!("Mix file"), tl!("Path of a WAV file"), &mut app.clip.mix_path, crate::browse::Pick::Save);
         mix_out = ui.button(tl!("Export Mix")).on_hover_text(tl!("Write the mix, with mute and solo, as a WAV file")).clicked();
     });
     ui.horizontal_wrapped(|ui| {
-        crate::spectral_ui::path_field(ui, tl!("Stems folder"), tl!("Path of a folder"), &mut app.clip.stems_dir);
+        crate::spectral_ui::path_field(ui, tl!("Stems folder"), tl!("Path of a folder"), &mut app.clip.stems_dir, crate::browse::Pick::Folder);
         stems_out = ui.button(tl!("Export Stems")).on_hover_text(tl!("Write each stem into the folder as <stem>.wav")).clicked();
     });
     for (i, s) in stems.stems.iter().enumerate() {

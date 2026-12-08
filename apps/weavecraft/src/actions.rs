@@ -591,7 +591,13 @@ impl Action {
         }
     }
 
+    /// The key the user gave it in the shortcut editor, else its own.
     pub fn shortcut(self) -> Option<KeyboardShortcut> {
+        crate::keys::get(self).or_else(|| self.default_shortcut())
+    }
+
+    /// The action's own key, before the shortcut editor.
+    pub fn default_shortcut(self) -> Option<KeyboardShortcut> {
         let cmd = Modifiers::COMMAND;
         let shift = Modifiers::SHIFT;
         let alt = Modifiers::ALT;

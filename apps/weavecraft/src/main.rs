@@ -9,10 +9,12 @@
 #[macro_use]
 mod i18n;
 mod actions;
+mod ai_models;
 mod app;
 mod audio_io;
 mod batch_ui;
 mod bridge;
+mod browse;
 mod capture_panel;
 mod channels;
 mod clip;
@@ -47,6 +49,8 @@ mod hands_overlay;
 mod hands_reader;
 #[cfg(test)]
 mod hands_tests;
+mod keep;
+mod keys;
 #[cfg(test)]
 mod keys_ui_tests;
 mod learn;

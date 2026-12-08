@@ -6,8 +6,11 @@
 //! and the engine's load, with a mark wherever audio dropped out. The playhead follows the run;
 //! scroll to see more or less time, drag to look back.
 //!
-//! The engine runs forward only: the ruler shows the run, it does not seek. Rewind starts over.
-//! Clips and parameter lanes are a later phase (docs/ROADMAP.md); nothing here pretends to them.
+//! Clicking the ruler, or typing a time under **Go to (s)**, seeks: a later time runs the graph
+//! on to it at full speed, an earlier one starts the run over and runs it up to that time (the
+//! engine itself runs forward only). A seek stops after [`SEEK_BUDGET`] of work and says where it
+//! got to, so a heavy graph never holds the window. Sound already playing on a device keeps its
+//! own clock, as with Rewind. Clips and parameter lanes are a later phase (docs/ROADMAP.md); nothing here pretends to them.
 
 use std::collections::VecDeque;
 
@@ -16,6 +19,38 @@ use weavecraft_engine::Command;
 
 use crate::actions::Action;
 use crate::app::WeaveApp;
+
+/// The longest a seek works before it stops and says how far it got.
+pub const SEEK_BUDGET: std::time::Duration = std::time::Duration::from_secs(3);
+/// The latest time a seek goes to (an hour).
+pub const MAX_SEEK: f64 = 3600.0;
+
+/// Moves the run to `to` seconds: on from here when it is later, from the start when it is
+/// earlier. Returns where the run got to; the status bar says so.
+pub fn seek(app: &mut WeaveApp, to: f64) -> f64 {
+    let to = if to.is_finite() { to.clamp(0.0, MAX_SEEK) } else { 0.0 };
+    if to < app.runner.time() {
+        app.rewind();
+    }
+    let started = std::time::Instant::now();
+    while app.runner.time() + 1e-9 < to && started.elapsed() < SEEK_BUDGET {
+        app.runner.step();
+    }
+    let now = app.runner.time();
+    let t = app.session.document().transport;
+    let display = app.ui.timeline.display;
+    app.ui.timeline.follow = true;
+    app.status = if now + 0.05 < to {
+        tlf!(
+            "Stopped seeking at {time}: the graph takes longer than {seconds} seconds to run that far",
+            time = format(display, now, t.bpm, t.frame_rate),
+            seconds = SEEK_BUDGET.as_secs()
+        )
+    } else {
+        tlf!("Moved to {time}", time = format(display, now, t.bpm, t.frame_rate))
+    };
+    now
+}
 
 /// The most samples of the run kept (ten minutes at sixty a second).
 const MAX_SAMPLES: usize = 36_000;
@@ -165,12 +200,29 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
     let t = app.session.document().transport;
     let now = app.runner.time();
     let mut apply = None;
+    let mut seek_to = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         crate::toolbar::action_button(app, ui, "timeline-rewind", Action::Rewind);
         crate::toolbar::action_button(app, ui, "timeline-play", Action::PlayStop);
         let clock = format(app.ui.timeline.display, now, t.bpm, t.frame_rate);
         ui.label(egui::RichText::new(clock).monospace().size(16.0).color(pal.text));
+        // a typed time seeks on Enter or when the field is left
+        let mem = ui.scope_id().with("weavecraft-timeline-goto");
+        let mut goto = ui.data(|d| d.get_temp::<f64>(mem)).unwrap_or(now);
+        let name = ui.label(tl!("Go to (s)")).id;
+        let field = ui
+            .add(egui::DragValue::new(&mut goto).range(0.0..=MAX_SEEK).speed(0.1).max_decimals(2))
+            .labelled_by(name)
+            .on_hover_text(tl!("Moves the run to this time: later runs on, earlier starts over and runs up to it"));
+        if field.drag_stopped() || field.lost_focus() {
+            ui.data_mut(|d| d.remove::<f64>(mem));
+            if (goto - now).abs() > 1e-6 {
+                seek_to = Some(goto);
+            }
+        } else if field.dragged() || field.has_focus() || field.changed() {
+            ui.data_mut(|d| d.insert_temp(mem, goto));
+        }
         crate::toolbar::rule(ui);
         for d in TimeDisplay::ALL {
             if ui.selectable_label(app.ui.timeline.display == d, tl!(d.label())).on_hover_text(tl!(d.about())).clicked() {
@@ -212,6 +264,9 @@ fn controls(app: &mut WeaveApp, ui: &mut Ui) {
     if let Some(cmd) = apply {
         app.apply(cmd);
     }
+    if let Some(to) = seek_to {
+        seek(app, to);
+    }
 }
 
 /// The ruler and the lanes of the run.
@@ -240,6 +295,13 @@ fn lanes(app: &mut WeaveApp, ui: &mut Ui) {
         tl_state.follow = true;
     }
     let (start, span) = (tl_state.view_start(now), tl_state.span);
+    // a click on the ruler seeks to the time under it
+    let seek_to = resp
+        .clicked()
+        .then(|| resp.interact_pointer_pos())
+        .flatten()
+        .filter(|p| p.y <= rect.top() + RULER_H)
+        .map(|p| start + f64::from((p.x - rect.left()) / rect.width().max(1.0)) * span);
     let end = start + span;
     let x_of = |s: f64| rect.left() + ((s - start) / span) as f32 * rect.width();
     let label = tlf!("Timeline at {time}, showing {seconds} seconds", time = format(display, now, t.bpm, t.frame_rate), seconds = format!("{span:.0}"));
@@ -352,8 +414,11 @@ fn lanes(app: &mut WeaveApp, ui: &mut Ui) {
         painter.text(rect.right_top() + vec2(-8.0, RULER_H + 4.0), egui::Align2::RIGHT_TOP, text, small, pal.text);
     }
     resp.on_hover_text(tl!(
-        "Scroll for more or less time, drag to look back, double-click to follow the playhead again. The engine runs forward only: Rewind starts over."
+        "Scroll for more or less time, drag to look back, double-click to follow the playhead again. Click the ruler to move the run to that time."
     ));
+    if let Some(to) = seek_to {
+        seek(app, to);
+    }
 }
 
 #[cfg(test)]

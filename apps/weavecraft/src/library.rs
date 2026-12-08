@@ -483,6 +483,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Package folder")).id;
         ui.add(egui::TextEdit::singleline(&mut app.ui.library.install_from).hint_text(tl!("A folder with package.json")).desired_width(200.0)).labelled_by(l);
+        crate::browse::button(ui, "package-folder", crate::browse::Pick::Folder, &mut app.ui.library.install_from);
         let can = !app.ui.library.install_from.trim().is_empty();
         if ui.add_enabled(can, egui::Button::new(tl!("Check Package"))).on_hover_text(tl!("Read the package and say what it needs before installing")).clicked()
         {

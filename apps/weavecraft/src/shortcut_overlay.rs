@@ -1,6 +1,11 @@
 //! The shortcut overlay (F1): the keys of the context you are in, grouped by where they listen
 //! (the panel that has the keys, the node editor, the workspace, everywhere) and searchable.
 //! A switch lists every workspace's and panel's keys instead. F1 or Escape closes it.
+//!
+//! It is also the shortcut editor: **Change** beside an action waits for the next key pressed
+//! (Escape cancels) and gives it to the action unless another binding that can listen at the same
+//! time has it; **Reset** puts one back and **Reset All Keys** every one. The keys are kept in
+//! the settings folder (`keys.rs`).
 
 use egui::{Align2, Context, Key};
 
@@ -16,6 +21,8 @@ pub struct OverlayUi {
     pub all: bool,
     /// Give the search field the keyboard on the next pass.
     focus: bool,
+    /// The action waiting for its new key.
+    pub capturing: Option<Action>,
 }
 
 /// One listed key.
@@ -26,6 +33,8 @@ pub struct Row {
     pub keys: String,
     /// The hand gestures that run it, while Hands mode is on.
     pub hands: Option<String>,
+    /// The action, when the key can be changed (the keys outside the table cannot).
+    pub action: Option<Action>,
 }
 
 /// Opens the overlay with an empty search, or closes it.
@@ -65,16 +74,40 @@ pub fn rows(app: &WeaveApp, ctx: &Context, scope: Scope, needle: &str) -> Vec<Ro
         if a.scope() == scope {
             let by_hand: Vec<&str> = if app.hands.on { crate::gestures::for_action(a).into_iter().map(|g| tl!(g)).collect() } else { Vec::new() };
             let hands = (!by_hand.is_empty()).then(|| by_hand.join(", "));
-            out.push(Row { name: tl!(a.name(app)).to_string(), keys: a.shortcut_text(ctx), hands });
+            out.push(Row { name: tl!(a.name(app)).to_string(), keys: a.shortcut_text(ctx), hands, action: Some(a) });
         }
     }
     for e in extras() {
         if e.scope == scope {
-            out.push(Row { name: tl!(e.name).to_string(), keys: tl!(e.keys).to_string(), hands: None });
+            out.push(Row { name: tl!(e.name).to_string(), keys: tl!(e.keys).to_string(), hands: None, action: None });
         }
     }
     out.retain(|r| needle.is_empty() || r.name.to_lowercase().contains(needle) || r.keys.to_lowercase().contains(needle));
     out
+}
+
+/// While the editor waits for a key: takes the next key pressed (Escape cancels) and gives it to
+/// the action. Returns whether it is waiting, so no other shortcut runs this frame.
+pub fn capture(app: &mut WeaveApp, ctx: &Context) -> bool {
+    let Some(a) = app.ui.overlay.capturing else { return false };
+    if !app.ui.shortcuts_open {
+        app.ui.overlay.capturing = None;
+        return false;
+    }
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        app.ui.overlay.capturing = None;
+        app.status = tl!("The key is unchanged").to_string();
+        return true;
+    }
+    let Some(s) = ctx.input(crate::keys::pressed) else { return true };
+    ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { pressed: true, .. })));
+    app.ui.overlay.capturing = None;
+    let keys = ctx.format_shortcut(&s);
+    app.status = match crate::keys::set(a, s) {
+        Ok(()) => tlf!("{action} is now {keys}", action = tl!(a.name(app)), keys = keys),
+        Err(other) => tlf!("{keys} is taken by {other}; the key is unchanged", keys = keys, other = other),
+    };
+    true
 }
 
 /// The overlay, while it is up.
@@ -110,7 +143,17 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     app.ui.overlay.focus = false;
                 }
                 ui.checkbox(&mut app.ui.overlay.all, tl!("Every workspace and panel"));
+                if ui.button(tl!("Reset All Keys")).on_hover_text(tl!("Every action back on its own key")).clicked() {
+                    app.ui.overlay.capturing = None;
+                    app.status = match crate::keys::reset(None) {
+                        Ok(()) => tl!("Every key is back to its own").to_string(),
+                        Err(e) => tlf!("The keys were reset but not saved: {error}", error = e),
+                    };
+                }
             });
+            if let Some(a) = app.ui.overlay.capturing {
+                ui.label(egui::RichText::new(tlf!("Press the new key for {action} (Escape cancels)", action = tl!(a.name(app)))).strong().color(pal.text));
+            }
             ui.add_space(4.0);
             if groups.is_empty() {
                 ui.label(egui::RichText::new(tl!("No shortcut matches")).color(pal.weak));
@@ -121,7 +164,7 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                     ui.label(egui::RichText::new(heading).strong().color(pal.text));
                     // a third column, the gesture, only where a row has one
                     let by_hand = rows.iter().any(|r| r.hands.is_some());
-                    egui::Grid::new(("weavecraft-shortcut-group", g)).num_columns(if by_hand { 3 } else { 2 }).spacing([28.0, 4.0]).striped(true).show(
+                    egui::Grid::new(("weavecraft-shortcut-group", g)).num_columns(if by_hand { 4 } else { 3 }).spacing([28.0, 4.0]).striped(true).show(
                         ui,
                         |ui| {
                             for r in rows {
@@ -129,6 +172,30 @@ pub fn show(app: &mut WeaveApp, ctx: &Context) {
                                 ui.label(egui::RichText::new(&r.keys).monospace().color(pal.weak));
                                 if by_hand {
                                     ui.label(egui::RichText::new(r.hands.as_deref().unwrap_or_default()).color(pal.weak));
+                                }
+                                match r.action {
+                                    Some(a) => {
+                                        ui.horizontal(|ui| {
+                                            let waiting = app.ui.overlay.capturing == Some(a);
+                                            let change = ui
+                                                .add_enabled(!waiting, egui::Button::new(tl!("Change")))
+                                                .on_hover_text(tlf!("Give {action} another key", action = r.name));
+                                            if change.clicked() {
+                                                app.ui.overlay.capturing = Some(a);
+                                            }
+                                            if crate::keys::changed(a)
+                                                && ui.button(tl!("Reset")).on_hover_text(tlf!("Put {action} back on its own key", action = r.name)).clicked()
+                                            {
+                                                app.status = match crate::keys::reset(Some(a)) {
+                                                    Ok(()) => tlf!("{action} is back on its own key", action = r.name),
+                                                    Err(e) => tlf!("The key was reset but not saved: {error}", error = e),
+                                                };
+                                            }
+                                        });
+                                    }
+                                    None => {
+                                        ui.label("");
+                                    }
                                 }
                                 ui.end_row();
                             }
