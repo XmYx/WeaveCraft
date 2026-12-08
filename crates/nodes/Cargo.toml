@@ -32,10 +32,14 @@ craft-font-catalog = { workspace = true }
 craft-mesh = { workspace = true }
 craft-usd = { workspace = true }
 skrifa = { workspace = true }
+# GDTF fixture files and MVR scenes: a zip holding XML
+craft-zip = { workspace = true }
+craft-xml = { workspace = true }
 
 [dev-dependencies]
 # Counts allocations per thread through its own global allocator, so the audio-clock test needs no `unsafe`.
 allocation-counter = { workspace = true }
 proptest = { workspace = true }
 craft-png = { workspace = true }
+base64 = "0.22"
 weavecraft-ai = { workspace = true, features = ["fake"] }

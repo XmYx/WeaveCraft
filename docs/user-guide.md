@@ -797,11 +797,37 @@ universe 20 channel 101 grid 1x1 at 0.4 0.4 0.2 0.2
 - `at x y w h`: the part of the picture the group covers, as fractions of it.
 - `order rgb`, `grb`, `bgr` or `rgbw` (white takes the part the three colours share), and `snake`
   for strips wired back and forth.
+- `gdtf FILE` (and `mode N` or `mode NAME`): take each fixture's channels from a GDTF fixture file
+  (the open fixture-type format lighting makers publish) instead of `order`: the mode's footprint
+  sets how many channels a fixture takes, and its red, green, blue and white channels get the
+  colour (white the part the three share) while a dimmer channel is sent at full. `mode` picks the
+  DMX mode by its number from 1 or its name (without spaces); the first mode is the default. For
+  example `universe 1 strip 12 gdtf /show/wash.gdtf mode 2`. Paths with spaces cannot be written.
+- `mvr FILE` on a line of its own: every patched fixture of an MVR scene file (the open format
+  lighting desks and visualisers exchange rigs in) becomes one fixture at its DMX address, with
+  the channel layout of its GDTF mode (the GDTF files inside the scene), taking its colour from
+  the point of the picture where it hangs seen from above (stage left on the left, upstage at the
+  top). A fixture whose type the scene does not hold is skipped and named.
 
 **Brightness** dims everything, **Packets per second** sets the rate (at most 44, as DMX allows)
 and **Send to** names the receiver. A line that cannot be read is skipped and named in the node's
 error mark. The node reports how many fixtures and universes it fills and how many packets it has
-sent. Limits: no USB DMX interfaces, fixture library or RDM discovery.
+sent. Limits: a GDTF fixture with several colour cells (an LED bar) is mapped as one pixel, with
+the first cell's channels.
+
+**USB DMX.** **DMX Out**'s **Protocol** can be **USB DMX widget**: its **Send to** is then the
+widget's serial device (`/dev/ttyUSB0`, `COM3`), and each packet goes out as the widget's "send
+DMX" message (the widely used USB DMX "Pro" style protocol: start byte, label 6, length, the levels,
+end byte), at the same packet rate. Widgets that need the computer to time each DMX break
+themselves (the simplest FTDI cables) are not supported. It was checked against a file standing in
+for the widget, not a physical one.
+
+**RDM discovery.** The **RDM Discover** node (Data) asks the Art-Net nodes on a **Universe** for
+their table of RDM devices (ArtTodRequest) every **Ask every (s)** seconds and lists the devices
+that answer by their RDM unique ids (`7FF0:00000002`, one per line), with a count. Type an Art-Net
+node's address, or a broadcast address (`2.255.255.255`), into **Ask**; nodes answer to port 6454
+of this computer, so set **Listen on** to `0.0.0.0:6454` on a lighting network. It lists devices;
+it does not read or change their settings.
 
 ### Devices
 
@@ -1863,16 +1889,24 @@ View.
 | Node | Does |
 |---|---|
 | WebSocket | Talks to a `ws://` server: sends its text and number inputs, gives the latest message, a number read from it and whether it is connected (see [MIDI and OSC](#midi-and-osc)) |
+| Key-Value Store | Talks to a key-value server that speaks RESP: reads a key every so often, writes a key, publishes to a channel or follows one, and gives the latest text and a number from it (see [MIDI and OSC](#midi-and-osc)) |
+| Serial Port | Reads lines of text from a serial device and gives the latest line and a number from it; writes its text or number input as a line when it changes (see [MIDI and OSC](#midi-and-osc)) |
+| Microcontroller Board | Talks to a board running Firmata over a serial device: analog inputs 0 to 3 as controls (0 to 1), one PWM pin and one digital pin driven from controls (see [MIDI and OSC](#midi-and-osc)) |
 | Make Record | Builds a record (a JSON object on a Data wire) from up to four named numbers and a named nested record |
 | Read Field | Reads a record's property by its dotted path (`light.colour.r`, `points.2.x`) as a number and as text, and whether it was found |
-| DMX Out | Sends DMX levels over Art-Net or E1.31 (sACN): a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| DMX Out | Sends DMX levels over Art-Net, E1.31 (sACN) or a USB DMX widget: a grid of colour fixtures sampled from a picture (row by row or snaking, RGB, GRB or BGR) and four channels from controls, at a set packet rate |
+| RDM Discover | Lists the RDM devices behind Art-Net nodes on a universe by their unique ids (see [Pixel mapping](#pixel-mapping)) |
+| Stage Tracking Out | Sends points as tracked positions over PosiStageNet (tracker 1 is the first point), for media and lighting servers to follow (see [MIDI and OSC](#midi-and-osc)) |
+| Stage Tracking In | Receives tracked positions over PosiStageNet as points, in tracker order (see [MIDI and OSC](#midi-and-osc)) |
 | Pixel Map Out | Sends a picture to LED grids, strips and lamps over as many as 64 DMX universes by a fixture patch (see [Pixel mapping](#pixel-mapping)) |
+| Laser Out | Draws its points as one path on a network laser projector over the ILDA Digital Network (IDN, UDP port 7255), at a set scan rate, with the beam off on the way back to the start (see [MIDI and OSC](#midi-and-osc)) |
 | Value to Text | Shows a control value as text |
 | Text | Sends the text typed into it on a Data wire: a prompt, a label, a line of lyrics |
 
-### AI (3 nodes)
+### AI (6 nodes)
 
-**AI Depth**, **AI Select** and **AI Image**; see [AI](#ai).
+**AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image** and **AI Cloud
+Text**; see [AI](#ai).
 
 ## AI
 
@@ -1894,9 +1928,26 @@ not accepted or a failed job is the node's problem mark, never a quiet fallback.
 | AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
 | AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
 
-Limits: the only image model makes 256 × 256 pictures of cats with no text prompt; the **Text**
-node's text is not read by any AI node yet. AI Select works on single pictures; it does not
-follow an object through a shot by itself (wire tracked points to follow one).
+Limits: the only built-in image model makes 256 × 256 pictures of cats with no text prompt (for
+text prompts use **AI Image Server** below). AI Select works on single pictures; it does not follow
+an object through a shot by itself (wire tracked points to follow one).
+
+**Text prompts through an image server.** **AI Image Server** makes a picture from a text prompt
+with an image server you run yourself, on this computer by default: type the server's port (`8080`
+means this computer) or address, and a prompt (or wire a **Text** node into **prompt**). It speaks
+the widely used JSON API for image generation (`POST /v1/images/generations`, the picture returned
+as base64), which many local model servers offer. **Width**, **Height** and **Seed** go with the
+request; **Model name on the server** is sent when filled in. A new prompt or setting asks once;
+the picture is held until the next answer, and **busy** is 1 while a request is out. The server's
+own model and its licence are yours to choose: WeaveCraft downloads nothing for this node.
+
+**Cloud models (optional).** **AI Cloud Image** (a picture from a prompt) and **AI Cloud Text** (an
+answer to a prompt, with optional **Instructions**, as text on a Data wire) use a hosted model
+service through the same JSON API. They share **one** endpoint and **one** key, entered under
+**Cloud models** in the **Devices** pane (**Use cloud key**) or set with `WEAVECRAFT_CLOUD_URL` and
+`WEAVECRAFT_CLOUD_KEY`. The key stays in memory: it is never saved in a document or a settings file
+and never shown again; **Forget cloud key** drops it. The endpoint must be `https://`. Until a key
+is set the nodes do nothing and say so; the network switch turns them off with everything else.
 
 ### The model catalogue
 
@@ -2206,6 +2257,23 @@ filled in; a bare port number (`9000`) means the loopback interface of this comp
 another machine is reached only when its address is typed in (`192.168.1.20:9000`). A node that
 cannot open its socket or send says why on its error mark.
 
+The **Laser Out** node (Data) draws its points on a laser projector that speaks the ILDA Digital
+Network: connect a shape, a text outline or any points, type the projector's address, and the
+points are scanned in order as one path at **Points per second** (the beam is off for **Blanked
+points between passes** on the return to the start). Each point keeps its colour and alpha; **Size**
+and **Brightness** scale the whole drawing. The node sends only the samples due since its last tick,
+so the projector always holds the next stretch of the path, and closes the channel (the projector
+blanks) when its input empties. It was checked against the published IDN-Hello and IDN-Stream
+layouts on the loopback interface, not on a physical projector.
+
+**Stage Tracking Out** and **Stage Tracking In** (Data) speak PosiStageNet, the open protocol stage
+trackers, media servers and lighting desks share performers' positions with. Out sends its points
+as trackers (tracker 1 is the first point, up to 40) at **Packets per second**, with an info
+packet naming the system and each tracker once a second; **Metres per unit** scales them. In gives
+the trackers it hears as points, scaled by **Units per metre**, and how many. PSN's usual address
+is the multicast group `236.10.10.10:56565`: type that into Out, and `0.0.0.0:56565` into In to
+join the group. Limits: speed, orientation and target positions are not sent or read.
+
 From outside, `weavecraft-cli serve` lets other programs play and build the graph: an HTTP server
 on `127.0.0.1:7700` describes every parameter and dashboard macro as an OSCQuery-style tree
 (`GET /`, `GET /node/3/freq`, `GET /?HOST_INFO`), applies engine commands (`POST /command`) and
@@ -2247,7 +2315,30 @@ sends its text input and its number input as messages when they change, and give
 message it received, a number read from it (the first number in the text, or a JSON field such as
 `sensor.level`) and whether it is connected. A bare port connects to this computer. All its
 network work runs on its own thread, so a slow server never stalls the graph; messages over 1 MB
-close the connection. There is no Redis, serial port or microcontroller node. `weavecraft-cli projector <address> power
+close the connection.
+
+The **Key-Value Store** node (Data) talks to a key-value server that speaks RESP (the protocol of
+Redis-compatible servers): by its **Mode** it reads a key every **Read every (s)** seconds, writes
+its input to a key when the input changes, publishes its input to a channel, or follows a channel
+and gives each message as it comes. It gives the latest text, a number read from it (the first
+number, or a JSON field) and whether it is connected; a bare port connects to this computer
+(RESP's usual port is 6379). Its network work runs on its own thread, and replies over 1 MB are
+refused. There is no password or TLS (use a server on this computer or a trusted network).
+
+The **Serial Port** node (Data) reads a serial device: a microcontroller or sensor that prints lines
+of text over USB. Type the device (`/dev/ttyUSB0` or `/dev/ttyACM0` on Linux,
+`/dev/cu.usbmodem…` on macOS, `COM3` on Windows) and pick the **Speed**; it gives the latest
+line, a number from it and whether the device is open, and writes its text or number input as a
+line when it changes. On Linux and macOS the port is set to raw mode with the system's `stty`
+tool, on Windows with `mode`. The **Microcontroller Board** node talks to a board running
+Firmata, the open protocol many boards ship as an example sketch (57 600 bits per second by
+default): it asks for analog inputs 0 to 3 and gives them as controls from 0 to 1, sets **PWM pin**
+to PWM and drives it from its **pwm** input, and sets **Digital pin** to an output that is high
+while its **digital** input is 0.5 or more. Both read and write on their own threads, so a device
+that stalls or is unplugged shows its reason on the node and never holds up the graph. They were
+checked against a file standing in for the device, not against a physical board.
+
+`weavecraft-cli projector <address> power
 on` switches a PJLink projector (the password comes from `WEAVECRAFT_PJLINK_PASSWORD`).
 
 MIDI keyboards and controllers come in through **MIDI In** and go out through **MIDI Out**, and a
@@ -2386,7 +2477,11 @@ Spectral workspace still works on a mono or stereo clip.
 `weavecraft-cli` command line turns off all network access: the OSC, DMX, touch and WebSocket nodes
 close their sockets and say why on their error marks, `serve` and `projector` refuse to start, the
 editor bridge stays quiet and models do not download. Loopback counts too, so no socket opens at
-all. Limits: there is no switch in the app's settings yet, and WeaveCraft has no cloud-model nodes.
+all. In the app the same switch is **Network access** in the **Devices** pane (under **Network**):
+untick it and every network node closes its socket at once, the remote control, image servers and
+cloud models refuse, and models do not download; tick it to turn the network back on (a node opens
+its socket again when its address is next edited). The switch belongs to the running app, not to a
+document.
 
 ### Playing a patch inside a game
 

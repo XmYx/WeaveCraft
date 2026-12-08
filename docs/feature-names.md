@@ -79,6 +79,9 @@ suite and are checked there.
 | Follow action (Then, After) | A clip deck launching its next clip by itself after some bars | Generic words |
 | Cue point (Play from) | A Movie File jumping to a set time and playing on | Generic film term |
 | WebSocket | A WebSocket client (node); the protocol's own name | Generic technical term (open standard) |
+| Key-Value Store | A node that talks to a key-value server over RESP | Generic words (checked 2026-12-08) |
+| Serial Port | A node that reads and writes a serial device | Generic technical words (checked 2026-12-08) |
+| Microcontroller Board | A node that talks to a board running Firmata | Generic words; Firmata is an open protocol's name (checked 2026-12-08) |
 | Function, Clamp, Quantise, Compare, Logic, Select, Slew, Lag, Sample and Hold, Trigger, Change, Toggle | Operators on control values and events (nodes) | Generic maths and electronics terms |
 | Curves, Blur, Crop, Tile, Mirror, Key, Threshold, Displace, Composite | Texture operators (nodes); blend mode names (overlay, soft light, colour dodge, …) | Generic image-editing terms |
 | Pan, Audio Math, Crossfade, Sidechain Compressor, Meter, DC Block, Saturate, Control to Audio | Audio operators (nodes) | Generic audio-engineering terms |
@@ -230,6 +233,9 @@ suite and are checked there.
 | OSC In, OSC Out | Nodes that receive and send OSC messages | Open protocol name |
 | Touch In | A node that reads a TUIO touch surface | Generic words |
 | DMX Out | A node that sends DMX levels over Art-Net or E1.31 | Open protocol names |
+| RDM Discover, USB DMX widget | A node that lists RDM devices through Art-Net; DMX Out's USB protocol choice | Open protocol names; generic words (checked 2026-12-08) |
+| Stage Tracking Out, Stage Tracking In | Nodes that send and receive PosiStageNet positions | Generic words (checked 2026-12-08) |
+| Laser Out | A node that draws points on a network laser projector (ILDA Digital Network) | Generic words; open protocol name (checked 2026-12-08) |
 | Timecode Signal, Timecode Reader | Nodes that write and read linear time code as audio | Generic technical words |
 | De-plosive, Mouth De-click, Breath Control | Voice repair nodes | Generic audio-editing terms |
 | Creature Voice | A voice effect rack node | Generic words |
@@ -265,6 +271,9 @@ suite and are checked there.
 | AI Select (fast) | The smaller segmentation model | "AI …" label; generic words |
 | AI Image | A picture from a local diffusion model | "AI …" label; generic word |
 | AI Image (cats) | The one image model in the catalogue | "AI …" label; generic words |
+| AI Image Server | A node that asks a local image server for a picture from a text prompt | "AI …" label; generic words (checked 2026-12-08) |
+| AI Cloud Image, AI Cloud Text | Nodes that use a hosted model service with the one cloud key | "AI …" label; generic words (checked 2026-12-08) |
+| Network access, Cloud models, Use cloud key, Forget cloud key | The network switch and the cloud key in the Devices pane | Generic words (checked 2026-12-08) |
 | AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
 
 ## Notes

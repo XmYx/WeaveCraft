@@ -10871,6 +10871,7 @@ dependencies = [
 name = "weavecraft-ai"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "craft-ai",
  "craft-ai-core",
@@ -10882,6 +10883,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq 3.5.2",
  "weavecraft-core",
  "weavecraft-graph",
 ]
@@ -11049,6 +11051,7 @@ name = "weavecraft-nodes"
 version = "0.2.0"
 dependencies = [
  "allocation-counter",
+ "base64 0.22.1",
  "craft-audio-dsp",
  "craft-develop",
  "craft-font-catalog",
@@ -11059,6 +11062,8 @@ dependencies = [
  "craft-raw",
  "craft-usd",
  "craft-video",
+ "craft-xml",
+ "craft-zip",
  "log",
  "nalgebra",
  "proptest",

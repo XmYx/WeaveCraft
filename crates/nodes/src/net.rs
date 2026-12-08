@@ -54,7 +54,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "data.dmx_out",
             "DMX Out",
             Place { family: Family::Data, workspace: Workspace::Live, clock: Clock::Render },
-            "Sends DMX levels over Art-Net or E1.31: a grid of colour fixtures sampled from a picture, and four channels from controls.",
+            "Sends DMX levels over Art-Net, E1.31 or a USB DMX widget: a grid of colour fixtures sampled from a picture, and four channels from controls.",
             dmx_out,
         )
         .i("picture", K::Texture)
@@ -64,7 +64,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .i("level 4", K::Control)
         .o("fixtures", K::Control)
         .o("sent", K::Control)
-        .c("protocol", "Protocol", 0, &["Art-Net", "E1.31 (sACN)"])
+        .c("protocol", "Protocol", 0, &["Art-Net", "E1.31 (sACN)", "USB DMX widget"])
         .p("universe", "Universe", 1.0, 0.0, 63_999.0)
         .p("across", "Fixtures across", 8.0, 1.0, 170.0)
         .p("rows", "Fixture rows", 1.0, 1.0, 170.0)
@@ -73,7 +73,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("start", "First fixture channel", 1.0, 1.0, 510.0)
         .p("levels_at", "First control channel", 509.0, 1.0, 509.0)
         .p("fps", "Packets per second", 30.0, 1.0, 44.0)
-        .t("target", "Send to (address, or address:port)", "", false),
+        .t("target", "Send to (address, or address:port; for a USB widget, its device)", "", false),
     );
     v.push(
         NodeDef::new(
@@ -321,8 +321,13 @@ struct DmxOut {
     wait: f64,
     sent: f64,
     cid: [u8; 16],
+    /// The USB DMX widget, when the protocol is USB.
+    usb: crate::serial::Port,
     problem: Option<String>,
 }
+
+/// The serial speed a USB DMX widget is opened at (widgets of this kind take any).
+const USB_BAUD: u32 = 115_200;
 
 fn dmx_out(s: &Setup) -> Box<dyn Processor> {
     let mut cid = [0u8; 16];
@@ -330,11 +335,30 @@ fn dmx_out(s: &Setup) -> Box<dyn Processor> {
     for c in &mut cid {
         *c = (r.next_u64() & 0xff) as u8;
     }
-    Box::new(DmxOut { to: None, port_given: false, text: String::new(), protocol: 0, seq: 0, wait: 0.0, sent: 0.0, cid, problem: None })
+    Box::new(DmxOut {
+        to: None,
+        port_given: false,
+        text: String::new(),
+        protocol: 0,
+        seq: 0,
+        wait: 0.0,
+        sent: 0.0,
+        cid,
+        usb: crate::serial::Port::new(),
+        problem: None,
+    })
 }
 
 impl DmxOut {
     fn connect(&mut self) {
+        if self.protocol == 2 {
+            // a USB widget: the target is its device
+            self.to = None;
+            self.problem = None;
+            self.usb.set_device(&self.text);
+            return;
+        }
+        self.usb.close();
         let port = if self.protocol == 1 { dmx::SACN_PORT } else { dmx::ARTNET_PORT };
         match target(&self.text, port) {
             Ok(t) => {
@@ -359,11 +383,12 @@ impl Processor for DmxOut {
 
     fn process(&mut self, cx: &Cx, p: &[f64], i: &[&Value], o: &mut [Value]) {
         gate(&mut self.to, &mut self.problem);
-        let protocol = count(pv(p, 0).round(), 1);
+        let protocol = count(pv(p, 0).round(), 2);
         if protocol != self.protocol {
+            let was_usb = self.protocol == 2;
             self.protocol = protocol;
-            if !self.port_given {
-                self.connect(); // the protocol's own port
+            if !self.port_given || was_usb || protocol == 2 {
+                self.connect(); // the protocol's own port, or the widget
             }
         }
         let dt = if cx.dt.is_finite() && cx.dt > 0.0 { cx.dt } else { 0.0 };
@@ -397,7 +422,17 @@ impl Processor for DmxOut {
                 *slot = dmx::level(v as f32);
             }
         }
-        if let Some((addr, sock)) = &self.to
+        if self.protocol == 2 {
+            let mut ignored = Vec::new();
+            self.usb.tick(USB_BAUD, &mut ignored);
+            if self.wait <= 0.0 {
+                let used = (start + fixtures * 3).max(at + 4).min(dmx::SLOTS);
+                if self.usb.write(dmx::usb_widget_frame(&levels[..used])) {
+                    self.sent += 1.0;
+                }
+                self.wait = 1.0 / pv(p, 8).clamp(1.0, 44.0);
+            }
+        } else if let Some((addr, sock)) = &self.to
             && self.wait <= 0.0
         {
             self.seq = self.seq.wrapping_add(1).max(1);
@@ -423,7 +458,7 @@ impl Processor for DmxOut {
     }
 
     fn problem(&self) -> Option<String> {
-        self.problem.clone()
+        self.problem.clone().or_else(|| if self.protocol == 2 { self.usb.problem() } else { None })
     }
 }
 
@@ -676,6 +711,37 @@ mod tests {
             assert_eq!(levels[..6], [255, 0, 0, 0, 0, 255]);
             assert_eq!(levels[508], 128);
         }
+    }
+
+    #[test]
+    fn dmx_out_writes_levels_to_a_usb_widget() {
+        // a plain file stands in for the widget's serial device
+        let dir = std::env::temp_dir().join(format!("weavecraft-usb-dmx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dev = dir.join("ttyUSB9");
+        std::fs::write(&dev, b"").unwrap();
+        let d = crate::def("data.dmx_out").unwrap();
+        let mut node = d.make(&Setup { sample_rate: 48_000.0, frame_rate: 60.0, seed: 1 });
+        node.set_texts(&texts(&[&dev.display().to_string()]));
+        let mut params = std::collections::BTreeMap::new();
+        params.insert("protocol".to_string(), 2.0);
+        let p = d.resolve(&params);
+        let mut o = vec![Value::None; 2];
+        let pic = Value::Texture(Arc::new(Image::filled(4, 2, [0.0, 1.0, 0.0, 1.0])));
+        let ins = [&pic, &Value::Control(1.0), &crate::NONE, &crate::NONE, &crate::NONE];
+        for _ in 0..300 {
+            node.process(&cx(), &p, &ins, &mut o);
+            if o[1].control().is_some_and(|n| n >= 1.0) && std::fs::metadata(&dev).is_ok_and(|m| m.len() > 0) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(node.problem(), None);
+        let bytes = std::fs::read(&dev).unwrap();
+        let levels = dmx::parse_usb_widget_frame(&bytes[..bytes.iter().position(|b| *b == 0xE7).unwrap() + 1]).unwrap();
+        assert_eq!(levels[..3], [0, 255, 0], "the first fixture is green");
+        assert_eq!(levels[508], 255, "the first control channel");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

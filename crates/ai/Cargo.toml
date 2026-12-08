@@ -29,6 +29,10 @@ log = { workspace = true }
 chrono = { workspace = true }
 sha2 = "0.11"
 dirs = "7"
+# Image and text models behind a web API (`remote`): the HTTP client craft-ai already brings, and
+# base64 for the pictures in the answers.
+ureq = "3"
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"

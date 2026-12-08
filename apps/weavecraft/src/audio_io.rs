@@ -727,6 +727,7 @@ pub fn devices_pane(app: &mut WeaveApp, ui: &mut Ui) {
     cameras_section(app, ui);
     crate::hands::devices_section(app, ui);
     midi_section(app, ui);
+    crate::network_ui::section(app, ui);
 }
 
 /// A port choice: **None** or one of `ports`; a saved port that is not plugged in says so.
