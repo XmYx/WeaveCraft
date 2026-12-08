@@ -601,7 +601,7 @@ impl Processor for Solver {
                     // a few frame pairs spread over the shot join the two cameras' tracks
                     if let Some(img) = img
                         && self.pairs.len() < PAIRS
-                        && index % (length / PAIRS).max(1) == 0
+                        && index.is_multiple_of((length / PAIRS).max(1))
                     {
                         let main_tracks: Vec<(u32, f64, f64)> = input(i, 0)
                             .track()
