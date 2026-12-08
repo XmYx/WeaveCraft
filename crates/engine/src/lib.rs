@@ -256,6 +256,12 @@ pub enum Command {
         from: usize,
         to: usize,
     },
+    /// Replaces the Perform panel's control at `index`: what it moves, its name, its style and,
+    /// for a pad, what it moves up and down.
+    SetPerformControl {
+        index: usize,
+        control: PerformControl,
+    },
     /// Marks the document to open as a control app (only its Perform controls and output), or
     /// as the full editor.
     SetAppMode {
@@ -392,6 +398,31 @@ pub enum Command {
     },
 }
 
+/// Whether a Perform control's (sanitized) target is there: the node and its parameter, or the
+/// macro.
+fn perform_source_ok(doc: &Document, source: &PerformSource) -> Result<(), EngineError> {
+    match source {
+        PerformSource::Param { node, key } => {
+            let n = doc.graph.node(*node).ok_or(GraphError::Invalid("perform control node"))?;
+            if key.is_empty() {
+                return Err(EngineError::NoNameGiven);
+            }
+            if !n.params.contains_key(key) {
+                return Err(EngineError::NoName("parameter", key.clone()));
+            }
+        }
+        PerformSource::Macro { name } => {
+            if name.is_empty() {
+                return Err(EngineError::NoNameGiven);
+            }
+            if !doc.extras.macros.iter().any(|m| &m.name == name) {
+                return Err(EngineError::NoName("macro", name.clone()));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The most parameters one [`Command::SetParams`] sets.
 pub const MAX_SET_PARAMS: usize = 64;
 
@@ -463,6 +494,7 @@ impl Command {
             Command::AddPerformControl { .. } => "Add Perform Control",
             Command::RemovePerformControl { .. } => "Remove Perform Control",
             Command::MovePerformControl { .. } => "Move Perform Control",
+            Command::SetPerformControl { .. } => "Change Perform Control",
             Command::SetChannel { .. } => "Set Channel",
             Command::SetBind { .. } => "Bind Parameters",
             Command::RemoveBind { .. } => "Unbind Parameters",
@@ -1410,6 +1442,23 @@ impl Session {
                 let c = ex.perform.remove(*from);
                 ex.perform.insert(*to, c);
             }
+            Command::SetPerformControl { index, control } => {
+                if *index >= self.doc.extras.perform.len() {
+                    return Err(GraphError::Invalid("perform control index").into());
+                }
+                let control = control.clone().sanitized();
+                perform_source_ok(&self.doc, &control.source)?;
+                if let Some(y) = &control.y {
+                    perform_source_ok(&self.doc, y)?;
+                }
+                let ex = &mut self.doc.extras;
+                if ex.perform.iter().enumerate().any(|(k, c)| k != *index && c.source == control.source) {
+                    return Err(GraphError::Invalid("another perform control moves the same target").into());
+                }
+                if let Some(slot) = ex.perform.get_mut(*index) {
+                    *slot = control;
+                }
+            }
             Command::SetAppMode { on } => {
                 self.doc.extras.app_mode = *on;
             }
@@ -1550,6 +1599,7 @@ impl Session {
 mod tests {
     use super::*;
     use weavecraft_core::{Clock, DataKind};
+    use weavecraft_graph::extras::PerformStyle;
     use weavecraft_graph::{Port, Socket};
 
     fn spec(kind: &str, i: Vec<Port>, o: Vec<Port>) -> NodeSpec {
@@ -2010,14 +2060,15 @@ mod tests {
         osc.params.insert("freq".into(), 220.0);
         osc.params.insert("gain".into(), 0.5);
         let a = add(&mut s, osc);
-        let param = |key: &str| PerformControl { source: PerformSource::Param { node: a, key: key.into() }, label: String::new() };
+        let param =
+            |key: &str| PerformControl { source: PerformSource::Param { node: a, key: key.into() }, label: String::new(), style: PerformStyle::Fader, y: None };
         s.apply(Command::AddPerformControl { control: param("freq") }).unwrap();
         s.apply(Command::AddPerformControl { control: param("gain") }).unwrap();
         s.apply(Command::AddPerformControl { control: PerformControl { label: "Pitch".into(), ..param("freq") } }).unwrap();
         assert_eq!(s.document().extras.perform.len(), 2, "the same parameter twice is renamed, not doubled");
         assert_eq!(s.document().extras.perform[0].label, "Pitch");
         assert!(s.apply(Command::AddPerformControl { control: param("nope") }).is_err(), "no such parameter");
-        let mac = PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new() };
+        let mac = PerformControl { source: PerformSource::Macro { name: "Energy".into() }, label: String::new(), style: PerformStyle::Fader, y: None };
         assert!(s.apply(Command::AddPerformControl { control: mac.clone() }).is_err(), "no such macro");
         s.apply(Command::SetMacro { name: "Energy".into(), targets: vec![] }).unwrap();
         s.apply(Command::AddPerformControl { control: mac }).unwrap();
@@ -2035,6 +2086,40 @@ mod tests {
         assert_eq!(s.document().extras.perform.len(), 3, "undo puts the removed control back");
         let c: Command = serde_json::from_str(r#"{"cmd":"add_perform_control","control":{"source":"param","node":1,"key":"freq"}}"#).unwrap();
         assert!(matches!(c, Command::AddPerformControl { .. }));
+    }
+
+    #[test]
+    fn a_perform_control_changes_style_as_one_checked_step_and_round_trips() {
+        let mut s = Session::new("Set");
+        let mut osc = spec("audio.osc", vec![], vec![Port::new("out", DataKind::Audio)]);
+        osc.params.insert("freq".into(), 220.0);
+        osc.params.insert("gain".into(), 0.5);
+        let a = add(&mut s, osc);
+        let param = |key: &str| PerformSource::Param { node: a, key: key.into() };
+        let plain = PerformControl { source: param("freq"), label: String::new(), style: PerformStyle::Fader, y: None };
+        s.apply(Command::AddPerformControl { control: plain.clone() }).unwrap();
+        s.apply(Command::AddPerformControl { control: PerformControl { source: param("gain"), ..plain.clone() } }).unwrap();
+        let before = serde_json::to_string(s.document()).unwrap();
+        let controls = serde_json::to_string(&s.document().extras.perform).unwrap();
+        assert!(!controls.contains("style") && !controls.contains("\"y\""), "default controls are saved as before: {controls}");
+        let pad = PerformControl { style: PerformStyle::Pad, y: Some(param("gain")), ..plain.clone() };
+        s.apply(Command::SetPerformControl { index: 0, control: pad.clone() }).unwrap();
+        assert_eq!(s.document().extras.perform[0], pad);
+        assert!(s.apply(Command::SetPerformControl { index: 5, control: pad.clone() }).is_err(), "no control there");
+        let bad_y = PerformControl { y: Some(param("nope")), ..pad.clone() };
+        assert!(s.apply(Command::SetPerformControl { index: 0, control: bad_y }).is_err(), "no such Y parameter");
+        let twin = PerformControl { source: param("gain"), ..pad.clone() };
+        assert!(s.apply(Command::SetPerformControl { index: 0, control: twin }).is_err(), "the other control already moves gain");
+        assert_eq!(s.document().extras.perform[0], pad, "a refused change leaves the control as it was");
+        // a styled document reads back the same; a document from before styles reads as faders
+        let saved: Document = serde_json::from_str(&serde_json::to_string(s.document()).unwrap()).unwrap();
+        assert_eq!(saved.extras.perform, s.document().extras.perform);
+        s.undo().unwrap();
+        assert_eq!(s.document().extras.perform[0].style, PerformStyle::Fader, "the change is one undo step");
+        let old: Document = serde_json::from_str(&before).unwrap();
+        assert!(old.extras.perform.iter().all(|c| c.style == PerformStyle::Fader && c.y.is_none()));
+        let c: Command = serde_json::from_str(r#"{"cmd":"set_perform_control","index":0,"control":{"source":"macro","name":"E","style":"toggle"}}"#).unwrap();
+        assert!(matches!(c, Command::SetPerformControl { control: PerformControl { style: PerformStyle::Toggle, .. }, .. }));
     }
 
     #[test]
