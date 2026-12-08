@@ -5,7 +5,7 @@
 
 use egui::Ui;
 use weavecraft_nodes::Value;
-use weavecraft_vision::export::{ExportOptions, blender_script, from_colmap, nuke_camera};
+use weavecraft_vision::export::{ExportOptions, after_effects_jsx, blender_script, from_colmap, maya_ascii, nuke_camera};
 
 use crate::app::WeaveApp;
 
@@ -18,6 +18,14 @@ pub enum Preset {
     Usd,
     /// A camera node for a Nuke script.
     Nuke,
+    /// The animated camera and points as a binary FBX file.
+    Fbx,
+    /// The animated camera and points as an Alembic file.
+    Alembic,
+    /// The animated camera as a Maya ASCII scene.
+    Maya,
+    /// A script that builds the camera in an After Effects composition.
+    AfterEffects,
     /// The COLMAP text model, for training splats.
     Colmap,
     /// The solve's point cloud as PLY.
@@ -29,13 +37,29 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 7] = [Preset::Blender, Preset::Usd, Preset::Nuke, Preset::Colmap, Preset::Points, Preset::StMap, Preset::Mattes];
+    pub const ALL: [Preset; 11] = [
+        Preset::Blender,
+        Preset::Usd,
+        Preset::Fbx,
+        Preset::Alembic,
+        Preset::Maya,
+        Preset::Nuke,
+        Preset::AfterEffects,
+        Preset::Colmap,
+        Preset::Points,
+        Preset::StMap,
+        Preset::Mattes,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Preset::Blender => "Blender (script and USD)",
             Preset::Usd => "USD camera and points",
             Preset::Nuke => "Nuke camera",
+            Preset::Fbx => "FBX camera and points",
+            Preset::Alembic => "Alembic camera and points",
+            Preset::Maya => "Maya camera (.ma)",
+            Preset::AfterEffects => "After Effects camera (script)",
             Preset::Colmap => "COLMAP model (for splats)",
             Preset::Points => "Point cloud (PLY)",
             Preset::StMap => "ST-map (EXR)",
@@ -44,7 +68,7 @@ impl Preset {
     }
 
     fn needs_solve(self) -> bool {
-        matches!(self, Preset::Blender | Preset::Usd | Preset::Nuke | Preset::Colmap | Preset::Points)
+        !matches!(self, Preset::StMap | Preset::Mattes)
     }
 }
 
@@ -86,6 +110,7 @@ pub fn export(app: &WeaveApp, preset: Preset) -> String {
     let o = ExportOptions { fps: app.session.document().transport.frame_rate, sensor_width_mm: app.ui.track.sensor_mm };
     let usd = || weavecraft_vision::usd::to_usda(&sol, &weavecraft_vision::usd::UsdOptions { fps: o.fps, sensor_width_mm: o.sensor_width_mm });
     let mut texts: Vec<(String, String)> = Vec::new();
+    let mut binary: Vec<(String, Vec<u8>)> = Vec::new();
     match preset {
         Preset::Blender => {
             texts.extend(blender_script(&sol, &o).map(|t| (format!("{stem}_blender.py"), t)));
@@ -93,6 +118,10 @@ pub fn export(app: &WeaveApp, preset: Preset) -> String {
         }
         Preset::Usd => texts.extend(usd().map(|t| (format!("{stem}.usda"), t))),
         Preset::Nuke => texts.extend(nuke_camera(&sol, &o).map(|t| (format!("{stem}_camera.nk"), t))),
+        Preset::Fbx => binary.extend(weavecraft_vision::fbx::to_fbx(&sol, &o).map(|b| (format!("{stem}.fbx"), b))),
+        Preset::Alembic => binary.extend(weavecraft_vision::abc::to_abc(&sol, &o).map(|b| (format!("{stem}.abc"), b))),
+        Preset::Maya => texts.extend(maya_ascii(&sol, &o).map(|t| (format!("{stem}_camera.ma"), t))),
+        Preset::AfterEffects => texts.extend(after_effects_jsx(&sol, &o).map(|t| (format!("{stem}_camera.jsx"), t))),
         Preset::Colmap => return crate::footage::export_model(app, &model),
         Preset::Points => {
             let cloud = solve.node.and_then(|id| app.runner.output(id, 1)).and_then(|v| match v {
@@ -137,11 +166,12 @@ pub fn export(app: &WeaveApp, preset: Preset) -> String {
         }
         _ => {}
     }
-    if texts.is_empty() {
+    binary.extend(texts.into_iter().map(|(name, body)| (name, body.into_bytes())));
+    if binary.is_empty() {
         return tl!("Nothing to export yet: the camera is not solved.").to_string();
     }
-    for (name, body) in &texts {
-        if let Err(e) = craft_atomic::atomic_write(&dir.join(name), body.as_bytes()) {
+    for (name, body) in &binary {
+        if let Err(e) = craft_atomic::atomic_write(&dir.join(name), body) {
             return tlf!("Could not export: {reason}", reason = e.to_string());
         }
     }
