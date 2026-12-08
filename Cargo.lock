@@ -10899,6 +10899,7 @@ dependencies = [
  "weavecraft-media",
  "weavecraft-nodes",
  "weavecraft-rt-io",
+ "weavecraft-runtime",
  "weavecraft-sched",
  "weavecraft-sfm",
  "weavecraft-spectral",
@@ -11059,6 +11060,7 @@ dependencies = [
 name = "weavecraft-runtime"
 version = "0.2.0"
 dependencies = [
+ "serde_json",
  "thiserror 2.0.21",
  "weavecraft-core",
  "weavecraft-format",
