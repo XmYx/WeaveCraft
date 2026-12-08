@@ -143,6 +143,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "weavecraft-spectral",
             "weavecraft-splat-gpu",
             "weavecraft-splat4d",
+            "weavecraft-splat-format",
             "weavecraft-vision",
             "weavecraft-nodes",
             "weavecraft-sched",
