@@ -174,6 +174,8 @@ fn main() -> ExitCode {
     // `track` takes documents (batch run) or a folder of frames (solve); a folder goes to `run`
     let batch = args.first().map(String::as_str) == Some("track") && !args.get(1).is_some_and(|a| Path::new(a).is_dir());
     if batch {
+        // the documents' AI trackers need the engines and the model folder like any other run
+        start_ai();
         return match track(&args) {
             Ok(code) => ExitCode::from(code),
             Err(e) => {
@@ -218,6 +220,8 @@ fn track(args: &[String]) -> Result<u8, String> {
     if (opts.exr.is_some() || opts.stmap.is_some()) && files.len() > 1 {
         return Err("--exr and --stmap write one file: give one document".into());
     }
+    // a headless tracking run waits for each AI tracker's result, as an offline render does
+    weavecraft_ai::runtime().set_offline(true);
     let mut worst = batch::EXIT_OK;
     let mut reports = Vec::new();
     for f in &files {

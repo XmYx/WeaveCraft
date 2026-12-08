@@ -115,6 +115,23 @@ pub struct Distance {
     pub sigma: f64,
 }
 
+/// A view held rigidly to another: its pose is its mount's offset after the lead view's pose
+/// (the two eyes of a stereo pair, the faces of a 360° picture, a camera bolted to the main one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tie {
+    pub view: usize,
+    pub lead: usize,
+    pub mount: usize,
+}
+
+/// How a tied camera sits on its lead: lead camera space to tied camera space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mount {
+    pub offset: Pose,
+    /// Known (measured) and held; otherwise solved.
+    pub fixed: bool,
+}
+
 /// Everything bundle adjustment optimises.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Problem {
@@ -128,6 +145,9 @@ pub struct Problem {
     pub distances: Vec<Distance>,
     /// Points held still (for example a survey taken as exact).
     pub fixed_points: Vec<bool>,
+    /// Views tied to a lead view; a tied view has no pose of its own in the adjustment.
+    pub ties: Vec<Tie>,
+    pub mounts: Vec<Mount>,
 }
 
 /// Settings for [`bundle_adjust`].
@@ -203,6 +223,36 @@ impl Problem {
         c
     }
 
+    /// Each view's lead and mount, for the ties that make sense: both views and the mount
+    /// exist, a view leads itself never, and a lead is not tied itself.
+    pub fn tie_table(&self) -> Vec<Option<(usize, usize)>> {
+        let n = self.views.len();
+        let mut table: Vec<Option<(usize, usize)>> = vec![None; n];
+        for t in &self.ties {
+            if t.view < n && t.lead < n && t.view != t.lead && t.mount < self.mounts.len() && self.mounts[t.mount].offset.is_finite() {
+                table[t.view] = Some((t.lead, t.mount));
+            }
+        }
+        let tied: Vec<bool> = table.iter().map(Option::is_some).collect();
+        for slot in &mut table {
+            if slot.is_some_and(|(lead, _)| tied[lead]) {
+                *slot = None;
+            }
+        }
+        table
+    }
+
+    /// Puts every tied view where its lead and mount say.
+    pub fn compose_ties(&mut self) {
+        let table = self.tie_table();
+        for (v, t) in table.iter().enumerate() {
+            if let Some((lead, m)) = t {
+                let pose = self.mounts[*m].offset.compose(&self.views[*lead].pose);
+                self.views[v].pose = pose;
+            }
+        }
+    }
+
     fn valid(&self) -> bool {
         self.obs.iter().all(|o| o.view < self.views.len() && o.point < self.points.len()) && self.views.iter().all(|v| v.camera < self.cameras.len())
     }
@@ -211,15 +261,19 @@ impl Problem {
 /// Where the reduced (non-point) parameters sit in the dense system.
 struct Layout {
     view: Vec<Option<usize>>,
+    /// Each view's lead and mount when it is tied.
+    tie: Vec<Option<(usize, usize)>>,
+    mount: Vec<Option<usize>>,
     camera: Vec<(usize, Vec<usize>)>,
     size: usize,
 }
 
 fn layout(p: &Problem) -> Layout {
     let mut size = 0;
+    let tie = p.tie_table();
     let mut view = Vec::with_capacity(p.views.len());
-    for v in &p.views {
-        if v.fixed {
+    for (i, v) in p.views.iter().enumerate() {
+        if v.fixed || tie[i].is_some() {
             view.push(None);
         } else {
             view.push(Some(size));
@@ -232,7 +286,17 @@ fn layout(p: &Problem) -> Layout {
         camera.push((size, idx.clone()));
         size += idx.len();
     }
-    Layout { view, camera, size }
+    let used: Vec<bool> = (0..p.mounts.len()).map(|m| tie.iter().any(|t| t.is_some_and(|(_, tm)| tm == m))).collect();
+    let mut mount = Vec::with_capacity(p.mounts.len());
+    for (m, mt) in p.mounts.iter().enumerate() {
+        if mt.fixed || !used[m] {
+            mount.push(None);
+        } else {
+            mount.push(Some(size));
+            size += 6;
+        }
+    }
+    Layout { view, tie, mount, camera, size }
 }
 
 /// The residual of one observation for a candidate pose, camera and point.
@@ -245,6 +309,9 @@ fn residual(k: &Intrinsics, view: &View, pose: &Pose, x: &Vector3<f64>, o: &Obs)
 
 /// Refines `p` in place. Returns what changed; a malformed problem is left as it is.
 pub fn bundle_adjust(p: &mut Problem, opt: &Options) -> Report {
+    if p.valid() {
+        p.compose_ties();
+    }
     let initial = p.rms();
     let mut report = Report { initial_rms: initial, final_rms: initial, iterations: 0 };
     if !p.valid() || p.obs.len() > crate::limits::MAX_OBSERVATIONS || p.points.is_empty() {
@@ -285,8 +352,30 @@ pub fn bundle_adjust(p: &mut Problem, opt: &Options) -> Report {
                     continue;
                 }
                 // reduced columns: (global index, ∂r/∂θ)
-                let mut cols: Vec<(usize, Vector2<f64>)> = Vec::with_capacity(12);
-                if let Some(off) = lay.view[o.view] {
+                let mut cols: Vec<(usize, Vector2<f64>)> = Vec::with_capacity(18);
+                if let Some((lead, m)) = lay.tie[o.view] {
+                    // a tied view moves with its lead and its mount
+                    let lead_pose = p.views[lead].pose;
+                    let offset = p.mounts[m].offset;
+                    let blocks = [(lay.view[lead], lead_pose, true), (lay.mount[m], offset, false)];
+                    for (off, base, is_lead) in blocks {
+                        let Some(off) = off else { continue };
+                        for d in 0..6 {
+                            let h = if d < 3 { 1e-6 } else { 1e-6 * (1.0 + base.t.norm()) };
+                            let mut e = Vector6::zeros();
+                            e[d] = h;
+                            let moved = |s: f64| {
+                                let b = update_pose(&base, &(e * s));
+                                if is_lead { offset.compose(&b) } else { b.compose(&lead_pose) }
+                            };
+                            let a = residual(&k, &view, &moved(1.0), &x, &o);
+                            let b = residual(&k, &view, &moved(-1.0), &x, &o);
+                            if let (Some(a), Some(b)) = (a, b) {
+                                cols.push((off + d, (a - b) / (2.0 * h)));
+                            }
+                        }
+                    }
+                } else if let Some(off) = lay.view[o.view] {
                     for d in 0..6 {
                         let h = if d < 3 { 1e-6 } else { 1e-6 * (1.0 + view.pose.t.norm()) };
                         let mut e = Vector6::zeros();
@@ -413,6 +502,13 @@ pub fn bundle_adjust(p: &mut Problem, opt: &Options) -> Report {
                     cand.views[vi].pose = update_pose(&p.views[vi].pose, &d);
                 }
             }
+            for (mi, off) in lay.mount.iter().enumerate() {
+                if let Some(o) = off {
+                    let d = Vector6::new(dc[*o], dc[o + 1], dc[o + 2], dc[o + 3], dc[o + 4], dc[o + 5]);
+                    cand.mounts[mi].offset = update_pose(&p.mounts[mi].offset, &d);
+                }
+            }
+            cand.compose_ties();
             for (ci, (off, idx)) in lay.camera.iter().enumerate() {
                 for (j, pid) in idx.iter().enumerate() {
                     let v = get_param(&p.cameras[ci], *pid) + dc[off + j];

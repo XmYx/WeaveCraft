@@ -257,6 +257,7 @@ pub fn reconstruct(images: &[GrayImage], opts: &Options, progress: &mut dyn FnMu
         },
         survey: Vec::new(),
         distances: Vec::new(),
+        ..Input::default()
     };
     // the solve's own steps (start, growing, refining, resecting) report as one Solving stage
     let solution = solve_with(&input, &mut |_, done, total| progress(Progress { stage: Stage::Solving, done, total })).map_err(|e| match e {

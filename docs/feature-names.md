@@ -124,6 +124,9 @@ suite and are checked there.
 | Hand Zone | A region or string in the camera picture that fires when a hand enters or crosses it (node) | Generic words |
 | AI Hands | The tracked hands as a signal (node) | "AI …" label; generic word |
 | AI Hand Tracking | The local model that finds hands and their 21 points in the camera picture | "AI …" label; generic words |
+| AI Faces | The faces found in a picture as tracked layers, head landmarks and surface points (node) | "AI …" label; generic word |
+| AI Face Tracking | The local model that finds faces and their 478 points in a picture | "AI …" label; generic words |
+| Find faces (AI) | The Face Tracker's switch that boxes the face with AI Face Tracking | Generic words; "AI" marked |
 | Wake, Sleep, Aim, Pinch tap, Grab and move, Wire, Snip, Pull apart, Push together, Copy off, Throw away, Grab and turn, Fader, Steer the pad, Pen, Stretch a string, Grip the world, Part the curtain, Swipe, Wipe, Push and pull, Rewind circle | Hand gesture names | Plain descriptions of the motion; reviewed 2026-12-07 |
 | Save Selection, Select Similar | Spectrogram selection tools | Generic words |
 | Gain | Module: turn a selection up or down | Generic |
@@ -167,8 +170,12 @@ suite and are checked there.
 | Tracker jumps, Solve error | The error list's two sources | Generic words |
 | Track Curves, Add Track Corrections, Track Corrections | Hand corrections of tracks keyed over frames | Generic words |
 | Point edits, Keep traced shapes | Moved roto shape points | Generic words |
+| FBX camera and points, Alembic camera and points, Maya camera (.ma), After Effects camera (script) | Export Shot presets | Generic words; FBX, Alembic, Maya and After Effects named as file formats and target apps only |
 | Export Shot, Sensor width (mm) | The Track page's export presets | Generic words; Blender, USD, Nuke, COLMAP, PLY and EXR named as target apps and file formats only |
 | Choose lens model, Zooming lens | Camera Solve lens options | Generic words |
+| Footage: 360° (equirectangular) | Camera Solve on 360° footage | Generic words; equirectangular is the projection's name |
+| Second camera: Witness camera, Fixed to the main camera, Stereo pair (measured baseline) | A second camera solved with the main one | Generic words |
+| Articulated Solve, Articulated Chain, Add Joint, Tie Track | Jointed objects fitted to tracks, and their chain editor | Generic words |
 | Render Variations | Render the variations batch | Generic words |
 | Foley match, Foley fit | Rank and fit Foley models to a recording (CLI) | Generic words |
 | Whoosh, Engine, Debris, Fire, Water | Foley models | Generic words |
@@ -283,6 +290,7 @@ suite and are checked there.
 | AI Cloud Image, AI Cloud Text | Nodes that use a hosted model service with the one cloud key | "AI …" label; generic words (checked 2026-12-08) |
 | Network access, Cloud models, Use cloud key, Forget cloud key | The network switch and the cloud key in the Devices pane | Generic words (checked 2026-12-08) |
 | AI Stem Separation | Song separation into four stems (research use only) | "AI …" label; generic technical words |
+| AI Motion, AI motion (Auto Track switch) | Optical flow between frames with a local model, seeding the feature tracker | "AI …" label; generic word |
 
 ## Notes
 

@@ -136,6 +136,15 @@ pub fn run(doc: &Document, label: &str, opts: &Options) -> Result<Outcome, Strin
         stmap = Some(path.display().to_string());
     }
     let warnings = runner.warnings().to_vec();
+    // what stopped a node (a model not downloaded, no engine for it) explains an empty run
+    let problems: Vec<Value> = runner
+        .problems()
+        .iter()
+        .map(|(id, p)| {
+            let name = doc.graph.all_nodes().into_iter().find(|n| n.id == *id).map(|n| n.name.clone()).unwrap_or_default();
+            json!({"node": id.0, "name": name, "error": p.error, "text": p.text})
+        })
+        .collect();
     let code = if browsers == 0 || seen == 0 {
         EXIT_NOTHING_TRACKED
     } else if bad > opts.max_bad {
@@ -153,6 +162,7 @@ pub fn run(doc: &Document, label: &str, opts: &Options) -> Result<Outcome, Strin
         "bad": bad,
         "worst": worst,
         "warnings": warnings,
+        "problems": problems,
         "exr": exr,
         "stmap": stmap,
         "exit": code,
@@ -197,6 +207,57 @@ mod tests {
         let r = run(&tracking_doc(), "t.weave", &Options { seconds: 0.5, max_bad: 100, ..Options::default() }).unwrap();
         assert_eq!(r.code, EXIT_OK, "{}", r.summary);
         assert!(r.summary["tracks"].as_u64().unwrap_or(0) > 0, "{}", r.summary);
+    }
+
+    /// A stand-in for the face model: one face in the middle of whatever picture it is given;
+    /// it keeps the red of the first pixel it saw (as bits), to check what it was handed.
+    struct MiddleFace;
+
+    static SEEN_RED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    impl weavecraft_ai::Runner for MiddleFace {
+        fn card(&self) -> &'static weavecraft_ai::ModelCard {
+            &weavecraft_ai::card::FACE_TRACKING
+        }
+        fn load(&self, _: &[PathBuf]) -> Result<Box<dyn weavecraft_ai::Loaded>, weavecraft_ai::AiError> {
+            Ok(Box::new(MiddleFace))
+        }
+        fn needs_files(&self) -> bool {
+            false
+        }
+    }
+
+    impl weavecraft_ai::Loaded for MiddleFace {
+        fn run(&mut self, request: &weavecraft_ai::Request, _: &weavecraft_ai::RunCx) -> Result<weavecraft_ai::Output, weavecraft_ai::AiError> {
+            let p = request.picture().ok_or_else(|| weavecraft_ai::AiError::input("no picture"))?;
+            SEEN_RED.store(p.rgba.first().map_or(0.0, |c| c[0]).to_bits(), std::sync::atomic::Ordering::Relaxed);
+            let (cx, cy, r) = (p.width as f32 / 2.0, p.height as f32 / 2.0, p.width.min(p.height) as f32 / 4.0);
+            let mut v = vec![1.0, 0.9];
+            for i in 0..478 {
+                let t = i as f32 / 478.0 * std::f32::consts::TAU;
+                v.extend([cx + r * t.cos(), cy + 1.3 * r * t.sin(), 0.0]);
+            }
+            Ok(weavecraft_ai::Output::Vector(std::sync::Arc::from(v)))
+        }
+    }
+
+    #[test]
+    fn faces_found_by_the_model_are_tracks_in_a_batch_run() {
+        // the face card runs on the stand-in; a batch run waits for each result, as the CLI's does
+        weavecraft_ai::runtime().register(std::sync::Arc::new(MiddleFace)).unwrap();
+        weavecraft_ai::runtime().set_offline(true);
+        let mut d = Document::new("faces");
+        let picture = add(&mut d, "texture.solid", &[("r", 0.2), ("g", 0.2), ("b", 0.2)]);
+        let faces = add(&mut d, "track.ai_faces", &[]);
+        let err = add(&mut d, "track.errors", &[("limit", 400.0)]);
+        wire(&mut d, picture, 0, faces, 0);
+        wire(&mut d, faces, 1, err, 0);
+        let r = run(&d, "faces.weave", &Options { seconds: 0.3, max_bad: 100, ..Options::default() }).unwrap();
+        assert_eq!(r.summary["problems"].as_array().map(Vec::len), Some(0), "{}", r.summary);
+        assert!(r.summary["tracks"].as_u64().unwrap_or(0) >= 6, "the six head landmarks: {}", r.summary);
+        // the model is handed the picture as a camera stores it, not in linear light
+        let red = f32::from_bits(SEEN_RED.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(red > 0.4, "{red}");
     }
 
     #[test]

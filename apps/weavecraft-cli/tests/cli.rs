@@ -259,6 +259,41 @@ fn headless_runs_report_and_use_exit_codes() {
 }
 
 #[test]
+fn a_batch_track_run_has_the_ai_engines_and_says_what_its_ai_trackers_lack() {
+    let d = scratch("track-ai");
+    let file = d.join("faces.weave");
+    assert!(cli().args(["new", file.to_str().unwrap()]).output().unwrap().status.success());
+    let cmds = d.join("cmds.jsonl");
+    std::fs::write(
+        &cmds,
+        concat!(
+            r#"{"cmd":"add_node","node":{"kind":"texture.solid","name":"Picture","clock":"render","outputs":[{"name":"out","kind":"texture"}]}}"#,
+            "\n",
+            r#"{"cmd":"add_node","node":{"kind":"track.ai_faces","name":"AI Faces","clock":"ai","inputs":[{"name":"in","kind":"texture"}],"outputs":[{"name":"faces","kind":"track"},{"name":"landmarks","kind":"track"},{"name":"surface","kind":"geometry"},{"name":"count","kind":"control"},{"name":"x","kind":"control"},{"name":"y","kind":"control"},{"name":"size","kind":"control"},{"name":"roll","kind":"control"}]}}"#,
+            "\n",
+            r#"{"cmd":"add_node","node":{"kind":"track.errors","name":"Errors","clock":"render","inputs":[{"name":"tracks","kind":"track"}],"outputs":[{"name":"tracks","kind":"track"},{"name":"report","kind":"data"},{"name":"worst","kind":"control"}]}}"#,
+            "\n",
+            r#"{"cmd":"connect","edge":{"from":{"node":0,"port":0},"to":{"node":1,"port":0}}}"#,
+            "\n",
+            r#"{"cmd":"connect","edge":{"from":{"node":1,"port":1},"to":{"node":2,"port":0}}}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    let out = cli().args(["run", file.to_str().unwrap(), cmds.to_str().unwrap()]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // an empty model folder: the face model is known to the engines but not downloaded
+    let models = d.join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    let o = cli().env("WEAVECRAFT_MODELS", &models).args(["track", file.to_str().unwrap(), "--seconds", "0.2"]).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    let report: serde_json::Value = serde_json::from_str(text.lines().last().unwrap_or("{}")).unwrap();
+    let problems = report["documents"][0]["problems"].to_string();
+    assert!(problems.contains("AI Face Tracking") && !problems.contains("no engine"), "{text}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn the_model_check_lists_what_a_document_needs() {
     let d = scratch("models");
     let file = d.join("m.weave");

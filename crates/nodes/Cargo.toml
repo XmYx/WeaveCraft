@@ -14,6 +14,7 @@ workspace = true
 weavecraft-core = { workspace = true }
 weavecraft-graph = { workspace = true }
 weavecraft-vision = { workspace = true }
+weavecraft-sfm = { workspace = true }
 nalgebra = { workspace = true }
 weavecraft-ai = { workspace = true }
 weavecraft-spectral = { workspace = true }

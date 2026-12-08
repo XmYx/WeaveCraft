@@ -11,7 +11,10 @@ use weavecraft_core::{Clock, DataKind as K, Workspace};
 use weavecraft_vision::camera::{Intrinsics, Pose};
 use weavecraft_vision::depth::{SweepParams, SweepView, sweep, to_points};
 use weavecraft_vision::image::Gray;
-use weavecraft_vision::solve::{Input, ObjectSolution, Observation, Solution, SolveOptions, refine, solve, solve_object};
+use weavecraft_vision::solve::{Input, ObjectSolution, Observation, RigLink, Solution, SolveOptions, refine, solve, solve_object};
+use weavecraft_vision::sphere;
+
+use crate::track_witness::{Pair, link, witness_id};
 
 use crate::solve_report::{self, SurveyText};
 
@@ -25,6 +28,23 @@ const fn place() -> Place {
     Place { family: Family::Track, workspace: Workspace::Track, clock: Clock::Render }
 }
 
+/// What the second camera input is: off, a witness filming the same instants from elsewhere,
+/// a camera fixed to the main one (offset solved), or the other eye of a stereo pair with a
+/// measured baseline.
+pub const SECOND: [&str; 4] = ["None", "Witness camera", "Fixed to the main camera", "Stereo pair (measured baseline)"];
+/// What the footage is.
+pub const FOOTAGE: [&str; 2] = ["Flat", "360° (equirectangular)"];
+/// Output slots read by the app, in the order of the node's outputs.
+pub const OUT_ERROR: usize = 10;
+pub const OUT_COLMAP: usize = 11;
+pub const OUT_REPORT: usize = 12;
+/// The object's x, y, z, pan, tilt and roll, from here on.
+pub const OUT_OBJECT: usize = 13;
+pub const OUT_OBJECT_ERROR: usize = 19;
+pub const OUT_LENS: usize = 20;
+/// Frame pairs of the two cameras matched to join their tracks.
+const PAIRS: usize = 6;
+
 /// Lines separating the files in the `colmap` output.
 pub const COLMAP_FILES: [&str; 3] = ["cameras.txt", "images.txt", "points3D.txt"];
 
@@ -34,7 +54,7 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
             "track.solve",
             "Camera Solve",
             place(),
-            "Collects a shot's tracks, solves the moving camera and a point cloud (and a moving object from its own tracks), then plays the camera back with the solve drawn over the footage; a change of Refinements refines the kept solve, a survey change solves the kept shot again.",
+            "Collects a shot's tracks, solves the moving camera and a point cloud (and a moving object from its own tracks), then plays the camera back with the solve drawn over the footage; a change of Refinements refines the kept solve, a survey change solves the kept shot again. 360° footage solves as a cube of six faces; a second camera (witness, fixed to the main one, or a stereo eye) on the witness inputs solves together with the main camera at the same frames.",
             solver,
         )
         .i("tracks", K::Track)
@@ -43,6 +63,8 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .i("object", K::Track)
         .i("fov", K::Control)
         .i("markers", K::Track)
+        .i("witness", K::Track)
+        .i("witness_in", K::Texture)
         .o("overlay", K::Texture)
         .o("points", K::Geometry)
         .o("solved", K::Track)
@@ -77,6 +99,9 @@ pub(crate) fn defs(v: &mut Vec<NodeDef>) {
         .p("zoom", "Zooming lens", 0.0, 0.0, 1.0)
         .p("zoom_block", "Zoom: frames per focal length", 8.0, 2.0, 200.0)
         .p("marker_size", "Printed marker size (units)", 0.1, 0.0001, 1000.0)
+        .c("footage", "Footage", 0, &FOOTAGE)
+        .c("second", "Second camera", 0, &SECOND)
+        .p("baseline", "Stereo baseline (units)", 0.065, 0.0001, 1000.0)
         .t("survey", "Survey", "", true),
     );
 }
@@ -92,6 +117,10 @@ struct Job {
     object_scale: f64,
     /// Fit the lens models to the first solve's own tracks and keep the best.
     choose_lens: bool,
+    /// An equirectangular shot's picture size: the input is the cube solve of it.
+    equirect: Option<(f64, f64)>,
+    /// Frames of the main camera; views from here on are the second camera's.
+    length: usize,
 }
 
 /// What the background solve returns.
@@ -104,6 +133,9 @@ struct Solved {
     lens: Option<String>,
     /// The moving object's solve, or why it failed; `None` without object tracks.
     object: Option<Result<ObjectSolution, String>>,
+    /// A 360° shot's cube solve, which refinement works on (`solution` is it folded to one
+    /// view per frame).
+    raw: Option<Solution>,
     job: Arc<Job>,
 }
 
@@ -150,6 +182,11 @@ struct Solver {
     note: Option<String>,
     /// The solve shown while a refinement or re-solve runs.
     kept: Option<Arc<Solved>>,
+    /// The second camera's observations (raw track ids, view = frame) and picture size.
+    witness: Vec<Observation>,
+    witness_size: Option<(usize, usize)>,
+    /// Frames of both cameras at the same instants, for joining their tracks.
+    pairs: Vec<Pair>,
 }
 
 fn solver(_: &Setup) -> Box<dyn Processor> {
@@ -169,6 +206,9 @@ fn solver(_: &Setup) -> Box<dyn Processor> {
         refined: None,
         note: None,
         kept: None,
+        witness: Vec::new(),
+        witness_size: None,
+        pairs: Vec::new(),
     })
 }
 
@@ -227,6 +267,16 @@ fn run(job: Arc<Job>, work: Work) -> Result<Solved, String> {
         Work::Refine(kept, frame_error) => refine(input, &kept, input.options.max_error, frame_error),
     }
     .map_err(|e| e.to_string())?;
+    // a 360° shot plays back one view per frame: the cube's front face
+    let (solution, raw, flat) = match job.equirect {
+        Some(_) => {
+            let flat: Vec<Observation> =
+                input.obs.iter().filter(|o| o.view % sphere::FACES as u32 == 0).map(|o| Observation { view: o.view / sphere::FACES as u32, ..*o }).collect();
+            (sphere::fold(&solution), Some(solution), Some(Input { cameras: input.cameras.clone(), obs: flat, options: input.options, ..Input::default() }))
+        }
+        None => (solution, None, None),
+    };
+    let input = flat.as_ref().unwrap_or(input);
     let (solution, lens) = if job.choose_lens && matches!(work_kind, WorkKind::Solve) { choose_lens(input, solution) } else { (solution, None) };
     let mut cloud = Points::default();
     for (t, x) in &solution.points {
@@ -247,7 +297,7 @@ fn run(job: Arc<Job>, work: Work) -> Result<Solved, String> {
         let obj = Input { obs: job.object.clone(), options: input.options, ..Input::default() };
         solve_object(&solution, &obj, job.object_scale).map_err(|e| e.to_string())
     });
-    Ok(Solved { solution, cloud, colmap, report, lens, object, job })
+    Ok(Solved { solution, cloud, colmap, report, lens, object, raw, job })
 }
 /// Dense depth of the middle solved frame against two neighbours, as a point cloud.
 fn dense_cloud(sol: &Solution, frames: &[Arc<Gray>]) -> Option<Points> {
@@ -290,6 +340,9 @@ impl Solver {
         self.survey_changed = false;
         self.note = None;
         self.kept = None;
+        self.witness.clear();
+        self.witness_size = None;
+        self.pairs.clear();
     }
 
     /// Notes view `index`'s camera and picture size. A camera whose pictures change size cannot
@@ -335,6 +388,7 @@ impl Solver {
     /// guess when given.
     fn start(&mut self, p: &[f64], fov: Option<f64>) {
         let (w, h) = self.size;
+        self.note = None;
         let fov = fov.filter(|f| f.is_finite() && *f > 0.0).unwrap_or(pv(p, 1)).clamp(5.0, 150.0).to_radians();
         // one lens per camera, each from its own picture size
         let guess = |(w, h): (usize, usize)| {
@@ -368,6 +422,7 @@ impl Solver {
             options: SolveOptions { refine_focal: pv(p, 2) >= 0.5, refine_distortion: pv(p, 3) >= 0.5, max_error: pv(p, 4), ..SolveOptions::default() },
             survey: self.survey.points.clone(),
             distances: self.survey.distances.clone(),
+            ..Input::default()
         };
         // a printed marker seen whole sets the ground, the origin and the scale, unless the
         // survey already places the solve
@@ -376,7 +431,8 @@ impl Solver {
             input.survey.extend(solve_report::marker_survey(&input.obs, pv(p, 12)));
         }
         self.survey_changed = false;
-        let job = Job {
+        let length = count(pv(p, 0), 5000).max(4);
+        let mut job = Job {
             input,
             frames: std::mem::take(&mut self.frames),
             colours: self.colours.clone(),
@@ -384,8 +440,63 @@ impl Solver {
             object: std::mem::take(&mut self.object),
             object_scale: pv(p, 8),
             choose_lens: pv(p, 9) >= 0.5,
+            equirect: None,
+            length,
         };
+        let second = pv(p, 14).round() as usize;
+        if pv(p, 13) >= 0.5 {
+            // 360°: the cube of faces holds its own lens; depth, lens choice and objects work
+            // on flat frames only
+            job.input = sphere::cube_input(&job.input, w as f64, h as f64);
+            job.equirect = Some((w as f64, h as f64));
+            let dropped = [(job.dense, "dense depth"), (job.choose_lens, "lens choice"), (!job.object.is_empty(), "the object solve")];
+            let off: Vec<&str> = dropped.iter().filter(|d| d.0).map(|d| d.1).collect();
+            if !off.is_empty() {
+                self.note = Some(format!("360° footage solves without {}", off.join(", ")));
+            }
+            job.dense = false;
+            job.choose_lens = false;
+            job.object.clear();
+            if second > 0 && !self.witness.is_empty() {
+                self.note = Some("a second camera joins flat footage only; 360° footage solves alone".into());
+            }
+        } else if second > 0 {
+            self.add_second(&mut job, second, pv(p, 15), fov);
+        }
         self.spawn(Arc::new(job), Work::Solve);
+    }
+
+    /// Adds the second camera's views after the main camera's (view `length + frame`), its
+    /// tracks joined to the main camera's, and for a fixed camera or a stereo eye a rig tying
+    /// each of its frames to the main camera's frame at the same instant.
+    fn add_second(&mut self, job: &mut Job, second: usize, baseline: f64, fov: f64) {
+        let Some((ww, wh)) = self.witness_size.filter(|_| !self.witness.is_empty()) else {
+            self.note = Some("the second camera sent no tracks: wire its tracker to witness and its footage to witness_in".into());
+            return;
+        };
+        let links = link(&self.pairs);
+        let length = job.length;
+        let input = &mut job.input;
+        let cam = input.cameras.len();
+        let mut k = Intrinsics::pinhole(ww as f64, wh as f64, ww as f64 * 0.5 / (fov * 0.5).tan());
+        k.lens = weavecraft_core::lens::Lens::default();
+        input.cameras.push(k);
+        input.view_camera.resize(length, 0);
+        input.view_camera.extend(std::iter::repeat_n(cam, length));
+        for o in self.witness.drain(..) {
+            if (o.view as usize) < length && input.obs.len() < 4_000_000 {
+                input.obs.push(Observation { track: witness_id(&links, o.track), view: (length + o.view as usize) as u32, ..o });
+            }
+        }
+        if second >= 2 {
+            let known =
+                (second == 3 && baseline.is_finite() && baseline > 0.0).then(|| Pose { r: Matrix3::identity(), t: Vector3::new(-baseline.min(1e6), 0.0, 0.0) });
+            input.rig.mounts = vec![known];
+            input.rig.links = (0..length).map(|f| RigLink { view: (length + f) as u32, lead: f as u32, mount: 0 }).collect();
+        }
+        if links.is_empty() {
+            self.note = Some("no tracks of the second camera matched the main camera's; it solves on its own tracks only".into());
+        }
     }
 
     /// Solves the kept shot again with the current survey, without collecting it again.
@@ -406,6 +517,8 @@ impl Solver {
             object: old.object.clone(),
             object_scale: old.object_scale,
             choose_lens: old.choose_lens,
+            equirect: old.equirect,
+            length: old.length,
         };
         self.spawn(Arc::new(job), Work::Solve);
     }
@@ -471,6 +584,33 @@ impl Processor for Solver {
                     }
                 }
             }
+            if pv(p, 14) >= 0.5
+                && let (Some(t), Some(wimg)) = (input(i, 6).track(), input(i, 7).texture())
+            {
+                let (ww, wh) = (wimg.width as usize, wimg.height as usize);
+                if self.witness_size.is_some_and(|s| s != (ww, wh)) {
+                    self.phase = Phase::Failed("the second camera's picture changed size during the shot".into());
+                } else {
+                    self.witness_size = Some((ww, wh));
+                    let seen: Vec<(u32, f64, f64)> = pixels(t, ww, wh).into_iter().filter(|q| q.3 > 0.0).map(|(id, x, y, _)| (id, x, y)).collect();
+                    for (id, x, y) in &seen {
+                        if self.witness.len() < 2_000_000 {
+                            self.witness.push(Observation { track: *id, view: index as u32, x: *x, y: *y });
+                        }
+                    }
+                    // a few frame pairs spread over the shot join the two cameras' tracks
+                    if let Some(img) = img
+                        && self.pairs.len() < PAIRS
+                        && index.is_multiple_of((length / PAIRS).max(1))
+                    {
+                        let main_tracks: Vec<(u32, f64, f64)> = input(i, 0)
+                            .track()
+                            .map(|m| pixels(m, w, h).into_iter().filter(|q| q.3 > 0.0).map(|(id, x, y, _)| (id, x, y)).collect())
+                            .unwrap_or_default();
+                        self.pairs.push(Pair { main: gray(img), witness: gray(wimg), main_tracks, witness_tracks: seen });
+                    }
+                }
+            }
             if let Some(t) = input(i, 3).track() {
                 for (id, x, y, score) in pixels(t, w, h) {
                     if score > 0.0 && self.object.len() < 500_000 {
@@ -511,7 +651,8 @@ impl Processor for Solver {
                 self.resolve(&s);
             } else if refine_now {
                 let job = s.job.clone();
-                self.spawn(job, Work::Refine(Box::new(s.solution.clone()), pv(p, 7)));
+                let kept = s.raw.clone().unwrap_or_else(|| s.solution.clone());
+                self.spawn(job, Work::Refine(Box::new(kept), pv(p, 7)));
             }
             if let Phase::Solving(_) = self.phase {
                 self.note = None;
@@ -538,45 +679,56 @@ impl Processor for Solver {
             (_, Some(s)) => {
                 let sol = &s.solution;
                 set(o, 1, Value::Geometry(Arc::new(s.cloud.clone())));
-                set(o, 12, Value::Data(s.colmap.clone()));
-                set(o, 13, Value::Data(s.report.clone()));
-                set(o, 21, s.lens.as_deref().map_or(Value::None, |l| Value::Data(Arc::from(l))));
-                set(o, 11, Value::Control(sol.rms));
+                set(o, OUT_COLMAP, Value::Data(s.colmap.clone()));
+                set(o, OUT_REPORT, Value::Data(s.report.clone()));
+                set(o, OUT_LENS, s.lens.as_deref().map_or(Value::None, |l| Value::Data(Arc::from(l))));
+                set(o, OUT_ERROR, Value::Control(sol.rms));
                 if let (Some(pose), Some(k)) = (sol.poses.get(index).copied().flatten(), sol.camera_of(index)) {
                     let c = pose.center();
                     let (pan, tilt, roll) = euler(&pose.r.transpose());
                     for (slot, v) in [(3, c.x), (4, c.y), (5, c.z), (6, pan), (7, tilt), (8, roll), (9, k.fov_x())] {
                         set(o, slot, Value::Control(v));
                     }
-                    let proj: Vec<(u32, f64, f64, f32)> =
-                        sol.points.iter().filter_map(|(t, x)| k.project(&pose.apply(x)).map(|(u, v)| (*t, u, v, 1.0))).collect();
-                    if let Some(ov) = overlay.as_mut() {
-                        draw_solve(ov, &proj, sol, &pose, k);
+                    if let Some((ew, eh)) = s.job.equirect {
+                        let proj: Vec<(u32, f64, f64, f32)> =
+                            sol.points.iter().filter_map(|(t, x)| sphere::project(&pose, x, ew, eh).map(|(u, v)| (*t, u, v, 1.0))).collect();
+                        if let Some(ov) = overlay.as_mut() {
+                            let flat = Intrinsics::pinhole(ew, eh, ew);
+                            draw_solve(ov, &proj, &Solution::default(), &pose, &flat);
+                        }
+                        set(o, 2, tracks(proj, w, h));
+                    } else {
+                        let proj: Vec<(u32, f64, f64, f32)> =
+                            sol.points.iter().filter_map(|(t, x)| k.project(&pose.apply(x)).map(|(u, v)| (*t, u, v, 1.0))).collect();
+                        if let Some(ov) = overlay.as_mut() {
+                            draw_solve(ov, &proj, sol, &pose, k);
+                        }
+                        set(o, 2, tracks(proj, w, h));
                     }
-                    set(o, 2, tracks(proj, w, h));
                 }
                 match &s.object {
                     Some(Ok(obj)) => {
-                        set(o, 20, Value::Control(obj.rms));
+                        set(o, OUT_OBJECT_ERROR, Value::Control(obj.rms));
                         if let Some(pose) = obj.poses.get(index).copied().flatten() {
                             // the object's pose maps object points to world: its origin is the translation
                             let (pan, tilt, roll) = euler(&pose.r);
-                            for (slot, v) in [(14, pose.t.x), (15, pose.t.y), (16, pose.t.z), (17, pan), (18, tilt), (19, roll)] {
+                            for (k, v) in [pose.t.x, pose.t.y, pose.t.z, pan, tilt, roll].into_iter().enumerate() {
+                                let slot = OUT_OBJECT + k;
                                 set(o, slot, Value::Control(v));
                             }
                         }
                     }
-                    Some(Err(_)) | None => set(o, 20, Value::Control(-1.0)),
+                    Some(Err(_)) | None => set(o, OUT_OBJECT_ERROR, Value::Control(-1.0)),
                 }
             }
             (Phase::Failed(e), None) => {
-                set(o, 12, Value::Data(Arc::from(format!("error: {e}"))));
-                set(o, 11, Value::Control(-1.0));
-                set(o, 20, Value::Control(-1.0));
+                set(o, OUT_COLMAP, Value::Data(Arc::from(format!("error: {e}"))));
+                set(o, OUT_ERROR, Value::Control(-1.0));
+                set(o, OUT_OBJECT_ERROR, Value::Control(-1.0));
             }
             _ => {
-                set(o, 11, Value::Control(-1.0));
-                set(o, 20, Value::Control(-1.0));
+                set(o, OUT_ERROR, Value::Control(-1.0));
+                set(o, OUT_OBJECT_ERROR, Value::Control(-1.0));
             }
         }
         if let Some(ov) = overlay {
@@ -631,13 +783,13 @@ mod tests {
         let def = crate::def("track.solve").unwrap();
         let mut params = def.resolve(&Default::default());
         params[0] = 4.0;
-        let model = |o: &[Value]| match &o[12] {
+        let model = |o: &[Value]| match &o[OUT_COLMAP] {
             Value::Data(d) => d.to_string(),
             _ => String::new(),
         };
         for (second, fails) in [(0.0, true), (1.0, false)] {
             let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
-            let mut o = vec![Value::None; 22];
+            let mut o = vec![Value::None; 21];
             for (w, cam) in [(64, 0.0), (64, 0.0), (32, second)] {
                 let img = Value::Texture(Arc::new(Image::filled(w, 32, [0.1, 0.1, 0.1, 1.0])));
                 node.process(&Cx::at(0.0, 0.03, 0), &params, &[&crate::NONE, &img, &Value::Control(cam)], &mut o);
@@ -685,6 +837,66 @@ mod tests {
     }
 
     #[test]
+    fn a_360_shot_solves_and_plays_back_one_camera_per_frame() {
+        // points on every side of a camera walking forward, tracked on an equirectangular frame
+        let (w, h) = (1024.0, 512.0);
+        let pts: Vec<Vector3<f64>> = (0..300)
+            .map(|i| {
+                let a = i as f64 * 2.399;
+                let z = 1.0 - 2.0 * (i as f64 + 0.5) / 300.0;
+                let r = (1.0 - z * z).sqrt();
+                Vector3::new(r * a.cos(), z, r * a.sin()) * (4.0 + (i % 7) as f64 * 0.4)
+            })
+            .collect();
+        let n = 16;
+        let poses: Vec<Pose> =
+            (0..n).map(|f| Pose::from_axis_angle(Vector3::new(0.0, 0.015 * f as f64, 0.0), Vector3::new(0.0, 0.0, -0.1 * f as f64))).collect();
+        let def = crate::def("track.solve").unwrap();
+        let mut params = def.resolve(&Default::default());
+        params[0] = n as f64;
+        params[13] = 1.0;
+        let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
+        let frame = Value::Texture(Arc::new(Image::filled(w as u32, h as u32, [0.1, 0.1, 0.1, 1.0])));
+        let track_frame = |pose: &Pose| {
+            let points = pts
+                .iter()
+                .enumerate()
+                .filter_map(|(i, x)| {
+                    sphere::project(pose, x, w, h).map(|(u, v)| TrackPoint { id: i as u32, x: ((u + 0.5) / w) as f32, y: ((v + 0.5) / h) as f32, score: 1.0 })
+                })
+                .collect();
+            Value::Track(Arc::new(Tracks { points }))
+        };
+        let mut o = vec![Value::None; 21];
+        for pose in &poses {
+            node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(pose), &frame], &mut o);
+        }
+        let mut done = false;
+        for _ in 0..1500 {
+            node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
+            if o[OUT_ERROR].control().is_some_and(|e| e >= 0.0) {
+                done = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(done, "{:?}", o[OUT_COLMAP]);
+        assert!(o[OUT_ERROR].control().unwrap() < 1.0);
+        // played back frame by frame: the camera moves along its path over the shot
+        // (the solve's axes follow the face it started from, so the move is measured in 3D)
+        let mut path = Vec::new();
+        for _ in 0..n {
+            node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
+            path.push(Vector3::new(o[3].control().unwrap(), o[4].control().unwrap(), o[5].control().unwrap()));
+        }
+        let span = path.iter().map(|c| (c - path[0]).norm()).fold(0.0, f64::max);
+        let rms = o[OUT_ERROR].control().unwrap();
+        assert!(span > 1e-3 && span.is_finite(), "{path:?} (rms {rms})");
+        let Value::Data(colmap) = &o[OUT_COLMAP] else { panic!("no model") };
+        assert!(colmap.contains("PINHOLE 256 256"), "the shot's camera is the cube's front face");
+    }
+
+    #[test]
     fn a_synthetic_shot_solves_in_the_background_and_plays_back() {
         // a camera dollying past a cloud of points, as tracks
         let k = Intrinsics::pinhole(640.0, 360.0, 500.0);
@@ -705,7 +917,7 @@ mod tests {
         params[2] = 0.0;
         let mut node = solver(&Setup { sample_rate: 48_000.0, frame_rate: 30.0, seed: 0 });
         let frame = Value::Texture(Arc::new(Image::filled(640, 360, [0.1, 0.1, 0.1, 1.0])));
-        let mut o = vec![Value::None; 22];
+        let mut o = vec![Value::None; 21];
         let track_frame = |pose: &Pose| {
             let points = pts
                 .iter()
@@ -728,27 +940,27 @@ mod tests {
         let mut done = false;
         for _ in 0..600 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            if o[11].control().is_some_and(|e| e >= 0.0) {
+            if o[OUT_ERROR].control().is_some_and(|e| e >= 0.0) {
                 done = true;
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(done, "{:?}", o[12]);
-        assert!(o[11].control().unwrap() < 0.5);
+        assert!(done, "{:?}", o[OUT_COLMAP]);
+        assert!(o[OUT_ERROR].control().unwrap() < 0.5);
         assert!(o[1].geometry().is_some_and(|g| g.pos.len() > 100));
-        let Value::Data(colmap) = &o[12] else { panic!("no model") };
+        let Value::Data(colmap) = &o[OUT_COLMAP] else { panic!("no model") };
         assert!(colmap.contains("#@ cameras.txt") && colmap.contains("PINHOLE 640 360"));
         assert!((o[9].control().unwrap() - params[1]).abs() < 0.5);
         assert!(o[0].texture().is_some());
 
         // the per-track report is in pixels and lists the solved tracks
-        let Value::Data(report) = &o[13] else { panic!("no report") };
+        let Value::Data(report) = &o[OUT_REPORT] else { panic!("no report") };
         assert!(report.contains("\"unit\":\"px\"") && report.contains("\"id\":"), "{report}");
 
         // a measured distance solves the kept shot again at that scale, without collecting it again
         let gap = |o: &[Value]| -> Option<f64> {
-            let Value::Data(m) = &o[12] else { return None };
+            let Value::Data(m) = &o[OUT_COLMAP] else { return None };
             let points = m.split("#@ points3D.txt").nth(1)?;
             let at = |id: &str| -> Option<Vector3<f64>> {
                 let l = points.lines().find(|l| l.split_whitespace().next() == Some(id))?;
@@ -763,7 +975,7 @@ mod tests {
         let mut scaled = false;
         for _ in 0..600 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            assert!(o[11].control().is_some_and(|e| e >= 0.0), "the kept solve shows while solving again");
+            assert!(o[OUT_ERROR].control().is_some_and(|e| e >= 0.0), "the kept solve shows while solving again");
             if gap(&o).is_some_and(|g| (g - 10.0).abs() < 0.1) {
                 scaled = true;
                 break;
@@ -776,7 +988,7 @@ mod tests {
         params[6] = 1.0;
         for _ in 0..100 {
             node.process(&Cx::at(0.0, 0.03, 0), &params, &[&track_frame(&poses[0]), &frame], &mut o);
-            assert!(o[11].control().is_some_and(|e| e >= 0.0));
+            assert!(o[OUT_ERROR].control().is_some_and(|e| e >= 0.0));
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(node.problem().is_none(), "{:?}", node.problem());

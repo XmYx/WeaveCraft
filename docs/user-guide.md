@@ -1423,6 +1423,40 @@ camera, the solve finds the object's motion against it: **object_x/y/z** and **o
 roll** per frame, **object_error** its error in pixels. Its size cannot be told from pictures
 alone; **Object scale** sets it.
 
+**360° footage.** Set the Camera Solve's **Footage** to **360° (equirectangular)** and track the
+equirectangular frames as they are. The solve sees each frame as the six faces of a cube (90°
+cameras sharing one centre, held together by their known turns), so tracks on every side of the
+camera count; it plays back one camera per frame (the cube's front face, looking at the middle
+of the picture) and draws the solved points on the equirectangular frame. Dense depth, the lens
+choice and the object solve work on flat footage only; the node says when it left them out.
+
+**A second camera.** Track a second camera's footage with its own tracker and wire the tracks
+into the Camera Solve's `witness` input and its picture into `witness_in`; frame *n* of it must be
+the same instant as frame *n* of the main shot. **Second camera** says what it is: a **Witness
+camera** filming the same moments from elsewhere (its own lens, solved with the main camera
+through the points both see), a camera **Fixed to the main camera** (bolted on: one offset,
+found by the solve and held for every frame, so frames it sees too little of still get a pose),
+or the other eye of a **Stereo pair (measured baseline)** (fixed side by side **Stereo baseline
+(units)** apart, which also puts the solve in those units). The two trackers number their tracks
+on their own; the solve matches a few frames of both cameras by their features and joins the
+tracks on matched points, and says so when none matched. Feed it the two halves of a stereo
+frame through **Stereo Split**.
+
+**Articulated objects.** An **Articulated Solve** node fits a chain of jointed parts (an arm, a
+door on its hinges, a crane) to tracks on the parts, every frame, in the solved camera: wire the
+tracks into `tracks`, the footage into `in`, and the Camera Solve's **x, y, z, pan, tilt, roll**
+and **fov** into the same inputs (without them the camera stands at the origin). Build the chain
+in the Tracks panel's **Articulated Chain** section: give a joint a **Name**, a **Parent** (or
+the root, which moves freely), its **Place in the parent** and how it **Turns** (**Fixed**,
+**Ball**, or **Hinge** about an **Axis** **From (°)** **To (°)**), and press **Add Joint**; then
+pick a track in the footage, choose the joint it sits **On joint** and its place on that part,
+and press **Tie Track**. Each change is one undo step, and the chain is fitted again on the next
+frame: the bones and the marker misses are drawn over the footage, and the panel shows the fit's
+error and the joint angles as you edit. The node gives out the root's position, the first six
+joint angles in degrees and the whole posture as data. The chain is its **Chain** text, one line
+each (`joint <name> parent <name or -> at <x> <y> <z> fixed|ball|hinge <ax> <ay> <az> <from>
+<to>` and `marker <track> on <joint> at <x> <y> <z>`).
+
 ### Export Shot
 
 **Export Shot** (beside **Export cameras** above the footage) writes what the shot gives other
@@ -1434,7 +1468,11 @@ back), **COLMAP model (for splats)**, **Point cloud (PLY)** (the Camera Solve's 
 Dense depth is on), **ST-map (EXR)** (from a Lens Distortion node) and **Matte layers (EXR)**
 (from a Matte Layers node, one multi-layer file). **Sensor width (mm)** sets the film back the
 focal lengths are given against. The camera presets wait for the solve; the others say what they
-need. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
+need. **FBX camera and points** (binary FBX: the camera keyed per frame with its focal length,
+the points as a mesh), **Alembic camera and points** (the animated camera and a point cloud),
+**Maya camera (.ma)** (a keyed camera to open or import) and **After Effects camera (script)** (a
+script that builds a comp the size of the footage with the keyed camera) cover the other 3D and
+compositing apps. All are Y up; frame numbers start at 1 in Blender and Nuke and at 0 in USD.
 
 ### Handles on the footage
 
@@ -1481,8 +1519,10 @@ Headless runs for farms and scripts: `weavecraft-cli track shot.weave …` (exit
 track and solve a folder of frames into a COLMAP model.
 
 Limits: footage is a picture sequence (camera raw frames included) or a ProRes or Motion JPEG
-movie; other movie codecs are named in the status bar and not opened. Export Shot writes USD,
-a Blender script and a Nuke camera; there is no Alembic or FBX writer yet.
+movie; other movie codecs are named in the status bar and not opened. Blender's Alembic import
+reads the camera's focal length once, so a zoom comes in at its first frame's focal length there
+(the file keys it on every frame); the Maya and After Effects files are checked by their structure,
+not yet in those apps.
 
 To pick a distortion model, `weavecraft-cli lens choose pairs.txt` reads lines of ideal x y and
 observed x y (normalized: centred on the principal point, in units of the focal length, as from a
@@ -2022,8 +2062,8 @@ View.
 | Auto Track | Finds and follows many features; points hidden by something in front coast on their motion and are picked up again. Its `cut` input (from a Footage Chain) starts it over at a new shot, with new point numbers |
 | Plane Tracker | Follows a flat region through perspective motion; regions wired to Front are ignored, so planes can be layered |
 | Mesh Warp Tracker | Follows a bending or stretching surface (cloth, skin, paper) with a mesh of vertices |
-| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it |
-| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them |
+| Face Tracker | Follows a face in a box you draw, live or on footage, as control values; finds it again after losing it. With **Find faces (AI)** on, AI Face Tracking boxes the face for you and boxes it again when the region followed strays from it; without that model it says so and follows the box drawn by hand |
+| Head Tracker | Solves a head's position and turn from six landmark tracks and deforms a head mesh to follow them; with AI Faces' **surface** wired to its **surface** input, the mesh is the face's own surface (478 points) placed by the solved pose |
 | Corner Pin | Puts an image onto four tracked corners over the frame |
 | Track Overlay | Draws tracks over a frame |
 | Tracking Prep | Makes a frame easier to track (high-pass, contrast, grade); the pass output is the untouched frame |
@@ -2085,8 +2125,8 @@ View.
 
 ### AI (6 nodes)
 
-**AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image** and **AI Cloud
-Text**; see [AI](#ai).
+**AI Depth**, **AI Select**, **AI Image**, **AI Image Server**, **AI Cloud Image**, **AI Cloud
+Text** and **AI Faces**; see [AI](#ai).
 
 ## AI
 
@@ -2107,6 +2147,7 @@ not accepted or a failed job is the node's problem mark, never a quiet fallback.
 | AI Depth | AI Depth | How near each pixel is, as a grey picture | **Detail (px)**, **Show** (Near is bright or Near is dark), **At most every (s)** |
 | AI Select | AI Select (fast), AI Select | The object under a click, or under tracked points wired to **points**: a soft **mask** and a **cutout**; the picture's analysis is kept between clicks | **Click X**, **Click Y**, **Hard edge at**, **At most every (s)** |
 | AI Image | AI Image (cats) | A picture made from noise, or a repaint of its input picture; the seed makes it repeatable | **Steps**, **Repaint strength**, **Seed**, **At most every (s)** |
+| AI Faces | AI Face Tracking | The faces in a picture or a live camera, each followed as a layer: **faces** has one track point per face (its id stays with the face), **landmarks** the followed face's six head landmarks (ids 0-5, ready for the Head Tracker), **surface** its 478 points, and **count**, **x**, **y**, **size** and **roll** as control values | **Faces to find**, **Face to follow**, **At most every (s)** |
 
 Limits: the only built-in image model makes 256 × 256 pictures of cats with no text prompt (for
 text prompts use **AI Image Server** below). AI Select works on single pictures; it does not follow
@@ -2138,6 +2179,7 @@ is set the nodes do nothing and say so; the network switch turns them off with e
 | `select` | AI Select | Segmentation | Apache-2.0 | 375 MB |
 | `image-cats` | AI Image (cats) | Image generation | Apache-2.0 | 455 MB |
 | `sep-song4` | AI Stem Separation | Audio and music | research only · LicenseRef-Unclear-Weights | 85 MB |
+| `faces` | AI Face Tracking | Video | Apache-2.0 | 4 MB |
 
 [models.md](models.md) has each model's source, pinned revision, SHA-256 and paper.
 

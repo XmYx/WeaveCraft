@@ -44,3 +44,20 @@ about 9 ms with one hand and 19 ms with two, plus 7 ms when the palm graph looks
 in one run saves nothing over two runs. Not measured: smaller graphics cards (this is a fast one),
 the cropping of the camera picture on the processor before each run, and the whole path from camera
 to cursor, which the design wants under 80 ms. On the processor the model is too slow to steer by.
+
+## AI Face Tracking (2026-12-08)
+
+`WEAVECRAFT_FACES_BUNDLE=<face_landmarker.task> cargo test -p weavecraft-ai-burn faces -- --nocapture`
+(the test profile, other tests running beside it), measured as for the hands above, on the same
+machine (the builder's).
+
+| Run | Graphics card (ms) | Processor (ms) |
+|---|---|---|
+| Face detector (128 × 128), looks for new faces | 4.7 | 32.3 |
+| Face graph (256 × 256), one face | 11.0 | 104.8 |
+
+While a face is followed only the face graph runs, so a live picture costs about 11 ms on this card
+with one face, plus 5 ms when the detector looks. On the processor a frame takes over 100 ms: the
+Face Tracker's box and the AI Faces layers then update a few times a second, and the planar tracker
+follows the face between results. Not measured: smaller graphics cards and the whole path from
+camera to controls.

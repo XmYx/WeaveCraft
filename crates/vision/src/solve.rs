@@ -16,6 +16,11 @@
 //! 6. Survey points and measured distances align and scale the result and constrain a last
 //!    adjustment.
 //!
+//! 7. Rigs: views tied to a lead view (a stereo pair, the six faces of a 360° picture, a
+//!    witness camera bolted to the main one) get one offset per mount, estimated from the views
+//!    solved on their own or taken as measured; a measured baseline sets the scale, views the
+//!    solve missed are placed from their partner, and a last adjustment holds the rig rigid.
+//!
 //! [`solve_object`] solves a rigid object moving in a solved shot; [`refine`] improves an
 //! existing solve (drop bad tracks, re-fit bad frames) without starting over.
 
@@ -24,7 +29,7 @@ use std::fmt;
 
 use nalgebra::{Vector2, Vector3};
 
-use crate::ba::{self, Distance, Free, Motion, Obs, PointPrior, Problem, View};
+use crate::ba::{self, Distance, Free, Motion, Obs, PointPrior, Problem, Tie, View};
 use crate::camera::{Intrinsics, Pose};
 use crate::geom::{decompose_essential, essential_ransac, homography_ransac, parallax, pnp_ransac, refine_pose, triangulate, umeyama};
 use crate::limits::{MAX_KEYFRAMES, MAX_OBSERVATIONS, MAX_TRACKS, MAX_VIEWS};
@@ -74,6 +79,23 @@ impl Default for SolveOptions {
     }
 }
 
+/// A view shot at the same instant as a lead view by a camera fixed to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RigLink {
+    pub view: u32,
+    pub lead: u32,
+    /// Index into [`Rig::mounts`]: links on one mount share one offset.
+    pub mount: usize,
+}
+
+/// Cameras fixed to each other: each mount's offset (lead camera space to the tied camera's),
+/// `Some` when measured, `None` when the solve finds it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rig {
+    pub mounts: Vec<Option<Pose>>,
+    pub links: Vec<RigLink>,
+}
+
 /// Everything a solve starts from.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Input {
@@ -85,6 +107,8 @@ pub struct Input {
     pub options: SolveOptions,
     pub survey: Vec<Survey>,
     pub distances: Vec<Measure>,
+    /// Views shot together by cameras fixed to each other.
+    pub rig: Rig,
 }
 
 /// A solved shot.
@@ -106,6 +130,8 @@ pub struct Solution {
     pub keyframes: Vec<usize>,
     /// Observations dropped as outliers, as `(track, view)`.
     pub rejected: BTreeSet<(u32, u32)>,
+    /// Each rig mount's offset as solved (lead camera space to the tied camera's).
+    pub mounts: Vec<Option<Pose>>,
 }
 
 impl Solution {
@@ -161,6 +187,9 @@ struct State {
     tracks: BTreeMap<u32, BTreeMap<usize, (f64, f64)>>,
     rejected: BTreeSet<(u32, u32)>,
     options: SolveOptions,
+    /// Rig ties `(view, lead, mount)` held in adjustments once the mounts are known.
+    ties: Vec<(usize, usize, usize)>,
+    mounts: Vec<ba::Mount>,
 }
 
 impl State {
@@ -237,11 +266,19 @@ impl State {
         // only cameras with views in the adjustment may change
         let used: BTreeSet<usize> = set.iter().map(|v| self.view_camera.get(*v).copied().unwrap_or(0)).collect();
         p.free = (0..self.cams.len()).map(|c| if used.contains(&c) { free } else { Free::default() }).collect();
-        let first = set.first().copied().unwrap_or(0);
+        // a tied view has no pose of its own, so the anchor is the first untied view
+        let tied: BTreeSet<usize> = self.ties.iter().filter(|(v, l, _)| vindex.contains_key(v) && vindex.contains_key(l)).map(|(v, _, _)| *v).collect();
+        let first = set.iter().copied().find(|v| !tied.contains(v)).unwrap_or(0);
         for v in &set {
             let pose = self.poses[*v].unwrap_or_default();
             let camera = self.view_camera.get(*v).copied().unwrap_or(0).min(self.cams.len().saturating_sub(1));
             p.views.push(View { camera, pose, fixed: anchor && *v == first, motion: self.motion.get(*v).copied().unwrap_or_default() });
+        }
+        p.mounts = self.mounts.clone();
+        for (v, l, m) in &self.ties {
+            if let (Some(vi), Some(li)) = (vindex.get(v), vindex.get(l)) {
+                p.ties.push(Tie { view: *vi, lead: *li, mount: *m });
+            }
         }
         let mut pindex: BTreeMap<u32, usize> = BTreeMap::new();
         for (t, x) in &self.points {
@@ -276,6 +313,7 @@ impl State {
         }
         ba::bundle_adjust(&mut p, &ba::Options { iterations, huber: o.max_error.max(0.5) });
         self.cams = p.cameras;
+        self.mounts = p.mounts;
         for (v, i) in &vindex {
             self.poses[*v] = Some(p.views[*i].pose);
         }
@@ -433,6 +471,7 @@ impl State {
             rms: if n == 0 { 0.0 } else { (sq / n as f64).sqrt() },
             keyframes,
             rejected: self.rejected,
+            mounts: if self.ties.is_empty() { Vec::new() } else { self.mounts.iter().map(|m| Some(m.offset)).collect() },
         }
     }
 }
@@ -489,6 +528,8 @@ fn state(input: &Input) -> Result<State, SolveError> {
         tracks,
         rejected: BTreeSet::new(),
         options,
+        ties: Vec::new(),
+        mounts: Vec::new(),
     })
 }
 
@@ -697,6 +738,8 @@ pub fn solve_with(input: &Input, progress: &mut dyn FnMut(Stage, usize, usize) -
         return Err(SolveError::Cancelled);
     }
     st.triangulate_new(0.5f64.to_radians());
+    // 7 (before the survey, which then moves the rig with everything else). rigs
+    apply_rig(&mut st, &input.rig, &registered);
     // 6. survey and measured distances
     apply_survey(&mut st, &registered, &input.survey, &input.distances);
     st.reject(1.0);
@@ -738,6 +781,109 @@ fn resect_all(st: &mut State) {
             st.poses[v] = Some(refine_pose(pose, &world, &image, 10, thr));
         }
     }
+}
+
+/// The rotation nearest to `m` (Frobenius), for averaging rotations.
+fn nearest_rotation(m: &nalgebra::Matrix3<f64>) -> Option<nalgebra::Matrix3<f64>> {
+    let svd = m.svd(true, true);
+    let (u, vt) = (svd.u?, svd.v_t?);
+    let mut r = u * vt;
+    if r.determinant() < 0.0 {
+        let mut u2 = u;
+        u2.column_mut(2).neg_mut();
+        r = u2 * vt;
+    }
+    r.iter().all(|v| v.is_finite()).then_some(r)
+}
+
+/// Holds rigged views together: estimates each unmeasured mount from the views solved on their
+/// own, scales the solve to a measured baseline, places views the solve missed from their
+/// partner, and adjusts the keyframes and their tied views with the rig held rigid.
+fn apply_rig(st: &mut State, rig: &Rig, keys: &[usize]) {
+    let n = st.poses.len();
+    // a mount no link names is unused; one only links name is solved
+    let mounts = rig.links.iter().map(|l| l.mount.saturating_add(1)).max().unwrap_or(0).max(rig.mounts.len()).min(64);
+    let mut links: Vec<(usize, usize, usize)> = Vec::new();
+    let mut tied = BTreeSet::new();
+    for l in rig.links.iter().take(MAX_VIEWS) {
+        let (v, lead) = (l.view as usize, l.lead as usize);
+        if v < n && lead < n && v != lead && l.mount < mounts && tied.insert(v) {
+            links.push((v, lead, l.mount));
+        }
+    }
+    // a lead that is itself tied would chain; drop such links
+    links.retain(|(_, lead, _)| !tied.contains(lead));
+    if links.is_empty() {
+        return;
+    }
+    // 1. each mount: measured, or the mean of the offsets the views solved on their own show
+    let mut offsets: Vec<Option<Pose>> = vec![None; mounts];
+    let mut scale_votes = Vec::new();
+    for (m, slot) in offsets.iter_mut().enumerate() {
+        let samples: Vec<Pose> = links
+            .iter()
+            .filter(|(_, _, lm)| *lm == m)
+            .filter_map(|(v, lead, _)| Some(st.poses[*v]?.compose(&st.poses[*lead]?.inverse())))
+            .filter(Pose::is_finite)
+            .collect();
+        let estimate = (!samples.is_empty())
+            .then(|| {
+                let rsum = samples.iter().fold(nalgebra::Matrix3::zeros(), |a, s| a + s.r);
+                let t = samples.iter().fold(Vector3::zeros(), |a, s| a + s.t) / samples.len() as f64;
+                nearest_rotation(&rsum).map(|r| Pose { r, t })
+            })
+            .flatten();
+        let known = rig.mounts.get(m).copied().flatten().filter(Pose::is_finite);
+        if let (Some(k), Some(e)) = (known, estimate)
+            && k.t.norm() > 1e-12
+            && e.t.norm() > 1e-12
+        {
+            scale_votes.push(k.t.norm() / e.t.norm());
+        }
+        *slot = known.or(estimate);
+    }
+    // 2. a measured baseline sets the scale
+    if !scale_votes.is_empty() {
+        scale_votes.sort_by(f64::total_cmp);
+        let s = scale_votes[scale_votes.len() / 2];
+        if s.is_finite() && s > 1e-9 && s < 1e9 {
+            st.transform(s, &nalgebra::Matrix3::identity(), &Vector3::zeros());
+        }
+    }
+    let known_mount = |m: usize| rig.mounts.get(m).copied().flatten().is_some_and(|p| p.is_finite());
+    st.mounts = offsets.iter().enumerate().map(|(m, o)| ba::Mount { offset: o.unwrap_or_default(), fixed: known_mount(m) }).collect();
+    st.ties = links.iter().copied().filter(|(_, _, m)| offsets[*m].is_some()).collect();
+    if st.ties.is_empty() {
+        return;
+    }
+    // 3. a view the solve missed takes its pose from its partner
+    let place = |st: &mut State| {
+        for &(v, lead, m) in &st.ties.clone() {
+            let off = st.mounts[m].offset;
+            match (st.poses[v], st.poses[lead]) {
+                (_, Some(l)) => st.poses[v] = Some(off.compose(&l)),
+                (Some(t), None) => st.poses[lead] = Some(off.inverse().compose(&t)),
+                (None, None) => {}
+            }
+        }
+    };
+    place(st);
+    // 4. the keyframes and their tied views, held rigid
+    let key_set: BTreeSet<usize> = keys.iter().copied().collect();
+    let mut views: Vec<usize> = keys.to_vec();
+    for &(v, lead, _) in &st.ties {
+        if key_set.contains(&lead) {
+            views.push(v);
+        }
+    }
+    views.sort_unstable();
+    views.dedup();
+    st.triangulate_new(0.5f64.to_radians());
+    st.adjust(&views, true, 40, &[], &[], true);
+    st.reject(1.0);
+    // the other frames follow the adjusted mounts
+    place(st);
+    st.triangulate_new(0.5f64.to_radians());
 }
 
 /// Aligns and scales the solve to surveyed points and measured distances.
@@ -822,6 +968,7 @@ pub fn refine(input: &Input, sol: &Solution, max_error: f64, max_view_error: f64
     st.reject(1.0);
     resect_all(&mut st);
     st.triangulate_new(0.5f64.to_radians());
+    apply_rig(&mut st, &input.rig, &keys);
     Ok(st.finish(keys))
 }
 
@@ -975,6 +1122,66 @@ pub(crate) mod tests {
         let sol = solve(&input).unwrap();
         assert_eq!(sol.solved_views(), 26);
         assert!(sol.view_error[24] < 1.0 && sol.view_error[25] < 1.0, "{:?}", &sol.view_error[24..]);
+    }
+
+    /// A shot with a second camera bolted `baseline` to the right of the main one: views
+    /// `frames..2*frames` are the second camera's, at the same instants. Frames in `starved` give
+    /// the second camera only four tracks, too few to solve on its own.
+    fn stereo_shot(frames: usize, baseline: f64, starved: std::ops::Range<usize>) -> (Input, Vec<Pose>, Vec<Vector3<f64>>) {
+        let k = Intrinsics::pinhole(1280.0, 720.0, 1000.0);
+        let (mut input, truth, pts) = shot(k, frames, 220, 0.2, 11);
+        input.options.refine_focal = false;
+        let offset = Pose { r: nalgebra::Matrix3::identity(), t: Vector3::new(-baseline, 0.0, 0.0) };
+        input.view_camera = vec![0; 2 * frames];
+        for (f, pose) in truth.iter().enumerate() {
+            let right = offset.compose(pose);
+            let mut seen = 0;
+            for (t, x) in pts.iter().enumerate() {
+                if starved.contains(&f) && seen >= 4 {
+                    break;
+                }
+                if let Some((u, v)) = k.project(&right.apply(x))
+                    && (0.0..k.width).contains(&u)
+                    && (0.0..k.height).contains(&v)
+                {
+                    input.obs.push(Observation { track: t as u32, view: (frames + f) as u32, x: u, y: v });
+                    seen += 1;
+                }
+            }
+            input.rig.links.push(RigLink { view: (frames + f) as u32, lead: f as u32, mount: 0 });
+        }
+        (input, truth, pts)
+    }
+
+    #[test]
+    fn a_measured_stereo_baseline_scales_the_solve() {
+        let (mut input, _, pts) = stereo_shot(20, 0.4, 0..0);
+        input.rig.mounts = vec![Some(Pose { r: nalgebra::Matrix3::identity(), t: Vector3::new(-0.4, 0.0, 0.0) })];
+        let sol = solve(&input).unwrap();
+        assert_eq!(sol.solved_views(), 40);
+        // no survey: the baseline alone puts the solve in world units
+        let d = (sol.points[&20] - sol.points[&30]).norm();
+        let truth = (pts[20] - pts[30]).norm();
+        assert!((d - truth).abs() < truth * 0.03, "{d} vs {truth}");
+        for f in 0..20 {
+            let gap = (sol.poses[f].unwrap().center() - sol.poses[20 + f].unwrap().center()).norm();
+            assert!((gap - 0.4).abs() < 1e-6, "{gap}");
+        }
+    }
+
+    #[test]
+    fn a_piggyback_camera_is_placed_through_its_mount_where_it_sees_too_little() {
+        let (input, _, _) = stereo_shot(20, 0.4, 8..12);
+        let sol = solve(&input).unwrap();
+        // the starved frames cannot be solved alone; the solved mount places them
+        assert_eq!(sol.solved_views(), 40);
+        let m = sol.mounts.first().copied().flatten().unwrap();
+        // the mount is found up to the solve's scale: a sideways shift, no turn
+        assert!(m.axis_angle().norm() < 0.01 && m.t.x < 0.0 && m.t.y.abs() < m.t.x.abs() * 0.05, "{m:?}");
+        for f in 8..12 {
+            let gap = sol.poses[f].unwrap().center() - sol.poses[20 + f].unwrap().center();
+            assert!((gap.norm() - m.t.norm()).abs() < 1e-6);
+        }
     }
 
     #[test]

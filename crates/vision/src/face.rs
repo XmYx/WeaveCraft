@@ -6,7 +6,9 @@
 //! the head pose from six landmarks against a generic head ([`head_pose`], robust resection),
 //! frame-to-frame association of faces into layers ([`HeadTracker`]), and a low-polygon head
 //! mesh whose vertices follow the landmark residuals by radial-basis interpolation
-//! ([`HeadMesh`]). The generic head is our own rough average in metres, not a scanned model.
+//! ([`HeadMesh`]), or, when a landmark network gives the face's whole surface, those points
+//! placed in camera space by the pose ([`surface_in_camera`]). The generic head is our own rough
+//! average in metres, not a scanned model.
 
 use nalgebra::{Vector2, Vector3};
 
@@ -198,6 +200,28 @@ impl HeadMesh {
     }
 }
 
+/// Points of a face's surface placed in camera space by the head's pose: each point is seen at
+/// `(x, y)` (pixels) with a depth `d` (pixels, towards the camera is negative) relative to the
+/// head, as a face landmark network gives it. The head's depth turns pixels into metres there.
+/// Points with a number that is not finite are left out; a pose behind the camera gives none.
+pub fn surface_in_camera(points: &[(f64, f64, f64)], k: &Intrinsics, pose: &Pose) -> Vec<Vector3<f64>> {
+    let z = pose.t.z;
+    if !pose.is_finite() || z <= 1e-6 || !k.focal.is_finite() || k.focal <= 0.0 {
+        return Vec::new();
+    }
+    let per_pixel = z / k.focal;
+    points
+        .iter()
+        .take(100_000)
+        .filter(|p| p.0.is_finite() && p.1.is_finite() && p.2.is_finite())
+        .filter_map(|p| {
+            let depth = z + p.2 * per_pixel;
+            (depth > 1e-6).then(|| k.unproject(p.0, p.1) * depth)
+        })
+        .filter(|v| v.iter().all(|c| c.is_finite()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +256,28 @@ mod tests {
         assert!(mesh.verts[m].x > mesh.rest[m].x + 0.001, "{:?} {:?}", mesh.verts[m], mesh.rest[m]);
         let back = near([0.0, 0.0, 0.095]);
         assert!((mesh.verts[back] - mesh.rest[back]).norm() < 1e-6);
+    }
+
+    #[test]
+    fn surface_points_land_where_they_were_seen_at_their_depth() {
+        let k = Intrinsics::pinhole(1280.0, 720.0, 1000.0);
+        let pose = Pose::from_axis_angle(Vector3::new(0.0, 0.2, 0.0), Vector3::new(0.05, 0.0, 0.8));
+        let truth = [Vector3::new(0.05, 0.0, 0.75), Vector3::new(0.06, 0.07, 0.82), Vector3::new(0.0, -0.03, 0.79)];
+        let seen: Vec<(f64, f64, f64)> = truth
+            .iter()
+            .map(|p| {
+                let (x, y) = k.project(p).unwrap();
+                (x, y, (p.z - pose.t.z) * k.focal / pose.t.z)
+            })
+            .collect();
+        let placed = surface_in_camera(&seen, &k, &pose);
+        assert_eq!(placed.len(), truth.len());
+        for (got, want) in placed.iter().zip(&truth) {
+            assert!((got - want).norm() < 1e-9, "{got:?} for {want:?}");
+        }
+        assert!(surface_in_camera(&[(f64::NAN, 0.0, 0.0)], &k, &pose).is_empty());
+        let behind = Pose { t: Vector3::new(0.0, 0.0, -1.0), ..pose };
+        assert!(surface_in_camera(&seen, &k, &behind).is_empty());
     }
 
     #[test]

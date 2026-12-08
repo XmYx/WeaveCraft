@@ -109,6 +109,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         layers(app, ui);
         solve(app, ui);
         errors(app, ui);
+        crate::track_chain_ui::show(app, ui);
         crate::track_curves::show(app, ui);
     });
 }
@@ -158,7 +159,7 @@ fn solve(app: &mut WeaveApp, ui: &mut Ui) {
         app.selected = Some(id);
     }
     let Some(id) = s.node else { return };
-    let lens = app.runner.output(id, 21).and_then(|v| v.text()).map(str::to_string);
+    let lens = app.runner.output(id, weavecraft_nodes::track_solve::OUT_LENS).and_then(|v| v.text()).map(str::to_string);
     if let Some(l) = lens {
         ui.label(egui::RichText::new(tlf!("Lens model: {name}", name = l)).color(pal.text));
     }
@@ -262,7 +263,11 @@ fn survey(app: &mut WeaveApp, ui: &mut Ui, id: weavecraft_graph::NodeId, pal: &c
 fn errors(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     heading(ui, tl!("Errors"), &pal);
-    let solved = crate::footage::Solve::of(app).node.and_then(|id| app.runner.output(id, 13)).and_then(|v| v.text()).and_then(parse);
+    let solved = crate::footage::Solve::of(app)
+        .node
+        .and_then(|id| app.runner.output(id, weavecraft_nodes::track_solve::OUT_REPORT))
+        .and_then(|v| v.text())
+        .and_then(parse);
     if solved.is_some() {
         ui.horizontal(|ui| {
             let tip = tl!("Lists how far each track jumps from frame to frame");
