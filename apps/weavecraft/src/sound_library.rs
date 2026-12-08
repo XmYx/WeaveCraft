@@ -309,6 +309,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
             ui.end_row();
             let l = ui.label(tl!("Library folder")).id;
             ui.add(egui::TextEdit::singleline(&mut lib.dir).desired_width(180.0)).labelled_by(l);
+            crate::browse::button(ui, "sound-library-folder", crate::browse::Pick::Folder, &mut lib.dir);
             ui.end_row();
         });
         ui.horizontal(|ui| {
@@ -321,6 +322,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         ui.horizontal(|ui| {
             let l = ui.label(tl!("Example recording")).id;
             ui.add(egui::TextEdit::singleline(&mut lib.recording).hint_text(tl!("A WAV, AIFF or MP3 file")).desired_width(200.0)).labelled_by(l);
+            crate::browse::button(ui, "example-recording", crate::browse::Pick::Open, &mut lib.recording);
         });
         ui.horizontal(|ui| {
             let ready = !busy && !lib.recording.trim().is_empty();

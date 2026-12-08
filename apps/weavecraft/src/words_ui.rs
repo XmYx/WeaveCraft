@@ -70,7 +70,7 @@ pub fn strip(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let (mut import, mut ai, mut find, mut srt) = (false, false, false, false);
     ui.horizontal_wrapped(|ui| {
-        crate::spectral_ui::path_field(ui, tl!("Transcript file"), tl!("Path of a .srt or word-timing file"), &mut app.words.path);
+        crate::browse::path_row(ui, tl!("Transcript file"), tl!("Path of a .srt or word-timing file"), &mut app.words.path, crate::browse::Pick::Open);
         import = ui.button(tl!("Import Transcript")).on_hover_text(tl!("Read the words and their times from the file")).clicked();
         ai = ui.button(tl!("AI Transcribe")).on_hover_text(tl!("Write down what is said, with word times, when a speech model is installed")).clicked();
         if app.words.transcript.is_some() {

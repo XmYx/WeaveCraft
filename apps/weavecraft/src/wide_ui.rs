@@ -145,7 +145,7 @@ pub fn strip(app: &mut WeaveApp, ui: &mut Ui) {
     let pal = app.theme.palette(app.light);
     let (mut open, mut export, mut add, mut switch, mut go, mut remove) = (false, false, false, None, None, None);
     ui.horizontal_wrapped(|ui| {
-        crate::spectral_ui::path_field(ui, tl!("Audio file"), tl!("Path of a WAV, FLAC, MP3 or other audio file"), &mut app.wide.path);
+        crate::browse::path_row(ui, tl!("Audio file"), tl!("Path of a WAV, FLAC, MP3 or other audio file"), &mut app.wide.path, crate::browse::Pick::Open);
         open = ui.button(tl!("Open File")).on_hover_text(tl!("Open a file of any channel count and rate to edit, channel by channel")).clicked();
         let Some(src) = &mut app.wide.src else { return };
         crate::toolbar::rule(ui);
@@ -184,7 +184,7 @@ pub fn strip(app: &mut WeaveApp, ui: &mut Ui) {
                 }
             }
             crate::toolbar::rule(ui);
-            crate::spectral_ui::path_field(ui, tl!("Write to"), tl!("Path of a WAV file"), &mut app.wide.out_path);
+            crate::browse::path_row(ui, tl!("Write to"), tl!("Path of a WAV file"), &mut app.wide.out_path, crate::browse::Pick::Save);
             export = ui.button(tl!("Write File")).on_hover_text(tl!("Write every channel with its edits, the rate, the markers and the title")).clicked();
         });
     }

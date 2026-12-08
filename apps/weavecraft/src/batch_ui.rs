@@ -178,7 +178,7 @@ pub fn section(app: &mut WeaveApp, ui: &mut Ui) {
         let l = ui.label(tl!("Files and folders, one per line"));
         ui.add(egui::TextEdit::multiline(&mut app.batch.inputs).desired_rows(2).desired_width(f32::INFINITY).hint_text(tl!("Path of a file or folder")))
             .labelled_by(l.id);
-        crate::spectral_ui::path_field(ui, tl!("Results folder"), tl!("Path of a folder"), &mut app.batch.out_dir);
+        crate::browse::path_row(ui, tl!("Results folder"), tl!("Path of a folder"), &mut app.batch.out_dir, crate::browse::Pick::Folder);
         egui::ComboBox::from_label(tl!("Repair")).selected_text(tl!(app.batch.chain.label())).show_ui(ui, |ui| {
             for c in Chain::ALL {
                 ui.selectable_value(&mut app.batch.chain, c, tl!(c.label()));

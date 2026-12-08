@@ -211,9 +211,13 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_enabled_ui(!running, |ui| {
             let l = ui.label(tl!("Photos or movie")).id;
-            ui.add(egui::TextEdit::singleline(&mut c.folder).hint_text(tl!("A folder of photos or frames, or a movie file")).desired_width(f32::INFINITY))
-                .labelled_by(l)
-                .on_hover_text(tl!("A movie file (ProRes or Motion JPEG) gives up to 300 frames spread over its length."));
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 80.0).max(60.0);
+                ui.add(egui::TextEdit::singleline(&mut c.folder).hint_text(tl!("A folder of photos or frames, or a movie file")).desired_width(w))
+                    .labelled_by(l)
+                    .on_hover_text(tl!("A movie file (ProRes or Motion JPEG) gives up to 300 frames spread over its length."));
+                crate::browse::button(ui, "capture-photos", crate::browse::Pick::Folder, &mut c.folder);
+            });
             ui.checkbox(&mut c.video, tl!("Frames from a video"));
             ui.horizontal(|ui| {
                 ui.label(tl!("Pose quality"));
@@ -333,8 +337,11 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         ui.add_space(6.0);
         let have = state.as_ref().is_some_and(|st| st.splats.is_some());
         let l = ui.label(tl!("Save splats to")).id;
-        ui.add(egui::TextEdit::singleline(&mut c.save_path).hint_text(tl!("A .ply, .compressed.ply, .spz or .glb file")).desired_width(f32::INFINITY))
-            .labelled_by(l);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 80.0).max(60.0);
+            ui.add(egui::TextEdit::singleline(&mut c.save_path).hint_text(tl!("A .ply, .compressed.ply, .spz or .glb file")).desired_width(w)).labelled_by(l);
+            crate::browse::button(ui, "capture-save", crate::browse::Pick::Save, &mut c.save_path);
+        });
         ui.horizontal(|ui| {
             let ready = have && !c.save_path.trim().is_empty();
             save = ui

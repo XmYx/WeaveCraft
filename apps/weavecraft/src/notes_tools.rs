@@ -170,7 +170,7 @@ pub fn scale_rows(app: &mut WeaveApp, ui: &mut Ui, notes: &Notes) {
                 ui.add(egui::DragValue::new(&mut t.divisions).range(1..=scales::MAX_DEGREES)).labelled_by(l.id);
             }
             TuningKind::Scala => {
-                crate::spectral_ui::path_field(ui, tl!("Scala file path"), tl!("Path of a .scl file"), &mut t.scala_path);
+                crate::browse::path_row(ui, tl!("Scala file path"), tl!("Path of a .scl file"), &mut t.scala_path, crate::browse::Pick::Open);
                 load_scala = ui.button(tl!("Load Tuning")).clicked();
                 if let Some(s) = &t.scala {
                     ui.label(egui::RichText::new(tlf!("{name}: {count} steps", name = s.name, count = s.cents.len())).color(pal.text));

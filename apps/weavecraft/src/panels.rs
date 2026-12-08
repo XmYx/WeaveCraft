@@ -177,9 +177,18 @@ pub fn inspector(app: &mut WeaveApp, ui: &mut Ui) {
         }
         None => ui.label(egui::RichText::new(tl!("Unknown node type: it does nothing in this version.")).color(pal.weak)),
     };
+    let mut cmds = Vec::new();
+    // a subgraph names itself in its own section below
+    if node.subgraph.is_none() && !crate::subgraph_ui::is_subgraph_kind(&node.kind) {
+        ui.horizontal(|ui| {
+            let label = ui.label(tl!("Name"));
+            if let Some(name) = crate::subgraph_ui::text_field(ui, ("weavecraft-node-name", id.0), &node.name, label.id) {
+                cmds.push(Command::RenameNode { id, name });
+            }
+        });
+    }
     crate::subgraph_ui::inspector(app, ui, id);
     ui.add_space(6.0);
-    let mut cmds = Vec::new();
     let mut learn: Option<String> = None;
     let mut learn_osc: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

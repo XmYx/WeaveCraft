@@ -249,8 +249,9 @@ pub fn bin(app: &mut WeaveApp, ui: &mut Ui) {
     ui.label(egui::RichText::new(tl!("Folders of numbered pictures, names with #### for the number, or .mov and .mp4 movies.")).color(pal.weak));
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Footage")).id;
-        let width = (ui.available_width() - 90.0).max(60.0);
+        let width = (ui.available_width() - 170.0).max(60.0);
         let field = ui.add(egui::TextEdit::singleline(&mut app.ui.track.bin.path).hint_text(tl!("Path to the footage")).desired_width(width)).labelled_by(l);
+        crate::browse::button(ui, "bin-footage", crate::browse::Pick::Open, &mut app.ui.track.bin.path);
         let typed = !app.ui.track.bin.path.trim().is_empty();
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if ui.add_enabled(typed, egui::Button::new(tl!("Add to Bin"))).clicked() || (enter && typed) {

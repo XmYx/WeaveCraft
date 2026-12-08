@@ -46,6 +46,7 @@ craft-theme = { workspace = true }
 craft-theme-store = { workspace = true }
 craft-behavior = { workspace = true }
 craft-host = { workspace = true }
+craft-dialogs = { workspace = true }
 craft-window = { workspace = true }
 
 [build-dependencies]
