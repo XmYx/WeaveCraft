@@ -34,7 +34,7 @@ pub fn section(app: &mut WeaveApp, ui: &mut Ui) {
     }
     ui.add_space(4.0);
     ui.label(egui::RichText::new(tl!("Cloud models")).strong().color(pal.text));
-    let id = egui::Id::new("weavecraft-cloud-fields");
+    let id = egui::Id::unique("weavecraft-cloud-fields");
     let mut f: Fields = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
     ui.horizontal(|ui| {
         let l = ui.label(tl!("Cloud endpoint"));
