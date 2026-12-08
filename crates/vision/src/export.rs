@@ -239,17 +239,18 @@ pub fn maya_ascii(sol: &Solution, o: &ExportOptions) -> Option<String> {
     let _ = writeln!(s, "\tsetAttr \".cap\" -type \"double2\" {} {} ;", n(o.sensor() / inch), n(back / inch));
     let _ = writeln!(s, "\tsetAttr \".hfo\" {};\n\tsetAttr \".vfo\" {};", n((k.cx - k.width / 2.0) * mm / inch), n(-(k.cy - k.height / 2.0) * mm / inch));
     let _ = writeln!(s, "\tsetAttr \".fl\" {};", n(all[0].3));
-    let channels: [(&str, &str, &str, Box<dyn Fn(usize) -> f64>); 7] = [
-        ("animCurveTL", "translateX", "SolvedCamera.tx", Box::new(|i| all[i].2.x)),
-        ("animCurveTL", "translateY", "SolvedCamera.ty", Box::new(|i| all[i].2.y)),
-        ("animCurveTL", "translateZ", "SolvedCamera.tz", Box::new(|i| all[i].2.z)),
-        ("animCurveTA", "rotateX", "SolvedCamera.rx", Box::new(|i| eul[i][0])),
-        ("animCurveTA", "rotateY", "SolvedCamera.ry", Box::new(|i| eul[i][1])),
-        ("animCurveTA", "rotateZ", "SolvedCamera.rz", Box::new(|i| eul[i][2])),
-        ("animCurveTU", "focalLength", "SolvedCameraShape.fl", Box::new(|i| all[i].3)),
+    let col = |f: &dyn Fn(usize) -> f64| -> Vec<f64> { (0..all.len()).map(f).collect() };
+    let channels: [(&str, &str, &str, Vec<f64>); 7] = [
+        ("animCurveTL", "translateX", "SolvedCamera.tx", col(&|i| all[i].2.x)),
+        ("animCurveTL", "translateY", "SolvedCamera.ty", col(&|i| all[i].2.y)),
+        ("animCurveTL", "translateZ", "SolvedCamera.tz", col(&|i| all[i].2.z)),
+        ("animCurveTA", "rotateX", "SolvedCamera.rx", col(&|i| eul[i][0])),
+        ("animCurveTA", "rotateY", "SolvedCamera.ry", col(&|i| eul[i][1])),
+        ("animCurveTA", "rotateZ", "SolvedCamera.rz", col(&|i| eul[i][2])),
+        ("animCurveTU", "focalLength", "SolvedCameraShape.fl", col(&|i| all[i].3)),
     ];
-    for (kind, name, target, value) in &channels {
-        let keys: Vec<String> = (0..all.len()).map(|i| format!("{} {}", all[i].0 + 1, n(value(i)))).collect();
+    for (kind, name, target, values) in &channels {
+        let keys: Vec<String> = all.iter().zip(values).map(|(f, v)| format!("{} {}", f.0 + 1, n(*v))).collect();
         let _ = writeln!(s, "createNode {kind} -n \"SolvedCamera_{name}\";\n\tsetAttr \".tan\" 2;\n\tsetAttr \".wgt\" no;");
         let _ = writeln!(s, "\tsetAttr -s {} \".ktv[0:{}]\" {};", keys.len(), keys.len() - 1, keys.join(" "));
         let _ = writeln!(s, "connectAttr \"SolvedCamera_{name}.o\" \"{target}\";");
