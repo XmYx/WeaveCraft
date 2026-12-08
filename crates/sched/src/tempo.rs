@@ -13,7 +13,7 @@ pub const CLOCK_PER_BEAT: u32 = 24;
 pub const MIN_BPM: f64 = 20.0;
 pub const MAX_BPM: f64 = 400.0;
 /// How many (time, ticks) samples the clock follower keeps.
-const WINDOW: usize = 16;
+const WINDOW: usize = 64;
 /// The shortest stretch of clock the follower measures a tempo over, in seconds.
 const MIN_SPAN: f64 = 0.4;
 
@@ -93,16 +93,31 @@ impl Tempo {
         }
         self.ticks += u64::from(self.block_ticks);
         self.block_ticks = 0;
-        self.seen[self.seen_at] = (time, self.ticks);
-        self.seen_at = (self.seen_at + 1) % WINDOW;
-        self.seen_len = (self.seen_len + 1).min(WINDOW);
+        // samples at least a twentieth of a second apart, so the window spans most of a second
+        // whatever the block size: a sample too close to the last one replaces it
+        let last = (self.seen_at + WINDOW - 1) % WINDOW;
+        if self.seen_len > 1 && time - self.seen[last].0 < 0.05 {
+            self.seen[last] = (time, self.ticks);
+        } else {
+            self.seen[self.seen_at] = (time, self.ticks);
+            self.seen_at = (self.seen_at + 1) % WINDOW;
+            self.seen_len = (self.seen_len + 1).min(WINDOW);
+        }
         let oldest = self.seen[(self.seen_at + WINDOW - self.seen_len) % WINDOW];
         let span = time - oldest.0;
         if span < MIN_SPAN {
             return None;
         }
-        let beats = (self.ticks - oldest.1) as f64 / f64::from(CLOCK_PER_BEAT);
-        let bpm = clean_bpm(beats / span * 60.0)?;
+        // the slope of ticks over time, fitted to every sample: a block-sized jitter in when the
+        // ticks arrive averages out
+        let n = self.seen_len as f64;
+        let pts = (0..self.seen_len).map(|k| self.seen[(self.seen_at + WINDOW - self.seen_len + k) % WINDOW]);
+        let (mt, mk) = pts.clone().fold((0.0, 0.0), |(a, b), (t, k)| (a + t / n, b + k as f64 / n));
+        let (cov, var) = pts.fold((0.0, 0.0), |(c, v), (t, k)| (c + (t - mt) * (k as f64 - mk), v + (t - mt) * (t - mt)));
+        if var <= 0.0 {
+            return None;
+        }
+        let bpm = clean_bpm(cov / var / f64::from(CLOCK_PER_BEAT) * 60.0)?;
         // a whole bpm resolution is plenty for MIDI clock, which jitters by a tick's worth
         let bpm = (bpm * 10.0).round() / 10.0;
         match self.bpm {

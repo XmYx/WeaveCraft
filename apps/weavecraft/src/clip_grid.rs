@@ -111,7 +111,9 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
                     pal.weak
                 };
                 let b = egui::Button::new(egui::RichText::new(text).color(colour)).min_size(egui::vec2(96.0, 28.0)).selected(l.asked == n);
-                let r = ui.add_enabled(clip.is_some(), b).on_hover_text(tlf!("Launch clip {n} on {layer}", n = n, layer = l.name));
+                let name = tlf!("Launch clip {n} on {layer}", n = n, layer = l.name);
+                let r = ui.add_enabled(clip.is_some(), b).on_hover_text(name.clone());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, clip.is_some(), name.clone()));
                 if r.clicked() {
                     act = Some((l.deck, n));
                 }

@@ -63,7 +63,7 @@ fn the_clip_grid_launches_a_clip_on_its_layer_and_stops_it() {
     app.apply(Command::Rename { title: "Grid".into() });
     app.apply(Command::Connect { edge: Edge { from: Socket { node: solid, port: 0 }, to: Socket { node: deck, port: 1 } } });
     let mut h = harness(app);
-    let cell = h.get_all_by_label_contains("Solid").find(|n| n.accesskit_node().role() == Role::Button).expect("the wired clip's cell");
+    let cell = h.get_all_by_label_contains("Launch clip 2 on").find(|n| n.accesskit_node().role() == Role::Button).expect("the wired clip's cell");
     cell.click();
     h.run();
     let clip = |h: &Harness<'static, WeaveApp>| h.state().session.document().graph.node(deck).and_then(|n| n.params.get("clip").copied());
