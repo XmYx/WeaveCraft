@@ -787,7 +787,7 @@ impl Config {
         if s.name == d.name || s.is_data || d.is_data {
             return Ok(ops);
         }
-        self.into_reference(s, &mut ops, 0)?;
+        self.space_to_reference(s, &mut ops, 0)?;
         match (s.display, d.display) {
             (false, true) => {
                 let v = self.view.as_ref().ok_or("the config has no view transform to go from scene to display colour spaces")?;
@@ -799,11 +799,11 @@ impl Config {
             }
             _ => {}
         }
-        self.out_of_reference(d, &mut ops, 0)?;
+        self.reference_to_space(d, &mut ops, 0)?;
         Ok(ops)
     }
 
-    fn into_reference(&self, s: &Space, ops: &mut Vec<Op>, depth: usize) -> Result<(), String> {
+    fn space_to_reference(&self, s: &Space, ops: &mut Vec<Op>, depth: usize) -> Result<(), String> {
         match (&s.to_ref, &s.from_ref) {
             (Some(t), _) => self.transform(t, false, ops, depth),
             (None, Some(f)) => self.transform(f, true, ops, depth),
@@ -811,7 +811,7 @@ impl Config {
         }
     }
 
-    fn out_of_reference(&self, s: &Space, ops: &mut Vec<Op>, depth: usize) -> Result<(), String> {
+    fn reference_to_space(&self, s: &Space, ops: &mut Vec<Op>, depth: usize) -> Result<(), String> {
         match (&s.from_ref, &s.to_ref) {
             (Some(f), _) => self.transform(f, false, ops, depth),
             (None, Some(t)) => self.transform(t, true, ops, depth),
@@ -852,8 +852,8 @@ impl Config {
                 let (a, b) = if inv { (b, a) } else { (a, b) };
                 let s = self.find(a).ok_or_else(|| format!("a colour space transform names \"{a}\", which the config lacks"))?;
                 let d = self.find(b).ok_or_else(|| format!("a colour space transform names \"{b}\", which the config lacks"))?;
-                self.into_reference(s, ops, depth + 1)?;
-                self.out_of_reference(d, ops, depth + 1)
+                self.space_to_reference(s, ops, depth + 1)?;
+                self.reference_to_space(d, ops, depth + 1)
             }
             "MatrixTransform" => {
                 let m = t.get("matrix").map(Y::nums).unwrap_or_default();
