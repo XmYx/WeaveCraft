@@ -10975,6 +10975,7 @@ dependencies = [
  "craft-png",
  "serde_json",
  "socket2",
+ "weavecraft-ai",
  "weavecraft-core",
  "weavecraft-engine",
  "weavecraft-graph",
