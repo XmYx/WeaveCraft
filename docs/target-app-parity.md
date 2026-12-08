@@ -13,15 +13,15 @@ files or assets.
 | | Value | Kind |
 |---|---|---|
 | In-scope feature rows | 185 | counted |
-| Done / exceeds / partial / missing | 144 / 0 / 32 / 9 | counted |
+| Done / exceeds / partial / missing | 130 / 0 / 41 / 14 | counted |
 | Out of scope (not in any denominator) | 0 | counted |
-| **Row parity**, (D + X + ½·P) / rows | **86.5 %** | counted |
-| **Weighted parity**, area weights × size-weighted rows | **82.4 %** | counted |
-| Size-weighted parity over all rows, no area weights | 81.2 % | counted |
+| **Row parity**, (D + X + ½·P) / rows | **81.4 %** | counted |
+| **Weighted parity**, area weights × size-weighted rows | **77.5 %** | counted |
+| Size-weighted parity over all rows, no area weights | 74.2 % | counted |
 
 | Area | Weight | Rows | D | X | P | M | Out | Row parity | Effort parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Live | 30 (30 %) | 80 | 54 | 0 | 20 | 6 | 0 | 80 % | 74 % |
+| Live | 30 (30 %) | 80 | 40 | 0 | 29 | 11 | 0 | 68 % | 58 % |
 | Spectral | 25 (25 %) | 30 | 27 | 0 | 2 | 1 | 0 | 93 % | 85 % |
 | Track | 20 (20 %) | 27 | 20 | 0 | 7 | 0 | 0 | 87 % | 84 % |
 | Splat | 15 (15 %) | 31 | 29 | 0 | 0 | 2 | 0 | 94 % | 90 % |
