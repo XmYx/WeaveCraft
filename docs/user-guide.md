@@ -1,6 +1,6 @@
 # WeaveCraft user guide
 
-This guide walks through WeaveCraft 0.2.0 as it works today: the window and its five workspaces
+This guide walks through WeaveCraft 0.3.0 as it works today: the window and its five workspaces
 (Live, Spectral, Track, Foley and Splat), the node families, the AI models, live input devices,
 the command line and the MCP server for agents. Where something is partial or missing, the guide
 says so where it applies, and [Known limits](#known-limits) gathers it all at the end.
@@ -2996,13 +2996,14 @@ weavecraft-cli mcp --automation-read-root ~/weave/in --automation-write-root ~/w
 The server also answers `splat_sample` (load the sample scene), though it is not in its tool
 list.
 
-Limits: the server works on its own copy of a document; it does not connect to an open window, so
-an agent and a person cannot edit the same running graph yet. It has no tools for the Spectral
+Limits: `weavecraft-cli mcp` on its own works on its own copy of a document; to edit the graph
+open in a window, turn on Agent tools in the Remote panel and connect with `weavecraft-cli mcp
+--connect` (see [Agent tools and WebSocket](#agent-tools-and-websocket)). It has no tools for the Spectral
 clip tools, tracking, devices or downloading models, and it never accepts a model licence.
 
 ## Known limits
 
-What 0.2.0 does not do yet, or does only in part. Each is also stated where it applies.
+What 0.3.0 does not do yet, or does only in part. Each is also stated where it applies.
 
 **Files and the window**
 
@@ -3027,9 +3028,11 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 **Live input**
 
 - MIDI devices work through MIDI In and MIDI Out, tested with synthetic messages and a loopback
-  port only, never with a real instrument. No OSC learn, no MIDI clock, no system exclusive out.
+  port only, never with a real instrument. There is no system exclusive out.
   The FreeBSD build has no MIDI ports (the Devices pane says so); MIDI inside the graph works there.
-  Capture cards, network streams, screen capture and files as live sources are planned, not built.
+  Capture cards work when they present as cameras; network video comes in as Motion JPEG over
+  HTTP (Video Stream In). Other stream protocols, screen capture and files as live sources are
+  not built.
 - `weavecraft-cli live` plays audio only, uses the devices given on its command line rather than
   the document's, and does not feed cameras. `headless` writes sound to files, not to a device.
 - The 30-minute no-dropout run on a device has not been recorded yet
@@ -3045,11 +3048,12 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 **Track**
 
 - Footage files are picture sequences (camera raw included) and ProRes or Motion JPEG movies;
-  other movie codecs are not opened. Export is the COLMAP text model only.
+  other movie codecs are not opened. Export Shot writes a COLMAP text model, a Blender script,
+  FBX and Alembic cameras and points, a Maya ASCII camera and an After Effects script.
 
 **Foley**
 
-- Nine sound models and two physics sources; the material and object editors are not built.
+- The material and object editors are not built.
 
 **Splat**
 
@@ -3059,12 +3063,15 @@ What 0.2.0 does not do yet, or does only in part. Each is also stated where it a
 
 **AI**
 
-- Five models: depth, two segmentation models, one unconditional 256 × 256 image model (cats, no
-  text prompt) and AI Stem Separation.
-- Dialogue isolation, inpainting, drum and dialogue separation and the transcript have no model
-  in the catalogue and use signal processing (the transcript has none, so it fails).
+- Downloadable models: depth, two segmentation models, one unconditional 256 × 256 image model
+  (cats, no text prompt), hand tracking, face tracking, optical flow (AI Motion) and AI Stem
+  Separation. Text-prompted pictures come from AI Image Server (an image server you run) or the
+  cloud nodes.
+- Dialogue isolation and drum and dialogue separation have no model in the catalogue and use
+  signal processing; gaps are rebuilt by Learned Rebuild, which learns from the clip itself. The
+  transcript has no speech model, so it fails.
 
 **Agents**
 
-- The MCP server does not share a running graph with an open window, and has no tools for the
-  Spectral, Track or device features.
+- Agents reach an open window only through Agent tools in the Remote panel; there are no tools
+  for the Spectral, Track or device features.

@@ -78,43 +78,44 @@ The [user guide](docs/user-guide.md) covers each workspace in full. In short:
   detail.
 - **AI, with consent.** AI Depth, AI Select (promptable segmentation) and AI Image (diffusion)
   nodes run locally on the Burn engine. No weights are bundled: a model downloads only when you
-  ask, and its files are checked against pinned hashes. AI Stem Separation is built in but stays
-  off in 0.2.0: its weights are for research use only, and the app has no place yet to accept a
-  restricted licence, so the song stems use signal processing.
+  ask, and its files are checked against pinned hashes. AI Stem Separation is built in: its weights
+  are for research use only, so it runs only after you accept its licence in File ▸ AI Models…;
+  until then the song stems use signal processing.
 
-0.2.0 is a preview: some features are partial and some are missing. The user guide states each
+0.3.0 is a preview: some features are partial and some are missing. The user guide states each
 limit where it applies; the largest ones:
 
-- Dialogs take typed paths; there is no file browser. Splat scenes, the Spectral recording and
-  clip edits are not part of the document: export them to keep them.
 - Footage is read from picture sequences, camera raw files, and ProRes or Motion JPEG movies;
   H.264, HEVC and other movie codecs are not read yet.
 - Sound playback in the Spectral workspace and MIDI devices were checked by tests and a loopback
   port, not by ear or with a real instrument. Spectral playback uses the system's default output.
 - Trained splats are saved with one colour per splat; view-dependent colour is not learned.
-- There is no OSC learn, no MIDI clock and no system exclusive output.
+- There is no system exclusive output.
+- Hosting VST3 and CLAP effects, running as a plugin inside other audio editors, and exporting a
+  patch as a plugin or a small runtime for games all need native plugin interfaces that the app's
+  no-`unsafe` rule keeps out, so they are missing or partial.
 
 ### What works now
 
 Counted by `cargo xtask parity` over the feature map in
 [docs/target-app-parity.md](docs/target-app-parity.md) (done counts 1, partial ½):
 
-| | 0.1.0 | 0.2.0 |
-|---|---|---|
-| Feature rows in the map | 177 | 177 |
-| Done / partial / missing | 22 / 66 / 89 | 28 / 123 / 26 |
-| **Row parity** | **31.1 %** | **50.6 %** |
-| **Weighted parity** (area weights × size-weighted rows) | **28.7 %** | **45.1 %** |
+| | 0.1.0 | 0.2.0 | 0.3.0 |
+|---|---|---|---|
+| Feature rows in the map | 177 | 177 | 185 |
+| Done / partial / missing | 22 / 66 / 89 | 28 / 123 / 26 | 163 / 16 / 6 |
+| **Row parity** | **31.1 %** | **50.6 %** | **92.4 %** |
+| **Weighted parity** (area weights × size-weighted rows) | **28.7 %** | **45.1 %** | **90.4 %** |
 
-In 0.2.0, by workspace:
+In 0.3.0, by workspace:
 
 | Workspace | Rows | Done | Partial | Missing | Row parity |
 |---|---|---|---|---|---|
-| Live | 72 | 9 | 44 | 19 | 43 % |
-| Spectral | 30 | 8 | 19 | 3 | 58 % |
-| Track | 27 | 1 | 25 | 1 | 50 % |
-| Splat | 31 | 7 | 22 | 2 | 58 % |
-| Foley | 17 | 3 | 13 | 1 | 56 % |
+| Live | 80 | 63 | 14 | 3 | 88 % |
+| Spectral | 30 | 29 | 0 | 1 | 97 % |
+| Track | 27 | 27 | 0 | 0 | 100 % |
+| Splat | 31 | 29 | 0 | 2 | 94 % |
+| Foley | 17 | 15 | 2 | 0 | 94 % |
 
 ## Screenshots
 

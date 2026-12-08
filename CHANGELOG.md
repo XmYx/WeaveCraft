@@ -4,6 +4,106 @@ All notable changes to WeaveCraft. Versions follow [Semantic Versioning](https:/
 while the major version is 0, any minor release may change the document format or the CLI.
 `docs/progress.d/` holds the per-change record this file is drawn from.
 
+## [0.3.0] - 2026-12-08
+
+Two parity passes and a second usability pass. Most rows of the feature map are now done end to
+end in the running app. Still a preview: the [user guide](docs/user-guide.md) states each limit
+where it applies. Of the 185 rows in [docs/target-app-parity.md](docs/target-app-parity.md),
+163 are done, 16 partial and 6 missing (28 / 123 / 26 in 0.2.0).
+
+### The app
+
+- Subgraphs: Collapse to Subgraph (Ctrl+E) moves a selection into a node of its own, opened by a
+  double click, with its exposed inputs and outputs. Components are subgraphs saved with their
+  panel and inserted from a package palette.
+- The node editor: a selection box, node resizing, align and distribute, groups, node renaming,
+  node types dragged in from the Browser and Command Search, a wire dropped on empty space to
+  add a fitting node, an icon for every node type, and live viewers under the nodes (V).
+- Every action has a shortcut that listens in its scope, and the shortcut editor in the F1
+  overlay changes and saves them.
+- Every path field has a Browse… button with the system's file panel. Panel layouts are kept
+  between launches. The timeline seeks.
+- Saving a document also keeps the Spectral recording and its layers, the Notes clip with its
+  edits and the splat scene beside it, and Package Project carries them; a Splat File node brings
+  a scene into the graph.
+- File ▸ AI Models… lists every model, accepts or withdraws a restricted licence and downloads one
+  model at a time.
+- Perform controls come as fader, knob, button, toggle or XY pad.
+- Hands mode: control the app with your hands in front of a camera, with AI Hand Tracking
+  downloaded on consent; the cursor follows the hand in every pose.
+- The status bar slides a message too long for it.
+
+### Live
+
+- Generators: Shape (circle, rectangle, ring, polygon, star), gradients and patterns, five kinds of
+  noise, Particles with emitter shapes, forces and bursts, Text in the suite's fonts, Test Card and
+  Test Signal, LFOs with random and sample-and-hold waves, and audio generators (Synth Voice and
+  more).
+- An operator library: texture operators (Curves, Blur and more), value and event operators,
+  audio operators (Pan, Audio Math, Crossfade and more), point attributes with GPU point operators,
+  an Audio Expression that keeps state, and a Shader node running typed WGSL on the graphics card.
+- Performing: clip transitions, follow actions and cue points; a Cue List with timed snapshot
+  recalls; parameter modes (constant, expression, channel) and a Channels panel; a Clip Grid
+  with a live tempo that follows and sends MIDI clock and is shared between machines.
+- Edits while playing are swapped in between audio blocks, so the sound never stops.
+- Outputs and projection mapping: up to 16 outputs, each a slice of the picture with a corner pin
+  or mesh warp and soft edges. A Fulldome Master node and output channel routing up to 64
+  channels.
+- Recording and rendering to picture sequences and movies; network video out (Video Stream Out)
+  and in (Video Stream In).
+- Control: OSC learn, a Remote panel that serves the document to a browser, a control app and
+  OSC, with discovery on the network; machine sync; Pixel Map Out over many universes; DMX to USB
+  widgets; Laser Out over the ILDA Digital Network.
+- Scene File reads glTF, FBX, Alembic and USD; colour goes through OpenColorIO configs.
+- Live audio input and low-latency processing of any audio node chain.
+- AI Image Server asks an image server you run for text-prompted pictures; AI Cloud Image and AI
+  Cloud Text share one endpoint and key, behind the switch that turns off all network access.
+- Agents: with Agent tools on in the Remote panel, an MCP client edits the open window's document
+  over HTTP or a WebSocket, with file tools held to the folders set there.
+- Dataflow debugging: watchpoints saved with the document, and only what is seen is evaluated.
+
+### Spectral
+
+- Spectral layers: regions drawn by box, lasso, brush, a followed note with its overtones, or
+  onsets, each edited on its own layer.
+- The Notes pane: chords, scales and tunings, tempo, takes beside the clip, and words from a
+  transcript.
+- Wide files: up to 64 channels at up to 384 kHz.
+- Batch repair over files and folders with a loudness target. Repair modules past fifty with a
+  Repair Assistant, and Learned Rebuild, which rebuilds up to 8 s of missing sound from the clip
+  itself.
+
+### Track
+
+- The solve in the app: refine, lens models and a starting field of view, markers in the solve,
+  and Stabilise over the whole shot.
+- 360° and stereo footage, witness cameras tied into the solve, and articulated objects.
+- AI Motion (optical flow) and AI Face Tracking, downloaded on consent.
+- Editing trackers on the footage; a footage browser that holds several clips.
+- Export Shot: a COLMAP text model, a Blender script, FBX and Alembic cameras and points, a Maya
+  ASCII camera and an After Effects script.
+
+### Splat
+
+- The Splat View on the graphics card draws whole scenes of up to 32M splats.
+- Selection tools (box, lasso, polygon, brush, sphere, similar colour) and a data panel; objects
+  renamed, merged and added; colour editing and cameras.
+- Renders: a still, a 360° picture, a picture sequence or a movie.
+- Exports for engines and the web, including binary glTF with Gaussian splats.
+- 4D splat clips in the app, and a collider for Splat Dissolve.
+
+### Foley
+
+- Sound Library: every Foley model, voice rack presets and saved patches.
+- New Foley models on the audio clock, variations for games with a manifest, movies in the Picture
+  panel, render to markers, and curves drawn in a value range or read from BVH and glTF.
+- Past 130 Foley modules.
+
+### Fixes
+
+- The FreeBSD build compiles again: MIDI ports are used only where the MIDI library has a backend.
+- Port fields keep a port already set instead of snapping it into range.
+
 ## [0.2.0] - 2026-12-05
 
 A usability pass over the whole app, the five largest limits of 0.1.0 closed, and many missing
@@ -208,5 +308,6 @@ partial and missing.
   (universal dmg and a CLI zip) and FreeBSD, and a draft app icon. The Windows and macOS builds
   are unsigned.
 
+[0.3.0]: https://github.com/XmYx/WeaveCraft/releases/tag/v0.3.0
 [0.2.0]: https://github.com/XmYx/WeaveCraft/releases/tag/v0.2.0
 [0.1.0]: https://github.com/XmYx/WeaveCraft/releases/tag/v0.1.0
