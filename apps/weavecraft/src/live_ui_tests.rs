@@ -286,7 +286,7 @@ fn the_app_serves_its_document_to_a_web_remote_and_applies_what_it_sends() {
     serve.focus();
     h.run();
     press(&mut h, Key::Space);
-    let addr = h.state().ui.remote.host.as_ref().map(|s| s.http).expect("serving");
+    let addr = h.state().ui.remote.host.as_ref().map(|s| s.http).unwrap_or_else(|| panic!("serving: {}", h.state().status));
     assert!(crate::remote_host::remote_url(h.state()).is_some_and(|u| u.ends_with("/remote")));
     let ask = |raw: String| {
         let mut c = std::net::TcpStream::connect(addr).unwrap();
