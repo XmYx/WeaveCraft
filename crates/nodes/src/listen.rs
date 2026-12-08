@@ -22,8 +22,9 @@ const HOP: usize = 256;
 /// Onset-function values the beat tracker keeps (about 5.5 s at 48 kHz).
 const HISTORY: usize = 1024;
 
+/// Listed with the other analysis nodes (Analyse, Pitch Detect) in the Spectral family.
 fn place() -> Place {
-    Place { family: Family::Audio, workspace: Workspace::Live, clock: Clock::Audio }
+    Place { family: Family::Spectral, workspace: Workspace::Spectral, clock: Clock::Audio }
 }
 
 pub(crate) fn defs(v: &mut Vec<NodeDef>) {

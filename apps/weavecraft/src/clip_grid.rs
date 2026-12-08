@@ -89,8 +89,8 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         for l in &layers {
             let playing = app.runner.output(l.deck, 1).and_then(weavecraft_nodes::Value::control).map_or(0, |v| v.max(0.0) as usize);
             ui.label(&l.name);
-            let stop_name = tlf!("Stop {layer}", layer = l.name);
-            let stop = ui.add(egui::Button::new("■").selected(l.asked == 0)).on_hover_text(stop_name.clone());
+            let stop_name = tlf!("Stop layer {layer}", layer = l.name);
+            let stop = ui.add(egui::Button::new(tl!("Stop")).selected(l.asked == 0)).on_hover_text(stop_name.clone());
             stop.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, stop_name.clone()));
             if stop.clicked() {
                 act = Some((l.deck, 0));

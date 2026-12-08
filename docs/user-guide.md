@@ -807,7 +807,8 @@ longest held the clock; while that is shorter than the latency, the sound never 
 
 ### Multichannel wires and voices
 
-An audio wire can carry several channels. **Channels Pack** puts up to eight mono signals on one
+An audio wire can carry several channels. The channel nodes are in the Effects family of the
+library. **Channels Pack** puts up to eight mono signals on one
 wire, **Channels Unpack** takes eight channels back out (from a **First channel**), **Channels
 Mix** folds every channel into one, summed or averaged. A multichannel wire into **Audio Out**
 plays channel *n* on device channel *n* from the node's first channel. A mono node fed a
@@ -840,6 +841,9 @@ mark with where it is. Editing the script while it runs keeps the values of the 
 has.
 
 ### Listening nodes
+
+These are in the Spectral family of the library, beside Analyse and Pitch Detect, and run in any
+workspace.
 
 - **Bands**: the level of eight octave bands (63 Hz to 8 kHz), with a release time.
 - **Onset**: fires an event when a new sound starts (a hit, a note, a syllable), with its

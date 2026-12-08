@@ -12,8 +12,9 @@ use crate::{Cx, Family, NodeDef, Place, Processor, Setup, Value, audio_out, coun
 /// Mono inputs a pack node has, and outputs an unpack node has.
 pub const PORTS: usize = 8;
 
+/// Listed with the signal tools of the Effects family.
 fn place() -> Place {
-    Place { family: Family::Audio, workspace: Workspace::Live, clock: Clock::Audio }
+    Place { family: Family::Effects, workspace: Workspace::Live, clock: Clock::Audio }
 }
 
 const INS: [&str; PORTS] = ["1", "2", "3", "4", "5", "6", "7", "8"];

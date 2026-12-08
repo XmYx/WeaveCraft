@@ -68,7 +68,7 @@ fn the_clip_grid_launches_a_clip_on_its_layer_and_stops_it() {
     h.run();
     let clip = |h: &Harness<'static, WeaveApp>| h.state().session.document().graph.node(deck).and_then(|n| n.params.get("clip").copied());
     assert_eq!(clip(&h), Some(2.0), "clip 2 launched");
-    h.get_by_label_contains("Stop").click();
+    h.get_by_label_contains("Stop layer").click();
     h.run();
     assert_eq!(clip(&h), Some(0.0), "the layer stopped");
     assert!(h.query_all_by_label_contains("Follow MIDI clock").next().is_some(), "the tempo controls sit above the grid");
@@ -226,7 +226,7 @@ fn the_merge_panel_joins_two_versions_and_opens_the_result() {
     app.ui.merge.ours = dir.join("ours.weave").display().to_string();
     app.ui.merge.theirs = dir.join("theirs.weave").display().to_string();
     let mut h = harness(app);
-    h.get_by_label("Merge").click();
+    h.get_by_label("Merge files").click();
     h.run();
     assert!(h.state().ui.merge.result.as_ref().is_some_and(|m| m.conflicts.is_empty()), "{}", h.state().status);
     h.get_by_label("Open result").click();

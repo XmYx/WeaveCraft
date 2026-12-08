@@ -14,7 +14,8 @@
 //!
 //! - `var name = expr` declares a variable that keeps its value from tick to tick; the `= expr`
 //!   runs once, when the script starts (without it the variable starts at 0).
-//! - `name = expr` sets a variable or an output (`out1`..`out4`, `out` is `out1`).
+//! - `name = expr` sets a variable or an output (`out1`..`out4`; `out = …` is short for
+//!   `out1 = …`, read it back as `out1`).
 //! - `if expr { … } else if expr { … } else { … }` runs a block when the expression is not 0.
 //! - `repeat expr { … }` runs a block that many times (at most [`MAX_REPEAT`]); `i` is the count.
 //! - Statements end at a new line or `;`; `//` starts a comment.
@@ -417,7 +418,7 @@ mod tests {
         for bad in ["a = 1", "x == 1", "if a { x = 1", "repeat { }", "var", "x = ", "}", "1x = 2"] {
             assert!(Script::compile(bad).is_err(), "{bad}");
         }
-        let mut s = Script::compile("repeat 1e9 { repeat 1e9 { out = out + 1 } }").unwrap();
+        let mut s = Script::compile("repeat 1e9 { repeat 1e9 { out1 = out1 + 1 } }").unwrap();
         s.run(&ins(0.0));
         assert!(s.overran && s.out(0) < MAX_STEPS as f64);
         let deep = format!("{}{}", "if 1 { ".repeat(40), "}".repeat(40));

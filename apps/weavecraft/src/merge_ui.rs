@@ -65,7 +65,7 @@ pub fn show(app: &mut WeaveApp, ui: &mut Ui) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button(tl!("Merge")).clicked() {
+        if ui.button(tl!("Merge files")).clicked() {
             match run(app) {
                 Ok(()) => {
                     let n = app.ui.merge.result.as_ref().map_or(0, |m| m.conflicts.len());
