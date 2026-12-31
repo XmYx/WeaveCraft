@@ -64,7 +64,7 @@ craft-mesh = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be
 craft-usd = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-font-catalog = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0", default-features = false }
 # the version craft-font-catalog reads fonts with, for glyph advances
-skrifa = { version = "0.47", default-features = false, features = ["std"] }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 craft-ai-core = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-ai = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
 craft-gpu-device = { git = "https://github.com/storytold/craft-libs", rev = "092a2c6be3e16c3fd9f34e5c8e1ab475d87bf16a", version = "=0.1.0" }
@@ -83,10 +83,10 @@ nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 # model execution (weavecraft-ai-burn): the same Burn pin as the suite's AI engines
 burn = { version = "=0.22.1", default-features = false, features = ["std", "ndarray", "wgpu", "rayon", "simd"] }
 burn-store = "=0.22.1"
-wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 # The WGSL checker wgpu itself uses (same version), to check a user's shader and name its line
 # before the device sees it.
-naga = { version = "30", default-features = false, features = ["wgsl-in"] }
+naga = { version = "31", default-features = false, features = ["wgsl-in"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 # real time: only weavecraft-rt-io may depend on these (AGENTS.md §0)

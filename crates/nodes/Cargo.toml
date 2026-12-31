@@ -43,5 +43,5 @@ craft-xml = { workspace = true }
 allocation-counter = { workspace = true }
 proptest = { workspace = true }
 craft-png = { workspace = true }
-base64 = "0.22"
+base64 = "0.23"
 weavecraft-ai = { workspace = true, features = ["fake"] }
